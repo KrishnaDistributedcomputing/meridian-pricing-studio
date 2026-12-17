@@ -28,7 +28,7 @@ export function EstimateLineTable({ lines, currency, monthlyTotal, upfrontTotal 
         <thead>
           <tr>
             <th>Service</th>
-            <th>Configuration</th>
+            <th className="config-col">Configuration</th>
             <th>Region</th>
             {columns.sku ? <th>SKU</th> : null}
             {columns.quantity ? <th>Qty</th> : null}
@@ -41,7 +41,7 @@ export function EstimateLineTable({ lines, currency, monthlyTotal, upfrontTotal 
           {rows.map((line, index) => (
             <tr key={`${line.service}-${index}`}>
               <td>{line.service.trim() ? <Link className="service-link" href={catalogServiceHref(line.service, line.region)}>{line.service}</Link> : "—"}</td>
-              <td><ConfigurationText text={line.label} /></td>
+              <td className="config-col"><ConfigurationText text={line.label} /></td>
               <td>{line.region || "—"}</td>
               {columns.sku ? <td>{line.sku}</td> : null}
               {columns.quantity ? <td>{line.quantity ?? ""}</td> : null}
@@ -67,7 +67,7 @@ function ConfigurationText({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   const view = summarizeConfiguration(text);
   if (!view.full) return <span className="muted">—</span>;
-  if (!view.expandable) return <span>{view.full}</span>;
+  if (!view.expandable) return <span className="config-text">{view.full}</span>;
   return (
     <div className="config-cell">
       <span className={open ? "config-full" : "config-preview"}>{open ? view.full : view.summary}</span>

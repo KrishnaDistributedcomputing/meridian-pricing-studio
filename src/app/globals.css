@@ -1145,9 +1145,12 @@ a.value-card:hover { border-color: #0078d4; box-shadow: 0 0 0 1px #0078d4; }
 .estimate-table tfoot td { font-weight: 700; border-top: 2px solid var(--line); }
 .service-link { color: #0078d4; font-weight: 650; text-decoration: none; }
 .service-link:hover { text-decoration: underline; }
-.config-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; max-width: 420px; }
-.config-preview { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.estimate-table .config-col { width: 45%; min-width: 220px; white-space: normal; }
+.config-cell { display: flex; flex-direction: column; align-items: stretch; gap: 4px; width: 100%; max-width: 560px; min-width: 0; }
+.config-cell .text-button { align-self: flex-start; }
+.config-preview { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-width: 0; overflow-wrap: anywhere; }
 .config-full { white-space: pre-wrap; overflow-wrap: anywhere; }
+.config-text { display: block; max-width: 560px; overflow-wrap: anywhere; }
 .text-button { border: 0; background: transparent; color: #0078d4; font-weight: 650; padding: 0; }
 .estimate-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 12px 0 4px; }
 .estimate-kpis div { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; background: var(--bg-elev); min-width: 0; }
