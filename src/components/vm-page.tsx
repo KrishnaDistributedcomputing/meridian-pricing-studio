@@ -9,7 +9,6 @@ import { HOURS_PER_MONTH } from "@/lib/pricing/types";
 import { computeDetail, getVmSpec } from "@/lib/vm/specs";
 import { DiffBar, HBars } from "./charts";
 import { api } from "./api";
-import { SharedSizeLinks } from "./shared-sizes";
 import { Field, Segmented } from "./ui";
 
 type Rates = { payg?: number; spot?: number; low?: number; sp1?: number; sp3?: number; ri1?: number; ri3?: number };
@@ -124,7 +123,6 @@ export function VmPage({ sku, focusRegion = "" }: { sku: string; focusRegion?: s
           {start != null ? ` From ${formatMoney(extend(start, "month"), currency)} a month on Linux pay as you go.` : ""}
         </p>
         <p className="faint vm-stamp">{view ? `Prices ${view.source === "live" ? "read live" : view.source} · ${new Date(view.fetchedAt).toLocaleString()}` : "Regional rates load from the public Azure Retail Prices API."}</p>
-        {view?.cheaper ? <p className="good">A {formatPercent(Math.abs(view.cheaper.diffPct ?? 0))} cheaper alternative is available: {view.cheaper.sku}.</p> : null}
         {error ? <p className="warn">{error}</p> : null}
       </header>
       <div className="chips">
@@ -135,11 +133,10 @@ export function VmPage({ sku, focusRegion = "" }: { sku: string; focusRegion?: s
           </span>
         ))}
       </div>
-      <section className={`sku-note ${spec.computeClass || "dedicated"}`}>
+      <section className={`sku-note ${spec.computeClass || "dedicated"}`} aria-label="Key facts">
         <div className="section-label">{spec.seriesTag || spec.family}</div>
         <p>{spec.computeDetail || spec.computeNote}</p>
-        <p className="muted">Search keeps these shared, burstable, and constrained sizes in the directory. Any other published name still prices from the live Retail Prices API.</p>
-        <SharedSizeLinks />
+        <KeyFacts view={view} currency={currency} sku={spec.sku} />
       </section>
       <div className="split">
         <section className="card pad">
@@ -243,6 +240,68 @@ export function VmPage({ sku, focusRegion = "" }: { sku: string; focusRegion?: s
         </div>
       </section>
     </div>
+  );
+}
+
+type Fact = { label: string; value: string; note: string; tone?: "good"; href?: string };
+
+function keyFacts(view: View, currency: string): Fact[] {
+  const priced = view.regions.filter((row) => row.linux.payg != null);
+  if (!priced.length) return [];
+  const lowest = Math.min(...priced.map((row) => row.linux.payg as number));
+  const cheapest = priced.filter((row) => row.linux.payg === lowest);
+  const home = cheapest[0];
+  const month = (hourly: number) => formatMoney(extend(hourly, "month"), currency);
+  const facts: Fact[] = [{
+    label: "Lowest price",
+    value: `${month(lowest)}/mo`,
+    note: `Linux pay as you go · ${home.name}${cheapest.length > 1 ? ` +${cheapest.length - 1} more` : ""}`,
+  }];
+  const commitments = [
+    { name: "3 year reserved", hourly: home.linux.ri3 != null ? home.linux.ri3 / 26280 : null },
+    { name: "3 year savings plan", hourly: home.linux.sp3 ?? null },
+    { name: "1 year reserved", hourly: home.linux.ri1 != null ? home.linux.ri1 / 8760 : null },
+  ].filter((item): item is { name: string; hourly: number } => item.hourly != null && item.hourly < lowest);
+  if (commitments.length) {
+    const best = commitments.reduce((a, b) => (b.hourly < a.hourly ? b : a));
+    facts.push({ label: "Best commitment", value: `${month(best.hourly)}/mo`, note: `${best.name} · saves ${formatPercent(1 - best.hourly / lowest)}`, tone: "good" });
+  }
+  if (home.windows.payg != null) {
+    const extra = home.windows.payg - lowest;
+    facts.push({
+      label: "Windows",
+      value: `${month(home.windows.payg)}/mo`,
+      note: extra > 0 ? `+${month(extra)}/mo license · Hybrid Benefit removes it` : "Same as Linux here",
+    });
+  }
+  if (view.cheaper && view.cheaper.diffPct != null) {
+    facts.push({
+      label: "Cheaper alternative",
+      value: view.cheaper.sku.replace("Standard_", ""),
+      note: `${formatPercent(Math.abs(view.cheaper.diffPct))} less on Linux`,
+      tone: "good",
+      href: `/vm/${encodeURIComponent(view.cheaper.sku)}`,
+    });
+  } else if (home.linux.spot != null) {
+    facts.push({ label: "Spot", value: `${month(home.linux.spot)}/mo`, note: "Can be evicted · batch and dev only" });
+  }
+  return facts;
+}
+
+function KeyFacts({ view, currency, sku }: { view: View | null; currency: string; sku: string }) {
+  if (!view) return <p className="muted vm-facts-empty">Loading prices for {sku.replace("Standard_", "")}…</p>;
+  const facts = keyFacts(view, currency);
+  if (!facts.length) return <p className="muted vm-facts-empty">No published Linux pay-as-you-go rate for this size.</p>;
+  return (
+    <dl className="vm-facts">
+      {facts.map((fact) => (
+        <div key={fact.label} className={fact.tone === "good" ? "vm-fact good-fact" : "vm-fact"}>
+          <dt>{fact.label}</dt>
+          <dd className="num">{fact.href ? <Link href={fact.href}>{fact.value}</Link> : fact.value}</dd>
+          <dd className="vm-fact-note">{fact.note}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 

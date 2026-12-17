@@ -623,6 +623,22 @@ table.data th, .sheet-table th, .estimate-table th {
   border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
 }
 .sku-note p { margin: 8px 0 0; }
+.vm-facts {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px; margin: 14px 0 0;
+}
+.vm-fact {
+  margin: 0; padding: 10px 12px; min-width: 0;
+  border: 1px solid var(--line); border-radius: 4px; background: var(--bg-elev);
+}
+.vm-fact dt { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+.vm-fact dd { margin: 0; }
+.vm-fact dd.num { font-size: 20px; font-weight: 600; margin-top: 2px; overflow-wrap: anywhere; }
+.vm-fact dd.num a { text-decoration: none; }
+.vm-fact-note { color: var(--muted); font-size: 13px; margin-top: 2px; }
+.vm-fact.good-fact dd.num { color: var(--good); }
+.vm-fact.good-fact dd.num a { color: inherit; }
+.vm-facts-empty { margin-top: 12px; }
 .sku-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .sku-links a {
   display: inline-flex; flex-direction: column; gap: 2px;
