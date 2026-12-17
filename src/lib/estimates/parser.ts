@@ -1,7 +1,7 @@
 import ExcelJS from "exceljs";
 import { isSupportLine, repairShiftedRegion } from "./line-display";
 import { currencyFromSymbol, decimalAdd, parseAmount } from "./money";
-import { readXlsxSheets, type WorkbookSheet } from "./ooxml";
+import { readXlsxSheets, WorkbookLimitError, type WorkbookSheet } from "./ooxml";
 import { validateCostingUrl } from "./url-validator";
 
 export const BULK_HEADERS = [
@@ -216,6 +216,9 @@ export async function parseUpload(fileName: string, bytes: Uint8Array, columnMap
     }
     return parseCalculatorWorkbook(fileName, sheets, columnMap ?? null);
   } catch (error) {
+    if (error instanceof WorkbookLimitError) {
+      return { ok: false, code: "unsupported", error: "This workbook is too large to read once unpacked. Remove extra sheets or export it again from Azure Pricing Calculator." };
+    }
     const message = error instanceof Error ? error.message : "";
     if (/password|encrypt/i.test(message)) {
       return { ok: false, code: "encrypted", error: "This workbook is password-protected. Remove the password and upload it again." };

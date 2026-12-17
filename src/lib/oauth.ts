@@ -193,22 +193,30 @@ async function linkOrCreate(input: {
     "select user_id from oauth_identities where provider = $1 and provider_subject = $2",
     [input.provider, input.subject],
   );
-  const matches = input.email
-    ? await sql<{ id: string }>("select id from users where email = $1 and email <> ''", [input.email])
+  const matches = input.email && input.emailVerified
+    ? await sql<{ id: string; role: string }>(
+        "select id, role from users where email = $1 and email <> '' and email_verified = true",
+        [input.email],
+      )
     : [];
   const decision = linkDecision({
     existingUserId: existing[0]?.user_id ?? null,
     email: input.email,
     emailVerified: input.emailVerified,
-    emailMatches: matches.map((row) => row.id),
+    emailMatches: matches.map((row) => ({ id: row.id, admin: row.role === "admin" })),
   });
   const created = decision.action === "create";
-  const userId = decision.userId ?? await createMember(usernameFromEmail(input.email || `${input.provider}.${input.subject}`), input.email, input.displayName);
+  const userId = decision.userId ?? await createMember(
+    usernameFromEmail(input.email || `${input.provider}.${input.subject}`),
+    input.email,
+    input.displayName,
+    input.emailVerified,
+  );
   if (decision.action === "use") return userId;
   return rememberIdentity(userId, created, input);
 }
 
-async function createMember(base: string, email: string, displayName: string): Promise<string> {
+async function createMember(base: string, email: string, displayName: string, emailVerified: boolean): Promise<string> {
   const passwordHash = await hashPassword(randomBytes(32).toString("base64url"));
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const suffix = attempt === 0 ? "" : randomBytes(2).toString("hex");
@@ -217,9 +225,9 @@ async function createMember(base: string, email: string, displayName: string): P
     const id = randomBytes(16).toString("hex");
     try {
       await sql(
-        `insert into users (id, username, password_hash, display_name, email, role)
-         values ($1, $2, $3, $4, $5, 'member')`,
-        [id, username, passwordHash, displayName, email],
+        `insert into users (id, username, password_hash, display_name, email, email_verified, role)
+         values ($1, $2, $3, $4, $5, $6, 'member')`,
+        [id, username, passwordHash, displayName, email, Boolean(email) && emailVerified],
       );
       return id;
     } catch {
