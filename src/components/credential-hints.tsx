@@ -3,15 +3,18 @@
 import { useId, useState } from "react";
 import { passwordRules, passwordStrength, passwordsMatch, usernameRules, type PolicyRule } from "@/lib/account-policy";
 
-export function RuleList({ rules }: { rules: PolicyRule[] }) {
+export function RuleList({ rules, columns = false, neutral = false }: { rules: PolicyRule[]; columns?: boolean; neutral?: boolean }) {
   return (
-    <ul className="check-list">
-      {rules.map((rule) => (
-        <li key={rule.id} className={rule.pass ? "pass" : ""}>
-          <span aria-hidden="true">{rule.pass ? "✓" : "○"}</span>
-          <span>{rule.label}</span>
-        </li>
-      ))}
+    <ul className={columns ? "rule-list rule-list-cols" : "rule-list"}>
+      {rules.map((rule) => {
+        const pass = !neutral && rule.pass;
+        return (
+          <li key={rule.id} className={pass ? "pass" : ""}>
+            <span className="rule-mark" aria-hidden="true">{pass ? "✓" : "○"}</span>
+            <span>{rule.label}<span className="sr-only">{pass ? " (met)" : " (not met)"}</span></span>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -22,12 +25,14 @@ export function PasswordFields({
   confirm,
   onPassword,
   onConfirm,
+  label = "Password",
 }: {
   username: string;
   password: string;
   confirm: string;
   onPassword: (value: string) => void;
   onConfirm: (value: string) => void;
+  label?: string;
 }) {
   const labelId = useId();
   const [visible, setVisible] = useState(false);
@@ -37,7 +42,7 @@ export function PasswordFields({
   return (
     <div className="stack">
       <div className="field">
-        <span className="field-label" id={labelId}>Password</span>
+        <span className="field-label" id={labelId}>{label}</span>
         <span className="secret-row">
           <input className="text-input" type={type} autoComplete="new-password" aria-labelledby={labelId} value={password} onChange={(event) => onPassword(event.target.value)} />
           <button className="btn quiet" type="button" aria-pressed={visible} onClick={() => setVisible((current) => !current)}>
@@ -46,15 +51,15 @@ export function PasswordFields({
         </span>
       </div>
       <div className="strength">
-        <div className="meter" aria-hidden="true"><i style={{ width: `${Math.round(strength.score * 100)}%` }} /></div>
-        <span className="muted">{strength.label}</span>
+        <div className="meter" aria-hidden="true" data-level={strength.label === "Strong" || strength.label === "Good" ? "strong" : strength.label === "Fair" ? "fair" : "weak"}><i style={{ width: `${Math.round(strength.score * 100)}%` }} /></div>
+        <span className="muted strength-label">{strength.label}</span>
       </div>
-      <RuleList rules={rules} />
+      <RuleList rules={rules} columns neutral={password.length === 0} />
       <label className="field">
-        <span className="field-label">Confirm password</span>
+        <span className="field-label">Confirm {label.toLowerCase()}</span>
         <input className="text-input" type={type} autoComplete="new-password" value={confirm} onChange={(event) => onConfirm(event.target.value)} />
       </label>
-      <RuleList rules={[{ id: "match", label: "Passwords match", pass: passwordsMatch(password, confirm) }]} />
+      {confirm ? <RuleList rules={[{ id: "match", label: "Passwords match", pass: passwordsMatch(password, confirm) }]} /> : null}
     </div>
   );
 }

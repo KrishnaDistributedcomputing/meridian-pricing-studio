@@ -242,7 +242,9 @@ a { color: inherit; }
 .nav a[aria-current="page"] svg { color: #fff; }
 .nav a[aria-current="page"]::before { content: none; }
 :root[data-theme="dark"] .nav a:hover { background: #3b3a39; }
-.side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+.side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding: 8px 0 4px; border-top: 1px solid var(--line); }
+.side-foot .public-home, .side-foot > .btn { margin: 0 12px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .user-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .main { grid-column: 2; grid-row: 2; min-width: 0; max-width: 100%; min-height: 0; overflow-x: hidden; overflow-y: auto; }
 
@@ -1056,7 +1058,19 @@ a.value-card:hover { border-color: #0078d4; box-shadow: 0 0 0 1px #0078d4; }
 .secret-row { display: flex; gap: 8px; }
 .secret-row .text-input { flex: 1; }
 .strength { display: flex; align-items: center; gap: 10px; }
+.meter { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.meter i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.2s ease; }
+.meter[data-level="weak"] i { background: #c19c00; }
+.meter[data-level="strong"] i { background: var(--good); }
 .strength .meter { flex: 1; margin-top: 0; }
+.strength-label { flex: none; min-width: 9ch; text-align: right; }
+.rule-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px 24px; }
+.rule-list-cols { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.rule-list li { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; padding: 0; border: 0; }
+.rule-list li.pass { color: var(--good); }
+.rule-mark { width: 14px; flex: none; text-align: center; }
+.settings-card { max-width: 640px; }
+.settings-card > div > .btn { min-width: 160px; }
 .page > form.card { margin-top: 16px; }
 .reset-link { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; word-break: break-all; }
 
