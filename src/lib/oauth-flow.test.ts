@@ -80,19 +80,28 @@ describe("oauth flow", () => {
     const identity = identityFromClaims("google", claims);
     expect(identity.email).toBe("alex@example.com");
     expect(identity.emailVerified).toBe(true);
-    expect(linkDecision({ existingUserId: null, email: identity.email, emailVerified: true, emailMatches: ["user-1"] })).toEqual({ action: "attach", userId: "user-1" });
-    expect(linkDecision({ existingUserId: null, email: identity.email, emailVerified: false, emailMatches: ["user-1"] }).action).toBe("create");
+    const member = { id: "user-1", admin: false };
+    expect(linkDecision({ existingUserId: null, email: identity.email, emailVerified: true, emailMatches: [member] })).toEqual({ action: "attach", userId: "user-1" });
+    expect(linkDecision({ existingUserId: null, email: identity.email, emailVerified: false, emailMatches: [member] }).action).toBe("create");
     expect(identityFromClaims("microsoft", { sub: "ms", preferred_username: "a@b.co", name: "A" }).email).toBe("");
     expect(identityFromClaims("microsoft", { sub: "ms", email: "a@b.co" }).emailVerified).toBe(false);
     expect(identityFromClaims("microsoft", { sub: "ms", email: "a@b.co", email_verified: true }).emailVerified).toBe(true);
     expect(identityFromClaims("microsoft", { sub: "ms", email: "a@b.co", xms_edov: true }).emailVerified).toBe(true);
     expect(identityFromClaims("microsoft", { sub: "ms", email: "a@b.co", xms_edov: "1" }).emailVerified).toBe(true);
-    expect(linkDecision({ existingUserId: "user-9", email: "a@b.co", emailVerified: false, emailMatches: ["user-1"] })).toEqual({ action: "use", userId: "user-9" });
+    expect(linkDecision({ existingUserId: "user-9", email: "a@b.co", emailVerified: false, emailMatches: [{ id: "user-1", admin: false }] })).toEqual({ action: "use", userId: "user-9" });
     const tenant = "11111111-1111-1111-1111-111111111111";
     expect(microsoftIssuerOk(`https://login.microsoftonline.com/${tenant}/v2.0`, tenant, "common")).toBe(true);
     expect(microsoftIssuerOk("https://login.microsoftonline.com/common/v2.0", tenant, "common")).toBe(false);
     expect(usernameFromEmail("admin@example.com")).toMatch(/^user[0-9a-f]{8}$/);
     expect(usernameFromEmail("alex.chen@example.com")).toBe("alex.chen");
+  });
+
+  it("never attaches a sign-in to an administrator or an ambiguous email", () => {
+    const base = { existingUserId: null, email: "alex@example.com", emailVerified: true };
+    expect(linkDecision({ ...base, emailMatches: [] }).action).toBe("create");
+    expect(linkDecision({ ...base, emailMatches: [{ id: "admin-1", admin: true }] }).action).toBe("create");
+    expect(linkDecision({ ...base, emailMatches: [{ id: "a", admin: false }, { id: "b", admin: false }] }).action).toBe("create");
+    expect(linkDecision({ ...base, email: "", emailMatches: [{ id: "a", admin: false }] }).action).toBe("create");
   });
 
   it("reports providers from client id and secret only", () => {

@@ -10,6 +10,7 @@ import {
 } from "./account-policy";
 import { sql, withTransaction } from "./db";
 import { acceptAdminSecret } from "./admin-login";
+import { originAllowed } from "./origin";
 import { hashPassword, secretsMatch, verifyPassword } from "./password";
 import { RATE_LIMIT_SQL } from "./rate-limit-sql";
 
@@ -110,6 +111,8 @@ export async function registerUser(input: {
   password: string;
   displayName: string;
   email: string;
+  /** True only when a trusted party (an administrator) supplied the email. Self-service sign-up leaves it false. */
+  emailVerified?: boolean;
 }): Promise<{ ok: true; user: SessionUser } | { ok: false; error: string }> {
   const nameError = usernameError(input.username);
   if (nameError) return { ok: false, error: nameError };
@@ -121,9 +124,9 @@ export async function registerUser(input: {
   const id = randomBytes(16).toString("hex");
   try {
     await sql(
-      `insert into users (id, username, password_hash, display_name, email, role)
-       values ($1, $2, $3, $4, $5, 'member')`,
-      [id, name, await hashPassword(input.password), cleanDisplayName(input.displayName), email.email],
+      `insert into users (id, username, password_hash, display_name, email, email_verified, role)
+       values ($1, $2, $3, $4, $5, $6, 'member')`,
+      [id, name, await hashPassword(input.password), cleanDisplayName(input.displayName), email.email, Boolean(email.email) && input.emailVerified === true],
     );
   } catch {
     return { ok: false, error: "That username is already taken." };
@@ -199,7 +202,7 @@ export async function createUser(
   displayName = "",
   emailRaw = "",
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  const result = await registerUser({ username, password, displayName, email: emailRaw });
+  const result = await registerUser({ username, password, displayName, email: emailRaw, emailVerified: true });
   if (!result.ok) return result;
   return { ok: true };
 }
@@ -211,7 +214,8 @@ export async function updateProfile(
 ): Promise<{ ok: true; user: SessionUser } | { ok: false; error: string }> {
   const email = cleanEmail(emailRaw);
   if (!email.ok) return email;
-  await sql("update users set display_name = $1, email = $2 where id = $3", [
+  // Changing the address drops its verified status; keeping the same address keeps it.
+  await sql("update users set display_name = $1, email = $2, email_verified = (email_verified and email = $2) where id = $3", [
     cleanDisplayName(displayName),
     email.email,
     userId,
@@ -360,6 +364,11 @@ export function assertSameOrigin(request: Request) {
   const origin = request.headers.get("origin");
   if (!origin || origin === "null") {
     const error = new Error("This action is missing its origin.");
+    (error as Error & { status: number }).status = 403;
+    throw error;
+  }
+  if (!originAllowed(origin, request)) {
+    const error = new Error("This action has to come from Meridian itself.");
     (error as Error & { status: number }).status = 403;
     throw error;
   }

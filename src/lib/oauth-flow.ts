@@ -35,8 +35,8 @@ export function providerStatus(): { google: boolean; microsoft: boolean } {
   return { google: providerConfigured("google"), microsoft: providerConfigured("microsoft") };
 }
 
-export function appOrigin(): string {
-  const raw = envValue("APP_ORIGIN");
+export function appOrigin(value?: string): string {
+  const raw = value === undefined ? envValue("APP_ORIGIN") : value.trim();
   if (!raw) return "";
   try {
     const url = new URL(raw);
@@ -202,15 +202,24 @@ export function identityFromClaims(provider: OAuthProvider, payload: Record<stri
   };
 }
 
+export type EmailMatch = { id: string; admin: boolean };
+
+/**
+ * Decides which local account a Google or Microsoft sign-in opens.
+ * `emailMatches` must hold only accounts whose local email is verified. A sign-in attaches to an
+ * existing account only when the provider verified the email, exactly one verified account uses it,
+ * and that account is not an administrator. Anything else creates a new member account.
+ */
 export function linkDecision(input: {
   existingUserId: string | null;
   email: string;
   emailVerified: boolean;
-  emailMatches: string[];
+  emailMatches: EmailMatch[];
 }): { action: "use" | "attach" | "create"; userId?: string } {
   if (input.existingUserId) return { action: "use", userId: input.existingUserId };
-  if (input.email && input.emailVerified && input.emailMatches.length === 1) {
-    return { action: "attach", userId: input.emailMatches[0] };
+  const [match] = input.emailMatches;
+  if (input.email && input.emailVerified && input.emailMatches.length === 1 && match && !match.admin) {
+    return { action: "attach", userId: match.id };
   }
   return { action: "create" };
 }

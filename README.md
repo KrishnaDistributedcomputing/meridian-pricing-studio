@@ -19,6 +19,10 @@ MERIDIAN_ACCESS_SECRET='a long local secret' npm run dev
 
 Set the secret in the process environment. Do not commit it.
 
+Set `APP_ORIGIN` to the public address, for example `https://pricing.azuretools.wiki`. Password-reset links and shared-quote links in email are built from it, never from request headers. On Vercel the production domain (`VERCEL_PROJECT_PRODUCTION_URL`) is used when `APP_ORIGIN` is unset. In production with neither set, reset emails are not sent.
+
+Google and Microsoft sign-in attach to an existing account only when that account's email is verified: set by an administrator when creating the account, or taken from a verified Google or Microsoft identity. An email typed at sign-up or changed in Settings is not verified, so a first SSO sign-in with that address creates a separate member account. Administrator accounts are never attached automatically.
+
 Optional mail, used only when you want the server to send the estimate itself:
 
 - `SMTP_HOST`

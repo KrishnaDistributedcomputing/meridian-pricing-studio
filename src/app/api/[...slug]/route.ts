@@ -57,6 +57,7 @@ import { addTeamMember, attachTeamEstimate, attachTeamSheet, createTeam, deleteT
 import { CURRENCIES, blankDocument, type CurrencyCode } from "@/lib/pricing/types";
 import { beginOAuth, completeOAuth, providerStatus } from "@/lib/oauth";
 import { RETAIL_LIMITS, type RetailAction } from "@/lib/retail-limit";
+import { publicOrigin } from "@/lib/origin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -313,7 +314,8 @@ async function forgotPassword(request: Request) {
   }
   const body = await readBody(request);
   const account = await findUserByLogin(stringValue(body, "username"));
-  const origin = safeOrigin(request);
+  const origin = publicOrigin(request);
+  if (account?.email && !origin) console.error("Reset email skipped: set APP_ORIGIN so reset links use a trusted address.");
   if (account?.email && origin && smtpConfigured()) {
     try {
       const token = await issueResetToken(account.id);
@@ -390,7 +392,7 @@ async function adminResetLink(request: Request, actor: SessionUser, username: st
   const token = await issueResetToken(target.id);
   const path = `/reset-password?token=${encodeURIComponent(token)}`;
   let emailed = false;
-  const origin = safeOrigin(request);
+  const origin = publicOrigin(request);
   if (target.email && origin && smtpConfigured()) {
     const sent = await sendSummary({
       to: [target.email],
@@ -522,7 +524,7 @@ async function emailSheet(request: Request, id: string, user: SessionUser) {
   if (!recipients.length) return json({ error: "Add at least one email address." }, 400);
   let token = (await listLinks(id, user.id)).find((link) => !link.revoked && !link.expired)?.token;
   if (!token && sheet.permission === "owner") token = (await createShareLink(id, user.id))?.token;
-  const origin = safeOrigin(request);
+  const origin = publicOrigin(request);
   const shareUrl = token && origin ? `${origin}/shared/${token}` : token ? `/shared/${token}` : "";
   const summary = executiveSummary(sheet.document, shareUrl);
   const subject = stringValue(body, "subject") || summary.subject;
@@ -655,18 +657,6 @@ async function catalogRates(request: Request) {
 
 function param(request: Request, key: string): string {
   return new URL(request.url).searchParams.get(key)?.trim().slice(0, 160) ?? "";
-}
-
-function safeOrigin(request: Request): string {
-  const origin = request.headers.get("origin");
-  if (!origin || origin === "null") return "";
-  try {
-    const url = new URL(origin);
-    if (url.protocol === "https:" || url.hostname === "localhost" || url.hostname === "127.0.0.1") return url.origin;
-  } catch {
-    return "";
-  }
-  return "";
 }
 
 function json(data: unknown, status = 200, extra?: Record<string, string>) {
