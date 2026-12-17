@@ -4,7 +4,7 @@ import Link from "next/link";
 import { SiteFooter } from "./site-footer";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { appNav, isNavActive, type AppRole } from "@/lib/nav";
+import { accountNav, appNav, isNavActive, type AppRole } from "@/lib/nav";
 
 const TITLES: Record<string, string> = {
   "/overview": "Overview",
@@ -160,6 +160,7 @@ export function Shell({
   }
 
   const links = appNav(viewer?.role ?? null);
+  const accountLinks = accountNav(viewer?.role ?? null);
 
   return (
     <div className={`app-shell${navOpen ? " nav-open" : ""}`}>
@@ -219,6 +220,14 @@ export function Shell({
           ))}
         </nav>
         <div className="side-foot">
+          <nav className="nav nav-account" aria-label="Account">
+            {accountLinks.map((link) => (
+              <Link key={link.href} href={link.href} aria-current={isNavActive(pathname, link.href) ? "page" : undefined} onClick={() => setNavOpen(false)}>
+                <NavIcon href={link.href} />
+                {link.label}
+              </Link>
+            ))}
+          </nav>
           <Link href="/" className="public-home">Public home</Link>
           {!viewer ? (
             <button type="button" className="btn quiet" onClick={toggleTheme}>

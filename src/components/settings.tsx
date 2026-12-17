@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import Link from "next/link";
 import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
 import { PasswordFields } from "./credential-hints";
@@ -9,13 +10,175 @@ import { AppearanceSettings } from "./appearance-settings";
 
 type Me = { username: string; role: "admin" | "member"; displayName: string; email: string };
 
-export function Settings({ embedded = false }: { embedded?: boolean }) {
+const SETTINGS_TABS = [
+  { id: "profile", label: "Profile" },
+  { id: "password", label: "Password" },
+  { id: "appearance", label: "Appearance" },
+] as const;
+type SettingsTab = (typeof SETTINGS_TABS)[number]["id"];
+
+function tabFromHash(hash: string): SettingsTab {
+  const id = hash.replace(/^#/, "");
+  return SETTINGS_TABS.some((tab) => tab.id === id) ? (id as SettingsTab) : "profile";
+}
+
+function useMe() {
   const [me, setMe] = useState<Me | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    void api<Me>("/api/auth/me").then(setMe).catch((reason: Error) => setError(reason.message));
+  }, []);
+  return { me, setMe, error };
+}
+
+function useNotice() {
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  return {
+    message,
+    error,
+    ok(text: string) {
+      setError("");
+      setMessage(text);
+    },
+    fail(reason: unknown, fallback: string) {
+      setMessage("");
+      setError(reason instanceof Error ? reason.message : fallback);
+    },
+    clear() {
+      setMessage("");
+      setError("");
+    },
+  };
+}
+
+/** /settings: the signed-in person's own account, one focused section at a time. */
+export function Settings() {
+  const { me, setMe, error: loadError } = useMe();
+  const [tab, setTab] = useState<SettingsTab>("profile");
+
+  useEffect(() => {
+    const sync = () => setTab(tabFromHash(window.location.hash));
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
+
+  function choose(next: SettingsTab) {
+    setTab(next);
+    window.history.replaceState(null, "", next === "profile" ? window.location.pathname : `#${next}`);
+  }
+
+  return (
+    <div className="page settings-page">
+      <header className="page-head">
+        <div>
+          <div className="kicker">Your account</div>
+          <h1>Settings</h1>
+          <p>
+            Signed in as <b>{me?.username ?? "…"}</b>
+            {me ? ` · ${me.role === "admin" ? "administrator" : "member"}` : ""}.
+            {me?.role === "admin" ? <> Accounts, reset links, teams, and roles are in <Link href="/admin?tab=users">Admin</Link>.</> : null}
+          </p>
+        </div>
+      </header>
+      {loadError ? <p className="warn">{loadError}</p> : null}
+      <div className="admin-tabs" role="tablist" aria-label="Settings">
+        {SETTINGS_TABS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            id={`settings-tab-${item.id}`}
+            aria-selected={tab === item.id}
+            aria-controls={`settings-panel-${item.id}`}
+            className={tab === item.id ? "is-active" : ""}
+            onClick={() => choose(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" id={`settings-panel-${tab}`} aria-labelledby={`settings-tab-${tab}`} className="settings-panel">
+        {tab === "profile" ? <ProfileForm me={me} onSaved={setMe} /> : null}
+        {tab === "password" ? <PasswordForm username={me?.username ?? ""} /> : null}
+        {tab === "appearance" ? <AppearanceSettings /> : null}
+      </div>
+    </div>
+  );
+}
+
+function ProfileForm({ me, onSaved }: { me: Me | null; onSaved: (me: Me) => void }) {
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
+  const notice = useNotice();
+
+  useEffect(() => {
+    if (!me) return;
+    setDisplayName(me.displayName);
+    setEmail(me.email);
+  }, [me]);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    try {
+      const saved = await api<{ user: Me }>("/api/auth/profile", { method: "PATCH", body: JSON.stringify({ displayName, email }) });
+      onSaved(saved.user);
+      notice.ok("Profile saved.");
+    } catch (reason) {
+      notice.fail(reason, "Could not save that profile");
+    }
+  }
+
+  return (
+    <form className="stack card pad settings-card" onSubmit={(event) => void save(event)}>
+      <h2>Profile</h2>
+      <Field label="Display name"><input className="text-input" value={displayName} onChange={(event) => setDisplayName(event.target.value)} /></Field>
+      <Field label="Email"><input className="text-input" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} /></Field>
+      {notice.error ? <p className="warn" role="alert">{notice.error}</p> : null}
+      {notice.message ? <p className="good" role="status">{notice.message}</p> : null}
+      <div><button className="btn primary" type="submit">Save profile</button></div>
+    </form>
+  );
+}
+
+function PasswordForm({ username }: { username: string }) {
   const [current, setCurrent] = useState("");
   const [password, setPassword] = useState("");
-  const [passwordConfirm, setPasswordConfirm] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const notice = useNotice();
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    try {
+      await api("/api/auth/password", { method: "POST", body: JSON.stringify({ current, password, confirm }) });
+      setCurrent("");
+      setPassword("");
+      setConfirm("");
+      notice.ok("Password updated. Your other sessions were signed out.");
+    } catch (reason) {
+      notice.fail(reason, "Could not change that password");
+    }
+  }
+
+  return (
+    <form className="stack card pad settings-card" onSubmit={(event) => void save(event)}>
+      <h2>Change password</h2>
+      <input type="text" autoComplete="username" value={username} readOnly hidden />
+      <Field label="Current password">
+        <input className="text-input" type="password" autoComplete="current-password" value={current} onChange={(event) => setCurrent(event.target.value)} />
+      </Field>
+      <PasswordFields username={username} password={password} confirm={confirm} onPassword={setPassword} onConfirm={setConfirm} label="New password" />
+      {notice.error ? <p className="warn" role="alert">{notice.error}</p> : null}
+      {notice.message ? <p className="good" role="status">{notice.message}</p> : null}
+      <div><button className="btn primary" type="submit" disabled={!current || !password || !confirm}>Update password</button></div>
+    </form>
+  );
+}
+
+/** Admin → Users: creating accounts, one-time reset links, and finding or deleting people. */
+export function WorkspaceUsers() {
+  const { me } = useMe();
   const [newUser, setNewUser] = useState("");
   const [newDisplay, setNewDisplay] = useState("");
   const [newEmail, setNewEmail] = useState("");
@@ -25,48 +188,9 @@ export function Settings({ embedded = false }: { embedded?: boolean }) {
   const [resetPath, setResetPath] = useState("");
   const [lookup, setLookup] = useState("");
   const [people, setPeople] = useState<{ username: string }[]>([]);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+  const notice = useNotice();
   const { confirm: ask, dialog } = useConfirm();
-
-  useEffect(() => {
-    void api<Me>("/api/auth/me").then((profile) => {
-      setMe(profile);
-      setDisplayName(profile.displayName);
-      setEmail(profile.email);
-    }).catch((reason: Error) => setError(reason.message));
-  }, []);
-
-  function note(text: string) {
-    setError("");
-    setMessage(text);
-  }
-
-  async function saveProfile(event: FormEvent) {
-    event.preventDefault();
-    try {
-      const saved = await api<{ user: Me }>("/api/auth/profile", { method: "PATCH", body: JSON.stringify({ displayName, email }) });
-      setMe(saved.user);
-      note("Profile saved.");
-    } catch (reason) {
-      setMessage("");
-      setError(reason instanceof Error ? reason.message : "Could not save that profile");
-    }
-  }
-
-  async function savePassword(event: FormEvent) {
-    event.preventDefault();
-    try {
-      await api("/api/auth/password", { method: "POST", body: JSON.stringify({ current, password, confirm: passwordConfirm }) });
-      setCurrent("");
-      setPassword("");
-      setPasswordConfirm("");
-      note("Password updated.");
-    } catch (reason) {
-      setMessage("");
-      setError(reason instanceof Error ? reason.message : "Could not change that password");
-    }
-  }
+  const admin = me?.role === "admin";
 
   async function create(event: FormEvent) {
     event.preventDefault();
@@ -75,15 +199,14 @@ export function Settings({ embedded = false }: { embedded?: boolean }) {
         method: "POST",
         body: JSON.stringify({ username: newUser, password: newPassword, confirm: newConfirm, displayName: newDisplay, email: newEmail }),
       });
-      note(`${newUser.trim().toLowerCase()} can sign in now.`);
+      notice.ok(`${newUser.trim().toLowerCase()} can sign in now.`);
       setNewUser("");
       setNewDisplay("");
       setNewEmail("");
       setNewPassword("");
       setNewConfirm("");
     } catch (reason) {
-      setMessage("");
-      setError(reason instanceof Error ? reason.message : "Could not create that account");
+      notice.fail(reason, "Could not create that account");
     }
   }
 
@@ -91,13 +214,11 @@ export function Settings({ embedded = false }: { embedded?: boolean }) {
     event.preventDefault();
     try {
       const result = await api<{ path: string }>(`/api/users/${encodeURIComponent(resetUser.trim().toLowerCase())}/reset-link`, { method: "POST" });
-      const absolute = `${window.location.origin}${result.path}`;
-      setResetPath(absolute);
-      note("One-time link ready. It expires in 30 minutes.");
+      setResetPath(`${window.location.origin}${result.path}`);
+      notice.ok("One-time link ready. It expires in 30 minutes.");
     } catch (reason) {
       setResetPath("");
-      setMessage("");
-      setError(reason instanceof Error ? reason.message : "Could not issue that link");
+      notice.fail(reason, "Could not issue that link");
     }
   }
 
@@ -106,63 +227,39 @@ export function Settings({ embedded = false }: { embedded?: boolean }) {
     try {
       const data = await api<{ users: { username: string }[] }>(`/api/users?q=${encodeURIComponent(lookup)}`);
       setPeople(data.users);
-      setError("");
+      notice.clear();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not search");
+      notice.fail(reason, "Could not search");
     }
   }
 
   return (
-    <div className={embedded ? "stack" : "page"}>
-      {embedded ? <h2>Workspace users</h2> : (
-        <header className="page-head">
-          <div>
-            <div className="kicker">Workspace</div>
-            <h1>Settings</h1>
-            <p>Choose the type, size, density, and accent for this browser. Account changes stay with your sign-in.</p>
-          </div>
-        </header>
-      )}
-      {embedded ? null : <AppearanceSettings />}
+    <div className="stack">
+      <h2>Workspace users</h2>
       <p className="muted">
-        {me?.role === "admin"
-          ? "You can create member accounts and issue a one-time reset link when mail is not configured. Members keep their own sheets and can share them."
-          : "You can update your profile and password. An administrator creates other accounts. Search here when you need a username to share a sheet with."}
+        {admin
+          ? "Create member accounts, issue a one-time reset link when mail is not configured, and remove accounts. Your own profile and password are in Settings."
+          : "An administrator creates accounts. Search here when you need a username to share a sheet with."}
       </p>
       {dialog}
-      {error ? <p className="warn">{error}</p> : null}
-      {message ? <p className="good">{message}</p> : null}
+      {notice.error ? <p className="warn" role="alert">{notice.error}</p> : null}
+      {notice.message ? <p className="good" role="status">{notice.message}</p> : null}
 
-      <form className="stack card pad" onSubmit={(event) => void saveProfile(event)}>
-        <h2>Profile</h2>
-        <p className="muted">Signed in as {me?.username}. Role: {me?.role === "admin" ? "administrator" : "member"}.</p>
-        <Field label="Display name"><input className="text-input" value={displayName} onChange={(event) => setDisplayName(event.target.value)} /></Field>
-        <Field label="Email"><input className="text-input" type="email" value={email} onChange={(event) => setEmail(event.target.value)} /></Field>
-        <button className="btn primary" type="submit">Save profile</button>
-      </form>
-
-      <form id="password" className="stack card pad" onSubmit={(event) => void savePassword(event)}>
-        <h2>Change password</h2>
-        <Field label="Current password"><input className="text-input" type="password" autoComplete="current-password" value={current} onChange={(event) => setCurrent(event.target.value)} /></Field>
-        <PasswordFields username={me?.username ?? ""} password={password} confirm={passwordConfirm} onPassword={setPassword} onConfirm={setPasswordConfirm} />
-        <button className="btn primary" type="submit">Update password</button>
-      </form>
-
-      {me?.role === "admin" ? (
+      {admin ? (
         <>
-          <form className="stack card pad" onSubmit={(event) => void create(event)}>
+          <form className="stack card pad settings-card" onSubmit={(event) => void create(event)}>
             <h2>Create a member account</h2>
             <Field label="Username"><input className="text-input" autoComplete="off" value={newUser} onChange={(event) => setNewUser(event.target.value)} /></Field>
             <Field label="Display name, optional"><input className="text-input" value={newDisplay} onChange={(event) => setNewDisplay(event.target.value)} /></Field>
             <Field label="Email, optional"><input className="text-input" type="email" value={newEmail} onChange={(event) => setNewEmail(event.target.value)} /></Field>
             <PasswordFields username={newUser} password={newPassword} confirm={newConfirm} onPassword={setNewPassword} onConfirm={setNewConfirm} />
-            <button className="btn primary" type="submit">Create account</button>
+            <div><button className="btn primary" type="submit">Create account</button></div>
           </form>
-          <form className="stack card pad" onSubmit={(event) => void issueLink(event)}>
+          <form className="stack card pad settings-card" onSubmit={(event) => void issueLink(event)}>
             <h2>One-time reset link</h2>
             <p className="muted">Use this when mail is not configured. The link works once and expires in 30 minutes. Hand it to the person directly.</p>
             <Field label="Username"><input className="text-input" value={resetUser} onChange={(event) => setResetUser(event.target.value)} /></Field>
-            <button className="btn primary" type="submit">Generate link</button>
+            <div><button className="btn primary" type="submit">Generate link</button></div>
             {resetPath ? (
               <p className="reset-link">
                 <a href={resetPath}>{resetPath}</a>
@@ -173,16 +270,16 @@ export function Settings({ embedded = false }: { embedded?: boolean }) {
         </>
       ) : null}
 
-      <form className="stack card pad" onSubmit={(event) => void findPeople(event)}>
-        <h2>Find a teammate</h2>
+      <form className="stack card pad settings-card" onSubmit={(event) => void findPeople(event)}>
+        <h2>{admin ? "Find or remove a person" : "Find a teammate"}</h2>
         <Field label="Username"><input className="text-input" value={lookup} onChange={(event) => setLookup(event.target.value)} /></Field>
-        <button className="btn quiet" type="submit">Search</button>
+        <div><button className="btn quiet" type="submit">Search</button></div>
         {people.length ? (
           <ul className="check-list">
             {people.map((person) => (
               <li key={person.username}>
                 <span>{person.username}</span>
-                {me?.role === "admin" && person.username !== me.username ? (
+                {admin && person.username !== me?.username ? (
                   <button
                     type="button"
                     className="text-btn"
@@ -193,7 +290,7 @@ export function Settings({ embedded = false }: { embedded?: boolean }) {
                       onConfirm: async () => {
                         await api(`/api/users/${encodeURIComponent(person.username)}`, { method: "DELETE" });
                         setPeople(people.filter((item) => item.username !== person.username));
-                        note(`${person.username} was deleted.`);
+                        notice.ok(`${person.username} was deleted.`);
                       },
                     })}
                   >

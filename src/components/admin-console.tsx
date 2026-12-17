@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { PERMISSION_LABELS, PERMISSIONS, type Permission } from "@/lib/rbac-catalog";
 import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
-import { Settings } from "./settings";
+import { WorkspaceUsers } from "./settings";
 import { TeamsPage } from "./teams-page";
 import { Field } from "./ui";
 
@@ -324,7 +324,7 @@ function UsersTab() {
           <li><span>Microsoft Entra ID</span><span className={providers?.microsoft ? "good" : "muted"}>{providers ? (providers.microsoft ? "Configured" : "Not configured") : "Checking…"}</span></li>
         </ul>
       </section>
-      <Settings embedded />
+      <WorkspaceUsers />
     </div>
   );
 }

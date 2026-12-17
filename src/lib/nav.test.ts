@@ -1,15 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { appNav, isNavActive } from "./nav";
+import { accountNav, appNav, isNavActive } from "./nav";
 
 describe("app navigation", () => {
-  it("lists Overview, Your Sheets, Saved Estimates, Studio, Catalog, Pricing Guide, Admin, and Settings", () => {
-    const labels = ["Overview", "Your Sheets", "Saved Estimates", "Studio", "Catalog", "Pricing Guide", "Admin", "Settings"];
-    const hrefs = ["/overview", "/sheets", "/estimates", "/studio", "/catalog", "/guide", "/admin", "/settings"];
+  it("lists the workspace pages at the top and pins Admin and Settings to the bottom", () => {
+    const labels = ["Overview", "Your Sheets", "Saved Estimates", "Studio", "Catalog", "Pricing Guide"];
+    const hrefs = ["/overview", "/sheets", "/estimates", "/studio", "/catalog", "/guide"];
     expect(appNav("member").map((item) => item.label)).toEqual(labels);
     expect(appNav(null).map((item) => item.href)).toEqual(hrefs);
     expect(appNav("admin").map((item) => item.href)).toEqual(hrefs);
     expect(appNav("admin").some((item) => item.label === "People" || item.label === "Teams")).toBe(false);
-    expect(appNav("member").find((item) => item.label === "Admin")?.href).toBe("/admin");
+    expect(accountNav("member").map((item) => item.label)).toEqual(["Admin", "Settings"]);
+    expect(accountNav("admin").map((item) => item.href)).toEqual(["/admin", "/settings"]);
   });
 
   it("keeps the active item on nested studio and compare routes", () => {

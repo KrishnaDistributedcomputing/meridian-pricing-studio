@@ -102,7 +102,7 @@ export function passwordRules(password: string, username: string): PolicyRule[] 
     {
       id: "username",
       label: "Does not contain the username",
-      pass: name.length === 0 || !folded.includes(name),
+      pass: password.length > 0 && (name.length === 0 || !folded.includes(name)),
     },
     { id: "edges", label: "No space at the start or end", pass: password.length > 0 && password === password.trim() },
     { id: "common", label: "Not a common password", pass: password.length > 0 && !COMMON_PASSWORDS.has(folded) },

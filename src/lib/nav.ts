@@ -2,6 +2,7 @@ export type AppRole = "admin" | "member" | null;
 
 export type NavItem = { href: string; label: string };
 
+/** Workspace pages, listed at the top of the sidebar. */
 export function appNav(_role: AppRole): NavItem[] {
   return [
     { href: "/overview", label: "Overview" },
@@ -10,6 +11,12 @@ export function appNav(_role: AppRole): NavItem[] {
     { href: "/studio", label: "Studio" },
     { href: "/catalog", label: "Catalog" },
     { href: "/guide", label: "Pricing Guide" },
+  ];
+}
+
+/** Account and administration, pinned to the bottom of the sidebar. */
+export function accountNav(_role: AppRole): NavItem[] {
+  return [
     { href: "/admin", label: "Admin" },
     { href: "/settings", label: "Settings" },
   ];
