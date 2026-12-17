@@ -1,0 +1,84 @@
+import Link from "next/link";
+import { costSheet } from "@/lib/pricing/engine";
+import { MODEL_SHORT, SUPPORT_LABEL, type EstimateDocument } from "@/lib/pricing/types";
+import { formatMoney, formatPercent } from "@/lib/format";
+import { regionLabel } from "@/lib/azure/regions";
+import { Donut } from "./charts";
+
+export function QuoteView({
+  document,
+  shareNote,
+}: {
+  document: EstimateDocument;
+  shareNote?: string;
+}) {
+  const cost = costSheet(document);
+  return (
+    <article className="quote">
+      <header className="quote-top">
+        <div>
+          <div className="kicker">Meridian quote</div>
+          <h1>{document.name}</h1>
+          <p className="muted">
+            {[document.clientName, document.projectName].filter(Boolean).join(" · ") || "Project pricing sheet"}
+          </p>
+        </div>
+        <div className="right">
+          <div className="muted">Monthly</div>
+          <div className="display num" style={{ fontSize: 32 }}>{formatMoney(cost.monthly, document.currency)}</div>
+        </div>
+      </header>
+      {shareNote ? <p className="muted">{shareNote}</p> : null}
+      <div className="stat-grid" style={{ margin: "18px 0" }}>
+        <div><span>Upfront</span><b className="num">{formatMoney(cost.upfront, document.currency)}</b></div>
+        <div><span>Annual</span><b className="num">{formatMoney(cost.annual, document.currency)}</b></div>
+        <div><span>3-year total</span><b className="num">{formatMoney(cost.tco3y, document.currency)}</b></div>
+        <div><span>Enterprise discount</span><b className="num">{document.eaDiscountPct}%</b></div>
+      </div>
+      <p className="muted">
+        {document.currency}
+        {document.fxSource === "live" ? " (converted from USD retail)" : document.currency === "USD" ? " retail" : " — exchange rate unavailable, support shown in USD"}
+        {" · "}
+        {regionLabel(document.defaultRegion)}
+        {" · "}
+        Support {SUPPORT_LABEL[document.supportPlan]} {formatMoney(cost.supportMonthly, document.currency)} / month
+        {document.devTest ? " · Dev/Test license removal" : ""}
+        {document.hybridBenefit ? " · Hybrid Benefit default" : ""}
+      </p>
+      {cost.byFamily.length ? <Donut slices={cost.byFamily.map((family) => ({ label: family.family, value: family.monthly + family.upfront / 12 }))} /> : null}
+      <table className="data" style={{ marginTop: 18 }}>
+        <thead>
+          <tr>
+            <th>Role</th>
+            <th>What it is</th>
+            <th className="right">Upfront</th>
+            <th className="right">Monthly</th>
+            <th className="right">Annual</th>
+          </tr>
+        </thead>
+        <tbody>
+          {document.items.map((line, index) => {
+            const row = cost.lines[index];
+            return (
+              <tr key={line.id}>
+                <td>
+                  <b>{line.role}</b>
+                  <div className="muted">{line.serviceName} · {MODEL_SHORT[line.model]} · {regionLabel(line.region)}</div>
+                </td>
+                <td style={{ whiteSpace: "normal", maxWidth: 360 }}>{line.spec}</td>
+                <td className="right num">{row.unpriced ? "—" : formatMoney(row.upfront, document.currency)}</td>
+                <td className="right num">{row.unpriced ? "—" : formatMoney(row.monthly, document.currency)}</td>
+                <td className="right num">{row.unpriced ? "—" : formatMoney(row.annual, document.currency)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {cost.unpricedCount ? <p className="warn">{cost.unpricedCount} lines have no published rate and are excluded from the totals.</p> : null}
+      {cost.savingsVsPaygPct != null ? <p>Commitment savings versus pay as you go, before support: <b className="num">{formatPercent(cost.savingsVsPaygPct)}</b>.</p> : null}
+      {document.notes ? <p>{document.notes}</p> : null}
+      <p className="faint">Rates are Microsoft retail prices. A reservation’s retail price is the full term commitment. USD is authoritative; other currencies are estimates.</p>
+      <p className="no-print"><Link href="/guide">How these numbers are built</Link></p>
+    </article>
+  );
+}

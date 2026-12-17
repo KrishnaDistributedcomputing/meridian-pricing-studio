@@ -1,0 +1,975 @@
+import "server-only";
+
+import { randomUUID } from "node:crypto";
+import { describeDisk, describeVm, osLabel } from "../describe";
+import { DISK_PRODUCT, DISK_SERIES_LABEL, type DiskSeries, type Redundancy } from "../disks";
+import { regionLabel } from "./regions";
+import {
+  emptyBook,
+  emptyPrices,
+  HOURS_PER_MONTH,
+  type BomComponent,
+  type BomLine,
+  type FxSource,
+  type PriceBook,
+  type PriceSet,
+  type PriceSource,
+  type PricingModel,
+  type RiBilling,
+} from "../pricing/types";
+import { queryPrices, retailFailureMessage, type RetailItem } from "./client";
+import { escapeOData } from "./url";
+
+export type WorkDraft = Record<string, unknown> & { kind?: string };
+
+export type QuoteResult = {
+  lines: BomLine[];
+  warnings: string[];
+  unitsPerUsd: number;
+  fxSource: FxSource;
+};
+
+const REFERENCE_VMS: Record<string, PriceBook> = {
+  "USD|canadacentral|Standard_D4s_v5": {
+    unit: "hour",
+    payg: 0.214,
+    sp1: 0.1456484,
+    sp3: 0.0976054,
+    low: 0.0428,
+    ri1: 1157,
+    ri3: 2221,
+  },
+};
+
+export async function quoteDrafts(drafts: WorkDraft[], currency: string): Promise<QuoteResult> {
+  const fx = await unitsPerUsd(currency);
+  const warnings: string[] = [];
+  const lines: BomLine[] = new Array(drafts.length);
+  let cursor = 0;
+  async function worker() {
+    for (;;) {
+      const index = cursor;
+      cursor += 1;
+      if (index >= drafts.length) return;
+      try {
+        lines[index] = await quoteDraft(drafts[index], currency, warnings);
+      } catch (error) {
+        warnings.push(retailFailureMessage(error));
+        lines[index] = unpricedLine(drafts[index], currency, retailFailureMessage(error));
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(1, drafts.length) }, () => worker()));
+  return { lines, warnings, unitsPerUsd: fx.unitsPerUsd, fxSource: fx.source };
+}
+
+export async function unitsPerUsd(currency: string): Promise<{ unitsPerUsd: number; source: FxSource }> {
+  if (!currency || currency === "USD") return { unitsPerUsd: 1, source: "identity" };
+  try {
+    const filter =
+      "serviceName eq 'Virtual Machines' and armRegionName eq 'eastus' and armSkuName eq 'Standard_D2s_v5' and priceType eq 'Consumption'";
+    const [usd, local] = await Promise.all([
+      queryPrices({ filter, currency: "USD", maxPages: 1, ttlMs: 24 * 60 * 60 * 1000 }),
+      queryPrices({ filter, currency, maxPages: 1, ttlMs: 24 * 60 * 60 * 1000 }),
+    ]);
+    const usdRate = linuxHourly(usd.items);
+    const localRate = linuxHourly(local.items);
+    if (usdRate && localRate) return { unitsPerUsd: localRate / usdRate, source: "live" };
+  } catch {
+    return { unitsPerUsd: 1, source: "unavailable" };
+  }
+  return { unitsPerUsd: 1, source: "unavailable" };
+}
+
+async function quoteDraft(draft: WorkDraft, currency: string, warnings: string[]): Promise<BomLine> {
+  const kind = text(draft.kind, "meter");
+  switch (kind) {
+    case "vm":
+      return quoteVm(draft, currency, warnings);
+    case "aks":
+      return quoteAks(draft, currency, warnings);
+    case "disk":
+      return quoteDiskLine(draft, currency, warnings);
+    case "cassandra":
+      return quoteCassandra(draft, currency, warnings);
+    case "redis":
+      return quoteRedis(draft, currency, warnings);
+    case "bandwidth":
+      return quoteBandwidth(draft, currency, warnings);
+    case "storage":
+      return quoteStorage(draft, currency, warnings);
+    default:
+      return quoteMeter(draft, currency, warnings);
+  }
+}
+
+async function quoteVm(draft: WorkDraft, currency: string, warnings: string[]): Promise<BomLine> {
+  const region = regionOf(draft);
+  const sku = text(draft.sku, "Standard_D4s_v5");
+  const os = text(draft.os, "linux");
+  const model = modelOf(draft.model);
+  const riBilling = billingOf(draft.riBilling);
+  const quantity = num(draft.quantity, 1);
+  const hours = num(draft.hoursPerMonth, HOURS_PER_MONTH);
+  const items = await vmItems(sku, region, currency, warnings);
+  const books = splitVmBooks(items);
+  const selected = os === "windows" || os === "windows-ahb" || os === "sql" ? books.windows : books.linux;
+  const reference = referenceBook(currency, region, sku);
+  let prices = selected.standard.payg != null || selected.standard.ri1 != null ? selected : books.linux;
+  let source: PriceSource = "live";
+  if (prices.standard.payg == null && prices.standard.ri1 == null && reference) {
+    prices = { standard: reference, ahb: os.startsWith("windows") || os === "sql" ? reference : undefined };
+    source = "reference";
+    warnings.push(`Showing a stored reference rate for ${sku} in ${regionLabel(region)} because the live price did not return.`);
+  }
+  if (prices.standard.payg == null && prices.standard.ri1 == null) source = "unpriced";
+  const components: BomComponent[] = [];
+  const disks = Array.isArray(draft.disks) ? draft.disks : [];
+  for (const disk of disks) {
+    if (!disk || typeof disk !== "object") continue;
+    const record = disk as WorkDraft;
+    components.push(
+      ...(await diskParts({
+        region,
+        currency,
+        series: seriesOf(record.series),
+        size: text(record.size, "P10"),
+        redundancy: redundancyOf(record.redundancy),
+        count: num(record.count, 1),
+        operations: num(record.operations, 0),
+        warnings,
+      })),
+    );
+  }
+  const egress = draft.egress && typeof draft.egress === "object" ? (draft.egress as WorkDraft) : null;
+  if (egress && num(egress.gb, 0) > 0) {
+    components.push(
+      await bandwidthComponent({
+        region,
+        currency,
+        mode: text(egress.mode, "internet"),
+        gb: num(egress.gb, 0),
+        destination: text(egress.destination, ""),
+        warnings,
+      }),
+    );
+  }
+  const hybrid = os === "windows-ahb" || os === "sql" ? true : os === "windows" ? false : false;
+  return baseLine({
+    kind: "vm",
+    serviceName: "Virtual Machines",
+    serviceFamily: "Compute",
+    role: text(draft.role, `${quantity} × ${sku}`),
+    group: text(draft.group, "Compute"),
+    notes: text(draft.notes, ""),
+    region,
+    quantity,
+    hoursPerMonth: hours,
+    model,
+    riBilling,
+    hybridBenefit: hybrid,
+    spec: describeVm({
+      quantity,
+      sku,
+      model,
+      os,
+      region,
+      disks: disks.map((disk) => {
+        const record = disk as WorkDraft;
+        return { count: num(record.count, 1), size: text(record.size, "disk") };
+      }),
+      egress: egress ? { mode: text(egress.mode, "internet"), gb: num(egress.gb, 0), destination: text(egress.destination, "") } : undefined,
+    }),
+    sku,
+    prices: os === "linux" ? { standard: prices.standard, devtest: prices.devtest } : prices,
+    components,
+    pricedCurrency: currency,
+    priceSource: source,
+    draft,
+  });
+}
+
+async function quoteAks(draft: WorkDraft, currency: string, warnings: string[]): Promise<BomLine> {
+  const region = regionOf(draft);
+  const sku = text(draft.sku, "Standard_D4s_v5");
+  const nodes = num(draft.nodes, 3);
+  const clusters = num(draft.clusters, 1);
+  const os = text(draft.os, "linux");
+  const model = modelOf(draft.model);
+  const tier = text(draft.tier, "standard");
+  const vm = await quoteVm(
+    { ...draft, kind: "vm", quantity: nodes, disks: [], egress: undefined, role: "nodes" },
+    currency,
+    warnings,
+  );
+  const disk = (draft.osDisk && typeof draft.osDisk === "object" ? draft.osDisk : { series: "premium", size: "P20", redundancy: "LRS" }) as WorkDraft;
+  const components: BomComponent[] = [
+    {
+      ...componentFromLine(vm, `${nodes} × ${sku} nodes`),
+      quantity: nodes,
+      followParent: true,
+    },
+  ];
+  components.push(
+    ...(await diskParts({
+      region,
+      currency,
+      series: seriesOf(disk.series),
+      size: text(disk.size, "P20"),
+      redundancy: redundancyOf(disk.redundancy),
+      count: num(disk.count, nodes),
+      operations: 0,
+      warnings,
+    })),
+  );
+  if (draft.includeClusterFee !== false) {
+    components.unshift(await aksFee(region, currency, tier, clusters, warnings));
+  }
+  return baseLine({
+    kind: "aks",
+    serviceName: "Azure Kubernetes Service",
+    serviceFamily: "Containers",
+    role: text(draft.role, "AKS node pool"),
+    group: text(draft.group, "Kubernetes"),
+    notes: text(draft.notes, ""),
+    region,
+    quantity: 1,
+    hoursPerMonth: num(draft.hoursPerMonth, HOURS_PER_MONTH),
+    model,
+    riBilling: billingOf(draft.riBilling),
+    hybridBenefit: os === "windows" ? false : null,
+    spec: `${tierLabel(tier)} · ${clusters} cluster${clusters === 1 ? "" : "s"} · ${nodes} × ${sku.replace(/^Standard_/, "")} (${osLabel(os)}) · ${text(disk.size, "P20")} OS disks`,
+    sku,
+    prices: emptyPrices(),
+    components,
+    pricedCurrency: currency,
+    priceSource: components.some((part) => part.prices.standard.payg != null || part.prices.standard.ri1 != null) ? "live" : "unpriced",
+    draft,
+  });
+}
+
+async function aksFee(region: string, currency: string, tier: string, clusters: number, warnings: string[]): Promise<BomComponent> {
+  const items = await safeQuery(
+    `serviceName eq 'Azure Kubernetes Service' and armRegionName eq '${escapeOData(region)}'`,
+    currency,
+    warnings,
+  );
+  const wanted =
+    tier === "free"
+      ? items.find((item) => /free/i.test(item.meterName) && item.retailPrice === 0) ?? items.find((item) => /free/i.test(`${item.meterName} ${item.skuName}`))
+      : tier === "automatic"
+        ? items.find((item) => /automatic hosted control plane/i.test(item.meterName)) ?? items.find((item) => /automatic/i.test(item.meterName))
+        : items.find((item) => /standard uptime sla/i.test(item.meterName) && !/long term/i.test(item.meterName));
+  const book = wanted ? bookFromRate(wanted) : emptyBook();
+  return {
+    id: randomUUID(),
+    label: "AKS cluster",
+    serviceName: "Azure Kubernetes Service",
+    spec: wanted ? `${wanted.meterName} × ${clusters}` : `${tierLabel(tier)} cluster fee was not published in ${regionLabel(region)}`,
+    prices: { standard: book },
+    quantity: clusters,
+    hoursPerMonth: HOURS_PER_MONTH,
+    model: "payg",
+    riBilling: "monthly",
+    followParent: false,
+  };
+}
+
+async function quoteDiskLine(draft: WorkDraft, currency: string, warnings: string[]): Promise<BomLine> {
+  const region = regionOf(draft);
+  const series = seriesOf(draft.series);
+  const size = text(draft.size, "P10");
+  const redundancy = redundancyOf(draft.redundancy);
+  const count = num(draft.count ?? draft.quantity, 1);
+  const components = await diskParts({
+    region,
+    currency,
+    series,
+    size,
+    redundancy,
+    count,
+    operations: num(draft.operations, 0),
+    snapshotGb: num(draft.snapshotGb, 0),
+    warnings,
+  });
+  return baseLine({
+    kind: "disk",
+    serviceName: "Storage",
+    serviceFamily: "Storage",
+    role: text(draft.role, `${DISK_SERIES_LABEL[series]} ${size}`),
+    group: text(draft.group, "Storage"),
+    notes: text(draft.notes, ""),
+    region,
+    quantity: 1,
+    hoursPerMonth: HOURS_PER_MONTH,
+    model: "payg",
+    riBilling: "monthly",
+    hybridBenefit: false,
+    spec: components.map((part) => part.spec).filter(Boolean).join("; "),
+    sku: null,
+    prices: emptyPrices(),
+    components,
+    pricedCurrency: currency,
+    priceSource: components.some((part) => part.prices.standard.payg != null) ? "live" : "unpriced",
+    draft,
+  });
+}
+
+async function diskParts(input: {
+  region: string;
+  currency: string;
+  series: DiskSeries;
+  size: string;
+  redundancy: Redundancy;
+  count: number;
+  operations: number;
+  snapshotGb?: number;
+  warnings: string[];
+}): Promise<BomComponent[]> {
+  if (input.series === "premium-v2" || input.series === "ultra") {
+    return [await provisionedDisk(input)];
+  }
+  const product = DISK_PRODUCT[input.series];
+  const items = await safeQuery(
+    `serviceName eq 'Storage' and armRegionName eq '${escapeOData(input.region)}' and productName eq '${escapeOData(product)}'`,
+    input.currency,
+    input.warnings,
+    2,
+  );
+  const meterName = `${input.size} ${input.redundancy} Disk`;
+  const disk = items.find((item) => item.meterName === meterName && item.type === "Consumption");
+  const reservation = items.find((item) => item.meterName === meterName && item.type === "Reservation" && item.reservationTerm === "1 Year");
+  const book: PriceBook = disk
+    ? { unit: "month", payg: disk.retailPrice, ri1: reservation?.retailPrice }
+    : emptyBook("month");
+  const parts: BomComponent[] = [
+    {
+      id: randomUUID(),
+      label: `${input.count} × ${input.size}`,
+      serviceName: "Storage",
+      spec: describeDisk({
+        count: input.count,
+        series: input.series,
+        size: input.size,
+        redundancy: input.redundancy,
+        operations: input.operations,
+        snapshotGb: input.snapshotGb,
+      }),
+      prices: { standard: book },
+      quantity: input.count,
+      hoursPerMonth: HOURS_PER_MONTH,
+      model: "payg",
+      riBilling: "monthly",
+      followParent: false,
+    },
+  ];
+  if (input.operations > 0) {
+    const ops = items.find((item) => item.meterName === `${input.size} ${input.redundancy} Disk Operations` && item.type === "Consumption");
+    if (ops) {
+      parts.push({
+        id: randomUUID(),
+        label: "Disk operations",
+        serviceName: "Storage",
+        spec: `${input.operations.toLocaleString("en-US")} operations`,
+        prices: { standard: { unit: "usage", payg: ops.retailPrice, usage: input.operations / 10000 } },
+        quantity: 1,
+        hoursPerMonth: HOURS_PER_MONTH,
+        model: "payg",
+        riBilling: "monthly",
+        followParent: false,
+      });
+    }
+  }
+  if ((input.snapshotGb ?? 0) > 0) {
+    const snap = items.find((item) => /snapshot/i.test(item.meterName) && item.meterName.includes(input.redundancy) && item.type === "Consumption");
+    if (snap) {
+      parts.push({
+        id: randomUUID(),
+        label: "Snapshots",
+        serviceName: "Storage",
+        spec: `${input.snapshotGb} GiB`,
+        prices: { standard: { unit: "usage", payg: snap.retailPrice, usage: input.snapshotGb } },
+        quantity: 1,
+        hoursPerMonth: HOURS_PER_MONTH,
+        model: "payg",
+        riBilling: "monthly",
+        followParent: false,
+      });
+    }
+  }
+  return parts;
+}
+
+async function provisionedDisk(input: {
+  region: string;
+  currency: string;
+  series: DiskSeries;
+  size: string;
+  redundancy: Redundancy;
+  count: number;
+  warnings: string[];
+}): Promise<BomComponent> {
+  const label = input.series === "ultra" ? "Ultra Disks" : "Premium SSD v2";
+  const items = await safeQuery(
+    `serviceName eq 'Storage' and armRegionName eq '${escapeOData(input.region)}' and contains(productName, '${escapeOData(label)}')`,
+    input.currency,
+    input.warnings,
+    2,
+  );
+  const capacity = items.find((item) => /capacity/i.test(item.meterName) && item.meterName.includes(input.redundancy) && /hour|month/i.test(item.unitOfMeasure));
+  const gb = Number(input.size) || 128;
+  const measured = capacity ? unitOf(capacity.unitOfMeasure) : "month";
+  const book: PriceBook = capacity
+    ? measured === "hour"
+      ? { unit: "hour", payg: capacity.retailPrice * gb }
+      : { unit: "usage", payg: capacity.retailPrice, usage: gb }
+    : emptyBook("month");
+  return {
+    id: randomUUID(),
+    label: label,
+    serviceName: "Storage",
+    spec: `${input.count} × ${gb} GiB ${label} ${input.redundancy}`,
+    prices: { standard: book },
+    quantity: input.count,
+    hoursPerMonth: HOURS_PER_MONTH,
+    model: "payg",
+    riBilling: "monthly",
+    followParent: false,
+  };
+}
+
+async function quoteCassandra(draft: WorkDraft, currency: string, warnings: string[]): Promise<BomLine> {
+  const region = regionOf(draft);
+  const sku = text(draft.sku, "Standard_D32s_v4");
+  const nodes = num(draft.quantity, 3);
+  const hours = num(draft.hoursPerMonth, HOURS_PER_MONTH);
+  const skuName = sku.replace(/^Standard_/, "");
+  const items = await safeQuery(
+    `serviceName eq 'Azure Managed Instance for Apache Cassandra' and armRegionName eq '${escapeOData(region)}' and skuName eq '${escapeOData(skuName)}'`,
+    currency,
+    warnings,
+    2,
+  );
+  const compute = items.find((item) => /compute/i.test(item.productName) && item.type === "Consumption" && skuLoose(item, sku));
+  const storage = items.find((item) => /storage|disk|data stored/i.test(`${item.productName} ${item.meterName}`) && item.type === "Consumption");
+  const diskCount = num(draft.disksPerNode, 2);
+  const diskGb = num(draft.diskGb, 1024);
+  const components: BomComponent[] = [
+    {
+      id: randomUUID(),
+      label: "Cassandra compute",
+      serviceName: "Azure Managed Instance for Apache Cassandra",
+      spec: compute ? compute.meterName : `${sku} compute price was not published in ${regionLabel(region)}`,
+      prices: { standard: compute ? { unit: "hour", payg: compute.retailPrice } : emptyBook() },
+      quantity: nodes,
+      hoursPerMonth: hours,
+      model: "payg",
+      riBilling: "monthly",
+      followParent: false,
+    },
+  ];
+  if (storage) {
+    components.push({
+      id: randomUUID(),
+      label: "Cassandra storage",
+      serviceName: "Azure Managed Instance for Apache Cassandra",
+      spec: `${diskCount} data disks × ${diskGb} GiB on each of ${nodes} nodes`,
+      prices: { standard: { unit: unitOf(storage.unitOfMeasure), payg: storage.retailPrice, usage: diskGb } },
+      quantity: nodes * diskCount,
+      hoursPerMonth: hours,
+      model: "payg",
+      riBilling: "monthly",
+      followParent: false,
+    });
+  } else if (diskCount > 0) {
+    components.push(
+      ...(await diskParts({
+        region,
+        currency,
+        series: "premium",
+        size: "P30",
+        redundancy: "LRS",
+        count: nodes * diskCount,
+        operations: 0,
+        warnings,
+      })),
+    );
+  }
+  return baseLine({
+    kind: "cassandra",
+    serviceName: "Azure Managed Instance for Apache Cassandra",
+    serviceFamily: "Databases",
+    role: text(draft.role, "Cassandra cluster"),
+    group: text(draft.group, "Data"),
+    notes: text(draft.notes, ""),
+    region,
+    quantity: 1,
+    hoursPerMonth: hours,
+    model: "payg",
+    riBilling: "monthly",
+    hybridBenefit: false,
+    spec: `${nodes} × ${sku.replaceAll("_", " ")} · ${diskCount} data disks per node`,
+    sku,
+    prices: emptyPrices(),
+    components,
+    pricedCurrency: currency,
+    priceSource: compute ? "live" : "unpriced",
+    draft,
+  });
+}
+
+async function quoteRedis(draft: WorkDraft, currency: string, warnings: string[]): Promise<BomLine> {
+  const region = regionOf(draft);
+  const tier = text(draft.tier, "Balanced");
+  const sku = text(draft.sku, "B10").toUpperCase();
+  const instances = num(draft.quantity, 1);
+  const ha = Boolean(draft.ha);
+  const model = modelOf(draft.model);
+  const product =
+    tier === "Memory Optimized"
+      ? "Azure Managed Redis - Memory Optimized"
+      : tier === "Compute Optimized"
+        ? "Azure Managed Redis - Compute Optimized"
+        : tier === "Flash Optimized"
+          ? "Azure Managed Redis - Flash Optimized"
+          : "Azure Managed Redis - Balanced";
+  const items = await safeQuery(
+    `serviceName eq 'Redis Cache' and armRegionName eq '${escapeOData(region)}' and productName eq '${escapeOData(product)}' and skuName eq '${escapeOData(sku)}'`,
+    currency,
+    warnings,
+    2,
+  );
+  const consumption = items.find((item) => item.type === "Consumption" && item.skuName.toUpperCase() === sku && !/high availability/i.test(item.meterName));
+  const haMeter = items.find((item) => item.type === "Consumption" && /high availability|ha/i.test(item.meterName) && item.skuName.toUpperCase().includes(sku));
+  const ri1 = items.find((item) => item.type === "Reservation" && item.reservationTerm === "1 Year");
+  const ri3 = items.find((item) => item.type === "Reservation" && item.reservationTerm === "3 Years");
+  const chosen = ha && haMeter ? haMeter : consumption;
+  const book: PriceBook = chosen
+    ? { unit: "hour", payg: chosen.retailPrice, ri1: ri1?.retailPrice, ri3: ri3?.retailPrice }
+    : emptyBook();
+  const pair = ha && !haMeter;
+  return baseLine({
+    kind: "redis",
+    serviceName: "Azure Managed Redis",
+    serviceFamily: "Databases",
+    role: text(draft.role, `Redis ${sku}`),
+    group: text(draft.group, "Cache"),
+    notes: text(draft.notes, ""),
+    region,
+    quantity: pair ? instances * 2 : instances,
+    hoursPerMonth: num(draft.hoursPerMonth, HOURS_PER_MONTH),
+    model: model === "spot" || model === "low" || model.startsWith("sp-") ? "payg" : model,
+    riBilling: billingOf(draft.riBilling),
+    hybridBenefit: false,
+    spec: `${product.replace("Azure Managed Redis - ", "")} ${sku}${ha ? " · high availability" : ""}${pair ? " · priced as a primary and replica because no separate HA meter was published" : ""}`,
+    sku,
+    prices: { standard: book },
+    components: [],
+    pricedCurrency: currency,
+    priceSource: chosen ? "live" : "unpriced",
+    draft,
+  });
+}
+
+async function quoteBandwidth(draft: WorkDraft, currency: string, warnings: string[]): Promise<BomLine> {
+  const region = regionOf(draft);
+  const component = await bandwidthComponent({
+    region,
+    currency,
+    mode: text(draft.mode, "internet"),
+    gb: num(draft.gb ?? draft.usage, 100),
+    destination: text(draft.destination, ""),
+    warnings,
+  });
+  return baseLine({
+    kind: "bandwidth",
+    serviceName: "Bandwidth",
+    serviceFamily: "Networking",
+    role: text(draft.role, "Outbound data transfer"),
+    group: text(draft.group, "Networking"),
+    notes: text(draft.notes, ""),
+    region,
+    quantity: 1,
+    hoursPerMonth: HOURS_PER_MONTH,
+    model: "payg",
+    riBilling: "monthly",
+    hybridBenefit: false,
+    spec: component.spec,
+    sku: null,
+    prices: emptyPrices(),
+    components: [component],
+    pricedCurrency: currency,
+    priceSource: component.prices.standard.payg != null || component.prices.standard.tiers ? "live" : "unpriced",
+    draft,
+  });
+}
+
+async function bandwidthComponent(input: {
+  region: string;
+  currency: string;
+  mode: string;
+  gb: number;
+  destination: string;
+  warnings: string[];
+}): Promise<BomComponent> {
+  const items = await safeQuery(`serviceName eq 'Bandwidth' and armRegionName eq '${escapeOData(input.region)}'`, input.currency, input.warnings, 2);
+  const inter = input.mode === "inter-region";
+  const chosen = items.filter((item) => {
+    if (item.type !== "Consumption") return false;
+    if (inter) return /inter-region data transfer/i.test(item.meterName);
+    return item.meterName === "Standard Data Transfer Out" && /internet/i.test(item.productName);
+  });
+  const fallback = items.filter((item) => item.type === "Consumption" && (inter ? /inter-region/i.test(item.meterName) : item.meterName === "Standard Data Transfer Out"));
+  const meters = chosen.length ? chosen : fallback;
+  const book = metersToBook(meters, input.gb);
+  const where = input.destination ? ` to ${input.destination}` : "";
+  return {
+    id: randomUUID(),
+    label: inter ? "Inter-region transfer" : "Internet egress",
+    serviceName: "Bandwidth",
+    spec: `${inter ? "Inter Region transfer" : "Outbound data transfer"}, ${input.gb} GB outbound from ${regionLabel(input.region)}${where}`,
+    prices: { standard: book },
+    quantity: 1,
+    hoursPerMonth: HOURS_PER_MONTH,
+    model: "payg",
+    riBilling: "monthly",
+    followParent: false,
+  };
+}
+
+async function quoteStorage(draft: WorkDraft, currency: string, warnings: string[]): Promise<BomLine> {
+  const region = regionOf(draft);
+  const tier = text(draft.access, "Hot");
+  const redundancy = blobRedundancy(draft.redundancy);
+  const gb = num(draft.gb, 1000);
+  const items = await safeQuery(
+    `serviceName eq 'Storage' and armRegionName eq '${escapeOData(region)}' and productName eq 'General Block Blob v2'`,
+    currency,
+    warnings,
+    3,
+  );
+  const stored = items.filter((item) => item.meterName === `${tier} ${redundancy} Data Stored` && item.type === "Consumption");
+  const book = metersToBook(stored, gb);
+  return baseLine({
+    kind: "storage",
+    serviceName: "Storage",
+    serviceFamily: "Storage",
+    role: text(draft.role, `${tier} blob storage`),
+    group: text(draft.group, "Storage"),
+    notes: text(draft.notes, ""),
+    region,
+    quantity: 1,
+    hoursPerMonth: HOURS_PER_MONTH,
+    model: "payg",
+    riBilling: "monthly",
+    hybridBenefit: false,
+    spec: `${gb.toLocaleString("en-US")} GB ${tier} ${redundancy} blob`,
+    sku: null,
+    prices: { standard: book },
+    components: [],
+    pricedCurrency: currency,
+    priceSource: stored.length ? "live" : "unpriced",
+    draft,
+  });
+}
+
+async function quoteMeter(draft: WorkDraft, currency: string, warnings: string[]): Promise<BomLine> {
+  const region = text(draft.region, "");
+  const serviceName = text(draft.serviceName, "");
+  const filters = [
+    serviceName ? `serviceName eq '${escapeOData(serviceName)}'` : "",
+    region && region !== "global" ? `armRegionName eq '${escapeOData(region)}'` : "",
+    text(draft.productName) ? `productName eq '${escapeOData(text(draft.productName))}'` : text(draft.productIncludes) ? `contains(productName, '${escapeOData(text(draft.productIncludes))}')` : "",
+    text(draft.meterName) ? `meterName eq '${escapeOData(text(draft.meterName))}'` : text(draft.meterIncludes) ? `contains(meterName, '${escapeOData(text(draft.meterIncludes))}')` : "",
+    text(draft.skuEquals) ? `skuName eq '${escapeOData(text(draft.skuEquals))}'` : text(draft.sku) ? `contains(skuName, '${escapeOData(text(draft.sku))}')` : text(draft.skuIncludes) ? `contains(skuName, '${escapeOData(text(draft.skuIncludes))}')` : "",
+    text(draft.meterId) ? `meterId eq '${escapeOData(text(draft.meterId))}'` : "",
+  ].filter(Boolean);
+  const items = focusMeters(filters.length ? await safeQuery(filters.join(" and "), currency, warnings, 3) : [], draft);
+  const usage = num(draft.usage, 1);
+  const hours = num(draft.hoursPerMonth, HOURS_PER_MONTH);
+  const quantity = num(draft.quantity, 1);
+  const model = modelOf(draft.model);
+  const consumption = items.filter((item) => item.type === "Consumption" || item.type === "DevTestConsumption");
+  const book = metersToBook(consumption.length ? consumption : items.filter((item) => item.type !== "Reservation"), usage);
+  const ri1 = items.find((item) => item.type === "Reservation" && item.reservationTerm === "1 Year");
+  const ri3 = items.find((item) => item.type === "Reservation" && item.reservationTerm === "3 Years");
+  if (ri1) book.ri1 = ri1.retailPrice;
+  if (ri3) book.ri3 = ri3.retailPrice;
+  const sample = items[0];
+  const dev = items.find((item) => item.type === "DevTestConsumption");
+  return baseLine({
+    kind: text(draft.kind, "meter"),
+    serviceName: sample?.serviceName || serviceName || "Azure service",
+    serviceFamily: sample?.serviceFamily || text(draft.serviceFamily, "Other"),
+    role: text(draft.role, sample ? `${sample.productName} · ${sample.meterName}` : "Azure meter"),
+    group: text(draft.group, sample?.serviceFamily || "Other"),
+    notes: text(draft.notes, ""),
+    region: region || sample?.armRegionName || "global",
+    quantity,
+    hoursPerMonth: hours,
+    model,
+    riBilling: billingOf(draft.riBilling),
+    hybridBenefit: draft.hybridBenefit === true ? true : draft.hybridBenefit === false ? false : null,
+    spec: sample
+      ? `${sample.productName} · ${sample.skuName} · ${sample.meterName} · ${sample.unitOfMeasure}`
+      : "No matching retail meter was returned for this configuration",
+    sku: sample?.armSkuName || text(draft.sku) || null,
+    prices: { standard: book, devtest: dev ? { unit: unitOf(dev.unitOfMeasure), payg: dev.retailPrice, usage } : undefined },
+    components: [],
+    pricedCurrency: currency,
+    priceSource: items.length ? "live" : "unpriced",
+    draft,
+  });
+}
+
+export async function searchMeters(input: { query?: string; serviceName?: string; region?: string; currency: string }): Promise<RetailItem[]> {
+  const query = (input.query ?? "").trim();
+  const serviceName = (input.serviceName ?? "").trim();
+  const region = (input.region ?? "").trim();
+  const parts = [
+    serviceName ? `serviceName eq '${escapeOData(serviceName)}'` : "",
+    region ? `armRegionName eq '${escapeOData(region)}'` : "",
+    query ? `(contains(meterName, '${escapeOData(query)}') or contains(productName, '${escapeOData(query)}') or contains(skuName, '${escapeOData(query)}') or contains(armSkuName, '${escapeOData(query)}') or contains(serviceName, '${escapeOData(query)}'))` : "",
+  ].filter(Boolean);
+  if (!parts.length) return [];
+  const result = await queryPrices({ filter: parts.join(" and "), currency: input.currency, maxPages: 2, ttlMs: 60 * 60 * 1000 });
+  return result.items.slice(0, 80);
+}
+
+export async function vmPriceCube(sku: string, currency: string): Promise<{ items: RetailItem[]; fetchedAt: string; source: string }> {
+  const safeSku = escapeOData(sku);
+  const result = await queryPrices({
+    filter: `serviceName eq 'Virtual Machines' and armSkuName eq '${safeSku}'`,
+    currency,
+    maxPages: 8,
+    ttlMs: 6 * 60 * 60 * 1000,
+  });
+  return result;
+}
+
+async function vmItems(sku: string, region: string, currency: string, warnings: string[]): Promise<RetailItem[]> {
+  try {
+    const result = await queryPrices({
+      filter: `serviceName eq 'Virtual Machines' and armRegionName eq '${escapeOData(region)}' and armSkuName eq '${escapeOData(sku)}'`,
+      currency,
+      maxPages: 3,
+      ttlMs: 6 * 60 * 60 * 1000,
+    });
+    return result.items;
+  } catch (error) {
+    warnings.push(retailFailureMessage(error));
+    return [];
+  }
+}
+
+function splitVmBooks(items: RetailItem[]): { linux: PriceSet; windows: PriceSet } {
+  const linux = bookForOs(items, "linux");
+  const windows = bookForOs(items, "windows");
+  return {
+    linux,
+    windows: { standard: windows.standard, ahb: linux.standard, devtest: windows.devtest ?? linux.devtest },
+  };
+}
+
+function bookForOs(items: RetailItem[], os: "linux" | "windows"): PriceSet {
+  const mine = items.filter((item) => (os === "windows" ? /windows/i.test(item.productName) : !/windows/i.test(item.productName)));
+  const standard = emptyBook();
+  const devtest = emptyBook();
+  for (const item of mine) {
+    const tier = /spot/i.test(`${item.skuName} ${item.meterName}`) ? "spot" : /low priority/i.test(`${item.skuName} ${item.meterName}`) ? "low" : "standard";
+    if (item.type === "Reservation" && tier === "standard") {
+      if (item.reservationTerm === "1 Year") standard.ri1 = item.retailPrice;
+      if (item.reservationTerm === "3 Years") standard.ri3 = item.retailPrice;
+    } else if (item.type === "DevTestConsumption" && tier === "standard") {
+      devtest.payg = item.retailPrice;
+    } else if (item.type === "DevTestConsumption" && tier === "spot") {
+      devtest.spot = item.retailPrice;
+    } else if (item.type === "Consumption" && tier === "spot") {
+      standard.spot = item.retailPrice;
+    } else if (item.type === "Consumption" && tier === "low") {
+      standard.low = item.retailPrice;
+    } else if (item.type === "Consumption" && tier === "standard") {
+      standard.payg = item.retailPrice;
+      for (const plan of item.savingsPlan ?? []) {
+        if (plan.term === "1 Year") standard.sp1 = plan.retailPrice;
+        if (plan.term === "3 Years") standard.sp3 = plan.retailPrice;
+      }
+    }
+  }
+  return { standard, devtest: devtest.payg != null || devtest.spot != null ? devtest : undefined };
+}
+
+function metersToBook(items: RetailItem[], usage: number): PriceBook {
+  if (!items.length) return emptyBook("usage");
+  const sample = items[0];
+  const tiers = items
+    .filter((item) => item.type === "Consumption")
+    .map((item) => ({ minimum: Number(item.tierMinimumUnits) || 0, price: item.retailPrice }))
+    .sort((a, b) => a.minimum - b.minimum);
+  const uniqueTiers = dedupeTiers(tiers);
+  const unit = unitOf(sample.unitOfMeasure);
+  if (uniqueTiers.length > 1) {
+    return { unit: "usage", tiers: uniqueTiers, usage, payg: uniqueTiers[0]?.price };
+  }
+  const book = bookFromRate(sample);
+  if (unit === "usage" || unit === "month") book.usage = usage;
+  const withPlan = items.find((item) => item.savingsPlan && item.savingsPlan.length);
+  if (withPlan?.savingsPlan) {
+    for (const plan of withPlan.savingsPlan) {
+      if (plan.term === "1 Year") book.sp1 = plan.retailPrice;
+      if (plan.term === "3 Years") book.sp3 = plan.retailPrice;
+    }
+  }
+  return book;
+}
+
+function dedupeTiers(tiers: { minimum: number; price: number }[]) {
+  const map = new Map<number, number>();
+  for (const tier of tiers) map.set(tier.minimum, tier.price);
+  return [...map.entries()].map(([minimum, price]) => ({ minimum, price })).sort((a, b) => a.minimum - b.minimum);
+}
+
+function bookFromRate(item: RetailItem): PriceBook {
+  const book: PriceBook = { unit: unitOf(item.unitOfMeasure), payg: item.retailPrice };
+  for (const plan of item.savingsPlan ?? []) {
+    if (plan.term === "1 Year") book.sp1 = plan.retailPrice;
+    if (plan.term === "3 Years") book.sp3 = plan.retailPrice;
+  }
+  return book;
+}
+
+function unitOf(unitOfMeasure: string): PriceBook["unit"] {
+  const value = unitOfMeasure.toLowerCase();
+  if (value.includes("hour")) return "hour";
+  if (value.includes("/day") || value.includes("day")) return "day";
+  if (value.includes("month")) return "month";
+  return "usage";
+}
+
+function focusMeters(items: RetailItem[], draft: WorkDraft): RetailItem[] {
+  const meterName = text(draft.meterName);
+  const skuEquals = text(draft.skuEquals);
+  let pool = items;
+  if (meterName) pool = pool.filter((item) => item.meterName === meterName);
+  if (skuEquals) pool = pool.filter((item) => item.skuName === skuEquals || item.armSkuName === skuEquals);
+  if (!meterName && !skuEquals && pool.length > 6) {
+    const anchor = pool.find((item) => item.type === "Consumption") ?? pool[0];
+    pool = pool.filter((item) => item.productName === anchor.productName && (item.skuName === anchor.skuName || item.meterName === anchor.meterName || item.type === "Reservation"));
+  }
+  return pool;
+}
+
+function linuxHourly(items: RetailItem[]): number | null {
+  const match = items.find((item) => item.type === "Consumption" && !/windows|spot|low priority/i.test(`${item.productName} ${item.skuName} ${item.meterName}`));
+  return match ? match.retailPrice : null;
+}
+
+function referenceBook(currency: string, region: string, sku: string): PriceBook | null {
+  return REFERENCE_VMS[`${currency}|${region}|${sku}`] ?? null;
+}
+
+async function safeQuery(filter: string, currency: string, warnings: string[], maxPages = 2): Promise<RetailItem[]> {
+  try {
+    const result = await queryPrices({ filter, currency, maxPages, ttlMs: 6 * 60 * 60 * 1000 });
+    if (result.source === "stale") warnings.push("A cached retail rate was used because Microsoft's price service did not respond in time.");
+    return result.items;
+  } catch (error) {
+    warnings.push(retailFailureMessage(error));
+    return [];
+  }
+}
+
+function componentFromLine(line: BomLine, label: string): BomComponent {
+  return {
+    id: randomUUID(),
+    label,
+    serviceName: line.serviceName,
+    spec: line.spec,
+    prices: line.prices,
+    quantity: line.quantity,
+    hoursPerMonth: line.hoursPerMonth,
+    model: line.model,
+    riBilling: line.riBilling,
+    followParent: false,
+  };
+}
+
+function baseLine(input: Omit<BomLine, "id" | "pricedAt"> & { draft: WorkDraft }): BomLine {
+  return { ...input, id: randomUUID(), pricedAt: new Date().toISOString(), draft: input.draft };
+}
+
+function unpricedLine(draft: WorkDraft, currency: string, reason: string): BomLine {
+  return baseLine({
+    kind: text(draft.kind, "meter"),
+    serviceName: text(draft.serviceName, "Azure service"),
+    serviceFamily: text(draft.serviceFamily, "Other"),
+    role: text(draft.role, "Unpriced line"),
+    group: text(draft.group, ""),
+    notes: text(draft.notes, ""),
+    region: text(draft.region, "canadacentral"),
+    quantity: num(draft.quantity, 1),
+    hoursPerMonth: num(draft.hoursPerMonth, HOURS_PER_MONTH),
+    model: modelOf(draft.model),
+    riBilling: billingOf(draft.riBilling),
+    hybridBenefit: null,
+    spec: reason,
+    sku: text(draft.sku) || null,
+    prices: emptyPrices(),
+    components: [],
+    pricedCurrency: currency,
+    priceSource: "unpriced",
+    draft,
+  });
+}
+
+function skuLoose(item: RetailItem, sku: string): boolean {
+  const compact = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const needle = compact(sku.replace(/^standard_/i, ""));
+  if (!needle) return false;
+  return [item.skuName, item.meterName, item.armSkuName ?? ""].some((value) => compact(value).includes(needle));
+}
+
+function tierLabel(tier: string): string {
+  if (tier === "free") return "Free tier";
+  if (tier === "automatic") return "Automatic";
+  return "Standard tier";
+}
+
+function regionOf(draft: WorkDraft): string {
+  const region = text(draft.region, "canadacentral").toLowerCase();
+  return /^[a-z0-9]+$/.test(region) ? region : "canadacentral";
+}
+
+function text(value: unknown, fallback = ""): string {
+  return typeof value === "string" ? value.trim().slice(0, 240) : fallback;
+}
+
+function num(value: unknown, fallback: number): number {
+  const parsed = typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function modelOf(value: unknown): PricingModel {
+  const model = text(value, "payg");
+  if (model === "ri-1" || model === "ri-3" || model === "sp-1" || model === "sp-3" || model === "spot" || model === "low" || model === "payg") return model;
+  return "payg";
+}
+
+function billingOf(value: unknown): RiBilling {
+  return value === "upfront" ? "upfront" : "monthly";
+}
+
+function seriesOf(value: unknown): DiskSeries {
+  const series = text(value, "premium");
+  if (series === "standard-ssd" || series === "standard-hdd" || series === "premium-v2" || series === "ultra" || series === "premium") return series;
+  return "premium";
+}
+
+function redundancyOf(value: unknown): Redundancy {
+  return text(value).toUpperCase() === "ZRS" ? "ZRS" : "LRS";
+}
+
+function blobRedundancy(value: unknown): string {
+  const name = text(value).toUpperCase();
+  return name === "ZRS" || name === "GRS" || name === "RA-GRS" ? name : "LRS";
+}

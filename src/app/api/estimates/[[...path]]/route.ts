@@ -1,0 +1,334 @@
+import { randomUUID } from "node:crypto";
+import { assertSameOrigin, findUserByUsername, rateLimit, userFromRequest } from "@/lib/auth";
+import { appDb } from "@/lib/estimates/app-db";
+import { bulkCounts, classifyRow, parseColumnMap, parsePaste, parseUpload, templateWorkbook, XLSX_MIME, type ParsedEstimate } from "@/lib/estimates/parser";
+import {
+  addVersion,
+  archiveEstimate,
+  compareVersions,
+  copyScenario,
+  downloadVersion,
+  grantAccess,
+  listEstimateAudit,
+  listEstimates,
+  listGrants,
+  openEstimate,
+  restoreEstimate,
+  revokeGrant,
+  saveBulk,
+  saveSingle,
+  setCostingUrl,
+  softDelete,
+  transferOwnership,
+  updateGrant,
+} from "@/lib/estimates/store";
+import { validateCostingUrl } from "@/lib/estimates/url-validator";
+import { assignmentGrants, checkPermission } from "@/lib/rbac";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+type Ctx = { params: Promise<{ path?: string[] }> };
+
+export async function GET(request: Request, ctx: Ctx) {
+  return handle(request, ctx);
+}
+export async function POST(request: Request, ctx: Ctx) {
+  return handle(request, ctx);
+}
+export async function PATCH(request: Request, ctx: Ctx) {
+  return handle(request, ctx);
+}
+export async function DELETE(request: Request, ctx: Ctx) {
+  return handle(request, ctx);
+}
+
+async function handle(request: Request, ctx: Ctx) {
+  try {
+    if (request.method !== "GET" && request.method !== "HEAD") assertSameOrigin(request);
+    const user = await userFromRequest(request);
+    if (!user) return json({ error: "Sign in required." }, 401);
+    const path = (await ctx.params).path ?? [];
+    const db = appDb();
+    if (path.length === 0 && request.method === "GET") {
+      const url = new URL(request.url);
+      return json({
+        estimates: await listEstimates(db, user.id, {
+          tab: url.searchParams.get("tab") || "mine",
+          q: url.searchParams.get("q") || undefined,
+          currency: url.searchParams.get("currency") || undefined,
+          ownerId: url.searchParams.get("owner") || undefined,
+          scenario: url.searchParams.get("scenario") || undefined,
+          priceLevel: url.searchParams.get("priceLevel") || undefined,
+          category: url.searchParams.get("category") || undefined,
+          missingUrl: url.searchParams.get("missingUrl") === "1",
+          from: url.searchParams.get("from") || undefined,
+          to: url.searchParams.get("to") || undefined,
+        }),
+      });
+    }
+    if (path.length === 1 && path[0] === "template" && request.method === "GET") {
+      const bytes = await templateWorkbook();
+      return new Response(Buffer.from(bytes), {
+        headers: {
+          "content-type": XLSX_MIME,
+          "content-disposition": "attachment; filename=\"meridian-estimates-template.xlsx\"",
+        },
+      });
+    }
+    if (path.length === 1 && path[0] === "preview" && request.method === "POST") return preview(request, user.id);
+    if (path.length === 1 && path[0] === "bulk" && request.method === "POST") return bulk(request, user.id);
+    if (path.length === 0 && request.method === "POST") return createSingle(request, user.id);
+    if (path.length >= 1 && path[0] !== "template" && path[0] !== "preview" && path[0] !== "bulk") {
+      return estimateRoutes(request, user.id, path);
+    }
+    return json({ error: "That estimates action does not exist." }, 404);
+  } catch (error) {
+    const status = error instanceof Error && "status" in error ? Number((error as { status?: number }).status) : 500;
+    return json({ error: error instanceof Error ? error.message : "Request failed." }, status >= 400 && status < 600 ? status : 500);
+  }
+}
+
+async function preview(request: Request, userId: string) {
+  if (!(await rateLimit(`estimate-upload:${userId}`, 20, 60))) return json({ error: "Too many uploads. Wait a minute." }, 429);
+  const content = request.headers.get("content-type") ?? "";
+  if (content.includes("application/json")) {
+    const body = (await request.json()) as { paste?: string; mappedRows?: Record<string, string>[] };
+    if (Array.isArray(body.mappedRows)) {
+      const rows = body.mappedRows.map((fields, index) => classifyRow(index + 2, fields));
+      return json({ ok: true, kind: "bulk", rows, counts: bulkCounts(rows), importId: randomUUID() });
+    }
+    const parsed = parsePaste(body.paste ?? "");
+    if (!parsed.ok) return json(parsed, parsed.code === "mapping" ? 200 : 400);
+    if (parsed.kind !== "bulk") return json({ error: "Paste saved rows as a table." }, 400);
+    return json({ ok: true, kind: "bulk", rows: parsed.rows, counts: bulkCounts(parsed.rows), importId: randomUUID() });
+  }
+  const form = await request.formData();
+  const file = form.get("file");
+  if (!(file instanceof File)) return json({ error: "Choose an .xlsx workbook or a UTF-8 CSV file." }, 400);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const parsed = await parseUpload(file.name, bytes, parseColumnMap(String(form.get("columnMap") ?? "")));
+  if (!parsed.ok) return json(parsed, parsed.code === "mapping" ? 200 : 400);
+  if (parsed.kind === "bulk") return json({ ok: true, kind: "bulk", rows: parsed.rows, counts: bulkCounts(parsed.rows), importId: randomUUID() });
+  const merged = applyUrl(parsed.estimate, form.has("costingUrl") ? String(form.get("costingUrl") ?? "") : null);
+  if (merged.error) return json({ ok: false, code: "url", error: merged.error, estimate: parsed.estimate }, 200);
+  return json({ ok: true, kind: "single", estimate: merged.estimate });
+}
+
+async function createSingle(request: Request, userId: string) {
+  if (!(await checkPermission(userId, "sheets:create", { resourceType: "workspace" }))) return json({ error: "You do not have permission to create a saved estimate." }, 403);
+  if (!(await rateLimit(`estimate-upload:${userId}`, 20, 60))) return json({ error: "Too many uploads. Wait a minute." }, 429);
+  const form = await request.formData();
+  const file = form.get("file");
+  if (!(file instanceof File)) return json({ error: "Choose an .xlsx workbook or a UTF-8 CSV file." }, 400);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const parsed = await parseUpload(file.name, bytes, parseColumnMap(String(form.get("columnMap") ?? "")));
+  if (!parsed.ok) return json({ error: parsed.error, code: parsed.code, columns: parsed.columns, sample: parsed.sample, sheets: parsed.sheets, sheet: parsed.sheet, headerRow: parsed.headerRow, mode: parsed.mode, suggested: parsed.suggested }, parsed.code === "mapping" ? 200 : 400);
+  if (parsed.kind !== "single") return json({ error: "This file is a bulk template. Preview it and save the selected rows." }, 400);
+  const merged = applyUrl(parsed.estimate, form.has("costingUrl") ? String(form.get("costingUrl") ?? "") : null);
+  if (merged.error) return json({ error: merged.error, code: "url" }, 400);
+  const saved = await saveSingle(appDb(), userId, {
+    fileName: file.name,
+    mimeType: file.type || XLSX_MIME,
+    bytes,
+    estimate: withSheetFields(merged.estimate, form),
+    negotiated: form.get("negotiated") === "true",
+  });
+  return stored(saved, 201);
+}
+
+async function bulk(request: Request, userId: string) {
+  if (!(await checkPermission(userId, "sheets:create", { resourceType: "workspace" }))) return json({ error: "You do not have permission to create a saved estimate." }, 403);
+  if (!(await rateLimit(`estimate-upload:${userId}`, 20, 60))) return json({ error: "Too many uploads. Wait a minute." }, 429);
+  const body = (await request.json()) as {
+    importId?: string;
+    rows?: { rowNumber: number; selected: boolean; fields: Record<string, string> }[];
+  };
+  if (!body.importId || !Array.isArray(body.rows)) return json({ error: "Choose the rows to save." }, 400);
+  const saved = await saveBulk(appDb(), userId, body.importId, body.rows);
+  return json(saved);
+}
+
+async function estimateRoutes(request: Request, userId: string, path: string[]) {
+  const id = decodeURIComponent(path[0] ?? "");
+  const action = path[1] ?? "";
+  const db = appDb();
+  const url = new URL(request.url);
+  if (!action && request.method === "GET") {
+    if (!(await checkPermission(userId, "sheets:read", { resourceType: "estimate", resourceId: id }))) return json({ error: "That saved estimate is not available to you." }, 403);
+    const version = numberOrUndefined(url.searchParams.get("v"));
+    return stored(await openEstimate(db, userId, id, version));
+  }
+  if (action === "download" && request.method === "GET") {
+    if (!(await checkPermission(userId, "sheets:export", { resourceType: "estimate", resourceId: id }))) return json({ error: "You do not have permission to export this saved estimate." }, 403);
+    const file = await downloadVersion(db, userId, id, numberOrUndefined(url.searchParams.get("v")));
+    if (!file.ok) return stored(file);
+    return new Response(Buffer.from(file.bytes), {
+      headers: {
+        "content-type": file.mimeType,
+        "content-disposition": `attachment; filename="${file.fileName.replace(/["\r\n]/g, "")}"`,
+        "x-content-sha256": file.sha256,
+      },
+    });
+  }
+  if (action === "audit" && request.method === "GET") {
+    if (!(await checkPermission(userId, "sheets:read", { resourceType: "estimate", resourceId: id }))) return json({ error: "That saved estimate is not available to you." }, 403);
+    return stored(await listEstimateAudit(db, userId, id));
+  }
+  if (action === "compare" && request.method === "GET") {
+    if (!(await checkPermission(userId, "sheets:read", { resourceType: "estimate", resourceId: id }))) return json({ error: "That saved estimate is not available to you." }, 403);
+    return stored(await compareVersions(db, userId, id, Number(url.searchParams.get("a")), Number(url.searchParams.get("b"))));
+  }
+  if (action === "versions" && request.method === "POST") return postVersion(request, userId, id);
+  if (action === "copy" && request.method === "POST") {
+    if (!(await checkPermission(userId, "sheets:read", { resourceType: "estimate", resourceId: id }))) return json({ error: "That saved estimate is not available to you." }, 403);
+    if (!(await checkPermission(userId, "sheets:create", { resourceType: "workspace" }))) return json({ error: "You do not have permission to create a saved estimate." }, 403);
+    return stored(await copyScenario(db, userId, id, numberOrUndefined(url.searchParams.get("v"))), 201);
+  }
+  if (action === "archive" && request.method === "POST") {
+    if (!(await checkPermission(userId, "sheets:edit", { resourceType: "estimate", resourceId: id }))) return json({ error: "Only the owner can change this estimate." }, 403);
+    const elevated = await assignmentGrants(userId, "sheets:edit", { resourceType: "estimate", resourceId: id });
+    return stored(await archiveEstimate(db, userId, id, elevated));
+  }
+  if (action === "restore" && request.method === "POST") {
+    if (!(await checkPermission(userId, "sheets:delete", { resourceType: "estimate", resourceId: id }))) return json({ error: "Only the owner can restore this estimate." }, 403);
+    return stored(await restoreEstimate(db, userId, id, true));
+  }
+  if (action === "delete" && request.method === "POST") {
+    if (!(await checkPermission(userId, "sheets:delete", { resourceType: "estimate", resourceId: id }))) return json({ error: "Only the owner can delete this estimate." }, 403);
+    return stored(await softDelete(db, userId, id, true));
+  }
+  if (action === "transfer" && request.method === "POST") {
+    if (!(await checkPermission(userId, "sheets:delete", { resourceType: "estimate", resourceId: id }))) return json({ error: "Only the owner can transfer this estimate." }, 403);
+    const body = (await request.json()) as { username?: string };
+    const next = await findUserByUsername(body.username ?? "");
+    if (!next) return json({ error: "No account uses that username." }, 404);
+    return stored(await transferOwnership(db, userId, id, next.id, true));
+  }
+  if (action === "url" && (request.method === "POST" || request.method === "DELETE")) {
+    if (!(await checkPermission(userId, "sheets:edit", { resourceType: "estimate", resourceId: id }))) return json({ error: "You can view this estimate, not edit it." }, 403);
+    const body = request.method === "DELETE" ? { version: Number(url.searchParams.get("v")), url: "" } : ((await request.json()) as { version?: number; url?: string });
+    return stored(await setCostingUrl(db, userId, id, Number(body.version), body.url ?? ""));
+  }
+  if (action === "grants" && request.method === "GET") {
+    const manager = await checkPermission(userId, "sheets:share", { resourceType: "estimate", resourceId: id });
+    if (!manager) return json({ error: "Only the owner can review access." }, 403);
+    return stored(await listGrants(db, userId, id, true));
+  }
+  if (action === "grants" && request.method === "POST" && path.length === 2) return postGrant(request, userId, id);
+  if (action === "grants" && path[2] && request.method === "PATCH") return patchGrant(request, userId, id, decodeURIComponent(path[2]));
+  if (action === "grants" && path[2] && request.method === "DELETE") {
+    const manager = await checkPermission(userId, "sheets:share", { resourceType: "estimate", resourceId: id });
+    if (!manager) return json({ error: "Only the owner can revoke access." }, 403);
+    return stored(await revokeGrant(db, userId, id, decodeURIComponent(path[2]), true));
+  }
+  return json({ error: "That estimates action does not exist." }, 404);
+}
+
+async function postVersion(request: Request, userId: string, id: string) {
+  if (!(await checkPermission(userId, "sheets:edit", { resourceType: "estimate", resourceId: id }))) return json({ error: "You can view this estimate, not edit it." }, 403);
+  if (!(await rateLimit(`estimate-upload:${userId}`, 20, 60))) return json({ error: "Too many uploads. Wait a minute." }, 429);
+  const form = await request.formData();
+  const file = form.get("file");
+  if (!(file instanceof File)) return json({ error: "Choose the revised .xlsx workbook." }, 400);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const parsed = await parseUpload(file.name, bytes, parseColumnMap(String(form.get("columnMap") ?? "")));
+  if (!parsed.ok) return json({ error: parsed.error, code: parsed.code, columns: parsed.columns, sample: parsed.sample, sheets: parsed.sheets, sheet: parsed.sheet, headerRow: parsed.headerRow, mode: parsed.mode, suggested: parsed.suggested }, parsed.code === "mapping" ? 200 : 400);
+  if (parsed.kind !== "single") return json({ error: "A new version has to be one Azure export." }, 400);
+  const merged = applyUrl(parsed.estimate, form.has("costingUrl") ? String(form.get("costingUrl") ?? "") : null);
+  if (merged.error) return json({ error: merged.error, code: "url" }, 400);
+  return stored(
+    await addVersion(appDb(), userId, id, {
+      expectedVersion: Number(form.get("expectedVersion")),
+      estimate: merged.estimate,
+      bytes,
+      fileName: file.name,
+      mimeType: file.type || XLSX_MIME,
+      changeNote: String(form.get("changeNote") ?? ""),
+      saveAsCopy: form.get("saveAsCopy") === "true",
+      negotiated: form.get("negotiated") === "true",
+    }),
+  );
+}
+
+async function postGrant(request: Request, userId: string, id: string) {
+  const body = (await request.json()) as {
+    granteeType?: "user" | "team";
+    username?: string;
+    granteeId?: string;
+    role?: "viewer" | "editor";
+    scope?: "version" | "entire";
+    pinnedVersion?: number | null;
+    canAccessUrl?: boolean;
+    canDownloadFile?: boolean;
+    canViewNegotiated?: boolean;
+    expiresAt?: string | null;
+  };
+  let granteeId = body.granteeId ?? "";
+  if (body.granteeType !== "team") {
+    const person = await findUserByUsername(body.username ?? "");
+    if (!person) return json({ error: "No account uses that username." }, 404);
+    granteeId = person.id;
+  }
+  if (!granteeId) return json({ error: "Choose a person or a team." }, 400);
+  if (!(await checkPermission(userId, "sheets:share", { resourceType: "estimate", resourceId: id }))) return json({ error: "Only the owner can share this estimate." }, 403);
+  return stored(
+    await grantAccess(appDb(), userId, id, {
+      granteeType: body.granteeType === "team" ? "team" : "user",
+      granteeId,
+      role: body.role === "editor" ? "editor" : "viewer",
+      scope: body.scope,
+      pinnedVersion: body.pinnedVersion,
+      canAccessUrl: Boolean(body.canAccessUrl),
+      canDownloadFile: Boolean(body.canDownloadFile),
+      canViewNegotiated: Boolean(body.canViewNegotiated),
+      expiresAt: body.expiresAt,
+    }, true),
+    201,
+  );
+}
+
+async function patchGrant(request: Request, userId: string, id: string, grantId: string) {
+  if (!(await checkPermission(userId, "sheets:share", { resourceType: "estimate", resourceId: id }))) return json({ error: "Only the owner can change access." }, 403);
+  const body = (await request.json()) as { canAccessUrl?: boolean; canDownloadFile?: boolean; canViewNegotiated?: boolean; expiresAt?: string | null };
+  return stored(await updateGrant(appDb(), userId, id, grantId, body, true));
+}
+
+function withSheetFields(estimate: ParsedEstimate, form: FormData): ParsedEstimate {
+  const name = String(form.get("name") ?? "").trim().slice(0, 180);
+  const environment = String(form.get("environment") ?? "").trim().slice(0, 120);
+  const notes = String(form.get("notes") ?? "").trim().slice(0, 500);
+  return {
+    ...estimate,
+    name: name || estimate.name,
+    project: estimate.project || environment,
+    assumptions: {
+      ...estimate.assumptions,
+      ...(environment ? { environment } : {}),
+      ...(notes ? { notes } : {}),
+    },
+  };
+}
+
+function applyUrl(estimate: ParsedEstimate, raw: string | null): { estimate: ParsedEstimate; error?: string } {
+  if (raw == null) return { estimate };
+  const check = validateCostingUrl(raw);
+  if (!check.ok) return { estimate, error: check.error };
+  return { estimate: { ...estimate, costingUrl: check.blank ? null : check.url, urlError: null } };
+}
+
+function numberOrUndefined(value: string | null): number | undefined {
+  if (!value) return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function stored(result: { ok: boolean; code?: string; error?: string }, status = 200) {
+  if (result.ok) return json(result, status);
+  const code = result.code === "denied" ? 403 : result.code === "missing" ? 404 : result.code === "conflict" ? 409 : 400;
+  return json(result, code);
+}
+
+function json(body: unknown, status = 200) {
+  return Response.json(body, { status });
+}

@@ -1,0 +1,410 @@
+import "server-only";
+
+import { randomBytes, randomUUID } from "node:crypto";
+import { sql } from "./db";
+import { quoteDrafts, type WorkDraft } from "./azure/resolve";
+import { costSheet, sheetWithModel } from "./pricing/engine";
+import {
+  CURRENCIES,
+  blankDocument,
+  type BomLine,
+  type CurrencyCode,
+  type EstimateDocument,
+  type PricingModel,
+  type RiBilling,
+  type SupportPlan,
+} from "./pricing/types";
+import type { SessionUser } from "./auth";
+import { checkPermission, sheetRbacPredicates } from "./rbac";
+
+export type SheetAccess = "owner" | "edit" | "view";
+
+export type SheetRecord = {
+  id: string;
+  name: string;
+  permission: SheetAccess;
+  owner: string;
+  createdAt: string;
+  updatedAt: string;
+  document: EstimateDocument;
+};
+
+const MODELS = new Set<PricingModel>(["payg", "ri-1", "ri-3", "sp-1", "sp-3", "spot", "low"]);
+const SUPPORT = new Set<SupportPlan>(["basic", "developer", "standard", "professional-direct"]);
+
+export function sanitizeDocument(input: unknown, fallback?: EstimateDocument): EstimateDocument {
+  const source = input && typeof input === "object" ? (input as Partial<EstimateDocument>) : {};
+  const base = fallback ?? blankDocument();
+  const currency = CURRENCIES.includes(source.currency as CurrencyCode) ? (source.currency as CurrencyCode) : base.currency;
+  const items = Array.isArray(source.items) ? source.items.slice(0, 8000).map((item) => sanitizeLine(item)).filter((item): item is BomLine => item != null) : base.items;
+  const support = SUPPORT.has(source.supportPlan as SupportPlan) ? (source.supportPlan as SupportPlan) : base.supportPlan;
+  return {
+    version: 1,
+    name: clip(source.name, 140) || base.name,
+    clientName: clip(source.clientName, 140),
+    projectName: clip(source.projectName, 140),
+    notes: clip(source.notes, 4000),
+    currency,
+    defaultRegion: region(source.defaultRegion, base.defaultRegion),
+    eaDiscountPct: clamp(source.eaDiscountPct, 0, 50),
+    devTest: Boolean(source.devTest),
+    hybridBenefit: Boolean(source.hybridBenefit),
+    supportPlan: support,
+    unitsPerUsd: Number.isFinite(source.unitsPerUsd) && (source.unitsPerUsd as number) > 0 ? (source.unitsPerUsd as number) : base.unitsPerUsd,
+    fxSource: source.fxSource === "live" || source.fxSource === "unavailable" ? source.fxSource : base.fxSource,
+    items,
+  };
+}
+
+export type SheetSummary = Omit<SheetRecord, "document"> & {
+  items: number;
+  monthly: number;
+  annual: number;
+  upfront: number;
+  tco3y: number;
+  currency: string;
+  region: string;
+  teamNames: string[];
+  clientName: string;
+  projectName: string;
+  devTest: boolean;
+  tags: string[];
+};
+
+const SHEET_PERMISSION = `
+  case
+    when s.owner_id = $UID then 'owner'
+    when sh.permission = 'edit' or exists (
+      select 1 from team_sheets ts
+      join team_members tm on tm.team_id = ts.team_id
+      where ts.sheet_id = s.id and tm.user_id = $UID and tm.role in ('owner', 'editor')
+    ) then 'edit'
+    when sh.permission = 'view' or exists (
+      select 1 from team_sheets ts
+      join team_members tm on tm.team_id = ts.team_id
+      where ts.sheet_id = s.id and tm.user_id = $UID and tm.role = 'viewer'
+    ) then 'view'
+    else null
+  end
+`;
+
+async function sheetAccess(userParam: string): Promise<{ permission: string; extra: string }> {
+  const rbac = await sheetRbacPredicates(userParam);
+  const admin = `exists (select 1 from users uadm where uadm.id = ${userParam} and uadm.role = 'admin')`;
+  const edit = rbac?.edit ?? "false";
+  const read = rbac?.read ?? "false";
+  return {
+    permission: `coalesce((${SHEET_PERMISSION.replaceAll("$UID", userParam)}), case when ${admin} or ${edit} then 'edit' when ${read} then 'view' else null end)`,
+    extra: `${admin} or ${read} or ${edit}`,
+  };
+}
+
+export async function listSheets(userId: string): Promise<SheetSummary[]> {
+  const access = await sheetAccess("$1");
+  const rows = await sql<{ id: string; name: string; document: string; created_at: string; updated_at: string; owner: string; permission: SheetAccess }>(
+    `select s.id, s.name, s.document, s.created_at, s.updated_at, u.username as owner,
+            ${access.permission} as permission
+     from sheets s
+     join users u on u.id = s.owner_id
+     left join sheet_shares sh on sh.sheet_id = s.id and sh.user_id = $1
+     where s.owner_id = $1 or sh.user_id = $1 or exists (
+       select 1 from team_sheets ts
+       join team_members tm on tm.team_id = ts.team_id
+       where ts.sheet_id = s.id and tm.user_id = $1
+     ) or ${access.extra}
+     order by s.updated_at desc
+     limit 200`,
+    [userId],
+  );
+  const ids = rows.map((row) => row.id);
+  const teamRows = ids.length
+    ? await sql<{ sheet_id: string; name: string }>(
+        `select ts.sheet_id, t.name
+         from team_sheets ts
+         join teams t on t.id = ts.team_id
+         where ts.sheet_id in (${ids.map((_, index) => `$${index + 1}`).join(", ")})
+         order by t.name`,
+        ids,
+      )
+    : [];
+  const visible = rows.filter((row) => row.permission);
+  const teamsBySheet = new Map<string, string[]>();
+  for (const team of teamRows) {
+    const names = teamsBySheet.get(team.sheet_id) ?? [];
+    names.push(team.name);
+    teamsBySheet.set(team.sheet_id, names);
+  }
+  return visible.map((row) => {
+    const document = parseDocument(row.document);
+    const cost = costSheet(document);
+    return {
+      id: row.id,
+      name: row.name,
+      permission: row.permission,
+      owner: row.owner,
+      createdAt: new Date(row.created_at).toISOString(),
+      updatedAt: new Date(row.updated_at).toISOString(),
+      items: document.items.length,
+      monthly: cost.monthly,
+      annual: cost.annual,
+      upfront: cost.upfront,
+      tco3y: cost.tco3y,
+      currency: document.currency,
+      region: document.defaultRegion,
+      teamNames: teamsBySheet.get(row.id) ?? [],
+      clientName: document.clientName,
+      projectName: document.projectName,
+      devTest: document.devTest,
+      tags: sheetTags(document),
+    };
+  });
+}
+
+export async function getSheet(id: string, userId: string): Promise<SheetRecord | null> {
+  const access = await sheetAccess("$2");
+  const rows = await sql<{ id: string; name: string; document: string; created_at: string; updated_at: string; owner: string; permission: SheetAccess }>(
+    `select s.id, s.name, s.document, s.created_at, s.updated_at, u.username as owner,
+            ${access.permission} as permission
+     from sheets s
+     join users u on u.id = s.owner_id
+     left join sheet_shares sh on sh.sheet_id = s.id and sh.user_id = $2
+     where s.id = $1 and (
+       s.owner_id = $2 or sh.user_id = $2 or exists (
+         select 1 from team_sheets ts
+         join team_members tm on tm.team_id = ts.team_id
+         where ts.sheet_id = s.id and tm.user_id = $2
+       ) or ${access.extra}
+     )`,
+    [id, userId],
+  );
+  const row = rows[0];
+  if (!row || !row.permission) return null;
+  return {
+    id: row.id,
+    name: row.name,
+    permission: row.permission,
+    owner: row.owner,
+    createdAt: new Date(row.created_at).toISOString(),
+    updatedAt: new Date(row.updated_at).toISOString(),
+    document: parseDocument(row.document),
+  };
+}
+
+export async function createSheet(user: SessionUser, document: EstimateDocument): Promise<SheetRecord> {
+  const clean = sanitizeDocument(document);
+  const id = randomUUID();
+  await sql("insert into sheets (id, owner_id, name, document) values ($1, $2, $3, $4)", [id, user.id, clean.name, JSON.stringify(clean)]);
+  return (await getSheet(id, user.id)) as SheetRecord;
+}
+
+export async function saveSheet(id: string, userId: string, input: unknown): Promise<SheetRecord | null> {
+  const current = await getSheet(id, userId);
+  if (!current || current.permission === "view") return null;
+  const document = sanitizeDocument(input, current.document);
+  await sql("update sheets set name = $1, document = $2, updated_at = now() where id = $3", [document.name, JSON.stringify(document), id]);
+  return getSheet(id, userId);
+}
+
+export async function deleteSheet(id: string, userId: string): Promise<boolean> {
+  const rows = await sql("delete from sheets where id = $1 and owner_id = $2 returning id", [id, userId]);
+  if (rows.length > 0) return true;
+  if (!(await checkPermission(userId, "sheets:delete", { resourceType: "sheet", resourceId: id }))) return false;
+  const elevated = await sql("delete from sheets where id = $1 returning id", [id]);
+  return elevated.length > 0;
+}
+
+export async function cloneSheet(
+  id: string,
+  user: SessionUser,
+  changes: { name?: string; model?: PricingModel; riBilling?: RiBilling; region?: string; currency?: CurrencyCode },
+): Promise<{ sheet: SheetRecord; warnings: string[] } | null> {
+  const current = await getSheet(id, user.id);
+  if (!current) return null;
+  let document = sanitizeDocument(current.document);
+  const warnings: string[] = [];
+  if (changes.model) document = sheetWithModel(document, changes.model, changes.riBilling ?? "monthly");
+  if (changes.currency) document = { ...document, currency: changes.currency };
+  if (changes.region || changes.currency) {
+    const repriced = await reprice(document, changes.region);
+    document = repriced.document;
+    warnings.push(...repriced.warnings);
+  }
+  document.name = clip(changes.name, 140) || `${document.name} copy`;
+  const sheet = await createSheet(user, document);
+  return { sheet, warnings };
+}
+
+async function reprice(document: EstimateDocument, region?: string): Promise<{ document: EstimateDocument; warnings: string[] }> {
+  const drafts: WorkDraft[] = document.items.map((line) => ({
+    ...line.draft,
+    kind: typeof line.draft.kind === "string" ? line.draft.kind : line.kind,
+    role: line.role,
+    group: line.group,
+    notes: line.notes,
+    region: line.draft.lockRegion === true ? line.region : region || line.region,
+    model: line.model,
+    riBilling: line.riBilling,
+    quantity: line.kind === "vm" || line.kind === "redis" || line.kind === "cassandra" ? line.quantity : line.draft.quantity ?? line.quantity,
+    hoursPerMonth: line.hoursPerMonth,
+    hybridBenefit: line.hybridBenefit,
+  }));
+  const quoted = await quoteDrafts(drafts, document.currency);
+  const items = quoted.lines.map((line, index) => ({
+    ...line,
+    id: document.items[index]?.id ?? line.id,
+    role: document.items[index]?.role || line.role,
+    group: document.items[index]?.group || line.group,
+    notes: document.items[index]?.notes || line.notes,
+  }));
+  return {
+    document: { ...document, defaultRegion: region || document.defaultRegion, items, unitsPerUsd: quoted.unitsPerUsd, fxSource: quoted.fxSource },
+    warnings: quoted.warnings,
+  };
+}
+
+async function canShareSheet(id: string, actorId: string): Promise<boolean> {
+  const owned = await sql("select id from sheets where id = $1 and owner_id = $2", [id, actorId]);
+  if (owned[0]) return true;
+  if (!(await checkPermission(actorId, "sheets:share", { resourceType: "sheet", resourceId: id }))) return false;
+  const exists = await sql("select id from sheets where id = $1", [id]);
+  return Boolean(exists[0]);
+}
+
+export async function shareSheet(id: string, ownerId: string, username: string, permission: "view" | "edit"): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!(await canShareSheet(id, ownerId))) return { ok: false, error: "Only the owner can share this sheet." };
+  const users = await sql<{ id: string }>("select id from users where username = $1", [username.trim().toLowerCase()]);
+  if (!users[0]) return { ok: false, error: "No account uses that username." };
+  if (users[0].id === ownerId) return { ok: false, error: "You already own this sheet." };
+  await sql(
+    `insert into sheet_shares (sheet_id, user_id, permission) values ($1, $2, $3)
+     on conflict (sheet_id, user_id) do update set permission = excluded.permission`,
+    [id, users[0].id, permission],
+  );
+  return { ok: true };
+}
+
+export async function unshareSheet(id: string, ownerId: string, username: string): Promise<void> {
+  if (!(await canShareSheet(id, ownerId))) return;
+  await sql(
+    `delete from sheet_shares
+     where sheet_id = $1 and user_id = (select id from users where username = $2)`,
+    [id, username],
+  );
+}
+
+export async function listShares(id: string, userId: string): Promise<{ username: string; permission: string }[]> {
+  if (!(await canShareSheet(id, userId))) return [];
+  return sql("select u.username, sh.permission from sheet_shares sh join users u on u.id = sh.user_id where sh.sheet_id = $1 order by u.username", [id]);
+}
+
+export async function createShareLink(id: string, ownerId: string): Promise<{ token: string; expiresAt: string } | null> {
+  if (!(await canShareSheet(id, ownerId))) return null;
+  const token = randomBytes(24).toString("base64url");
+  const rows = await sql<{ expires_at: string }>(
+    `insert into share_links (token, sheet_id, created_by, expires_at)
+     values ($1, $2, $3, now() + interval '90 days')
+     returning expires_at`,
+    [token, id, ownerId],
+  );
+  return { token, expiresAt: new Date(rows[0].expires_at).toISOString() };
+}
+
+export async function listLinks(id: string, ownerId: string): Promise<{ token: string; revoked: boolean; expired: boolean; expiresAt: string; createdAt: string }[]> {
+  if (!(await canShareSheet(id, ownerId))) return [];
+  const rows = await sql<{ token: string; revoked_at: string | null; created_at: string; expires_at: string }>(
+    `select token, revoked_at, created_at, expires_at from share_links
+     where sheet_id = $1
+     order by created_at desc`,
+    [id],
+  );
+  return rows.map((row) => {
+    const expiresAt = new Date(row.expires_at);
+    return {
+      token: row.token,
+      revoked: Boolean(row.revoked_at),
+      expired: expiresAt.getTime() <= Date.now(),
+      expiresAt: expiresAt.toISOString(),
+      createdAt: new Date(row.created_at).toISOString(),
+    };
+  });
+}
+
+export async function revokeLink(id: string, ownerId: string, token: string): Promise<void> {
+  if (!(await canShareSheet(id, ownerId))) return;
+  await sql(
+    `update share_links set revoked_at = now()
+     where token = $1 and sheet_id = $2`,
+    [token, id],
+  );
+}
+
+export async function sheetFromToken(token: string): Promise<{ name: string; document: EstimateDocument; expiresAt: string } | null> {
+  if (!/^[A-Za-z0-9_-]{20,80}$/.test(token)) return null;
+  const rows = await sql<{ name: string; document: string; expires_at: string }>(
+    `select s.name, s.document, l.expires_at from share_links l
+     join sheets s on s.id = l.sheet_id
+     where l.token = $1 and l.revoked_at is null and l.expires_at > now()`,
+    [token],
+  );
+  if (!rows[0]) return null;
+  return { name: rows[0].name, document: parseDocument(rows[0].document), expiresAt: new Date(rows[0].expires_at).toISOString() };
+}
+
+function sheetTags(document: EstimateDocument): string[] {
+  const groups = [...new Set(document.items.map((item) => item.group.trim()).filter(Boolean))];
+  if (groups.length) return groups.slice(0, 8);
+  return [document.clientName, document.projectName].map((value) => value.trim()).filter(Boolean);
+}
+
+function parseDocument(value: string): EstimateDocument {
+  try {
+    return sanitizeDocument(JSON.parse(value));
+  } catch {
+    return blankDocument();
+  }
+}
+
+function sanitizeLine(input: unknown): BomLine | null {
+  if (!input || typeof input !== "object") return null;
+  const line = input as Partial<BomLine>;
+  if (typeof line.serviceName !== "string") return null;
+  const model = MODELS.has(line.model as PricingModel) ? (line.model as PricingModel) : "payg";
+  return {
+    id: clip(line.id, 80) || randomUUID(),
+    kind: clip(line.kind, 40) || "meter",
+    serviceName: clip(line.serviceName, 160),
+    serviceFamily: clip(line.serviceFamily, 80) || "Other",
+    role: clip(line.role, 180) || line.serviceName,
+    group: clip(line.group, 80),
+    notes: clip(line.notes, 2000),
+    region: region(line.region, "canadacentral"),
+    quantity: clamp(line.quantity, 0, 100000),
+    hoursPerMonth: clamp(line.hoursPerMonth, 0, 8760),
+    model,
+    riBilling: line.riBilling === "upfront" ? "upfront" : "monthly",
+    hybridBenefit: line.hybridBenefit === true ? true : line.hybridBenefit === false ? false : null,
+    spec: clip(line.spec, 800),
+    sku: line.sku ? clip(line.sku, 80) : null,
+    prices: line.prices && typeof line.prices === "object" ? line.prices : { standard: { unit: "hour" } },
+    components: Array.isArray(line.components) ? line.components.slice(0, 40) : [],
+    pricedCurrency: clip(line.pricedCurrency, 8) || "USD",
+    priceSource: line.priceSource === "live" || line.priceSource === "reference" || line.priceSource === "snapshot" || line.priceSource === "unpriced" ? line.priceSource : "snapshot",
+    pricedAt: typeof line.pricedAt === "string" ? line.pricedAt.slice(0, 40) : null,
+    draft: line.draft && typeof line.draft === "object" ? (line.draft as BomLine["draft"]) : {},
+  };
+}
+
+function clip(value: unknown, max: number): string {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+function region(value: unknown, fallback: string): string {
+  const regionName = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return /^[a-z0-9]+$/.test(regionName) ? regionName : fallback;
+}
+
+function clamp(value: unknown, min: number, max: number): number {
+  const number = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(number)) return min;
+  return Math.min(max, Math.max(min, number));
+}

@@ -1,0 +1,319 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { REGIONS } from "@/lib/azure/regions";
+import { formatHourly, formatMoney, formatPercent } from "@/lib/format";
+import { HOURS_PER_MONTH } from "@/lib/pricing/types";
+import { computeDetail, getVmSpec } from "@/lib/vm/specs";
+import { DiffBar, HBars } from "./charts";
+import { api } from "./api";
+import { SharedSizeLinks } from "./shared-sizes";
+import { Field, Segmented } from "./ui";
+
+type Rates = { payg?: number; spot?: number; low?: number; sp1?: number; sp3?: number; ri1?: number; ri3?: number };
+type RegionRow = { region: string; name: string; geography: string; linux: Rates; windows: Rates };
+type View = {
+  spec: {
+    sku: string;
+    vcpus: number;
+    memoryGiB: number;
+    memorySource: string;
+    architecture: string;
+    generation: string;
+    gpus: number;
+    gpuName: string | null;
+    tempDiskGiB: number;
+    tempSource: string;
+    maxDataDisks: number;
+    premiumStorage: boolean;
+    iops: number;
+    throughputMiBps: number;
+    ioSource: string;
+    maxNics: number;
+    acceleratedNetworking: boolean | null;
+    networkSource: string;
+    chips: { token: string; meaning: string }[];
+    family: string;
+    familyBlurb: string;
+    computeClass?: string;
+    seriesTag?: string;
+    computeNote?: string;
+    computeDetail?: string;
+    advertisedVcpus?: number;
+    constrainedVcpus?: number | null;
+  };
+  currency: string;
+  source: string;
+  fetchedAt: string;
+  regions: RegionRow[];
+  stats: { min: number | null; max: number | null; median: number | null; spreadPct: number | null; regionCount: number };
+  cheaper: { sku: string; diffPct: number | null } | null;
+  alternatives: { sku: string; vcpus: number; memoryGiB: number; architecture: string; why: string; linuxHourly: number | null; windowsHourly: number | null; diffPct: number | null }[];
+};
+
+export function VmPage({ sku, focusRegion = "" }: { sku: string; focusRegion?: string }) {
+  const router = useRouter();
+  const focusGeo = REGIONS.find((region) => region.id === focusRegion)?.geography ?? "all";
+  const [currency, setCurrency] = useState("USD");
+  const [period, setPeriod] = useState<"hour" | "month" | "year">("month");
+  const [os, setOs] = useState<"linux" | "windows">("linux");
+  const [tier, setTier] = useState<"standard" | "spot" | "low">("standard");
+  const [model, setModel] = useState<"payg" | "ri-1" | "ri-3" | "sp-1" | "sp-3">("payg");
+  const [viewMode, setViewMode] = useState<"chart" | "table">("chart");
+  const [geo, setGeo] = useState(focusGeo);
+  const [view, setView] = useState<View | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setBusy(true);
+    void api<View>(`/api/vm/${encodeURIComponent(sku)}?currency=${currency}&region=canadacentral`)
+      .then((data) => { setView(data); setError(""); })
+      .catch((reason: Error) => setError(reason.message))
+      .finally(() => setBusy(false));
+  }, [sku, currency]);
+
+  const rows = useMemo(() => {
+    if (!view) return [];
+    return view.regions
+      .filter((row) => geo === "all" || row.geography === geo)
+      .map((row) => ({ ...row, price: priceOf(os === "linux" ? row.linux : row.windows, tier, model) }))
+      .filter((row) => row.price != null)
+      .sort((a, b) => (a.region === focusRegion ? -1 : b.region === focusRegion ? 1 : 0)) as (RegionRow & { price: number })[];
+  }, [view, geo, os, tier, model, focusRegion]);
+
+  const spec = view?.spec ?? localSpec(sku);
+  const focus = rows[0];
+  const start = view?.stats.min ?? null;
+  const geos = [...new Set((view?.regions ?? []).map((row) => row.geography))];
+
+  async function addToSheet() {
+    try {
+    const quoted = await api<{ lines: unknown[]; unitsPerUsd: number; fxSource: string }>("/api/prices/quote", {
+      method: "POST",
+      body: JSON.stringify({ currency, drafts: [{ kind: "vm", role: spec.sku, sku: spec.sku, region: focus?.region || "canadacentral", os, model: tier === "spot" ? "spot" : tier === "low" ? "low" : model, quantity: 1, hoursPerMonth: 730 }] }),
+    });
+    const created = await api<{ sheet: { id: string } }>("/api/sheets", {
+      method: "POST",
+      body: JSON.stringify({ document: { name: spec.sku, currency, defaultRegion: focus?.region || "canadacentral", items: quoted.lines, unitsPerUsd: quoted.unitsPerUsd, fxSource: quoted.fxSource } }),
+    });
+    router.push(`/s/${created.sheet.id}`);
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : "Could not add that size";
+      if (message.toLowerCase().includes("sign in")) {
+        router.push(`/login?next=${encodeURIComponent(`/vm/${sku}`)}`);
+        return;
+      }
+      setError(message);
+    }
+  }
+
+  const shortName = spec.sku.replace("Standard_", "");
+  return (
+    <div className="page">
+      <header className="vm-head">
+        <div className="crumbs"><span>Microsoft Azure</span><span>/</span><span>{spec.sku}</span></div>
+        <div className="vm-title-row">
+          <h1 className="sku-title">{shortName}</h1>
+          <button type="button" className="btn primary" onClick={() => void addToSheet()}>Add to a pricing sheet</button>
+        </div>
+        <p className="vm-sub">
+          {spec.vcpus} vCPU, {spec.memoryGiB} GiB{view ? `, priced in ${view.stats.regionCount} regions` : ""}.
+          {start != null ? ` From ${formatMoney(extend(start, "month"), currency)} a month on Linux pay as you go.` : ""}
+        </p>
+        <p className="faint vm-stamp">{view ? `Prices ${view.source === "live" ? "read live" : view.source} · ${new Date(view.fetchedAt).toLocaleString()}` : "Regional rates load from the public Azure Retail Prices API."}</p>
+        {view?.cheaper ? <p className="good">A {formatPercent(Math.abs(view.cheaper.diffPct ?? 0))} cheaper alternative is available: {view.cheaper.sku}.</p> : null}
+        {error ? <p className="warn">{error}</p> : null}
+      </header>
+      <div className="chips">
+        {spec.chips.map((chip, index) => (
+          <span key={`${chip.token}-${index}`} style={{ display: "contents" }}>
+            {index > 0 ? <span className="chip-arrow">→</span> : null}
+            <span className="chip"><b>{chip.token}</b><span>{chip.meaning}</span></span>
+          </span>
+        ))}
+      </div>
+      <section className={`sku-note ${spec.computeClass || "dedicated"}`}>
+        <div className="section-label">{spec.seriesTag || spec.family}</div>
+        <p>{spec.computeDetail || spec.computeNote}</p>
+        <p className="muted">Search keeps these shared, burstable, and constrained sizes in the directory. Any other published name still prices from the live Retail Prices API.</p>
+        <SharedSizeLinks />
+      </section>
+      <div className="split">
+        <section className="card pad">
+          <div className="section-label">Compute and network</div>
+          <div className="kpi-grid">
+            <Gauge label="vCPU" value={`${spec.vcpus}`} width={Math.min(100, spec.vcpus * 4)} note={spec.family} />
+            <Gauge label="Memory" value={`${spec.memoryGiB}`} unit="GiB" width={Math.min(100, spec.memoryGiB)} note={spec.memorySource} />
+            <Gauge label="Temp disk" value={spec.tempDiskGiB ? `${spec.tempDiskGiB}` : "None"} unit={spec.tempDiskGiB ? "GiB" : undefined} width={Math.min(100, spec.tempDiskGiB / 4)} note={spec.tempSource} />
+            <Gauge label="NICs" value={`${spec.maxNics}`} width={Math.min(100, spec.maxNics * 12)} note={spec.acceleratedNetworking ? "accelerated" : "standard"} />
+          </div>
+          <p className="muted">{spec.familyBlurb}. Architecture {spec.architecture}. Network figures are {spec.networkSource}.</p>
+        </section>
+        <section className="card pad">
+          <div className="section-label">Storage and IOPS · {spec.ioSource}</div>
+          <div className="kpi-grid">
+            <Gauge label="Data disks" value={`${spec.maxDataDisks}`} width={Math.min(100, spec.maxDataDisks * 3)} note={spec.premiumStorage ? "premium capable" : "standard"} />
+            <Gauge label="IOPS" value={spec.iops.toLocaleString("en-US")} width={Math.min(100, spec.iops / 800)} note="derived band" />
+            <Gauge label="Throughput" value={`${spec.throughputMiBps}`} unit="MiB/s" width={Math.min(100, spec.throughputMiBps / 4)} note="derived band" />
+            <Gauge label="GPU" value={spec.gpus ? `${spec.gpus}× ${spec.gpuName}` : "None"} width={spec.gpus ? 70 : 4} note={spec.gpus ? "catalog" : "none"} />
+          </div>
+        </section>
+      </div>
+
+      <section className="card pad" style={{ marginTop: 16 }}>
+        <div className="panel-title">
+          <h2>Regional prices</h2>
+          <span className="muted">{busy ? "Refreshing…" : `${rows.length} regions`}</span>
+        </div>
+        <div className="btn-row" style={{ marginBottom: 12 }}>
+          <Field label="Currency"><select className="text-input" value={currency} onChange={(event) => setCurrency(event.target.value)}>{["USD", "CAD", "EUR", "GBP", "AUD", "JPY", "INR"].map((code) => <option key={code}>{code}</option>)}</select></Field>
+          <Field label="Period"><Segmented value={period} onChange={setPeriod} label="Period" options={[{ value: "hour", label: "Hour" }, { value: "month", label: "Month" }, { value: "year", label: "Year" }]} /></Field>
+          <Field label="OS"><Segmented value={os} onChange={setOs} label="Operating system" options={[{ value: "linux", label: "Linux" }, { value: "windows", label: "Windows" }]} /></Field>
+          <Field label="Tier"><Segmented value={tier} onChange={setTier} label="Tier" options={[{ value: "standard", label: "Standard" }, { value: "spot", label: "Spot" }, { value: "low", label: "Low priority" }]} /></Field>
+          <Field label="Payment" hint="Reserved prices are the full term commitment, shown here as an hourly or monthly equivalent.">
+            <select className="text-input" value={model} onChange={(event) => setModel(event.target.value as typeof model)}>
+              <option value="payg">Pay as you go</option>
+              <option value="sp-1">1 year savings plan</option>
+              <option value="sp-3">3 year savings plan</option>
+              <option value="ri-1">1 year reserved</option>
+              <option value="ri-3">3 year reserved</option>
+            </select>
+          </Field>
+          <Field label="Geography">
+            <select className="text-input" value={geo} onChange={(event) => setGeo(event.target.value)}>
+              <option value="all">All</option>
+              {geos.map((item) => <option key={item}>{item}</option>)}
+            </select>
+          </Field>
+          <Segmented value={viewMode} onChange={setViewMode} label="View" options={[{ value: "chart", label: "Chart" }, { value: "table", label: "Table" }]} />
+        </div>
+        {!view ? <p>The table below is the hardware context for this size. Pay-as-you-go, reservation, and savings-plan rates appear here after the Retail Prices response returns.</p> : null}
+        {view && view.stats.min != null && view.stats.max != null ? (
+          <p className="muted num">Cheapest {formatMoney(extend(view.stats.min, period), currency)} · median {view.stats.median != null ? formatMoney(extend(view.stats.median, period), currency) : "—"} · highest {formatMoney(extend(view.stats.max, period), currency)} · spread {view.stats.spreadPct != null ? formatPercent(view.stats.spreadPct) : "—"}</p>
+        ) : view ? <p className="warn">No published rate for this combination.</p> : null}
+        {viewMode === "chart" ? (
+          <>
+            {rows.length > 1 ? <p className="muted">Bar length is the spread from the cheapest region to the highest. Green is cheapest, blue is near the median, and amber is highest.</p> : null}
+            <HBars scale="spread" rows={[...rows].sort((a, b) => a.price - b.price).map((row) => ({ label: row.name, value: extend(row.price, period) }))} format={(value) => formatMoney(value, currency)} />
+          </>
+        ) : (
+          <div className="table-wrap">
+            <table className="data">
+              <thead><tr><th>Region</th><th>Geography</th><th className="right">Price</th></tr></thead>
+              <tbody>
+                {rows.map((row) => <tr key={row.region}><td>{row.name}</td><td>{row.geography}</td><td className="right num">{formatMoney(extend(row.price, period), currency)}</td></tr>)}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {focus ? (
+        <section className="card pad" style={{ marginTop: 16 }}>
+          <h2>Ways to pay · {focus.name}</h2>
+          <HBars
+            rows={modelRows(os === "linux" ? focus.linux : focus.windows).map((row) => ({ label: row.label, value: extend(row.hourly, "month"), tone: row.tone }))}
+            format={(value) => formatMoney(value, currency)}
+          />
+        </section>
+      ) : null}
+
+      <section style={{ marginTop: 16 }}>
+        <h2>Similar sizes</h2>
+        <div className="table-wrap">
+          <table className="data">
+            <thead><tr><th>Size</th><th>Why</th><th>vCPU</th><th>Memory</th><th className="right">Linux</th><th className="right">Windows</th><th>Versus this size</th></tr></thead>
+            <tbody>
+              {(view?.alternatives ?? []).map((alt) => (
+                <tr key={alt.sku}>
+                  <td><Link href={`/vm/${encodeURIComponent(alt.sku)}`}>{alt.sku.replace("Standard_", "")}</Link> <Link className="muted" href={`/compare/${encodeURIComponent(spec.sku)}-vs-${encodeURIComponent(alt.sku)}`}>compare</Link></td>
+                  <td style={{ whiteSpace: "normal" }}>{alt.why}</td>
+                  <td className="num">{alt.vcpus}</td>
+                  <td className="num">{alt.memoryGiB} GiB</td>
+                  <td className="right num">{alt.linuxHourly != null ? formatHourly(alt.linuxHourly, currency) : "—"}</td>
+                  <td className="right num">{alt.windowsHourly != null ? formatHourly(alt.windowsHourly, currency) : "—"}</td>
+                  <td><DiffBar ratio={alt.diffPct} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function localSpec(sku: string): View["spec"] {
+  const spec = getVmSpec(sku);
+  return {
+    sku: spec.sku,
+    vcpus: spec.vcpus,
+    memoryGiB: spec.memoryGiB,
+    memorySource: spec.memorySource,
+    architecture: spec.architecture,
+    generation: spec.generation,
+    gpus: spec.gpus,
+    gpuName: spec.gpuName,
+    tempDiskGiB: spec.tempDiskGiB,
+    tempSource: spec.tempSource,
+    maxDataDisks: spec.maxDataDisks,
+    premiumStorage: spec.premiumStorage,
+    iops: spec.iops,
+    throughputMiBps: spec.throughputMiBps,
+    ioSource: spec.ioSource,
+    maxNics: spec.maxNics,
+    acceleratedNetworking: spec.acceleratedNetworking,
+    networkSource: spec.networkSource,
+    chips: spec.decode.chips,
+    family: spec.decode.familyLabel,
+    familyBlurb: spec.decode.familyBlurb,
+    computeClass: spec.computeClass,
+    seriesTag: spec.seriesTag,
+    computeNote: spec.computeNote,
+    computeDetail: computeDetail(spec),
+    advertisedVcpus: spec.advertisedVcpus,
+    constrainedVcpus: spec.constrainedVcpus,
+  };
+}
+
+function Gauge({ label, value, unit, width, note }: { label: string; value: string; unit?: string; width: number; note: string }) {
+  return (
+    <div className="kpi">
+      <span>{label}</span>
+      <b className="num">{value}{unit ? <small>{unit}</small> : null}</b>
+      <div className="gauge" aria-hidden="true"><i style={{ width: `${Math.max(4, width)}%` }} /></div>
+      <span>{note}</span>
+    </div>
+  );
+}
+
+function priceOf(rates: Rates, tier: string, model: string): number | null {
+  if (tier === "spot") return rates.spot ?? null;
+  if (tier === "low") return rates.low ?? null;
+  if (model === "sp-1") return rates.sp1 ?? null;
+  if (model === "sp-3") return rates.sp3 ?? null;
+  if (model === "ri-1") return rates.ri1 != null ? rates.ri1 / 8760 : null;
+  if (model === "ri-3") return rates.ri3 != null ? rates.ri3 / 26280 : null;
+  return rates.payg ?? null;
+}
+
+function extend(hourly: number, period: "hour" | "month" | "year"): number {
+  if (period === "month") return hourly * HOURS_PER_MONTH;
+  if (period === "year") return hourly * 8760;
+  return hourly;
+}
+
+function modelRows(rates: Rates): { label: string; hourly: number; tone?: "good" | "warn" }[] {
+  const rows: { label: string; hourly: number; tone?: "good" | "warn" }[] = [];
+  if (rates.payg != null) rows.push({ label: "Pay as you go", hourly: rates.payg });
+  if (rates.sp1 != null) rows.push({ label: "1 year savings plan", hourly: rates.sp1, tone: "good" });
+  if (rates.sp3 != null) rows.push({ label: "3 year savings plan", hourly: rates.sp3, tone: "good" });
+  if (rates.ri1 != null) rows.push({ label: "1 year reserved", hourly: rates.ri1 / 8760, tone: "good" });
+  if (rates.ri3 != null) rows.push({ label: "3 year reserved", hourly: rates.ri3 / 26280, tone: "good" });
+  if (rates.spot != null) rows.push({ label: "Spot", hourly: rates.spot, tone: "warn" });
+  if (rates.low != null) rows.push({ label: "Low priority", hourly: rates.low, tone: "warn" });
+  return rows;
+}

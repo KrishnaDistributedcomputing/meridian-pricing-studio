@@ -1,0 +1,687 @@
+import { cookies } from "next/headers";
+import { crawlCatalog, listProducts, listServices } from "@/lib/azure/catalog";
+import { retailFailureMessage } from "@/lib/azure/client";
+import { getAzureNews } from "@/lib/azure-news";
+import { REGIONS } from "@/lib/azure/regions";
+import { quoteDrafts, searchMeters, unitsPerUsd, type WorkDraft } from "@/lib/azure/resolve";
+import { buildVmView } from "@/lib/azure/vm-view";
+import { passwordsMatch } from "@/lib/account-policy";
+import {
+  accessSecret,
+  assertSameOrigin,
+  authenticate,
+  changePassword,
+  clearCookie,
+  clientKey,
+  completeReset,
+  createUser,
+  destroySession,
+  findUserByLogin,
+  findUserByUsername,
+  FORGOT_MESSAGE,
+  issueResetToken,
+  loginAvailable,
+  openSession,
+  rateLimit,
+  registerUser,
+  searchUsers,
+  sessionCookie,
+  updateProfile,
+  userFromRequest,
+  userFromToken,
+  deleteAccount,
+  type SessionUser,
+} from "@/lib/auth";
+import { executiveSummary, sendSummary, smtpConfigured } from "@/lib/email";
+import { sheetFileName, sheetToCsv } from "@/lib/export-bom";
+import { searchSpecs } from "@/lib/vm/specs";
+import {
+  cloneSheet,
+  createShareLink,
+  createSheet,
+  deleteSheet,
+  getSheet,
+  listLinks,
+  listShares,
+  listSheets,
+  revokeLink,
+  sanitizeDocument,
+  saveSheet,
+  shareSheet,
+  sheetFromToken,
+  unshareSheet,
+} from "@/lib/sheets";
+import { templateDrafts, templateList } from "@/lib/templates";
+import { assignmentGrants, checkPermission, recordAudit } from "@/lib/rbac";
+import { addTeamMember, attachTeamEstimate, attachTeamSheet, createTeam, deleteTeam, detachTeamEstimate, detachTeamSheet, listTeams, removeTeamMember } from "@/lib/teams";
+import { CURRENCIES, blankDocument, type CurrencyCode } from "@/lib/pricing/types";
+import { beginOAuth, completeOAuth, providerStatus } from "@/lib/oauth";
+import { RETAIL_LIMITS, type RetailAction } from "@/lib/retail-limit";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+type Ctx = { params: Promise<{ slug: string[] }> };
+
+export async function GET(request: Request, ctx: Ctx) {
+  return dispatch(request, ctx);
+}
+export async function POST(request: Request, ctx: Ctx) {
+  return dispatch(request, ctx);
+}
+export async function PATCH(request: Request, ctx: Ctx) {
+  return dispatch(request, ctx);
+}
+export async function DELETE(request: Request, ctx: Ctx) {
+  return dispatch(request, ctx);
+}
+
+async function dispatch(request: Request, ctx: Ctx) {
+  const slug = (await ctx.params).slug.join("/");
+  try {
+    if (request.method !== "GET" && request.method !== "HEAD") assertSameOrigin(request);
+    if (slug === "health") return json({ ok: true });
+    if (slug === "auth/providers" && request.method === "GET") return json(providerStatus());
+    if (slug === "auth/google" && request.method === "GET") return beginOAuth("google", request);
+    if (slug === "auth/microsoft" && request.method === "GET") return beginOAuth("microsoft", request);
+    if (slug === "auth/callback/google" && request.method === "GET") return completeOAuth("google", request);
+    if (slug === "auth/callback/microsoft" && request.method === "GET") return completeOAuth("microsoft", request);
+    if (slug === "auth/status") return json({ loginAvailable: await loginAvailable(), usernameHint: accessSecret() ? "admin" : null });
+    if (slug === "auth/login" && request.method === "POST") return login(request);
+    if (slug === "auth/register" && request.method === "POST") return register(request);
+    if (slug === "auth/forgot-password" && request.method === "POST") return forgotPassword(request);
+    if (slug === "auth/reset-password" && request.method === "POST") return resetPassword(request);
+    if (slug === "azure-news" && request.method === "GET") return azureNews(request);
+    if (slug.startsWith("vm/") && request.method === "GET") return publicVm(request, decodeURIComponent(slug.slice(3)));
+    if (request.method === "GET" || request.method === "HEAD") {
+      if (slug === "catalog" || slug === "catalog/services") return publicCatalog(request);
+      if (slug === "catalog/products") return json({ products: await listProducts(param(request, "service"), param(request, "q")) });
+      if (slug === "catalog/rates" || slug === "prices" || slug === "prices/search") return catalogRates(request);
+      if (slug.startsWith("catalog/")) return json({ error: "Not found." }, 404);
+    }
+    if (slug.startsWith("shared/")) return shared(request, slug.slice("shared/".length));
+
+    const user = await currentUser(request);
+    if (!user) return json({ error: "Sign in required." }, 401);
+
+    if (slug === "auth/me" && request.method === "GET") return json(publicUser(user));
+    if (slug === "auth/logout" && request.method === "POST") return logout(request);
+    if (slug === "auth/profile" && request.method === "PATCH") return saveProfile(request, user);
+    if (slug === "auth/password" && request.method === "POST") return savePassword(request, user);
+    if (slug === "users" && request.method === "GET") return json({ users: await searchUsers(param(request, "q")) });
+    if (slug === "users" && request.method === "POST") return createAccount(request, user);
+    const resetLink = slug.match(/^users\/([^/]+)\/reset-link$/);
+    if (resetLink && request.method === "POST") return adminResetLink(request, user, decodeURIComponent(resetLink[1]));
+    const userAccount = slug.match(/^users\/([^/]+)$/);
+    if (userAccount && request.method === "DELETE") return removeAccount(user, decodeURIComponent(userAccount[1]));
+    if (slug === "teams" && request.method === "GET") return json({ teams: await listTeams(user.id) });
+    if (slug === "teams" && request.method === "POST") {
+      if (!(await checkPermission(user.id, "teams:manage", { resourceType: "workspace" }))) return json({ error: "You do not have permission to manage teams." }, 403);
+      return createTeamRoute(request, user);
+    }
+    const teamMembers = slug.match(/^teams\/([^/]+)\/members$/);
+    if (teamMembers && request.method === "POST") return addMemberRoute(request, user, decodeURIComponent(teamMembers[1]));
+    const teamMember = slug.match(/^teams\/([^/]+)\/members\/([^/]+)$/);
+    if (teamMember && request.method === "DELETE") {
+      const teamId = decodeURIComponent(teamMember[1]);
+      const result = await removeTeamMember(user.id, teamId, decodeURIComponent(teamMember[2]), await checkPermission(user.id, "teams:manage", { resourceType: "team", resourceId: teamId }));
+      if (result.ok) await recordAudit(user.id, "team_member_removed", "success", "team", teamId);
+      return result.ok ? json({ ok: true }) : json({ error: result.error }, 400);
+    }
+    const teamSheets = slug.match(/^teams\/([^/]+)\/sheets$/);
+    if (teamSheets && request.method === "POST") return attachSheetRoute(request, user, decodeURIComponent(teamSheets[1]));
+    const teamSheet = slug.match(/^teams\/([^/]+)\/sheets\/([^/]+)$/);
+    if (teamSheet && request.method === "DELETE") {
+      const teamId = decodeURIComponent(teamSheet[1]);
+      const result = await detachTeamSheet(user.id, teamId, decodeURIComponent(teamSheet[2]), await checkPermission(user.id, "teams:manage", { resourceType: "team", resourceId: teamId }));
+      if (result.ok) await recordAudit(user.id, "team_sheet_detached", "success", "team", teamId);
+      return result.ok ? json({ ok: true }) : json({ error: result.error }, 400);
+    }
+    const teamEstimates = slug.match(/^teams\/([^/]+)\/estimates$/);
+    if (teamEstimates && request.method === "POST") return attachEstimateRoute(request, user, decodeURIComponent(teamEstimates[1]));
+    const teamEstimate = slug.match(/^teams\/([^/]+)\/estimates\/([^/]+)$/);
+    if (teamEstimate && request.method === "DELETE") {
+      const teamId = decodeURIComponent(teamEstimate[1]);
+      const result = await detachTeamEstimate(user.id, teamId, decodeURIComponent(teamEstimate[2]), await checkPermission(user.id, "teams:manage", { resourceType: "team", resourceId: teamId }));
+      if (result.ok) await recordAudit(user.id, "team_estimate_detached", "success", "team", teamId);
+      return result.ok ? json({ ok: true }) : json({ error: result.error }, 400);
+    }
+    const teamOne = slug.match(/^teams\/([^/]+)$/);
+    if (teamOne && request.method === "DELETE") {
+      const teamId = decodeURIComponent(teamOne[1]);
+      if (!(await checkPermission(user.id, "teams:manage", { resourceType: "team", resourceId: teamId }))) {
+        return json({ error: "Only a team owner can delete the team." }, 403);
+      }
+      const result = await deleteTeam(user.id, teamId, true);
+      if (result.ok) await recordAudit(user.id, "team_deleted", "success", "team", teamId);
+      return result.ok ? json({ ok: true }) : json({ error: result.error }, 400);
+    }
+    if (slug === "regions") return json({ regions: REGIONS });
+    if (slug === "catalog/crawl" && request.method === "POST") {
+      await guardRetail(user.id, "crawl");
+      return json(await crawlCatalog(3));
+    }
+    if (slug === "prices/quote" && request.method === "POST") {
+      await guardRetail(user.id, "quote");
+      return quote(request);
+    }
+    if (slug === "prices/fx") {
+      await guardRetail(user.id, "lookup");
+      return json(await unitsPerUsd(param(request, "currency") || "USD"));
+    }
+    if (slug === "vm-specs") return json({ specs: searchSpecs(param(request, "q"), 50).map((spec) => ({ sku: spec.sku, vcpus: spec.vcpus, memoryGiB: spec.memoryGiB, architecture: spec.architecture, computeClass: spec.computeClass, computeNote: spec.computeNote })) });
+    if (slug === "templates") return json({ templates: templateList() });
+    if (slug === "sheets" && request.method === "GET") return json({ sheets: await listSheets(user.id) });
+    if (slug === "sheets" && request.method === "POST") {
+      if (!(await checkPermission(user.id, "sheets:create", { resourceType: "workspace" }))) return json({ error: "You do not have permission to create a pricing sheet." }, 403);
+      return create(request, user);
+    }
+    if (slug === "sheets/template" && request.method === "POST") {
+      if (!(await checkPermission(user.id, "sheets:create", { resourceType: "workspace" }))) return json({ error: "You do not have permission to create a pricing sheet." }, 403);
+      await guardRetail(user.id, "quote");
+      return fromTemplate(request, user);
+    }
+    if (slug === "sheets/import" && request.method === "POST") {
+      if (!(await checkPermission(user.id, "sheets:create", { resourceType: "workspace" }))) return json({ error: "You do not have permission to create a pricing sheet." }, 403);
+      return importSheet(request, user);
+    }
+    const sheetMatch = slug.match(/^sheets\/([^/]+)$/);
+    if (sheetMatch && request.method === "GET") return oneSheet(sheetMatch[1], user);
+    if (sheetMatch && request.method === "PATCH") return updateSheet(request, sheetMatch[1], user);
+    if (sheetMatch && request.method === "DELETE") return removeSheet(sheetMatch[1], user);
+    const clone = slug.match(/^sheets\/([^/]+)\/clone$/);
+    if (clone && request.method === "POST") return cloneOne(request, clone[1], user);
+    const shares = slug.match(/^sheets\/([^/]+)\/shares$/);
+    if (shares && request.method === "GET") return json({ shares: await listShares(shares[1], user.id) });
+    if (shares && request.method === "POST") return addShare(request, shares[1], user);
+    const unshare = slug.match(/^sheets\/([^/]+)\/shares\/([^/]+)$/);
+    if (unshare && request.method === "DELETE") {
+      await unshareSheet(unshare[1], user.id, decodeURIComponent(unshare[2]));
+      return json({ ok: true });
+    }
+    const links = slug.match(/^sheets\/([^/]+)\/links$/);
+    if (links && request.method === "GET") return json({ links: await listLinks(links[1], user.id) });
+    if (links && request.method === "POST") {
+      const created = await createShareLink(links[1], user.id);
+      if (!created) return json({ error: "Only the owner can create a link." }, 403);
+      return json({ token: created.token, expiresAt: created.expiresAt, path: `/shared/${created.token}` });
+    }
+    const revoke = slug.match(/^sheets\/([^/]+)\/links\/([^/]+)$/);
+    if (revoke && request.method === "DELETE") {
+      await revokeLink(revoke[1], user.id, decodeURIComponent(revoke[2]));
+      return json({ ok: true });
+    }
+    const mail = slug.match(/^sheets\/([^/]+)\/email$/);
+    if (mail && request.method === "POST") return emailSheet(request, mail[1], user);
+    const csv = slug.match(/^sheets\/([^/]+)\/csv$/);
+    if (csv && request.method === "GET") return sheetCsv(csv[1], user);
+    return json({ error: "Not found." }, 404);
+  } catch (error) {
+    const status = typeof error === "object" && error && "status" in error ? Number((error as { status: number }).status) : 500;
+    const message = error instanceof Error ? error.message : "Something went wrong.";
+    if (status >= 500) console.error(message);
+    return json({ error: status >= 500 ? "Something went wrong." : message }, status >= 400 && status < 600 ? status : 500);
+  }
+}
+
+async function createTeamRoute(request: Request, user: SessionUser) {
+  if (!(await rateLimit(`teams:${user.id}`, 20, 60 * 60))) return json({ error: "Too many teams were created just now." }, 429);
+  const body = await readBody(request);
+  const result = await createTeam(user, stringValue(body, "name"), stringValue(body, "description"));
+  if (result.ok) await recordAudit(user.id, "team_created", "success", "team", result.team.id);
+  return result.ok ? json({ team: result.team }, 201) : json({ error: result.error }, 400);
+}
+
+async function addMemberRoute(request: Request, user: SessionUser, teamId: string) {
+  if (!(await rateLimit(`team-members:${user.id}`, 40, 60 * 60))) return json({ error: "Too many member changes. Wait a while." }, 429);
+  const body = await readBody(request);
+  const result = await addTeamMember(user.id, teamId, stringValue(body, "username"), stringValue(body, "role"), await checkPermission(user.id, "teams:manage", { resourceType: "team", resourceId: teamId }));
+  if (result.ok) await recordAudit(user.id, "team_member_added", "success", "team", teamId);
+  return result.ok ? json({ ok: true }) : json({ error: result.error }, 400);
+}
+
+async function attachSheetRoute(request: Request, user: SessionUser, teamId: string) {
+  const body = await readBody(request);
+  const sheetId = stringValue(body, "sheetId");
+  const elevated = await assignmentGrants(user.id, "teams:manage", { resourceType: "team", resourceId: teamId });
+  const result = await attachTeamSheet(user.id, teamId, sheetId, elevated);
+  if (result.ok) await recordAudit(user.id, "team_sheet_attached", "success", "team", teamId);
+  return result.ok ? json({ ok: true }) : json({ error: result.error }, 400);
+}
+
+async function attachEstimateRoute(request: Request, user: SessionUser, teamId: string) {
+  const body = await readBody(request);
+  const estimateId = stringValue(body, "estimateId");
+  const elevated = await assignmentGrants(user.id, "teams:manage", { resourceType: "team", resourceId: teamId });
+  const result = await attachTeamEstimate(user.id, teamId, estimateId, elevated);
+  if (result.ok) await recordAudit(user.id, "team_estimate_attached", "success", "team", teamId);
+  return result.ok ? json({ ok: true }) : json({ error: result.error }, 400);
+}
+
+async function guardRetail(userId: string, kind: RetailAction) {
+  const spec = RETAIL_LIMITS[kind];
+  if (!(await rateLimit(`retail:${kind}:${userId}`, spec.limit, spec.windowSec))) {
+    const error = new Error(spec.message);
+    (error as Error & { status: number }).status = 429;
+    throw error;
+  }
+}
+
+async function login(request: Request) {
+  if (!(await rateLimit(`login:${clientKey(request)}`))) return json({ error: "Too many sign-in attempts. Wait a few minutes." }, 429);
+  if (!(await loginAvailable())) {
+    return json({ error: "Sign-in is locked until the initial access secret is configured." }, 403);
+  }
+  const body = await readBody(request);
+  const username = stringValue(body, "username");
+  const password = rawString(body, "password");
+  const user = await authenticate(username, password);
+  if (!user) return json({ error: "Those credentials don’t match." }, 401);
+  const session = await openSession(user.id);
+  return json({ username: user.username }, 200, { "set-cookie": sessionCookie(session.token, request, session.maxAge) });
+}
+
+async function logout(request: Request) {
+  const jar = await cookies();
+  await destroySession(jar.get("meridian_session")?.value);
+  return json({ ok: true }, 200, { "set-cookie": clearCookie(request) });
+}
+
+async function register(request: Request) {
+  if (!(await rateLimit(`register:${clientKey(request)}`, 8))) return json({ error: "Too many accounts were created just now." }, 429);
+  if (!(await loginAvailable())) {
+    return json({ error: "Accounts stay locked until the initial access secret is configured." }, 403);
+  }
+  const body = await readBody(request);
+  const password = rawString(body, "password");
+  if (!passwordsMatch(password, rawString(body, "confirm"))) return json({ error: "Passwords don't match." }, 400);
+  const result = await registerUser({
+    username: stringValue(body, "username"),
+    password,
+    displayName: stringValue(body, "displayName"),
+    email: stringValue(body, "email"),
+  });
+  if (!result.ok) return json({ error: result.error }, 400);
+  const session = await openSession(result.user.id);
+  return json(publicUser(result.user), 200, { "set-cookie": sessionCookie(session.token, request, session.maxAge) });
+}
+
+async function forgotPassword(request: Request) {
+  if (!(await rateLimit(`forgot:${clientKey(request)}`, 5))) {
+    return json({ error: "Too many reset requests. Wait a few minutes." }, 429);
+  }
+  const body = await readBody(request);
+  const account = await findUserByLogin(stringValue(body, "username"));
+  const origin = safeOrigin(request);
+  if (account?.email && origin && smtpConfigured()) {
+    try {
+      const token = await issueResetToken(account.id);
+      const link = `${origin}/reset-password?token=${encodeURIComponent(token)}`;
+      await sendSummary({
+        to: [account.email],
+        subject: "Reset your Meridian password",
+        text: [
+          `A password reset was requested for ${account.username}.`,
+          "This link works once and expires in 30 minutes:",
+          link,
+          "",
+          "If you did not ask for this, you can ignore the email.",
+        ].join("\n"),
+      });
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : "Reset email failed");
+    }
+  }
+  return json({ message: FORGOT_MESSAGE });
+}
+
+async function resetPassword(request: Request) {
+  if (!(await rateLimit(`reset:${clientKey(request)}`, 8))) return json({ error: "Too many reset attempts. Wait a few minutes." }, 429);
+  const body = await readBody(request);
+  const password = rawString(body, "password");
+  if (!passwordsMatch(password, rawString(body, "confirm"))) return json({ error: "Passwords don't match." }, 400);
+  const user = await completeReset(rawString(body, "token"), password);
+  if (!user) return json({ error: "This reset link is no longer valid." }, 400);
+  const session = await openSession(user.id);
+  return json(publicUser(user), 200, { "set-cookie": sessionCookie(session.token, request, session.maxAge) });
+}
+
+async function saveProfile(request: Request, user: SessionUser) {
+  const body = await readBody(request);
+  const result = await updateProfile(user.id, stringValue(body, "displayName"), stringValue(body, "email"));
+  if (!result.ok) return json({ error: result.error }, 400);
+  return json({ user: publicUser(result.user) });
+}
+
+async function savePassword(request: Request, user: SessionUser) {
+  if (!(await rateLimit(`password:${user.id}`, 8))) return json({ error: "Too many password changes. Wait a few minutes." }, 429);
+  const body = await readBody(request);
+  const password = rawString(body, "password");
+  if (!passwordsMatch(password, rawString(body, "confirm"))) return json({ error: "Passwords don't match." }, 400);
+  const jar = await cookies();
+  const result = await changePassword(user.id, rawString(body, "current"), password, jar.get("meridian_session")?.value);
+  if (!result.ok) return json({ error: result.error }, 400);
+  return json({ ok: true });
+}
+
+async function removeAccount(actor: SessionUser, username: string) {
+  if (actor.role !== "admin") return json({ error: "Only an administrator can delete an account." }, 403);
+  const result = await deleteAccount(actor, username);
+  return result.ok ? json({ ok: true }) : json({ error: result.error }, 400);
+}
+
+async function createAccount(request: Request, actor: SessionUser) {
+  if (actor.role !== "admin") return json({ error: "Only an administrator can create accounts." }, 403);
+  if (!(await rateLimit(`users:${actor.id}`, 20))) return json({ error: "Too many accounts were created just now." }, 429);
+  const body = await readBody(request);
+  const password = rawString(body, "password");
+  if (!passwordsMatch(password, rawString(body, "confirm"))) return json({ error: "Passwords don't match." }, 400);
+  const result = await createUser(stringValue(body, "username"), password, stringValue(body, "displayName"), stringValue(body, "email"));
+  if (!result.ok) return json({ error: result.error }, 400);
+  return json({ ok: true });
+}
+
+async function adminResetLink(request: Request, actor: SessionUser, username: string) {
+  if (actor.role !== "admin") return json({ error: "Only an administrator can issue a reset link." }, 403);
+  if (!(await rateLimit(`reset-link:${actor.id}`, 20))) return json({ error: "Too many reset links. Wait a few minutes." }, 429);
+  const target = await findUserByUsername(username);
+  if (!target) return json({ error: "No account uses that username." }, 404);
+  const token = await issueResetToken(target.id);
+  const path = `/reset-password?token=${encodeURIComponent(token)}`;
+  let emailed = false;
+  const origin = safeOrigin(request);
+  if (target.email && origin && smtpConfigured()) {
+    const sent = await sendSummary({
+      to: [target.email],
+      subject: "Reset your Meridian password",
+      text: `An administrator issued a one-time reset link for ${target.username}. It expires in 30 minutes:\n${origin}${path}`,
+    });
+    emailed = sent.sent;
+  }
+  return json({ path, emailed });
+}
+
+async function azureNews(request: Request) {
+  if (!(await rateLimit(`news:${clientKey(request)}`, 60, 60))) return json({ error: "Too many news requests. Wait a minute." }, 429);
+  return json(await getAzureNews());
+}
+
+async function publicVm(request: Request, sku: string) {
+  if (!(await rateLimit(`vm:${clientKey(request)}`, 30, 60))) return json({ error: "Too many price lookups. Wait a minute." }, 429);
+  if (!(await rateLimit("vm:global", 180, 60))) return json({ error: "Price lookups are paused for a moment." }, 429);
+  return json(await buildVmView(sku, param(request, "currency") || "USD", param(request, "region") || "canadacentral"));
+}
+
+function publicUser(user: SessionUser) {
+  return { username: user.username, role: user.role, displayName: user.displayName, email: user.email };
+}
+
+async function quote(request: Request) {
+  const body = await readBody(request);
+  const currency = currencyOf(body);
+  const drafts = Array.isArray((body as { drafts?: unknown }).drafts) ? ((body as { drafts: WorkDraft[] }).drafts.slice(0, 80) as WorkDraft[]) : [];
+  try {
+    return json(await quoteDrafts(drafts, currency));
+  } catch (error) {
+    return json({ error: retailFailureMessage(error), lines: [], warnings: [retailFailureMessage(error)] }, 200);
+  }
+}
+
+async function create(request: Request, user: SessionUser) {
+  const body = await readBody(request);
+  const document = sanitizeDocument((body as { document?: unknown }).document ?? blankDocument({ name: stringValue(body, "name") || "Untitled pricing sheet" }));
+  return json({ sheet: await createSheet(user, document) });
+}
+
+async function fromTemplate(request: Request, user: SessionUser) {
+  const body = await readBody(request);
+  const template = templateDrafts(stringValue(body, "templateId"), stringValue(body, "region") || "canadacentral");
+  if (!template) return json({ error: "Unknown template." }, 404);
+  const currency = currencyOf(body);
+  const quoted = await quoteDrafts(template.drafts, currency);
+  const fx = await unitsPerUsd(currency);
+  const document = sanitizeDocument({
+    ...blankDocument({
+      name: template.info.name,
+      currency,
+      defaultRegion: stringValue(body, "region") || template.info.region,
+      projectName: "Production",
+    }),
+    items: quoted.lines,
+    unitsPerUsd: fx.unitsPerUsd,
+    fxSource: fx.source,
+  });
+  const sheet = await createSheet(user, document);
+  return json({ sheet, warnings: quoted.warnings });
+}
+
+async function importSheet(request: Request, user: SessionUser) {
+  const body = await readBody(request);
+  const document = sanitizeDocument((body as { document?: unknown }).document ?? body);
+  document.name = document.name || "Imported pricing sheet";
+  return json({ sheet: await createSheet(user, document) });
+}
+
+async function oneSheet(id: string, user: SessionUser) {
+  const sheet = await getSheet(id, user.id);
+  if (!sheet) return json({ error: "That pricing sheet is not available to you." }, 404);
+  return json({ sheet });
+}
+
+async function updateSheet(request: Request, id: string, user: SessionUser) {
+  if (!(await checkPermission(user.id, "sheets:edit", { resourceType: "sheet", resourceId: id }))) return json({ error: "You can view this sheet, not edit it." }, 403);
+  const body = await readBody(request);
+  const sheet = await saveSheet(id, user.id, (body as { document?: unknown }).document ?? body);
+  if (!sheet) return json({ error: "You can view this sheet, not edit it." }, 403);
+  return json({ sheet });
+}
+
+async function removeSheet(id: string, user: SessionUser) {
+  const removed = await deleteSheet(id, user.id);
+  if (!removed) return json({ error: "Only the owner can delete this sheet." }, 403);
+  return json({ ok: true });
+}
+
+async function cloneOne(request: Request, id: string, user: SessionUser) {
+  if (!(await checkPermission(user.id, "sheets:create", { resourceType: "workspace" }))) return json({ error: "You do not have permission to create a pricing sheet." }, 403);
+  const body = await readBody(request);
+  const model = stringValue(body, "model");
+  const currency = stringValue(body, "currency");
+  const result = await cloneSheet(id, user, {
+    name: stringValue(body, "name"),
+    model: model === "payg" || model === "ri-1" || model === "ri-3" || model === "sp-1" || model === "sp-3" || model === "spot" || model === "low" ? model : undefined,
+    riBilling: stringValue(body, "riBilling") === "upfront" ? "upfront" : "monthly",
+    region: stringValue(body, "region") || undefined,
+    currency: CURRENCIES.includes(currency as CurrencyCode) ? (currency as CurrencyCode) : undefined,
+  });
+  if (!result) return json({ error: "That pricing sheet is not available to you." }, 404);
+  return json(result);
+}
+
+async function addShare(request: Request, id: string, user: SessionUser) {
+  const body = await readBody(request);
+  const permission = stringValue(body, "permission") === "edit" ? "edit" : "view";
+  const result = await shareSheet(id, user.id, stringValue(body, "username"), permission);
+  if (!result.ok) return json({ error: result.error }, 400);
+  return json({ ok: true, shares: await listShares(id, user.id) });
+}
+
+async function emailSheet(request: Request, id: string, user: SessionUser) {
+  if (!(await rateLimit(`email:${user.id}`, 8, 60 * 60))) {
+    return json({ error: "Too many emails were sent just now. Wait a while." }, 429);
+  }
+  const sheet = await getSheet(id, user.id);
+  if (!sheet || sheet.permission === "view") return json({ error: "You need edit access to email this sheet." }, 403);
+  const body = await readBody(request);
+  const recipients = stringValue(body, "to")
+    .split(/[,\s;]+/)
+    .map((value) => value.trim())
+    .filter((value) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value))
+    .slice(0, 10);
+  if (!recipients.length) return json({ error: "Add at least one email address." }, 400);
+  let token = (await listLinks(id, user.id)).find((link) => !link.revoked && !link.expired)?.token;
+  if (!token && sheet.permission === "owner") token = (await createShareLink(id, user.id))?.token;
+  const origin = safeOrigin(request);
+  const shareUrl = token && origin ? `${origin}/shared/${token}` : token ? `/shared/${token}` : "";
+  const summary = executiveSummary(sheet.document, shareUrl);
+  const subject = stringValue(body, "subject") || summary.subject;
+  const note = stringValue(body, "note");
+  const text = [note, note ? "" : "", summary.text].filter((line) => line !== undefined).join("\n").slice(0, 8000);
+  const sent = await sendSummary({ to: recipients, subject: subject.slice(0, 200), text });
+  return json({ ...sent, smtpConfigured: smtpConfigured(), subject, text, shareUrl });
+}
+
+async function sheetCsv(id: string, user: SessionUser) {
+  const sheet = await getSheet(id, user.id);
+  if (!sheet) return json({ error: "That pricing sheet is not available to you." }, 404);
+  if (!(await checkPermission(user.id, "sheets:export", { resourceType: "sheet", resourceId: id }))) {
+    return json({ error: "You do not have permission to export this pricing sheet." }, 403);
+  }
+  return csvResponse(sheet.document.name, sheetToCsv(sheet.document));
+}
+
+async function shared(request: Request, rest: string) {
+  const [token, extra] = rest.split("/");
+  const sheet = await sheetFromToken(token);
+  if (!sheet) return json({ error: "This link is no longer active." }, 404);
+  if (extra === "csv") return csvResponse(sheet.name, sheetToCsv(sheet.document));
+  if (request.method !== "GET") return json({ error: "Not found." }, 404);
+  return json({ name: sheet.name, document: sheet.document });
+}
+
+async function currentUser(request: Request): Promise<SessionUser | null> {
+  const direct = await userFromRequest(request);
+  if (direct) return direct;
+  const jar = await cookies();
+  return userFromToken(jar.get("meridian_session")?.value);
+}
+
+function currencyOf(body: unknown): CurrencyCode {
+  const value = stringValue(body, "currency");
+  return CURRENCIES.includes(value as CurrencyCode) ? (value as CurrencyCode) : "USD";
+}
+
+function stringValue(body: unknown, key: string): string {
+  if (!body || typeof body !== "object") return "";
+  const value = (body as Record<string, unknown>)[key];
+  return typeof value === "string" ? value.trim().slice(0, 500) : "";
+}
+
+function rawString(body: unknown, key: string): string {
+  if (!body || typeof body !== "object") return "";
+  const value = (body as Record<string, unknown>)[key];
+  return typeof value === "string" ? value.slice(0, 200) : "";
+}
+
+async function readBody(request: Request): Promise<unknown> {
+  const text = await request.text();
+  if (text.length > 6_000_000) {
+    const error = new Error("That pricing sheet is larger than the 6 MB save limit.");
+    (error as Error & { status: number }).status = 413;
+    throw error;
+  }
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    const error = new Error("The request was not valid JSON.");
+    (error as Error & { status: number }).status = 400;
+    throw error;
+  }
+}
+
+function spotRank(item: { skuName?: string; meterName?: string }): number {
+  return /spot|low priority/i.test(`${item.skuName ?? ""} ${item.meterName ?? ""}`) ? 1 : 0;
+}
+
+async function publicCatalog(request: Request) {
+  const listed = await listServices(param(request, "q"));
+  const counts = new Map<string, number>();
+  for (const service of listed.services) counts.set(service.serviceFamily, (counts.get(service.serviceFamily) ?? 0) + 1);
+  const families = [...counts.entries()]
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return json({ ...listed, families });
+}
+
+async function catalogRates(request: Request) {
+  if (!(await rateLimit(`catalog-rates:${clientKey(request)}`, 30, 60))) {
+    return json({ error: "Too many price lookups. Wait a minute." }, 429);
+  }
+  const service = param(request, "service");
+  const query = param(request, "q");
+  const product = param(request, "product");
+  const region = param(request, "region");
+  const currency = param(request, "currency") || "USD";
+  if (service.length < 2 && query.length < 2) return json({ items: [] });
+  if (region && !REGIONS.some((item) => item.id === region)) return json({ error: "Choose a listed region." }, 400);
+  if (!CURRENCIES.includes(currency as CurrencyCode)) return json({ error: "Choose a listed currency." }, 400);
+  try {
+    const items = await searchMeters({
+      serviceName: service,
+      query: product || query,
+      region,
+      currency,
+    });
+    const preferred = items.filter((item) => item.type === "Consumption");
+    const source = (preferred.length ? preferred : items.filter((item) => item.type !== "Reservation"))
+      .slice()
+      .sort((a, b) => spotRank(a) - spotRank(b));
+    const seen = new Set<string>();
+    const rows = [];
+    for (const item of source) {
+      const key = `${item.productName}|${item.skuName}|${item.meterName}|${item.unitOfMeasure}|${item.retailPrice}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      rows.push({
+        productName: item.productName,
+        skuName: item.skuName,
+        meterName: item.meterName,
+        unitOfMeasure: item.unitOfMeasure,
+        retailPrice: item.retailPrice,
+        currencyCode: item.currencyCode || currency,
+        armSkuName: item.armSkuName || "",
+        armRegionName: item.armRegionName,
+        serviceName: item.serviceName,
+      });
+      if (rows.length >= 24) break;
+    }
+    return json({ items: rows });
+  } catch (error) {
+    return json({ error: retailFailureMessage(error) }, 502);
+  }
+}
+
+function param(request: Request, key: string): string {
+  return new URL(request.url).searchParams.get(key)?.trim().slice(0, 160) ?? "";
+}
+
+function safeOrigin(request: Request): string {
+  const origin = request.headers.get("origin");
+  if (!origin || origin === "null") return "";
+  try {
+    const url = new URL(origin);
+    if (url.protocol === "https:" || url.hostname === "localhost" || url.hostname === "127.0.0.1") return url.origin;
+  } catch {
+    return "";
+  }
+  return "";
+}
+
+function json(data: unknown, status = 200, extra?: Record<string, string>) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra },
+  });
+}
+
+function csvResponse(name: string, body: string) {
+  return new Response(body, {
+    headers: {
+      "content-type": "text/csv; charset=utf-8",
+      "content-disposition": `attachment; filename="${sheetFileName(name, "csv")}"`,
+      "cache-control": "no-store",
+    },
+  });
+}

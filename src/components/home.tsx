@@ -1,0 +1,229 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { REGIONS } from "@/lib/azure/regions";
+import { formatMoney } from "@/lib/format";
+import { api } from "./api";
+import { UploadCostingButton } from "./upload-costing";
+
+type SheetCard = {
+  id: string;
+  name: string;
+  clientName: string;
+  projectName: string;
+  currency: string;
+  region: string;
+  items: number;
+  monthly: number;
+  annual: number;
+  upfront: number;
+  permission: string;
+  updatedAt: string;
+  teamNames?: string[];
+};
+
+type EstimateCard = {
+  id: string;
+  name: string;
+  customer: string;
+  project: string;
+  currency: string;
+  monthlyTotal: string | null;
+  annualTotal: string | null;
+  currentVersion: number;
+  missingUrl: boolean;
+  costingUrl: string | null;
+};
+
+type Template = { id: string; name: string; summary: string; lines: number };
+
+function regionLabel(id: string): string {
+  return REGIONS.find((region) => region.id === id)?.name ?? id;
+}
+
+function stamp(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+function moneyLabel(amount: string | null, currency: string): string {
+  if (amount == null || amount === "") return "—";
+  const value = Number(amount);
+  if (!Number.isFinite(value)) return amount;
+  return formatMoney(value, currency || "USD");
+}
+
+export function Home() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const started = useRef(false);
+  const [sheets, setSheets] = useState<SheetCard[]>([]);
+  const [estimates, setEstimates] = useState<EstimateCard[]>([]);
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [revealUrl, setRevealUrl] = useState("");
+
+  async function reload() {
+    const [sheetData, templateData, estimateData] = await Promise.all([
+      api<{ sheets: SheetCard[] }>("/api/sheets"),
+      api<{ templates: Template[] }>("/api/templates"),
+      api<{ estimates: EstimateCard[] }>("/api/estimates?tab=mine"),
+    ]);
+    setSheets(sheetData.sheets);
+    setTemplates(templateData.templates);
+    setEstimates(estimateData.estimates);
+  }
+
+  useEffect(() => {
+    void reload().catch((reason: Error) => setError(reason.message));
+  }, []);
+
+  useEffect(() => {
+    const template = params.get("template");
+    if (!template || started.current) return;
+    started.current = true;
+    void openTemplate(template);
+  }, [params]);
+
+  async function openTemplate(id: string) {
+    setBusy(id);
+    setError("");
+    try {
+      const data = await api<{ sheet: { id: string } }>("/api/sheets/template", {
+        method: "POST",
+        body: JSON.stringify({ templateId: id, currency: "USD", region: id === "ai" ? "eastus" : "canadacentral" }),
+      });
+      router.push(`/s/${data.sheet.id}`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not price that template");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function importJson(file?: File) {
+    if (!file) return;
+    setError("");
+    try {
+      const document = JSON.parse(await file.text()) as unknown;
+      const data = await api<{ sheet: { id: string } }>("/api/sheets/import", { method: "POST", body: JSON.stringify({ document }) });
+      router.push(`/s/${data.sheet.id}`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "That file could not be imported");
+    }
+  }
+
+  async function blank() {
+    const data = await api<{ sheet: { id: string } }>("/api/sheets", {
+      method: "POST",
+      body: JSON.stringify({ document: { name: "New pricing sheet", currency: "CAD", defaultRegion: "canadacentral" } }),
+    });
+    router.push(`/s/${data.sheet.id}`);
+  }
+
+  const featured = templates.find((template) => template.id === "enterprise-bom");
+  const rest = templates.filter((template) => template.id !== "enterprise-bom");
+  const latest = sheets[0];
+  const recentSheets = sheets.slice(1, 5);
+  const recentEstimates = estimates.slice(0, 4);
+
+  async function copyCosting(estimate: EstimateCard) {
+    if (!estimate.costingUrl) return;
+    try {
+      await navigator.clipboard.writeText(estimate.costingUrl);
+      setNotice("Costing URL copied");
+    } catch {
+      setRevealUrl(estimate.id);
+      const node = document.getElementById(`costing-${estimate.id}`);
+      if (node instanceof HTMLInputElement) {
+        node.focus();
+        node.select();
+      }
+    }
+  }
+
+  return (
+    <div className="page studio-page">
+      <header className="page-head studio-head">
+        <div>
+          <h1>Start from a real workload.</h1>
+          <p>Price a bill of materials, then compare regions, reservations, and discounts.</p>
+        </div>
+        <div className="btn-row">
+          <button className="btn quiet" type="button" onClick={() => void blank()}>Blank sheet</button>
+          <label className="btn quiet">
+            Import JSON
+            <input type="file" accept="application/json" hidden onChange={(event) => void importJson(event.target.files?.[0])} />
+          </label>
+          <UploadCostingButton emphasis="primary" />
+          <Link className="btn quiet" href="/sheets">View all sheets</Link>
+        </div>
+      </header>
+      {error ? <p className="warn">{error}</p> : null}
+      {notice ? <p className="good">{notice}</p> : null}
+      <div className="studio-fit">
+        <section className="card studio-feature-card">
+          <div className="kicker">Ready to load</div>
+          <h2>{featured?.name}</h2>
+          <p className="muted clamp-2">{featured?.summary} About {featured?.lines} lines, priced live when you open it.</p>
+          <button className="btn primary" type="button" disabled={busy === "enterprise-bom"} onClick={() => void openTemplate("enterprise-bom")}>
+            {busy === "enterprise-bom" ? "Pricing from Microsoft…" : "Open the enterprise BOM"}
+          </button>
+          <div className="studio-summaries">
+            <div>
+              <div className="studio-kicker">
+                <h3>Last saved pricing</h3>
+                <Link href="/sheets">View all</Link>
+              </div>
+              {latest ? (
+                <>
+                  <strong>{latest.name}</strong>
+                  <p className="studio-meta">{regionLabel(latest.region)} · {latest.currency} · {formatMoney(latest.monthly, latest.currency)} / mo · {latest.items} {latest.items === 1 ? "line" : "lines"} · {stamp(latest.updatedAt)}</p>
+                  <Link className="btn quiet" href={`/s/${latest.id}`}>Resume</Link>
+                  {recentSheets.length ? <p className="studio-meta">{recentSheets.length} more recent {recentSheets.length === 1 ? "sheet" : "sheets"}</p> : null}
+                </>
+              ) : (
+                <p className="studio-meta">No pricing sheet yet. Create one or open a workload.</p>
+              )}
+            </div>
+            <div>
+              <div className="studio-kicker">
+                <h3>Saved estimates</h3>
+                <Link href="/estimates">View all</Link>
+              </div>
+              {recentEstimates.length ? recentEstimates.slice(0, 2).map((estimate) => (
+                <div key={estimate.id} className="studio-estimate">
+                  <Link href={`/estimates/${estimate.id}`}>{estimate.name} <span className="pill">v{estimate.currentVersion}</span></Link>
+                  <span className="studio-meta">
+                    {estimate.monthlyTotal == null ? "Prices hidden" : `${moneyLabel(estimate.monthlyTotal, estimate.currency)} / mo`}
+                    {estimate.missingUrl ? " · URL missing" : ""}
+                  </span>
+                  {estimate.costingUrl && !estimate.missingUrl ? (
+                    <button className="text-btn" type="button" onClick={() => void copyCosting(estimate)}>Copy URL</button>
+                  ) : null}
+                  {revealUrl === estimate.id && estimate.costingUrl ? <input id={`costing-${estimate.id}`} className="text-input" readOnly value={estimate.costingUrl} aria-label={`Costing URL for ${estimate.name}`} /> : null}
+                </div>
+              )) : <p className="studio-meta">No Azure exports yet. <Link href="/estimates">Upload data</Link></p>}
+            </div>
+          </div>
+        </section>
+        <section className="card studio-templates" aria-label="Workload templates">
+          <h2>Workloads</h2>
+          <div className="studio-template-grid">
+            {rest.map((template) => (
+              <button key={template.id} type="button" disabled={Boolean(busy)} onClick={() => void openTemplate(template.id)}>
+                <strong>{template.name}</strong>
+                <span>{template.summary}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

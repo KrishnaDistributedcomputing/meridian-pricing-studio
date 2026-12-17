@@ -1,0 +1,16 @@
+export const contactParagraphs = [
+  "Meridian is the Azure pricing studio at pricing.azuretools.wiki, operated by AzureTools.wiki from Toronto, Ontario, Canada. It is an independent FinOps workspace. It is not an official Microsoft product, and a Meridian total is a retail estimate rather than an invoice.",
+  "Write to support@azuretools.wiki for help with an account, a pricing sheet, a share link, or a question about how a meter was read. Include the sheet name, the region, and the size if the question is about a number. We read mail sent to that address.",
+  "Sign-in, password reset, and new accounts are handled in the product. A reset link expires after 30 minutes and works once. Share links expire 90 days after they are created, and the owner can revoke one sooner from the sheet.",
+  "If you are preparing a customer bill of materials, start from the pricing guide and the sample architectures on the home page, then open the studio. Live meters are loaded there from Microsoft's public Retail Prices API. The contact address is for the people who run Meridian, not for Azure billing support.",
+  "Privacy details, including what an account stores and how long a session lasts, are on the privacy page. The about page explains the pricing method, the VM sizes the directory calls out, and the difference between retail list and a contract.",
+];
+
+export const privacyParagraphs = [
+  "This page describes how Meridian at pricing.azuretools.wiki handles information. AzureTools.wiki operates the studio from Toronto, Ontario, Canada. Meridian is independent of Microsoft. Prices shown in the product are read from Microsoft's public Azure Retail Prices API.",
+  "An account stores a username, a display name, and a password hash produced with scrypt. Meridian does not keep the password itself. A session is an HttpOnly cookie named meridian_session. The cookie lasts seven days, is marked Secure on HTTPS, and is sent only to this site. Signing out deletes that session. Changing a password or finishing a reset ends the other sessions for that account.",
+  "Pricing sheets, including line items, currency, and notes, are stored in Postgres for the account that owns them. A sheet is private until you share it with another Meridian account or create a read-only link. That link expires 90 days after it is created and can be revoked sooner. The token in the link is the secret. Anyone who has the link can read the quote until it expires or is revoked.",
+  "Password reset uses a single-use token that expires after 30 minutes. Meridian stores a hash of the token, not the token itself. Sign-in, registration, and reset attempts are counted in Postgres so the limit holds across servers.",
+  "When a sheet or a VM page is priced, Meridian sends the size, region, currency, and service filters to Microsoft's public Retail Prices endpoint. That call does not include your password, your sheet notes, or your email. Optional email of a quote uses your own mail app unless the operator has configured a mailbox. Meridian does not sell personal information.",
+  "Questions about this notice go to support@azuretools.wiki. You can also read the about page for how retail list prices differ from an Enterprise Agreement, a Microsoft Customer Agreement, or a partner invoice.",
+];

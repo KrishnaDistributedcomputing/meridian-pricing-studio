@@ -1,0 +1,606 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { costSheet } from "@/lib/pricing/engine";
+import { CURRENCIES, MODEL_SHORT, SUPPORT_LABEL, type BomLine, type EstimateDocument, type PricingModel, type SupportPlan } from "@/lib/pricing/types";
+import { formatMoney, formatPercent } from "@/lib/format";
+import { regionLabel, REGIONS } from "@/lib/azure/regions";
+import type { WorkDraft } from "@/lib/azure/resolve";
+import { api } from "./api";
+import { useConfirm } from "./confirm-dialog";
+import { AddPanel } from "./configurators";
+import { Donut } from "./charts";
+import { Dialog, Field, Money, Percent, Tip } from "./ui";
+import { SheetTeams } from "./sheet-teams";
+
+const MODELS: PricingModel[] = ["payg", "ri-1", "ri-3", "sp-1", "sp-3", "spot", "low"];
+
+export function Editor({ id }: { id: string }) {
+  const router = useRouter();
+  const [doc, setDoc] = useState<EstimateDocument | null>(null);
+  const [permission, setPermission] = useState("view");
+  const [status, setStatus] = useState("Loading");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState("");
+  const [groupBy, setGroupBy] = useState<"none" | "service" | "tag">("none");
+  const [open, setOpen] = useState<string | null>(null);
+  const [shown, setShown] = useState(80);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [mailOpen, setMailOpen] = useState(false);
+  const [cloneOpen, setCloneOpen] = useState(false);
+  const { confirm, dialog } = useConfirm();
+  const [adding, setAdding] = useState(false);
+  const saveTimer = useRef<number | null>(null);
+  const latest = useRef<EstimateDocument | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void api<{ sheet: { document: EstimateDocument; permission: string } }>(`/api/sheets/${id}`)
+      .then((data) => {
+        if (!alive) return;
+        setDoc(data.sheet.document);
+        latest.current = data.sheet.document;
+        setPermission(data.sheet.permission);
+        setStatus("Saved");
+      })
+      .catch((reason: Error) => setError(reason.message));
+    return () => {
+      alive = false;
+    };
+  }, [id]);
+
+  function update(next: EstimateDocument, repriceNote?: string) {
+    setDoc(next);
+    latest.current = next;
+    if (permission === "view") return;
+    setStatus(repriceNote || "Saving…");
+    if (saveTimer.current) window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => {
+      void api(`/api/sheets/${id}`, { method: "PATCH", body: JSON.stringify({ document: latest.current }) })
+        .then(() => setStatus("Saved"))
+        .catch((reason: Error) => {
+          setStatus("Not saved");
+          setError(reason.message);
+        });
+    }, 700);
+  }
+
+  const cost = useMemo(() => (doc ? costSheet(doc) : null), [doc]);
+  if (!doc || !cost) return <div className="page">{error || "Loading the pricing sheet…"}</div>;
+  const sheet = doc;
+  const readOnly = permission === "view";
+  const needle = query.trim().toLowerCase();
+  const filtered = doc.items
+    .map((line, index) => ({ line, index }))
+    .filter(({ line }) => !needle || `${line.role} ${line.serviceName} ${line.spec} ${line.group} ${line.sku ?? ""}`.toLowerCase().includes(needle));
+  const visible = filtered.slice(0, shown);
+  const groups = groupRows(visible, groupBy);
+
+  const add = async (drafts: WorkDraft[]) => {
+    setBusy(true);
+    setError("");
+    try {
+      const quoted = await api<{ lines: BomLine[]; warnings: string[]; unitsPerUsd: number; fxSource: EstimateDocument["fxSource"] }>("/api/prices/quote", {
+        method: "POST",
+        body: JSON.stringify({ currency: sheet.currency, drafts: drafts.map((draft) => ({ ...draft, region: draft.region || sheet.defaultRegion })) }),
+      });
+      update({
+        ...sheet,
+        unitsPerUsd: quoted.unitsPerUsd || sheet.unitsPerUsd,
+        fxSource: quoted.fxSource || sheet.fxSource,
+        items: [...sheet.items, ...quoted.lines],
+      });
+      if (quoted.warnings?.length) setError(quoted.warnings[0]);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Pricing failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const patchLine = (index: number, patch: Partial<BomLine>) => {
+    const items = sheet.items.map((line, i) => (i === index ? { ...line, ...patch } : line));
+    update({ ...sheet, items });
+  };
+
+  const move = (from: number, to: number) => {
+    if (from === to || readOnly || from < 0 || to < 0) return;
+    const items = [...sheet.items];
+    const [row] = items.splice(from, 1);
+    items.splice(to, 0, row);
+    update({ ...sheet, items });
+  };
+
+  const reprice = async (patch: Partial<Pick<EstimateDocument, "currency">>) => {
+    const next = { ...sheet, ...patch };
+    if (!sheet.items.length) {
+      update(next);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const drafts = sheet.items.map((line) => ({
+        ...line.draft,
+        role: line.role,
+        group: line.group,
+        notes: line.notes,
+        model: line.model,
+        riBilling: line.riBilling,
+        hoursPerMonth: line.hoursPerMonth,
+        quantity: line.quantity,
+      }));
+      const lines: BomLine[] = [];
+      const warnings: string[] = [];
+      let unitsPerUsd = next.unitsPerUsd;
+      let fxSource = next.fxSource;
+      for (let offset = 0; offset < drafts.length; offset += 40) {
+        const chunk = drafts.slice(offset, offset + 40);
+        const quoted = await api<{ lines: BomLine[]; warnings?: string[]; unitsPerUsd: number; fxSource: EstimateDocument["fxSource"] }>("/api/prices/quote", {
+          method: "POST",
+          body: JSON.stringify({ currency: next.currency, drafts: chunk }),
+        });
+        if (quoted.lines.length !== chunk.length) throw new Error(quoted.warnings?.[0] || "Pricing did not return every line");
+        lines.push(...quoted.lines);
+        warnings.push(...(quoted.warnings ?? []));
+        unitsPerUsd = quoted.unitsPerUsd || unitsPerUsd;
+        fxSource = quoted.fxSource || fxSource;
+      }
+      update({
+        ...next,
+        unitsPerUsd,
+        fxSource,
+        items: lines.map((line, index) => ({
+          ...line,
+          id: sheet.items[index]?.id ?? line.id,
+          role: sheet.items[index]?.role || line.role,
+          group: sheet.items[index]?.group || line.group,
+          notes: sheet.items[index]?.notes || line.notes,
+        })),
+      });
+      if (warnings[0]) setError(warnings[0]);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not reprice in that currency");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="workspace">
+      <section className="controls">
+        <label className="field sheet-title">
+          <span className="field-label">Pricing sheet</span>
+          <input className="name-input" value={doc.name} disabled={readOnly} onChange={(event) => update({ ...doc, name: event.target.value })} />
+        </label>
+        <Field label="Client"><input className="text-input" disabled={readOnly} value={doc.clientName} onChange={(event) => update({ ...doc, clientName: event.target.value })} /></Field>
+        <Field label="Project"><input className="text-input" disabled={readOnly} value={doc.projectName} onChange={(event) => update({ ...doc, projectName: event.target.value })} /></Field>
+        <Field label="Currency" hint="USD is Microsoft’s authoritative retail currency. Other currencies are estimated from a live USD comparison. Changing currency reprices the sheet.">
+          <select className="text-input" disabled={readOnly || busy} value={doc.currency} onChange={(event) => void reprice({ currency: event.target.value as EstimateDocument["currency"] })}>
+            {CURRENCIES.map((code) => <option key={code}>{code}</option>)}
+          </select>
+        </Field>
+        <Field label="Default region">
+          <select className="text-input" disabled={readOnly} value={doc.defaultRegion} onChange={(event) => update({ ...doc, defaultRegion: event.target.value })}>
+            {REGIONS.map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}
+          </select>
+        </Field>
+        <Field label="EA / MCA %" hint="Applied to Azure usage, reservations, and savings plans. It does not discount support.">
+          <input className="text-input" type="number" min={0} max={50} disabled={readOnly} value={doc.eaDiscountPct} onChange={(event) => update({ ...doc, eaDiscountPct: Number(event.target.value) })} />
+        </Field>
+        <Field label="Support" hint="Published entry fees, converted with the sheet currency. Enterprise agreements sometimes differ.">
+          <select className="text-input" disabled={readOnly} value={doc.supportPlan} onChange={(event) => update({ ...doc, supportPlan: event.target.value as SupportPlan })}>
+            {Object.entries(SUPPORT_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </Field>
+        <label className="field"><span className="field-label">Dev/Test <Tip label="Removes Windows and SQL license once, the same way Hybrid Benefit does. The two do not stack." /></span><input type="checkbox" disabled={readOnly} checked={doc.devTest} onChange={(event) => update({ ...doc, devTest: event.target.checked })} /></label>
+        <div className="btn-row">
+          <button type="button" className="btn quiet" onClick={() => setShareOpen(true)}>Share</button>
+          <button type="button" className="btn quiet" onClick={() => setMailOpen(true)} disabled={readOnly}>Email</button>
+          <button type="button" className="btn quiet" onClick={() => setCloneOpen(true)}>Clone</button>
+          <a className="btn quiet" href={`/api/sheets/${id}/csv`}>CSV</a>
+          <Link className="btn quiet" href={`/s/${id}/quote`}>Print</Link>
+          <button type="button" className="btn quiet" onClick={() => downloadJson(doc)}>JSON</button>
+          {permission === "owner" ? (
+            <button
+              type="button"
+              className="btn quiet"
+              onClick={() => confirm({
+                title: "Delete pricing sheet",
+                item: doc.name,
+                detail: "The sheet, its lines, and its share links are removed. This cannot be undone.",
+                onConfirm: async () => {
+                  await api(`/api/sheets/${encodeURIComponent(id)}`, { method: "DELETE" });
+                  router.push("/sheets");
+                },
+              })}
+            >
+              Delete
+            </button>
+          ) : null}
+          <span className="muted">{status}{readOnly ? " · view only" : ""}</span>
+        </div>
+        <SheetTeams sheetId={id} canAttach={permission === "owner"} />
+      </section>
+
+      <section>
+        <div className="bom-tools">
+          {readOnly ? null : <button type="button" className="btn primary" onClick={() => setAdding(true)}>Add a service</button>}
+          <input className="text-input bom-filter" placeholder="Filter this BOM" value={query} onChange={(event) => { setQuery(event.target.value); setShown(80); }} />
+          <select className="text-input bom-group" value={groupBy} onChange={(event) => setGroupBy(event.target.value as typeof groupBy)}>
+            <option value="none">No grouping</option>
+            <option value="service">Group by service</option>
+            <option value="tag">Group by tag</option>
+          </select>
+          <span className="muted num">{filtered.length} of {doc.items.length}</span>
+        </div>
+        {error ? <p className="warn">{error}</p> : null}
+        <div className="bom card flat">
+          <div className="bom-head">
+            <span />
+            <span>Line</span>
+            <span>Upfront</span>
+            <span>Monthly</span>
+            <span>Annual</span>
+          </div>
+          {groups.map((group) => (
+            <div key={group.label}>
+              {groupBy !== "none" ? (
+                <div className="group-head">
+                  <span>{group.label}</span>
+                  <span>
+                    <span className="num">{formatMoney(group.rows.reduce((sum, row) => sum + (cost.lines[row.index]?.monthly ?? 0), 0), doc.currency)} / month</span>
+                    {readOnly ? null : (
+                      <button
+                        type="button"
+                        className="text-btn"
+                        onClick={() => {
+                          const mode = groupBy;
+                          const count = doc.items.filter((line) => groupKey(line, mode) === group.label).length;
+                          confirm({
+                            title: "Delete group",
+                            item: group.label,
+                            detail: `All ${count} line ${count === 1 ? "item" : "items"} in this group are removed from the pricing sheet.`,
+                            onConfirm: () => update({ ...doc, items: doc.items.filter((line) => groupKey(line, mode) !== group.label) }),
+                          });
+                        }}
+                      >
+                        Delete group
+                      </button>
+                    )}
+                  </span>
+                </div>
+              ) : null}
+              {group.rows.map(({ line, index }) => (
+                <BomRow
+                  key={line.id}
+                  index={index}
+                  line={line}
+                  cost={cost.lines[index]}
+                  currency={doc.currency}
+                  expanded={open === line.id}
+                  readOnly={readOnly}
+                  draggable={!needle && groupBy === "none" && !readOnly}
+                  onOpen={() => setOpen(open === line.id ? null : line.id)}
+                  onChange={(patch) => patchLine(index, patch)}
+                  onDuplicate={() => update({ ...doc, items: [...doc.items.slice(0, index + 1), { ...line, id: crypto.randomUUID(), role: `${line.role} copy` }, ...doc.items.slice(index + 1)] })}
+                  onDelete={() => confirm({
+                    title: "Delete line",
+                    item: line.role || line.serviceName || "This line",
+                    detail: "It is removed from this pricing sheet. The sheet saves without it.",
+                    onConfirm: () => update({ ...doc, items: doc.items.filter((_, i) => i !== index) }),
+                  })}
+                  onDrop={(from) => move(from, index)}
+                />
+              ))}
+            </div>
+          ))}
+          {doc.items.length === 0 ? <p className="pad muted">This sheet is empty. Add a service on the left, or start from a template on the home page.</p> : null}
+        </div>
+        {shown < filtered.length ? <button type="button" className="btn quiet" style={{ marginTop: 10 }} onClick={() => setShown((count) => count + 80)}>Show {Math.min(80, filtered.length - shown)} more</button> : null}
+      </section>
+
+      <aside className="rail">
+        <div className="card pad">
+          <div className="muted">Monthly, after discount and support</div>
+          <div className="total num">{formatMoney(cost.monthly, doc.currency)}</div>
+          {cost.savingsVsPaygPct != null ? <div className="good">Saves {formatPercent(cost.savingsVsPaygPct)} versus pay as you go</div> : null}
+          <div className="stat-grid" style={{ marginTop: 12 }}>
+            <div><span>Upfront</span><b className="num">{formatMoney(cost.upfront, doc.currency)}</b></div>
+            <div><span>Annual</span><b className="num">{formatMoney(cost.annual, doc.currency)}</b></div>
+            <div><span>3-year total</span><b className="num">{formatMoney(cost.tco3y, doc.currency)}</b></div>
+            <div><span>Support</span><b className="num">{formatMoney(cost.supportMonthly, doc.currency)}</b></div>
+          </div>
+          {doc.fxSource === "unavailable" && doc.currency !== "USD" ? <p className="warn">Currency conversion is unavailable, so support is shown as if it were USD.</p> : null}
+          {cost.unpricedCount ? <p className="warn">{cost.unpricedCount} lines are unpriced and are not treated as free.</p> : null}
+        </div>
+        {cost.byFamily.length ? (
+          <div className="card pad">
+            <Donut slices={cost.byFamily.map((family) => ({ label: family.family, value: family.monthly + family.upfront / 12 }))} />
+            {cost.byFamily.slice(0, 6).map((family) => (
+              <div className="family-row" key={family.family}>
+                <span>{family.family}</span>
+                <b className="num">{formatMoney(family.monthly, doc.currency)}</b>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </aside>
+
+      <div className="mobile-total">
+        <span>Monthly</span>
+        <b className="num">{formatMoney(cost.monthly, doc.currency)}</b>
+      </div>
+
+      <Dialog title="Add to this BOM" open={adding} onClose={() => setAdding(false)}>
+        <AddPanel
+          region={doc.defaultRegion}
+          currency={doc.currency}
+          busy={busy}
+          onAdd={(drafts) => {
+            void add(drafts);
+            setAdding(false);
+          }}
+        />
+      </Dialog>
+      {dialog}
+      <ShareDialog id={id} open={shareOpen} owner={permission === "owner"} onClose={() => setShareOpen(false)} />
+      <MailDialog id={id} open={mailOpen} name={doc.name} onClose={() => setMailOpen(false)} />
+      <CloneDialog id={id} open={cloneOpen} name={doc.name} onClose={() => setCloneOpen(false)} onCloned={(next) => router.push(`/s/${next}`)} />
+    </div>
+  );
+}
+
+function BomRow({
+  index,
+  line,
+  cost,
+  currency,
+  expanded,
+  readOnly,
+  draggable,
+  onOpen,
+  onChange,
+  onDuplicate,
+  onDelete,
+  onDrop,
+}: {
+  index: number;
+  line: BomLine;
+  cost: { upfront: number; monthly: number; annual: number; savingsPct: number | null; unpriced: boolean };
+  currency: string;
+  expanded: boolean;
+  readOnly: boolean;
+  draggable: boolean;
+  onOpen: () => void;
+  onChange: (patch: Partial<BomLine>) => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+  onDrop: (from: number) => void;
+}) {
+  return (
+    <article
+      className="bom-row"
+      draggable={draggable}
+      onDragStart={(event) => event.dataTransfer.setData("text/plain", String(index))}
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={(event) => onDrop(Number(event.dataTransfer.getData("text/plain")))}
+      data-line={line.id}
+    >
+      <button type="button" className="handle" aria-label="Drag to reorder" disabled={!draggable}>⋮⋮</button>
+      <div>
+        <header>
+          <input className="role" disabled={readOnly} value={line.role} onChange={(event) => onChange({ role: event.target.value })} />
+          <span className="pill">{line.serviceFamily}</span>
+          {line.priceSource === "unpriced" || cost.unpriced ? <span className="pill warn">Price unavailable</span> : null}
+          {line.priceSource === "reference" ? <span className="pill warn">Reference rate</span> : null}
+        </header>
+        <p className="spec">
+          {line.spec} <Tip label={line.spec} />
+        </p>
+        <div className="row-actions">
+          <button type="button" onClick={onOpen}>{expanded ? "Close" : "Edit"}</button>
+          {line.sku ? <Link href={`/vm/${encodeURIComponent(line.sku)}`}>{line.sku}</Link> : null}
+          <button type="button" disabled={readOnly} onClick={onDuplicate}>Duplicate</button>
+          <button type="button" disabled={readOnly} onClick={onDelete}>Delete</button>
+        </div>
+        {expanded ? (
+          <div className="expand">
+            <Field label="Hours / month"><input className="text-input" type="number" disabled={readOnly} value={line.hoursPerMonth} onChange={(event) => onChange({ hoursPerMonth: Number(event.target.value) })} /></Field>
+            <Field label="Quantity"><input className="text-input" type="number" disabled={readOnly} value={line.quantity} onChange={(event) => onChange({ quantity: Number(event.target.value) })} /></Field>
+            <Field label="Commitment">
+              <select className="text-input" disabled={readOnly} value={line.model} onChange={(event) => onChange({ model: event.target.value as PricingModel })}>
+                {MODELS.map((model) => <option key={model} value={model}>{MODEL_SHORT[model]}</option>)}
+              </select>
+            </Field>
+            <Field label="Group tag"><input className="text-input" disabled={readOnly} value={line.group} onChange={(event) => onChange({ group: event.target.value })} /></Field>
+            <Field label="Notes"><textarea className="text-input" disabled={readOnly} value={line.notes} onChange={(event) => onChange({ notes: event.target.value })} /></Field>
+            <p className="muted">{regionLabel(line.region)} · {line.pricedCurrency} · {line.priceSource}</p>
+          </div>
+        ) : null}
+        {line.components.length ? (
+          <ul className="muted" style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+            {line.components.map((component) => <li key={component.id}>{component.label}: {component.spec}</li>)}
+          </ul>
+        ) : null}
+      </div>
+      <Figure label="Upfront" value={cost.unpriced ? null : cost.upfront} currency={currency} />
+      <Figure label="Monthly" value={cost.unpriced ? null : cost.monthly} currency={currency} extra={cost.savingsPct} />
+      <Figure label="Annual" value={cost.unpriced ? null : cost.annual} currency={currency} />
+    </article>
+  );
+}
+
+function Figure({ label, value, currency, extra }: { label: string; value: number | null; currency: string; extra?: number | null }) {
+  return (
+    <div className="figure">
+      <span>{label}</span>
+      <b>{value == null ? "—" : <Money value={value} currency={currency} />}</b>
+      {extra != null && extra > 0.004 ? <span className="good"><Percent value={extra} /></span> : null}
+    </div>
+  );
+}
+
+function groupKey(line: BomLine, groupBy: "service" | "tag"): string {
+  return groupBy === "service" ? line.serviceFamily || "Other" : line.group || "Untagged";
+}
+
+function groupRows(rows: { line: BomLine; index: number }[], groupBy: "none" | "service" | "tag") {
+  if (groupBy === "none") return [{ label: "", monthly: 0, rows }];
+  const map = new Map<string, { line: BomLine; index: number }[]>();
+  for (const row of rows) {
+    const key = groupKey(row.line, groupBy);
+    map.set(key, [...(map.get(key) ?? []), row]);
+  }
+  return [...map.entries()].map(([label, grouped]) => ({ label, monthly: 0, rows: grouped }));
+}
+
+function downloadJson(doc: EstimateDocument) {
+  const blob = new Blob([JSON.stringify(doc, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `${doc.name.replace(/[^\w.-]+/g, "-").slice(0, 60) || "pricing-sheet"}.json`;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+function ShareDialog({ id, open, owner, onClose }: { id: string; open: boolean; owner: boolean; onClose: () => void }) {
+  const [username, setUsername] = useState("");
+  const [permission, setPermission] = useState("view");
+  const [shares, setShares] = useState<{ username: string; permission: string }[]>([]);
+  const [links, setLinks] = useState<{ token: string; revoked: boolean; expired?: boolean; expiresAt?: string }[]>([]);
+  const [message, setMessage] = useState("");
+  const { confirm, dialog } = useConfirm();
+  useEffect(() => {
+    if (!open || !owner) return;
+    void api<{ shares: { username: string; permission: string }[] }>(`/api/sheets/${id}/shares`).then((data) => setShares(data.shares));
+    void api<{ links: { token: string; revoked: boolean; expired: boolean; expiresAt: string }[] }>(`/api/sheets/${id}/links`).then((data) => setLinks(data.links));
+  }, [open, owner, id]);
+  return (
+    <Dialog title="Share this sheet" open={open} onClose={onClose}>
+      {dialog}
+      {owner ? (
+        <form className="stack" onSubmit={(event) => {
+          event.preventDefault();
+          void api<{ shares: { username: string; permission: string }[] }>(`/api/sheets/${id}/shares`, { method: "POST", body: JSON.stringify({ username, permission }) })
+            .then((data) => { setShares(data.shares); setUsername(""); setMessage("Shared."); })
+            .catch((reason: Error) => setMessage(reason.message));
+        }}>
+          <Field label="Username"><input className="text-input" value={username} onChange={(event) => setUsername(event.target.value)} /></Field>
+          <Field label="Access">
+            <select className="text-input" value={permission} onChange={(event) => setPermission(event.target.value)}>
+              <option value="view">View</option>
+              <option value="edit">Edit</option>
+            </select>
+          </Field>
+          <button className="btn primary" type="submit">Share with account</button>
+        </form>
+      ) : <p>Only the owner can invite people or create a public link.</p>}
+      <ul>{shares.map((share) => <li key={share.username}>{share.username} · {share.permission} <button type="button" className="btn quiet" onClick={() => confirm({
+        title: "Remove access",
+        item: share.username,
+        confirmLabel: "Remove",
+        detail: "They can no longer open this sheet unless another share still includes them.",
+        onConfirm: async () => {
+          await api(`/api/sheets/${id}/shares/${encodeURIComponent(share.username)}`, { method: "DELETE" });
+          setShares(shares.filter((item) => item.username !== share.username));
+        },
+      })}>Remove</button></li>)}</ul>
+      <p className="muted">A read-only link works for 90 days. You can revoke it sooner.</p>
+      <button type="button" className="btn quiet" disabled={!owner} onClick={() => void api<{ token: string; expiresAt: string }>(`/api/sheets/${id}/links`, { method: "POST" }).then((data) => setLinks([{ token: data.token, revoked: false, expired: false, expiresAt: data.expiresAt }, ...links]))}>Create read-only link</button>
+      <ul>
+        {links.filter((link) => !link.revoked && !link.expired).map((link) => (
+          <li key={link.token}>
+            <a href={`/shared/${link.token}`}>{`/shared/${link.token.slice(0, 8)}…`}</a>
+            {link.expiresAt ? <span className="muted">Expires {new Date(link.expiresAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}</span> : null}
+            <button type="button" className="btn quiet" onClick={() => confirm({
+              title: "Revoke share link",
+              item: `/shared/${link.token.slice(0, 8)}…`,
+              confirmLabel: "Revoke",
+              detail: "Anyone using this read-only link loses access immediately. The pricing sheet itself stays.",
+              onConfirm: async () => {
+                await api(`/api/sheets/${id}/links/${link.token}`, { method: "DELETE" });
+                setLinks(links.map((item) => item.token === link.token ? { ...item, revoked: true } : item));
+              },
+            })}>Revoke</button>
+          </li>
+        ))}
+      </ul>
+      {message ? <p>{message}</p> : null}
+    </Dialog>
+  );
+}
+
+function MailDialog({ id, open, name, onClose }: { id: string; open: boolean; name: string; onClose: () => void }) {
+  const [to, setTo] = useState("");
+  const [note, setNote] = useState("");
+  const [result, setResult] = useState<{ text: string; smtpConfigured: boolean; sent?: boolean; shareUrl?: string } | null>(null);
+  return (
+    <Dialog title="Email this estimate" open={open} onClose={onClose}>
+      <form className="stack" onSubmit={(event) => {
+        event.preventDefault();
+        void api<{ text: string; smtpConfigured: boolean; sent?: boolean; shareUrl?: string }>(`/api/sheets/${id}/email`, { method: "POST", body: JSON.stringify({ to, note, subject: name }) })
+          .then(setResult)
+          .catch((reason: Error) => setResult({ text: reason.message, smtpConfigured: false }));
+      }}>
+        <Field label="To"><input className="text-input" value={to} onChange={(event) => setTo(event.target.value)} placeholder="name@company.com" /></Field>
+        <Field label="Note"><textarea className="text-input" value={note} onChange={(event) => setNote(event.target.value)} /></Field>
+        <button className="btn primary" type="submit">Prepare email</button>
+      </form>
+      {result ? (
+        <div className="stack" style={{ marginTop: 12 }}>
+          <p>{result.smtpConfigured ? "A server mailbox is configured, so this can send directly." : "No mailbox is configured. Use your own mail app or copy the summary."}</p>
+          <textarea className="text-input" readOnly value={result.text} />
+          <div className="btn-row">
+            <a className="btn quiet" href={`mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(name)}&body=${encodeURIComponent(result.text)}`}>Open mail app</a>
+            <button type="button" className="btn quiet" onClick={() => void navigator.clipboard.writeText(result.text)}>Copy summary</button>
+          </div>
+          {result.shareUrl ? <a href={result.shareUrl}>Read-only quote link</a> : null}
+        </div>
+      ) : null}
+    </Dialog>
+  );
+}
+
+function CloneDialog({ id, open, name, onClose, onCloned }: { id: string; open: boolean; name: string; onClose: () => void; onCloned: (id: string) => void }) {
+  const [model, setModel] = useState("");
+  const [region, setRegion] = useState("");
+  const [currency, setCurrency] = useState("");
+  const [pending, setPending] = useState(false);
+  return (
+    <Dialog title="Clone and reprice" open={open} onClose={onClose}>
+      <form className="stack" onSubmit={(event) => {
+        event.preventDefault();
+        setPending(true);
+        void api<{ sheet: { id: string } }>(`/api/sheets/${id}/clone`, {
+          method: "POST",
+          body: JSON.stringify({ name: `${name} copy`, model: model || undefined, region: region || undefined, currency: currency || undefined, riBilling: "monthly" }),
+        }).then((data) => onCloned(data.sheet.id)).finally(() => setPending(false));
+      }}>
+        <Field label="Switch commitment" hint="Only lines that publish the chosen rate change. Usage meters stay as they are.">
+          <select className="text-input" value={model} onChange={(event) => setModel(event.target.value)}>
+            <option value="">Keep each line</option>
+            {MODELS.map((item) => <option key={item} value={item}>{MODEL_SHORT[item]}</option>)}
+          </select>
+        </Field>
+        <Field label="Move region">
+          <select className="text-input" value={region} onChange={(event) => setRegion(event.target.value)}>
+            <option value="">Keep regions</option>
+            {REGIONS.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </Field>
+        <Field label="Currency">
+          <select className="text-input" value={currency} onChange={(event) => setCurrency(event.target.value)}>
+            <option value="">Keep currency</option>
+            {CURRENCIES.map((code) => <option key={code}>{code}</option>)}
+          </select>
+        </Field>
+        <button className="btn primary" disabled={pending}>{pending ? "Repricing…" : "Create the copy"}</button>
+      </form>
+    </Dialog>
+  );
+}
