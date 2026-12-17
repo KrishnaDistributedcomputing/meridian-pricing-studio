@@ -1,0 +1,12 @@
+node_modules
+.next
+.pglite
+out
+dist
+*.log
+.env
+.env.*
+.DS_Store
+coverage
+.vercel
+tsconfig.tsbuildinfo
