@@ -157,7 +157,7 @@ export function UploadCostingButton({
           {saved ? (
             <div className="stack">
               <p className="good">Saved {saved.name}.</p>
-              <p><Link href={`/estimates/${saved.id}`}>Open estimate</Link>{saved.extra ? ` and ${saved.extra} more on Saved Estimates.` : null}</p>
+              <p><Link href={`/estimates/${saved.id}`}>Open estimate</Link>{saved.extra ? ` and ${saved.extra} more in Calculator imports.` : null}</p>
               <button className="btn quiet" type="button" onClick={close}>Close</button>
             </div>
           ) : (

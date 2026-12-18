@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { REGIONS } from "@/lib/azure/regions";
+import { forgetSheet } from "@/lib/recent";
 import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
 import { Money } from "./ui";
@@ -138,9 +139,9 @@ export function SheetsPage() {
     <div className="page">
       <header className="page-head">
         <div>
-          <div className="kicker">Workspace</div>
-          <h1>Your sheets</h1>
-          <p>Every pricing sheet on this account, including sheets shared with you. Open one to keep editing, or duplicate it into a private copy.</p>
+          <div className="kicker">Customer work</div>
+          <h1>Pricing sheets</h1>
+          <p>Estimates you build in Meridian, priced live from Microsoft, including sheets shared with you. Open one to keep editing. To start one, use <Link href="/studio">New estimate</Link>; uploaded Azure Pricing Calculator exports live in <Link href="/estimates">Calculator imports</Link>.</p>
         </div>
         <div className="btn-row">
           <button className="btn primary" type="button" onClick={() => void blank()}>New sheet</button>
@@ -222,6 +223,7 @@ export function SheetsPage() {
                             detail: "The sheet, its lines, and its share links are removed. This cannot be undone.",
                             onConfirm: async () => {
                               await api(`/api/sheets/${encodeURIComponent(sheet.id)}`, { method: "DELETE" });
+                              forgetSheet(sheet.id);
                               await reload();
                             },
                           }),
