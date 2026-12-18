@@ -69,7 +69,10 @@ export function Catalog() {
   useEffect(() => {
     const q = params.get("q") ?? "";
     setQuery(q);
-    void fetch("/api/auth/me").then((response) => setSignedIn(response.ok)).catch(() => setSignedIn(false));
+    void fetch("/api/auth/session")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body: { user?: unknown } | null) => setSignedIn(Boolean(body?.user)))
+      .catch(() => setSignedIn(false));
   }, [params]);
 
   useEffect(() => {

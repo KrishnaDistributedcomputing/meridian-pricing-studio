@@ -104,6 +104,8 @@ async function dispatch(request: Request, ctx: Ctx) {
     if (slug.startsWith("shared/")) return shared(request, slug.slice("shared/".length));
 
     const user = await currentUser(request);
+    // Signed-out visitors are normal on public pages: answer 200 so browsers do not log an error.
+    if (slug === "auth/session" && request.method === "GET") return json({ user: user ? publicUser(user) : null });
     if (!user) return json({ error: "Sign in required." }, 401);
 
     if (slug === "auth/me" && request.method === "GET") return json(publicUser(user));

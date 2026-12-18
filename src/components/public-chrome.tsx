@@ -23,9 +23,10 @@ export function PublicChrome({
 
   useEffect(() => {
     setTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light");
-    void fetch("/api/auth/me")
+    void fetch("/api/auth/session")
       .then((response) => (response.ok ? response.json() : null))
-      .then((data: { username?: string; displayName?: string } | null) => {
+      .then((body: { user?: { username?: string; displayName?: string } | null } | null) => {
+        const data = body?.user;
         setViewer(data?.username ? { username: data.username, displayName: data.displayName || "" } : null);
       })
       .catch(() => setViewer(null));
