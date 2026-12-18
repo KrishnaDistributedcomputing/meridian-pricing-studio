@@ -69,17 +69,7 @@ export async function queryPrices(query: PriceQuery): Promise<{ items: RetailIte
   }
 
   try {
-    const items: RetailItem[] = [];
-    let url = buildRetailUrl(query.filter, currency);
-    let pages = 0;
-    while (url && pages < maxPages) {
-      const page = await fetchPage(url);
-      items.push(...page.items);
-      url = page.next && pages + 1 < maxPages ? page.next : "";
-      pages += 1;
-      if (!page.next) break;
-    }
-    const picked = selectCurrent(items);
+    const picked = await fetchLive(query.filter, currency, maxPages);
     const fetchedAt = new Date().toISOString();
     remember(key, picked, fetchedAt, ttlMs);
     await writeDbCache(key, picked, ttlMs);
@@ -90,6 +80,20 @@ export async function queryPrices(query: PriceQuery): Promise<{ items: RetailIte
     if (error instanceof RetailError) throw error;
     throw new RetailError(error instanceof Error ? error.message : "Price request failed", "upstream");
   }
+}
+
+async function fetchLive(filter: string | undefined, currency: string, maxPages: number): Promise<RetailItem[]> {
+  const items: RetailItem[] = [];
+  let url = buildRetailUrl(filter, currency);
+  let pages = 0;
+  while (url && pages < maxPages) {
+    const page = await fetchPage(url);
+    items.push(...page.items);
+    url = page.next && pages + 1 < maxPages ? page.next : "";
+    pages += 1;
+    if (!page.next) break;
+  }
+  return selectCurrent(items);
 }
 
 export async function fetchPage(url: string): Promise<{ items: RetailItem[]; next: string | null }> {
@@ -196,6 +200,8 @@ async function readDbCache(key: string): Promise<{ items: RetailItem[]; fetchedA
       [key],
     );
     if (!rows[0]) return null;
+    // Mark the lookup as still in use so the scheduled refresh keeps it fresh; at most one write a day.
+    void sql("update price_cache set last_used_at = now() where cache_key = $1 and last_used_at < now() - interval '1 day'", [key]).catch(() => undefined);
     const items = JSON.parse(rows[0].payload) as RetailItem[];
     if (!Array.isArray(items)) return null;
     return { items, fetchedAt: new Date(rows[0].fetched_at).toISOString(), freshUntil: new Date(rows[0].fresh_until).toISOString() };
@@ -240,4 +246,135 @@ function sleep(ms: number) {
 export function retailFailureMessage(error: unknown): string {
   if (error instanceof RetailError) return error.message;
   return "Live prices are unavailable right now";
+}
+
+export type PriceRefreshRun = {
+  id: number;
+  trigger: string;
+  startedAt: string;
+  finishedAt: string | null;
+  checked: number;
+  refreshed: number;
+  changed: number;
+  failed: number;
+  pruned: number;
+  remaining: number;
+  error: string | null;
+};
+
+const IN_USE_DAYS = 14;
+const PRUNE_DAYS = 30;
+
+/** Split a cache key back into the lookup it stands for: `${currency}|${maxPages}|${filter}`. */
+export function parseCacheKey(key: string): { currency: string; maxPages: number; filter: string } | null {
+  const first = key.indexOf("|");
+  const second = key.indexOf("|", first + 1);
+  if (first < 1 || second < 0) return null;
+  const currency = key.slice(0, first);
+  const maxPages = Number(key.slice(first + 1, second));
+  if (!/^[A-Z]{3}$/.test(currency) || !Number.isInteger(maxPages) || maxPages < 1 || maxPages > 8) return null;
+  return { currency, maxPages, filter: key.slice(second + 1) };
+}
+
+/**
+ * The scheduled price refresh. Re-fetches every saved lookup that has expired or will within 20 hours
+ * (short of a day, so a lookup refreshed with a one-day window isn't due again at once),
+ * oldest first, as long as someone used it in the last two weeks; drops lookups unused for a month.
+ * Stops starting new lookups when the time budget is spent, and records the run.
+ */
+export async function refreshPriceCache(options: { budgetMs: number; limit?: number; trigger?: string; concurrency?: number }): Promise<PriceRefreshRun> {
+  const started = Date.now();
+  const limit = Math.min(Math.max(options.limit ?? 400, 1), 2000);
+  const runRows = await sql<{ id: number | string }>("insert into price_refresh_runs (trigger) values ($1) returning id", [options.trigger ?? "cron"]);
+  const id = Number(runRows[0].id);
+  const tally = { checked: 0, refreshed: 0, changed: 0, failed: 0, pruned: 0, remaining: 0 };
+  let failure: string | null = null;
+  try {
+    const pruned = await sql<{ n: number | string }>(
+      `with gone as (delete from price_cache where last_used_at < now() - ($1 || ' days')::interval returning 1) select count(*) as n from gone`,
+      [String(PRUNE_DAYS)],
+    );
+    tally.pruned = Number(pruned[0]?.n ?? 0);
+    const due = await sql<{ cache_key: string; payload: string; fetched_at: string; fresh_until: string }>(
+      `select cache_key, payload, fetched_at, fresh_until from price_cache
+        where last_used_at > now() - ($1 || ' days')::interval and fresh_until < now() + interval '20 hours'
+        order by fresh_until asc limit $2`,
+      [String(IN_USE_DAYS), limit],
+    );
+    let next = 0;
+    const worker = async () => {
+      while (next < due.length && Date.now() - started < options.budgetMs) {
+        const row = due[next++];
+        tally.checked += 1;
+        const lookup = parseCacheKey(row.cache_key);
+        if (!lookup) { tally.failed += 1; continue; }
+        // Keep each lookup's own freshness window (a day for the catalog, six hours for quotes).
+        const ttlMs = Math.min(Math.max(Date.parse(row.fresh_until) - Date.parse(row.fetched_at), 60 * 60 * 1000), 7 * 24 * 60 * 60 * 1000);
+        try {
+          const items = await fetchLive(lookup.filter || undefined, lookup.currency, lookup.maxPages);
+          const payload = JSON.stringify(items);
+          if (payload !== row.payload) tally.changed += 1;
+          remember(row.cache_key, items, new Date().toISOString(), ttlMs);
+          await writeDbCache(row.cache_key, items, ttlMs);
+          tally.refreshed += 1;
+        } catch {
+          // The old copy stays and is served as stale; the next run tries again.
+          tally.failed += 1;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(options.concurrency ?? 3, 6) }, worker));
+    const left = await sql<{ n: number | string }>(
+      `select count(*) as n from price_cache where last_used_at > now() - ($1 || ' days')::interval and fresh_until < now() + interval '20 hours'`,
+      [String(IN_USE_DAYS)],
+    );
+    tally.remaining = Number(left[0]?.n ?? 0);
+  } catch (error) {
+    failure = error instanceof Error ? error.message.slice(0, 300) : "Refresh failed";
+  }
+  await sql(
+    `update price_refresh_runs set finished_at = now(), checked = $2, refreshed = $3, changed = $4, failed = $5, pruned = $6, remaining = $7, error = $8 where id = $1`,
+    [id, tally.checked, tally.refreshed, tally.changed, tally.failed, tally.pruned, tally.remaining, failure],
+  );
+  return (await priceRefreshRuns(1))[0];
+}
+
+export async function priceRefreshRuns(limit = 10): Promise<PriceRefreshRun[]> {
+  const rows = await sql<{ id: number | string; trigger: string; started_at: string; finished_at: string | null; checked: number; refreshed: number; changed: number; failed: number; pruned: number; remaining: number; error: string | null }>(
+    "select * from price_refresh_runs order by started_at desc, id desc limit $1",
+    [limit],
+  );
+  return rows.map((row) => ({
+    id: Number(row.id),
+    trigger: row.trigger,
+    startedAt: new Date(row.started_at).toISOString(),
+    finishedAt: row.finished_at ? new Date(row.finished_at).toISOString() : null,
+    checked: Number(row.checked),
+    refreshed: Number(row.refreshed),
+    changed: Number(row.changed),
+    failed: Number(row.failed),
+    pruned: Number(row.pruned),
+    remaining: Number(row.remaining),
+    error: row.error,
+  }));
+}
+
+/** How much is saved, how much is in use, and how old the oldest copy is. */
+export async function priceCacheStats(): Promise<{ saved: number; inUse: number; due: number; oldest: string | null; newest: string | null }> {
+  const rows = await sql<{ saved: number | string; in_use: number | string; due: number | string; oldest: string | null; newest: string | null }>(
+    `select count(*) as saved,
+            count(*) filter (where last_used_at > now() - ($1 || ' days')::interval) as in_use,
+            count(*) filter (where last_used_at > now() - ($1 || ' days')::interval and fresh_until < now() + interval '20 hours') as due,
+            min(fetched_at) as oldest, max(fetched_at) as newest
+       from price_cache`,
+    [String(IN_USE_DAYS)],
+  );
+  const row = rows[0];
+  return {
+    saved: Number(row?.saved ?? 0),
+    inUse: Number(row?.in_use ?? 0),
+    due: Number(row?.due ?? 0),
+    oldest: row?.oldest ? new Date(row.oldest).toISOString() : null,
+    newest: row?.newest ? new Date(row.newest).toISOString() : null,
+  };
 }
