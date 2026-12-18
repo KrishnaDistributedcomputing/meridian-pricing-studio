@@ -133,11 +133,11 @@ describe("public html without javascript", () => {
     const login = renderToStaticMarkup(createElement(LoginScreen, { mode: "sign-in" }));
     expect(login).toContain("<h1");
     expect(login).toContain("v2.1.0");
-    expect(login).toContain("Continue with Google");
-    expect(login).toContain("Continue with Microsoft");
-    expect(login).toContain("/api/auth/google");
-    expect(login).toContain("/api/auth/callback/microsoft");
-    expect(login).toContain("GOOGLE_CLIENT_ID");
+    expect(login).toContain("Sign in to Meridian");
+    // Provider buttons appear only once the server reports them configured, and
+    // setup instructions (env var names, callback URLs) are never shown publicly.
+    expect(login).not.toContain("GOOGLE_CLIENT_ID");
+    expect(login).not.toContain("/api/auth/callback/");
     expect(login.length).toBeGreaterThan(500);
 
     const guide = renderToStaticMarkup(createElement(GuidePage));

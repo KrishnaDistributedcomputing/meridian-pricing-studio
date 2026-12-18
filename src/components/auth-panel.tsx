@@ -32,6 +32,7 @@ export function AuthPanel({
   const [notice, setNotice] = useState("");
   const [locked, setLocked] = useState(false);
   const [pending, setPending] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
     setMode(initialMode);
@@ -91,30 +92,47 @@ export function AuthPanel({
     }
   }
 
-  const title = mode === "create" ? "Create account" : mode === "forgot" ? "Reset password" : "Sign in";
+  const title = mode === "create" ? "Create your account" : mode === "forgot" ? "Reset your password" : "Sign in to Meridian";
+  const subtitle =
+    mode === "create" ? "Save estimates, share quotes and work with your team."
+    : mode === "forgot" ? "Enter your username or email and we'll send a one-time reset link."
+    : "Welcome back. Pick up where you left off.";
+  const submitLabel = mode === "create" ? "Create account" : mode === "forgot" ? "Send reset link" : "Sign in";
+  const pendingLabel = mode === "create" ? "Creating account…" : mode === "forgot" ? "Sending…" : "Signing in…";
 
   return (
-    <form className="stack" onSubmit={(event) => void onSubmit(event)}>
-      <div className="segmented" role="tablist" aria-label="Account">
-        <button type="button" role="tab" aria-selected={mode === "sign-in"} className={mode === "sign-in" ? "on" : ""} onClick={() => choose("sign-in")}>
-          Sign in
-        </button>
-        <button type="button" role="tab" aria-selected={mode === "create"} className={mode === "create" ? "on" : ""} onClick={() => choose("create")}>
-          Create account
-        </button>
-      </div>
-      {heading ? <h2>{title}</h2> : null}
+    <form className="auth-form" onSubmit={(event) => void onSubmit(event)} noValidate={false} aria-busy={pending}>
+      {mode !== "forgot" ? (
+        <div className="segmented auth-tabs" role="tablist" aria-label="Account">
+          <button type="button" role="tab" aria-selected={mode === "sign-in"} className={mode === "sign-in" ? "on" : ""} onClick={() => choose("sign-in")}>
+            Sign in
+          </button>
+          <button type="button" role="tab" aria-selected={mode === "create"} className={mode === "create" ? "on" : ""} onClick={() => choose("create")}>
+            Create account
+          </button>
+        </div>
+      ) : null}
+      {heading ? (
+        <header className="auth-head">
+          <h2>{title}</h2>
+          <p>{subtitle}</p>
+        </header>
+      ) : null}
       {mode !== "forgot" ? <OauthButtons next={next} sso={sso} /> : null}
-      {mode !== "forgot" ? <div className="oauth-divider">or</div> : null}
       {locked && mode !== "forgot" ? (
-        <p>Accounts stay locked until an administrator configures the initial access secret.</p>
+        <p className="auth-locked" role="status">Sign-in isn't available yet. An administrator needs to finish setting up this workspace.</p>
       ) : (
       <>
           <label className="field">
             <span className="field-label">{mode === "forgot" ? "Username or email" : "Username"}</span>
             <input
               className="text-input"
-              autoComplete={mode === "create" ? "username" : "username"}
+              name="username"
+              required
+              autoFocus={heading}
+              autoCapitalize="none"
+              spellCheck={false}
+              autoComplete="username"
               value={username}
               onChange={(event) => setUsername(event.target.value)}
             />
@@ -123,11 +141,11 @@ export function AuthPanel({
           {mode === "create" ? (
             <>
               <label className="field">
-                <span className="field-label">Display name, optional</span>
+                <span className="field-label">Display name <em className="optional">optional</em></span>
                 <input className="text-input" autoComplete="name" value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
               </label>
               <label className="field">
-                <span className="field-label">Email, optional</span>
+                <span className="field-label">Email <em className="optional">optional, used for password resets</em></span>
                 <input className="text-input" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} />
               </label>
             </>
@@ -136,28 +154,42 @@ export function AuthPanel({
             <PasswordFields username={username} password={password} confirm={confirm} onPassword={setPassword} onConfirm={setConfirm} />
           ) : null}
           {mode === "sign-in" ? (
-            <label className="field">
-              <span className="field-label">Password</span>
-              <input className="text-input" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} />
-            </label>
+            <div className="field">
+              <div className="auth-label-row">
+                <label className="field-label" htmlFor="auth-password">Password</label>
+                <button className="text-btn" type="button" onClick={() => choose("forgot")}>
+                  Forgot password?
+                </button>
+              </div>
+              <div className="auth-password">
+                <input
+                  id="auth-password"
+                  className="text-input"
+                  name="password"
+                  required
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+                <button type="button" className="auth-reveal" aria-pressed={showPassword} aria-controls="auth-password" onClick={() => setShowPassword((value) => !value)}>
+                  {showPassword ? "Hide" : "Show"}
+                </button>
+              </div>
+            </div>
           ) : null}
-          {mode === "sign-in" ? (
-            <button className="text-btn" type="button" onClick={() => choose("forgot")}>
-              Forgot password?
-            </button>
-          ) : null}
-          {mode === "forgot" ? (
-            <p className="muted">If mail is configured and the account has an email address, Meridian sends a one-time link. It expires in 30 minutes. An administrator can also issue a link from Admin.</p>
-          ) : null}
-          {error ? <p className="warn">{error}</p> : null}
-          {notice ? <p className="good">{notice}</p> : null}
-          <button className="btn primary" type="submit" disabled={pending}>
-            {pending ? "Working…" : mode === "create" ? "Create account" : mode === "forgot" ? "Send reset link" : "Continue"}
+          {error ? <p className="warn" role="alert">{error}</p> : null}
+          {notice ? <p className="good" role="status">{notice}</p> : null}
+          <button className="btn primary auth-submit" type="submit" disabled={pending}>
+            {pending ? pendingLabel : submitLabel}
           </button>
           {mode === "forgot" ? (
-            <button className="text-btn" type="button" onClick={() => choose("sign-in")}>
-              Back to sign in
-            </button>
+            <>
+              <p className="auth-fine">The link works once and expires in 30 minutes. No email on file? An administrator can issue a link from Admin.</p>
+              <button className="text-btn" type="button" onClick={() => choose("sign-in")}>
+                ← Back to sign in
+              </button>
+            </>
           ) : null}
       </>
       )}
@@ -165,6 +197,7 @@ export function AuthPanel({
   );
 }
 
+/** Only providers the server reports as configured are offered; setup steps live in Admin, not here. */
 function OauthButtons({ next, sso }: { next?: string; sso?: string | null }) {
   const [ready, setReady] = useState<{ google: boolean; microsoft: boolean } | null>(null);
   useEffect(() => {
@@ -174,46 +207,40 @@ function OauthButtons({ next, sso }: { next?: string; sso?: string | null }) {
       .catch(() => setReady({ google: false, microsoft: false }));
   }, []);
   const destination = encodeURIComponent(safeNext(next));
-  return (
-    <div className="oauth-stack">
-      <OauthLink provider="google" href={`/api/auth/google?next=${destination}`} configured={ready ? ready.google : null} highlight={sso === "google"} />
-      <OauthLink provider="microsoft" href={`/api/auth/microsoft?next=${destination}`} configured={ready ? ready.microsoft : null} highlight={sso === "microsoft"} />
-      {sso === "failed" ? <p className="oauth-note">Google or Microsoft could not complete sign-in. Try again, or use your username.</p> : null}
-      {sso === "locked" ? <p className="oauth-note">Accounts stay locked until the initial access secret is configured.</p> : null}
-    </div>
-  );
-}
-
-function OauthLink({
-  provider,
-  href,
-  configured,
-  highlight,
-}: {
-  provider: "google" | "microsoft";
-  href: string;
-  configured: boolean | null;
-  highlight: boolean;
-}) {
-  const label = provider === "google" ? "Continue with Google" : "Continue with Microsoft";
-  const showNote = configured !== true || highlight;
+  const note =
+    sso === "failed" ? "Single sign-on didn't finish. Try again, or sign in with your username."
+    : sso === "locked" ? "Sign-in isn't available yet. Ask your administrator to finish setup."
+    : "";
+  const any = Boolean(ready && (ready.google || ready.microsoft));
+  if (!any && !note) return null;
   return (
     <>
-      <a className="oauth-btn" href={href} title={showNote ? setupNote(provider) : label}>
-        {provider === "google" ? <GoogleMark /> : <MicrosoftMark />}
-        <span>{label}</span>
-        {configured !== true ? <span className="oauth-badge">Setup</span> : null}
-      </a>
-      {showNote ? <p className="oauth-note">{setupNote(provider)}</p> : null}
+      <div className="oauth-stack">
+        {ready?.microsoft ? (
+          <a className="oauth-btn" href={`/api/auth/microsoft?next=${destination}`}>
+            <MicrosoftMark />
+            <span>Continue with Microsoft</span>
+          </a>
+        ) : null}
+        {ready?.google ? (
+          <a className="oauth-btn" href={`/api/auth/google?next=${destination}`}>
+            <GoogleMark />
+            <span>Continue with Google</span>
+          </a>
+        ) : null}
+        {note ? <p className="warn" role="alert">{note}</p> : null}
+      </div>
+      {any ? <div className="oauth-divider">or use your username</div> : null}
     </>
   );
 }
 
-function setupNote(provider: "google" | "microsoft"): string {
+/** Setup steps for administrators (shown in Admin, never on the public sign-in page). */
+export function providerSetupNote(provider: "google" | "microsoft"): string {
   if (provider === "google") {
-    return "Not connected yet. Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and APP_ORIGIN. Register the callback {APP_ORIGIN}/api/auth/callback/google in Google Cloud, then add those variables in Vercel or under Apps > App Secrets.";
+    return "Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and APP_ORIGIN in Vercel, and register {APP_ORIGIN}/api/auth/callback/google as a redirect URI in Google Cloud.";
   }
-  return "Not connected yet. Set MICROSOFT_CLIENT_ID, MICROSOFT_CLIENT_SECRET, and APP_ORIGIN. MICROSOFT_TENANT_ID is optional and defaults to common. Register the callback {APP_ORIGIN}/api/auth/callback/microsoft in Microsoft Entra, then add those variables in Vercel or under Apps > App Secrets.";
+  return "Set MICROSOFT_CLIENT_ID, MICROSOFT_CLIENT_SECRET and APP_ORIGIN in Vercel (MICROSOFT_TENANT_ID is optional and defaults to common), and register {APP_ORIGIN}/api/auth/callback/microsoft as a redirect URI in Microsoft Entra ID.";
 }
 
 function GoogleMark() {
