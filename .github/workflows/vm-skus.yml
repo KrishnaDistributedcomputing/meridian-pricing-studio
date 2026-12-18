@@ -3,6 +3,7 @@ name: Refresh VM sizes and availability zones from Microsoft
 # Pulls every VM size from Microsoft's Resource SKUs API and opens a pull request when anything changed.
 # Needs repository secrets for a service principal with the Reader role on one subscription:
 #   AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET, AZURE_SUBSCRIPTION_ID
+# With a DATABASE_URL secret the data goes straight into the live database and no pull request is opened.
 on:
   schedule:
     - cron: "17 6 * * 1"
@@ -20,12 +21,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: npm ci --omit=dev --ignore-scripts
       - name: Pull VM sizes
         env:
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
           AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: node scripts/sync-vm-skus.mjs
       - name: Pull availability zones per region
         env:
@@ -33,6 +36,7 @@ jobs:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
           AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: node scripts/sync-zones.mjs
       - name: Open a pull request if sizes changed
         env:

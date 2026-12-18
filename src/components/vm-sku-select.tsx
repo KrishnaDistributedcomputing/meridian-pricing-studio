@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { everySku } from "@/lib/vm/specs";
+import { useReference } from "@/lib/reference-client";
 
 const shortName = (sku: string) => sku.replace(/^Standard_/, "");
 
@@ -16,7 +17,8 @@ function groupOf(sku: string): string {
  * grouped by series, with a filter box to narrow a long list.
  */
 export function VmSkuSelect({ value, onChange, id }: { value: string; onChange: (sku: string) => void; id?: string }) {
-  const all = useMemo(() => everySku(), []);
+  const { vmSkus } = useReference();
+  const all = useMemo(() => everySku(vmSkus), [vmSkus]);
   const [filter, setFilter] = useState("");
   const groups = useMemo(() => {
     const needle = filter.trim().toLowerCase().replace(/^standard_/, "");

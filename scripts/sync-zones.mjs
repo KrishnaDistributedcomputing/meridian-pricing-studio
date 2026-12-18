@@ -20,6 +20,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { databaseConfigured, saveZones } from "./reference-db.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(ROOT, "src/lib/azure/zones.json");
@@ -76,8 +77,13 @@ async function main() {
   const count = Object.keys(regions).length;
   if (count < 20) throw new Error(`Only ${count} zonal regions came back; not overwriting the snapshot.`);
   const body = { generatedAt: new Date().toISOString(), source: "Azure Resource Manager locations API (availabilityZoneMappings)", regions };
-  await writeFile(OUT, JSON.stringify(body, null, 1) + "\n");
-  console.log(`Wrote zones for ${count} regions.`);
+  if (databaseConfigured()) {
+    const result = await saveZones(regions, body.source);
+    console.log(`Saved zones for ${result.updated} regions to the database.`);
+  } else {
+    await writeFile(OUT, JSON.stringify(body, null, 1) + "\n");
+    console.log(`Wrote zones for ${count} regions (set DATABASE_URL to save to the database).`);
+  }
   for (const [name, info] of Object.entries(regions)) {
     console.log(`${name.padEnd(22)} ${info.zones.map((zone) => `${zone}→${info.physical[zone]}`).join("  ")}`);
   }

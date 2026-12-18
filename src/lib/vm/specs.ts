@@ -445,11 +445,16 @@ function buildAll(): VmSpec[] {
 const PRICED_NAMES = new Set(PRICED_SKUS.skus);
 
 /** Every VM size Meridian knows, sorted by name, including sizes whose shape the name decoder cannot read. */
-export function everySku(): { sku: string; spec: VmSpec | null }[] {
+export function everySku(extra: readonly string[] = []): { sku: string; spec: VmSpec | null }[] {
   const known = new Map(ALL_SPECS.map((spec) => [spec.sku.toLowerCase(), spec]));
-  const names = new Set([...ALL_SPECS.map((spec) => spec.sku), ...PRICED_NAMES]);
+  const names = new Set([...ALL_SPECS.map((spec) => spec.sku), ...PRICED_NAMES, ...extra]);
   return [...names]
-    .map((sku) => ({ sku, spec: known.get(sku.toLowerCase()) ?? null }))
+    .map((sku) => {
+      const found = known.get(sku.toLowerCase());
+      if (found) return { sku, spec: found };
+      const decoded = getVmSpec(sku);
+      return { sku, spec: decoded.vcpus > 0 ? decoded : null };
+    })
     .sort((a, b) => a.sku.localeCompare(b.sku, "en", { numeric: true }));
 }
 
