@@ -22,6 +22,8 @@ type Rate = {
   currencyCode: string;
   armSkuName: string;
   serviceName: string;
+  /** Present when Microsoft prices the meter in tiers; ordered by starting quantity. */
+  tiers?: { from: number; price: number }[];
 };
 
 const FAMILY_ORDER = [
@@ -63,6 +65,7 @@ export function Catalog() {
   const [product, setProduct] = useState("");
   const [rateFilter, setRateFilter] = useState("");
   const [loadedRates, setRates] = useState<Rate[]>([]);
+  const [ratesAge, setRatesAge] = useState<{ fetchedAt: string | null; source: string } | null>(null);
   const [loadedName, setRateName] = useState("");
   // The service the loaded rates belong to, so nothing from the previous service is ever shown.
   const [loadedFor, setLoadedFor] = useState("");
@@ -151,7 +154,7 @@ export function Catalog() {
     const ratesUrl = `/api/catalog/rates?service=${encodeURIComponent(name)}&region=${encodeURIComponent(region)}&currency=${encodeURIComponent(currency)}${product ? `&product=${encodeURIComponent(product)}` : ""}`;
     void Promise.all([
       api<{ products: string[] }>(`/api/catalog/products?service=${encodeURIComponent(name)}`, { signal: controller.signal }),
-      api<{ items: Rate[]; regions?: string[]; global?: boolean }>(ratesUrl, { signal: controller.signal }),
+      api<{ items: Rate[]; regions?: string[]; global?: boolean; fetchedAt?: string | null; source?: string }>(ratesUrl, { signal: controller.signal }),
     ])
       .then(([productData, rateData]) => {
         if (cancel) return;
@@ -161,6 +164,7 @@ export function Catalog() {
         }
         setProducts(productData.products);
         setRates(rateData.items);
+        setRatesAge(rateData.fetchedAt ? { fetchedAt: rateData.fetchedAt, source: rateData.source ?? "" } : null);
         setRateName(name);
         setLoadedFor(selected);
         setElsewhere(rateData.items.length ? null : { regions: rateData.regions ?? [], global: Boolean(rateData.global) });
@@ -169,6 +173,7 @@ export function Catalog() {
       .catch((reason: Error) => {
         if (cancel) return;
         setRates([]);
+        setRatesAge(null);
         setLoadedFor(selected);
         setRatesError(controller.signal.aborted
           ? "Microsoft's Retail Prices API did not answer in time. It is often slow on a first lookup; try again."
@@ -457,15 +462,17 @@ export function Catalog() {
                         {rateGroups.length > 1 || productName.toLowerCase() !== (rateName || selected).toLowerCase() ? <h4>{productName}</h4> : null}
                         <ul className="catalog-rate-list">
                           {items.map((rate) => (
-                            <li key={`${rate.skuName}-${rate.meterName}-${rate.unitOfMeasure}-${rate.retailPrice}`}>
+                            <li key={`${rate.skuName}-${rate.meterName}-${rate.unitOfMeasure}`}>
                               <span className="catalog-rate-name">
                                 <b>{rate.skuName || rate.meterName}</b>
                                 {rate.skuName && rate.meterName !== rate.skuName ? <small>{rate.meterName}</small> : null}
                               </span>
                               <span className="catalog-rate-price">
+                                {rate.tiers ? <small>from</small> : null}
                                 {formatMoney(rate.retailPrice, rate.currencyCode || currency, rate.retailPrice < 1 ? 4 : 2)}
                                 <small>per {rate.unitOfMeasure.replace(/^1 /, "").replace(/^1\//, "")}</small>
                               </span>
+                              {rate.tiers ? <TierLadder tiers={rate.tiers} unit={rate.unitOfMeasure} currency={rate.currencyCode || currency} /> : null}
                               {isVmSku(rate.armSkuName) ? (
                                 <span className="catalog-rate-actions">
                                   <Link href={`/vm/${encodeURIComponent(rate.armSkuName)}`}>Compare</Link>
@@ -482,6 +489,13 @@ export function Catalog() {
                     {rates.length >= 60 ? <p className="muted">Showing the first 60 prices. Pick a product or filter to narrow them.</p> : null}
                   </div>
                 ) : null}
+                {!busy && ratesAge?.fetchedAt && rates.length ? (
+                  <p className="catalog-rates-age muted">
+                    Prices from Microsoft&apos;s Retail Prices API, fetched{" "}
+                    <time dateTime={ratesAge.fetchedAt}>{new Date(ratesAge.fetchedAt).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" })}</time>
+                    {ratesAge.source === "stale" ? ". Microsoft didn't answer just now, so this is the last saved copy." : ". Meridian keeps a copy for a day before asking again."}
+                  </p>
+                ) : null}
               </section>
 
               <ServiceCosting name={rateName || selected} part="guide" />
@@ -490,5 +504,28 @@ export function Catalog() {
         </article>
       </div>
     </div>
+  );
+}
+
+/** Tiered meters, e.g. data transfer: "First 5 GB free · 5 GB–10 TB $0.087 · …". */
+function TierLadder({ tiers, unit, currency }: { tiers: { from: number; price: number }[]; unit: string; currency: string }) {
+  const base = unit.replace(/^1\s*/, "").replace(/^\//, "");
+  const amount = (value: number) => {
+    if (/^GB$/i.test(base) && value >= 1024) return `${+(value / 1024).toFixed(1)} TB`;
+    return `${value.toLocaleString("en-US")} ${base}`;
+  };
+  return (
+    <ol className="catalog-tiers" aria-label="Price tiers">
+      {tiers.map((tier, index) => {
+        const next = tiers[index + 1];
+        const range = next ? (tier.from === 0 ? `First ${amount(next.from)}` : `${amount(tier.from)} to ${amount(next.from)}`) : `Over ${amount(tier.from)}`;
+        return (
+          <li key={tier.from}>
+            <span>{range}</span>
+            <b>{tier.price === 0 ? "Free" : formatMoney(tier.price, currency, tier.price < 1 ? 4 : 2)}</b>
+          </li>
+        );
+      })}
+    </ol>
   );
 }

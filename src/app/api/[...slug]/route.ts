@@ -5,7 +5,8 @@ import { buildStatus, buildStep, listServiceContexts, serviceDetail } from "@/li
 import { retailFailureMessage } from "@/lib/azure/client";
 import { getAzureNews } from "@/lib/azure-news";
 import { REGIONS } from "@/lib/azure/regions";
-import { quoteDrafts, searchMeters, unitsPerUsd, type WorkDraft } from "@/lib/azure/resolve";
+import { quoteDrafts, searchMeters, searchMetersWithAge, unitsPerUsd, type WorkDraft } from "@/lib/azure/resolve";
+import { catalogRows } from "@/lib/azure/catalog-rows";
 import { buildVmView } from "@/lib/azure/vm-view";
 import { passwordsMatch } from "@/lib/account-policy";
 import {
@@ -953,10 +954,6 @@ async function readBody(request: Request): Promise<unknown> {
   }
 }
 
-function spotRank(item: { skuName?: string; meterName?: string }): number {
-  return /spot|low priority/i.test(`${item.skuName ?? ""} ${item.meterName ?? ""}`) ? 1 : 0;
-}
-
 async function publicCatalog(request: Request) {
   const listed = await listServices(param(request, "q"));
   const counts = new Map<string, number>();
@@ -980,42 +977,23 @@ async function catalogRates(request: Request) {
   if (region && !REGIONS.some((item) => item.id === region)) return json({ error: "Choose a listed region." }, 400);
   if (!CURRENCIES.includes(currency as CurrencyCode)) return json({ error: "Choose a listed currency." }, 400);
   try {
-    const items = await searchMeters({
+    const lookup = await searchMetersWithAge({
       serviceName: service,
       query: product || query,
       region,
       currency,
     });
-    const preferred = items.filter((item) => item.type === "Consumption");
-    const source = (preferred.length ? preferred : items.filter((item) => item.type !== "Reservation"))
-      .slice()
-      .sort((a, b) => spotRank(a) - spotRank(b));
-    const seen = new Set<string>();
-    const rows = [];
-    for (const item of source) {
-      const key = `${item.productName}|${item.skuName}|${item.meterName}|${item.unitOfMeasure}|${item.retailPrice}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      rows.push({
-        productName: item.productName,
-        skuName: item.skuName,
-        meterName: item.meterName,
-        unitOfMeasure: item.unitOfMeasure,
-        retailPrice: item.retailPrice,
-        currencyCode: item.currencyCode || currency,
-        armSkuName: item.armSkuName || "",
-        armRegionName: item.armRegionName,
-        serviceName: item.serviceName,
-      });
-      if (rows.length >= 60) break;
-    }
-    if (rows.length || !region || !service) return json({ items: rows });
+    const rows = catalogRows(lookup.items);
+    // Public list prices: let the CDN keep an answer for an hour and serve it stale while it refreshes.
+    const cached = { "cache-control": "public, s-maxage=3600, stale-while-revalidate=86400" };
+    const age = { fetchedAt: lookup.fetchedAt, source: lookup.source };
+    if (rows.length || !region || !service) return json({ items: rows, ...age }, 200, cached);
     // Nothing in this region: say where the service is sold, so the page can offer those regions.
     const anywhere = await searchMeters({ serviceName: service, query: product || query, region: "", currency }).catch(() => []);
     const listed = new Set(REGIONS.map((item) => item.id));
     const found = new Set(anywhere.map((item) => item.armRegionName));
     const regions = REGIONS.map((item) => item.id).filter((id) => found.has(id)).slice(0, 12);
-    return json({ items: rows, regions, global: anywhere.some((item) => !listed.has(item.armRegionName)) });
+    return json({ items: rows, regions, global: anywhere.some((item) => !listed.has(item.armRegionName)), ...age }, 200, cached);
   } catch (error) {
     return json({ error: retailFailureMessage(error) }, 502);
   }
