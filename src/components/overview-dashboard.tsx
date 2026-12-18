@@ -10,6 +10,7 @@ import { SUPPORT_LABEL } from "@/lib/pricing/types";
 import { currentCustomer, setCurrentCustomer } from "@/lib/recent";
 import { api } from "./api";
 import { useOrgTerms } from "@/lib/session-client";
+import { LifecycleFlow } from "./lifecycle-flow";
 import type { OrgTerms } from "@/lib/org-terms";
 import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 
@@ -337,7 +338,7 @@ function CustomerView({
         )}
       </section>
 
-      <HowItFits words={words} />
+      <LifecycleFlow words={words} />
     </div>
   );
 }
@@ -443,7 +444,7 @@ function PortfolioView({
         </>
       )}
 
-      {customers.length ? <HowItFits words={words} /> : null}
+      <LifecycleFlow words={words} />
     </div>
   );
 }
@@ -490,30 +491,3 @@ function RecentWork({ sheets, imports }: { sheets: Sheet[]; imports: CalculatorI
   );
 }
 
-/** One explanation of how the pieces relate, so Studio, sheets and imports are never confused. */
-function HowItFits({ words }: { words: OrgTerms }) {
-  return (
-    <section className="card pad how-it-fits" aria-labelledby="how-it-fits">
-      <h2 id="how-it-fits">How Meridian fits together</h2>
-      <ol>
-        <li>
-          <strong><Link href="/customers">{words.records}</Link></strong>
-          <span>Set each {words.recordLower}&apos;s agreement, discount, currency and region once.</span>
-        </li>
-        <li>
-          <strong><Link href="/studio">New estimate</Link></strong>
-          <span>Start from a sample architecture or a blank sheet. It opens as a pricing sheet.</span>
-        </li>
-        <li>
-          <strong><Link href="/sheets">Pricing sheets</Link></strong>
-          <span>The estimates you build here, priced live from Microsoft. Edit, share and compare commitments.</span>
-        </li>
-        <li>
-          <strong><Link href="/estimates">Azure calculator imports</Link></strong>
-          <span>Azure Pricing Calculator exports you upload and keep with versions. Use them when the quote started in Microsoft&apos;s calculator.</span>
-        </li>
-      </ol>
-      <p className="muted">Need the capacity itself? Raise a <Link href="/capacity">capacity request</Link> for a VM size and region. Unsure how something is charged? See the <Link href="/guide">pricing guide</Link>.</p>
-    </section>
-  );
-}
