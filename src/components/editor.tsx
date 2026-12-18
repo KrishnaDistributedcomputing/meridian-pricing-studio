@@ -207,6 +207,7 @@ export function Editor({ id }: { id: string }) {
               { label: "Print quote", href: `/s/${id}/quote` },
               { label: "Download CSV", href: `/api/sheets/${id}/csv` },
               { label: "Download JSON", onSelect: () => downloadJson(doc) },
+              { label: "Report missing field or price…", href: `/feedback?sheet=${encodeURIComponent(id)}&page=${encodeURIComponent(`/s/${id}`)}` },
               ...(permission === "owner"
                 ? [{
                     label: "Delete sheet…",
@@ -318,6 +319,7 @@ export function Editor({ id }: { id: string }) {
               {group.rows.map(({ line, index }) => (
                 <BomRow
                   key={line.id}
+                  sheetId={id}
                   index={index}
                   line={line}
                   cost={cost.lines[index]}
@@ -398,6 +400,7 @@ export function Editor({ id }: { id: string }) {
 }
 
 function BomRow({
+  sheetId,
   index,
   line,
   cost,
@@ -411,6 +414,7 @@ function BomRow({
   onDelete,
   onDrop,
 }: {
+  sheetId: string;
   index: number;
   line: BomLine;
   cost: { upfront: number; monthly: number; annual: number; savingsPct: number | null; unpriced: boolean };
@@ -479,6 +483,10 @@ function BomRow({
             ) : null}
             <Field label="Notes"><textarea className="text-input" disabled={readOnly} value={line.notes} onChange={(event) => onChange({ notes: event.target.value })} /></Field>
             <p className="muted">{regionLabel(line.region)} · {line.pricedCurrency} · {line.priceSource}</p>
+            <p className="muted line-feedback">
+              Missing an option, or does a price look wrong?{" "}
+              <Link href={`/feedback?${new URLSearchParams({ category: "wrong-price", sheet: sheetId, page: `/s/${sheetId}`, service: line.serviceName, sku: line.sku ?? "", region: line.region, summary: `${line.role || line.serviceName}: ` }).toString()}`}>Tell us</Link>
+            </p>
           </div>
         ) : null}
         {line.components.length ? (
