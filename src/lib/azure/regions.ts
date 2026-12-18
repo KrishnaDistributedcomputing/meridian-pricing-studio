@@ -1,3 +1,5 @@
+import zoneSnapshot from "./zones.json";
+
 export type AzureRegion = {
   id: string;
   name: string;
@@ -97,4 +99,22 @@ export function regionsByGeography(): { geography: AzureRegion["geography"]; reg
 
 function titleFromId(id: string): string {
   return id.replace(/([a-z])([A-Z0-9])/g, "$1 $2").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+type ZoneRecord = { displayName: string; zones: number[]; physical: Record<string, string> };
+const ZONES = (zoneSnapshot as { generatedAt: string | null; regions: Record<string, ZoneRecord> });
+
+/** When the zone snapshot was pulled from Azure, or null while only the built-in list is used. */
+export const ZONES_GENERATED_AT: string | null = ZONES.generatedAt;
+
+/**
+ * Availability zones of a region. Uses the snapshot from scripts/sync-zones.mjs when it has been
+ * pulled (logical zones and the physical zone each maps to for the syncing subscription), and the
+ * built-in list otherwise.
+ */
+export function regionZones(regionId: string): { zones: number[]; physical: Record<string, string> } {
+  const pulled = ZONES.regions[regionId];
+  if (pulled) return { zones: pulled.zones, physical: pulled.physical };
+  if (Object.keys(ZONES.regions).length) return { zones: [], physical: {} };
+  return REGIONS.some((region) => region.id === regionId && region.zones) ? { zones: [1, 2, 3], physical: {} } : { zones: [], physical: {} };
 }

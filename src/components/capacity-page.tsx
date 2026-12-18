@@ -2,7 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { REGIONS } from "@/lib/azure/regions";
+import { REGIONS, regionZones, ZONES_GENERATED_AT } from "@/lib/azure/regions";
 import {
   ACTION_LABEL,
   CAPACITY_STATUS_LABEL,
@@ -385,10 +385,10 @@ function RequestForm({ initial, requestId, onCancel, onSaved }: { initial: Draft
           <Field label="Region">
             <select className="text-input" value={draft.region} onChange={(event) => {
               const next = event.target.value;
-              const zonal = REGIONS.some((item) => item.id === next && item.zones);
+              const zonal = regionHasZones(next);
               setDraft((current) => ({ ...current, region: next, ...(zonal ? {} : { placement: "regional" as const, zone: null }) }));
             }}>
-              {REGIONS.map((region) => <option key={region.id} value={region.id}>{region.name}{region.zones ? " · zones" : ""}</option>)}
+              {REGIONS.map((region) => <option key={region.id} value={region.id}>{region.name}{regionHasZones(region.id) ? " · zones" : ""}</option>)}
             </select>
             <ZoneNote region={draft.region} />
           </Field>
@@ -401,7 +401,10 @@ function RequestForm({ initial, requestId, onCancel, onSaved }: { initial: Draft
           {draft.placement === "zonal" && regionHasZones(draft.region) ? (
             <Field label="Availability zone" hint="Zone numbers are logical and differ per subscription. Check which physical datacenter zone it maps to before you raise the ask.">
               <select className="text-input" value={draft.zone ?? 1} onChange={(event) => set("zone", Number(event.target.value))}>
-                {[1, 2, 3].map((zone) => <option key={zone} value={zone}>Zone {zone}</option>)}
+                {regionZones(draft.region).zones.map((zone) => {
+                  const physical = regionZones(draft.region).physical[String(zone)];
+                  return <option key={zone} value={zone}>Zone {zone}{physical ? ` → ${physical}` : ""}</option>;
+                })}
               </select>
               <ZoneMapNote region={draft.region} zone={draft.zone ?? 1} />
             </Field>
@@ -695,14 +698,14 @@ function Register({ register, canApprove, onChanged, onError }: { register: Regi
 function zoneText(regionId: string): string {
   const region = REGIONS.find((item) => item.id === regionId);
   if (!region) return regionId;
-  return region.zones ? `${region.name} has availability zones` : `${region.name} has no availability zones`;
+  return regionHasZones(regionId) ? `${region.name} has availability zones` : `${region.name} has no availability zones`;
 }
 
 /** Whether the chosen region has availability zones, and what that means for the ask. */
 function ZoneNote({ region }: { region: string }) {
   const found = REGIONS.find((item) => item.id === region);
   if (!found) return null;
-  return found.zones ? (
+  return regionHasZones(region) ? (
     <p className="field-note"><span className="pill good">Availability zones</span> Spread the VMs across zones, and reserve capacity per zone if you use capacity reservations.</p>
   ) : (
     <p className="field-note"><span className="pill quiet">No availability zones</span> Use availability sets for resilience, or pick a zonal region.</p>
@@ -710,11 +713,20 @@ function ZoneNote({ region }: { region: string }) {
 }
 
 function regionHasZones(regionId: string): boolean {
-  return REGIONS.some((item) => item.id === regionId && item.zones);
+  return regionZones(regionId).zones.length > 0;
 }
 
 /** Logical zone numbers map to different physical datacenters in each subscription. */
 function ZoneMapNote({ region, zone }: { region: string; zone: number }) {
+  const physical = regionZones(region).physical[String(zone)];
+  if (physical) {
+    return (
+      <p className="field-note">
+        Logical zone {zone} in {regionName(region)} is physical zone <b>{physical}</b> in the subscription Meridian reads zones from
+        {ZONES_GENERATED_AT ? ` (pulled ${new Date(ZONES_GENERATED_AT).toLocaleDateString()})` : ""}. Other subscriptions can map zone {zone} to a different datacenter.
+      </p>
+    );
+  }
   return (
     <p className="field-note">
       Logical zone {zone} in {regionName(region)}. To see the physical zone (datacenter) it maps to in your subscription, run{" "}
