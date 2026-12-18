@@ -1,0 +1,1 @@
+{"generatedAt":null,"source":"Microsoft Resource SKUs API (Microsoft.Compute/skus)","fields":["vcpus","vcpusAvailable","memoryGiB","acus","gpus","maxDataDisks","maxNics","premiumIO","acceleratedNetworking","rdma","architecture","hyperVGenerations","tempDiskGiB","uncachedIops","uncachedMBps","lowPriority","capacityReservation","family"],"skus":{}}
