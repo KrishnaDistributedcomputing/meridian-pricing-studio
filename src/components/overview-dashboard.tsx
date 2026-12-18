@@ -439,12 +439,14 @@ function PortfolioView({
         </>
       ) : (
         <>
+          <LifecycleFlow words={words} />
+          <h2 className="overview-start-title">Get started</h2>
           <StartGrid words={words} canManage={canManage} />
           <RecentWork sheets={sheets} imports={imports} />
         </>
       )}
 
-      <LifecycleFlow words={words} />
+      {customers.length ? <LifecycleFlow words={words} /> : null}
     </div>
   );
 }

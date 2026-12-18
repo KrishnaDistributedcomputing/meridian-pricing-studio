@@ -48,6 +48,7 @@ export function appNav(role: AppRole): NavItem[] {
 /** Account and administration, pinned to the bottom of the sidebar. */
 export function accountNav(_role: AppRole): NavItem[] {
   return [
+    { href: "/audit", label: "Audit trail" },
     { href: "/feedback", label: "Feedback" },
     { href: "/organization", label: "Organization" },
     { href: "/admin", label: "Admin" },

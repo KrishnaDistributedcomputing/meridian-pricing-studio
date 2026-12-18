@@ -204,7 +204,9 @@ async function dispatch(request: Request, ctx: Ctx) {
 async function activityRoute(request: Request, user: SessionUser): Promise<Response> {
   const scope = scopeFromQuery(param(request, "scope"), param(request, "id"));
   if (!scope) return json({ error: "Name a page." }, 400);
-  return json({ items: await listActivity(user, scope) });
+  // The Recent changes page asks for a longer list than a page's trail.
+  const length = Math.min(Math.max(Number(param(request, "limit")) || 6, 1), 100);
+  return json({ items: await listActivity(user, scope, length) });
 }
 
 /** Vercel Cron: advances a pricing-context build, or starts one when the current one is a week old. */

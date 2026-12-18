@@ -171,7 +171,7 @@ function hrefFor(row: Row): string | null {
  * The latest lines for one page. A line about something the viewer cannot open is left out,
  * so the trail never reveals a private sheet, estimate or team by name.
  */
-export async function listActivity(user: SessionUser, scope: ActivityScope): Promise<ActivityItem[]> {
+export async function listActivity(user: SessionUser, scope: ActivityScope, length = TRAIL_LENGTH): Promise<ActivityItem[]> {
   if (!(await tableReady())) return [];
   const org = orgId();
   const params: unknown[] = [org];
@@ -189,13 +189,13 @@ export async function listActivity(user: SessionUser, scope: ActivityScope): Pro
      from activity_log a left join users u on u.id = a.actor_id
      where ${where}
      order by a.created_at desc
-     limit 60`,
+     limit ${Math.max(60, length * 3)}`,
     params,
   );
   const visible = await visibility(user, rows);
   return rows
     .filter(visible)
-    .slice(0, TRAIL_LENGTH)
+    .slice(0, length)
     .map((row) => {
       const sentence = activitySentence(row.action, row.subject, row.resource_type);
       return {
