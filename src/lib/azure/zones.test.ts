@@ -21,6 +21,8 @@ describe("availability zone sync", () => {
 
   it("falls back to the built-in list before the first pull", () => {
     expect(regionZones("eastus").zones).toEqual([1, 2, 3]);
-    expect(regionZones("northcentralus").zones).toEqual([]);
+    expect(regionZones("eastus2").zones).toEqual([1, 2, 3, 4]);
+    expect(regionZones("northcentralus").zones).toEqual([1, 2, 3]);
+    expect(regionZones("canadaeast").zones).toEqual([]);
   });
 });
