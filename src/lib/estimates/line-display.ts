@@ -45,7 +45,22 @@ export function repairShiftedRegion<T extends { service: string; label: string; 
 }
 
 export function visibleServiceLines<T extends { service: string; label: string; region: string }>(lines: T[]): T[] {
-  return lines.filter((line) => !isSupportLine(line)).map((line) => repairShiftedRegion(line));
+  return lines
+    .filter((line) => !isSupportLine(line) && line.service.trim() !== "" && !CREATED_LINE.test(line.service))
+    .map((line) => repairShiftedRegion(line));
+}
+
+const CREATED_LINE = /created (?:at|on)\s/i;
+
+/** Older imports stored the calculator's "This estimate was created at …" footer as a line; read the date back from it. */
+export function createdFromLines(lines: { service: string; label: string }[]): string | null {
+  for (const line of lines) {
+    const match = `${line.service} ${line.label}`.match(/created (?:at|on)\s+(.+?)\s*\.?\s*$/i);
+    if (!match) continue;
+    const when = new Date(match[1].replace(/\.$/, ""));
+    if (!Number.isNaN(when.getTime())) return when.toISOString();
+  }
+  return null;
 }
 
 export function columnVisibility(lines: { sku?: string | null; quantity?: string | null; term?: string | null }[]) {
