@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { Shell } from "@/components/shell";
 import { SignInGate } from "@/components/sign-in-gate";
+import { PageActivity } from "@/components/page-activity";
 import { userFromToken } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +22,7 @@ export default async function StudioLayout({ children }: { children: React.React
   return (
     <Shell username={user.username} role={user.role} org={{ id: user.orgId, name: user.orgName, role: user.orgRole ?? "member" }} platformAdmin={user.platformAdmin}>
       {children}
+      <PageActivity />
     </Shell>
   );
 }

@@ -3,6 +3,7 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import {
   cleanDisplayName,
+  titleCaseName,
   cleanEmail,
   normalizeUsername,
   passwordError,
@@ -465,7 +466,7 @@ function sessionFrom(row: UserRow): SessionUser {
     id: row.id,
     username: row.username,
     role: "member",
-    displayName: row.display_name ?? "",
+    displayName: titleCaseName(row.display_name ?? ""),
     email: row.email ?? "",
     emailVerified: flagTrue(row.email_verified),
     platformAdmin: flagTrue(row.platform_admin),
