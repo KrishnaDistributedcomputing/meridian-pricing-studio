@@ -2,6 +2,7 @@
 import { providerSetupNote } from "./auth-panel";
 
 import { PricingContextAdmin } from "./pricing-context-admin";
+import { PlatformOrgs } from "./platform-orgs";
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PERMISSION_LABELS, PERMISSIONS, type Permission } from "@/lib/rbac-catalog";
@@ -16,7 +17,8 @@ const TABS = [
   { id: "roles", label: "Roles & RBAC" },
   { id: "users", label: "Users & SSO" },
   { id: "audit", label: "Audit Log" },
-  { id: "pricing", label: "Pricing context" },
+  { id: "organizations", label: "Organizations", platform: true },
+  { id: "pricing", label: "Pricing context", platform: true },
 ] as const;
 
 type Tab = (typeof TABS)[number]["id"];
@@ -56,7 +58,16 @@ export function AdminConsole() {
   const params = useSearchParams();
   const router = useRouter();
   const requested = params.get("tab");
-  const tab: Tab = TABS.some((item) => item.id === requested) ? (requested as Tab) : "teams";
+  const [platformAdmin, setPlatformAdmin] = useState(false);
+  useEffect(() => {
+    void fetch("/api/auth/session")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { user?: { platformAdmin?: boolean } | null } | null) => setPlatformAdmin(Boolean(data?.user?.platformAdmin)))
+      .catch(() => setPlatformAdmin(false));
+  }, []);
+  // Organizations and the shared pricing context belong to the whole service, not one organization.
+  const tabs = TABS.filter((item) => !("platform" in item) || platformAdmin);
+  const tab: Tab = tabs.some((item) => item.id === requested) ? (requested as Tab) : "teams";
 
   function choose(next: Tab) {
     router.replace(`/admin?tab=${next}`);
@@ -68,11 +79,11 @@ export function AdminConsole() {
         <div>
           <div className="kicker">Workspace</div>
           <h1>Admin</h1>
-          <p>Teams, roles, accounts, and the audit log live here. Bookmarks for Teams open this page.</p>
+          <p>Teams, roles, accounts and the audit log for this organization. People and invites are under Organization.</p>
         </div>
       </header>
       <div className="admin-tabs" role="tablist" aria-label="Admin">
-        {TABS.map((item) => (
+        {tabs.map((item) => (
           <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} className={tab === item.id ? "is-active" : ""} onClick={() => choose(item.id)}>
             {item.label}
           </button>
@@ -82,6 +93,7 @@ export function AdminConsole() {
       {tab === "roles" ? <RolesTab /> : null}
       {tab === "users" ? <UsersTab /> : null}
       {tab === "audit" ? <AuditTab /> : null}
+      {tab === "organizations" ? <PlatformOrgs /> : null}
       {tab === "pricing" ? <PricingContextAdmin /> : null}
     </div>
   );

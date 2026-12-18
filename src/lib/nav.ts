@@ -19,6 +19,7 @@ export function appNav(_role: AppRole): NavItem[] {
 export function accountNav(_role: AppRole): NavItem[] {
   return [
     { href: "/feedback", label: "Feedback" },
+    { href: "/organization", label: "Organization" },
     { href: "/admin", label: "Admin" },
     { href: "/settings", label: "Settings" },
   ];

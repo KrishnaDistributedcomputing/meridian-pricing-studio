@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import ExcelJS from "exceljs";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it as vitestIt } from "vitest";
+import { runInOrg } from "../tenant";
 import { BULK_HEADERS, parseUpload, templateWorkbook, XLSX_MIME, type ParsedEstimate } from "./parser";
 import { validateCostingUrl } from "./url-validator";
 import {
@@ -33,6 +34,9 @@ const databases: PGlite[] = [];
 afterEach(async () => {
   await Promise.all(databases.splice(0).map((db) => db.close()));
 });
+
+// The store reads the organization from the request scope, as the API sets it.
+const it = (name: string, fn: () => Promise<void>) => vitestIt(name, () => runInOrg("org-default", fn));
 
 describe("saved estimates", () => {
   it("01 stores a workbook, reopens the figures, and downloads the same bytes", async () => {
@@ -202,7 +206,7 @@ describe("saved estimates", () => {
     const bytes = await singleWorkbook();
     const saved = await saveSingle(db, "owner", { fileName: "shared.xlsx", mimeType: XLSX_MIME, bytes, estimate: await mustSingle(bytes) });
     if (!saved.ok) throw new Error(saved.error);
-    await raw.query("insert into teams (id, name, created_by) values ('team-1', 'Finance', 'owner')");
+    await raw.query("insert into teams (id, name, created_by, org_id) values ('team-1', 'Finance', 'owner', 'org-default')");
     await raw.query("insert into team_members (team_id, user_id, role) values ('team-1', 'other', 'viewer')");
     const grant = await grantAccess(db, "owner", saved.id, { granteeType: "user", granteeId: "viewer", role: "viewer", scope: "entire" });
     if (!grant.ok) throw new Error(grant.error);
@@ -446,6 +450,11 @@ async function harness() {
   await raw.exec(await readFile("migrations/002_accounts.sql", "utf8"));
   await raw.exec(await readFile("db/migrations/004_teams.sql", "utf8"));
   await raw.exec(await readFile("db/migrations/005_saved_estimates.sql", "utf8"));
+  await raw.exec(await readFile("db/migrations/006_rbac.sql", "utf8"));
+  await raw.exec(await readFile("db/migrations/007_email_verified.sql", "utf8"));
+  await raw.exec(await readFile("db/migrations/008_customers.sql", "utf8"));
+  await raw.exec(await readFile("db/migrations/009_feedback.sql", "utf8"));
+  await raw.exec(await readFile("db/migrations/010_organizations.sql", "utf8"));
   for (const id of ["owner", "viewer", "other"]) {
     await raw.query("insert into users (id, username, password_hash, role) values ($1, $2, 'hash', 'member')", [id, id]);
   }
