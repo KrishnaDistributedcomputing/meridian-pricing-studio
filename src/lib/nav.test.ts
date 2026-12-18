@@ -3,8 +3,8 @@ import { accountNav, appNav, isNavActive } from "./nav";
 
 describe("app navigation", () => {
   it("lists the workspace pages at the top and pins Admin and Settings to the bottom", () => {
-    const labels = ["Overview", "Your Sheets", "Saved Estimates", "Customers", "Studio", "Catalog", "Pricing Guide"];
-    const hrefs = ["/overview", "/sheets", "/estimates", "/customers", "/studio", "/catalog", "/guide"];
+    const labels = ["Overview", "Your Sheets", "Saved Estimates", "Customers", "Capacity", "Studio", "Catalog", "Pricing Guide"];
+    const hrefs = ["/overview", "/sheets", "/estimates", "/customers", "/capacity", "/studio", "/catalog", "/guide"];
     expect(appNav("member").map((item) => item.label)).toEqual(labels);
     expect(appNav(null).map((item) => item.href)).toEqual(hrefs);
     expect(appNav("admin").map((item) => item.href)).toEqual(hrefs);

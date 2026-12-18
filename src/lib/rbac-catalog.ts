@@ -10,6 +10,7 @@ export const PERMISSIONS = [
   "teams:manage",
   "customers:manage",
   "feedback:manage",
+  "capacity:approve",
   "admin:manage_rbac",
   "admin:view_audit",
 ] as const;
@@ -28,6 +29,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "teams:manage": "Manage teams",
   "customers:manage": "Manage customers and their commercial terms",
   "feedback:manage": "Review and triage user feedback",
+  "capacity:approve": "Review, approve and fulfil capacity requests",
   "admin:manage_rbac": "Manage roles and assignments",
   "admin:view_audit": "View the audit log",
 };
