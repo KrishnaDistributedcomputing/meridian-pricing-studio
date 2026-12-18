@@ -732,7 +732,7 @@ async function create(request: Request, user: SessionUser) {
 
 async function fromTemplate(request: Request, user: SessionUser) {
   const body = await readBody(request);
-  const template = templateDrafts(stringValue(body, "templateId"), stringValue(body, "region") || "canadacentral");
+  const template = templateDrafts(stringValue(body, "templateId"), stringValue(body, "region"));
   if (!template) return json({ error: "Unknown template." }, 404);
   const currency = currencyOf(body);
   const quoted = await quoteDrafts(template.drafts, currency);
