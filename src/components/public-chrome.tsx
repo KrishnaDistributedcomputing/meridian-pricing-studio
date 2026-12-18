@@ -49,7 +49,8 @@ export function PublicChrome({
   }
 
   return (
-    <div className="public-site">
+    <div className="public-site" onKeyDown={(event) => { if (event.key === "Escape") { setMenu(false); setNavOpen(false); } }}>
+      <a className="skip-link" href="#main">Skip to content</a>
       <header className="topbar">
         <div className="topbar-inner">
           <Link href="/" className="brand">
@@ -74,15 +75,15 @@ export function PublicChrome({
           <div className="top-actions">
             {viewer ? (
               <div className="account-menu">
-                <button type="button" className="btn quiet" aria-expanded={menu} onClick={() => setMenu((open) => !open)}>
+                <button type="button" className="btn quiet" aria-expanded={menu} aria-haspopup="menu" onClick={() => setMenu((open) => !open)}>
                   {viewer.displayName || viewer.username}
                 </button>
                 {menu ? (
-                  <div className="menu-pop" role="menu">
-                    <Link href="/studio" onClick={() => setMenu(false)}>Open Pricing Studio</Link>
-                    <Link href="/settings#password" onClick={() => setMenu(false)}>Change password</Link>
-                    <button type="button" onClick={toggleTheme}>{theme === "dark" ? "Light mode" : "Dark mode"}</button>
-                    <button type="button" onClick={() => void signOut()}>Sign out</button>
+                  <div className="menu-pop" role="menu" aria-label="Account">
+                    <Link role="menuitem" href="/studio" onClick={() => setMenu(false)}>Open Pricing Studio</Link>
+                    <Link role="menuitem" href="/settings#password" onClick={() => setMenu(false)}>Change password</Link>
+                    <button role="menuitem" type="button" onClick={toggleTheme}>{theme === "dark" ? "Light mode" : "Dark mode"}</button>
+                    <button role="menuitem" type="button" onClick={() => void signOut()}>Sign out</button>
                   </div>
                 ) : null}
               </div>
@@ -93,7 +94,7 @@ export function PublicChrome({
           </div>
         </div>
       </header>
-      {children}
+      <main id="main" tabIndex={-1}>{children}</main>
       <SiteFooter />
     </div>
   );

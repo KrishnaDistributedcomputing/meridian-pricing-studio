@@ -11,7 +11,7 @@ export function LoginScreen({ mode, next, sso }: { mode: AuthMode; next?: string
     <main className="login">
       <section className="login-story">
         <div>
-          <div className="kicker" style={{ color: "#7EBFEE" }}>Meridian</div>
+          <div className="kicker" style={{ color: "#ffffff" }}>Meridian</div>
           <h1>Price an Azure estate without the spreadsheet fog.</h1>
           <div className="facts">
             <div>Live retail meters from Microsoft, including reservations and savings plans, across dozens of Azure regions.</div>
@@ -19,7 +19,7 @@ export function LoginScreen({ mode, next, sso }: { mode: AuthMode; next?: string
             <div>Share a read-only quote for 90 days, or keep editing the sheet with your team.</div>
           </div>
         </div>
-        <p style={{ color: "#b7c3d4", maxWidth: "46ch" }}>
+        <p style={{ color: "#ffffff", maxWidth: "46ch" }}>
           Meridian is an independent studio at pricing.azuretools.wiki. Prices are Microsoft retail rates. USD is the authoritative currency. Other currencies are reference estimates from the same public API. This sign-in page opens the studio, where those meters are applied to a saved sheet.
         </p>
       </section>

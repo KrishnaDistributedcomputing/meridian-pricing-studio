@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { useDialogFocus } from "./use-dialog-focus";
 
 export type ConfirmAsk = {
   title: string;
@@ -35,6 +36,7 @@ export function ConfirmDialog({
   const [error, setError] = useState("");
   const busyRef = useRef(false);
   busyRef.current = busy;
+  useDialogFocus(open, panelRef, cancelRef);
 
   useEffect(() => {
     if (!open) return;

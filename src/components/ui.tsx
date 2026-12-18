@@ -1,13 +1,21 @@
 "use client";
 
-import { cloneElement, isValidElement, useEffect, useId, useState } from "react";
+import { cloneElement, isValidElement, useEffect, useId, useRef, useState } from "react";
+import { useDialogFocus } from "./use-dialog-focus";
 import { formatMoney, formatPercent } from "@/lib/format";
 
 export function Tip({ label }: { label: string }) {
   const id = useId();
+  const [dismissed, setDismissed] = useState(false);
   return (
-    <span className="tip">
-      <button type="button" className="tip-btn" aria-describedby={id} aria-label="Explanation">
+    <span
+      className="tip"
+      data-dismissed={dismissed ? "" : undefined}
+      onKeyDown={(event) => { if (event.key === "Escape" && !dismissed) { event.stopPropagation(); setDismissed(true); } }}
+      onMouseLeave={() => setDismissed(false)}
+      onBlur={() => setDismissed(false)}
+    >
+      <button type="button" className="tip-btn" aria-describedby={id} aria-label="More information">
         i
       </button>
       <span role="tooltip" id={id} className="tip-pop">
@@ -87,6 +95,9 @@ export function Dialog({
   onClose: () => void;
   children: React.ReactNode;
 }) {
+  const panel = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  useDialogFocus(open, panel);
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
@@ -98,10 +109,10 @@ export function Dialog({
   if (!open) return null;
   return (
     <div className="dialog-back" onMouseDown={onClose}>
-      <div className="dialog" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(event) => event.stopPropagation()}>
+      <div ref={panel} className="dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} onMouseDown={(event) => event.stopPropagation()}>
         <header className="dialog-head">
-          <h2>{title}</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
+          <h2 id={titleId}>{title}</h2>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label={`Close ${title}`}>
             ×
           </button>
         </header>

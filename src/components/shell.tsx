@@ -124,6 +124,7 @@ export function Shell({
   const pathname = usePathname();
   const router = useRouter();
   const accountRef = useRef<HTMLDivElement>(null);
+  const accountBtn = useRef<HTMLButtonElement>(null);
   const [theme, setTheme] = useState("light");
   const [navOpen, setNavOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -153,6 +154,25 @@ export function Shell({
   }, [username]);
 
   useEffect(() => {
+    if (!accountOpen && !navOpen) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      if (accountOpen) {
+        setAccountOpen(false);
+        accountBtn.current?.focus();
+      }
+      setNavOpen(false);
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [accountOpen, navOpen]);
+
+  useEffect(() => {
+    if (!accountOpen) return;
+    accountRef.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+  }, [accountOpen]);
+
+  useEffect(() => {
     if (!accountOpen) return;
     function close(event: MouseEvent) {
       if (event.target instanceof Node && accountRef.current?.contains(event.target)) return;
@@ -161,6 +181,17 @@ export function Shell({
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, [accountOpen]);
+
+  function menuKeys(event: React.KeyboardEvent<HTMLDivElement>) {
+    const items = [...event.currentTarget.querySelectorAll<HTMLElement>("[role=menuitem]")];
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const go = (index: number) => { event.preventDefault(); items[(index + items.length) % items.length]?.focus(); };
+    if (event.key === "ArrowDown") go(at + 1);
+    else if (event.key === "ArrowUp") go(at - 1);
+    else if (event.key === "Home") go(0);
+    else if (event.key === "End") go(items.length - 1);
+    else if (event.key === "Tab") setAccountOpen(false);
+  }
 
   function toggleTheme() {
     const next = theme === "dark" ? "light" : "dark";
@@ -183,12 +214,14 @@ export function Shell({
 
   return (
     <div className={`app-shell${navOpen ? " nav-open" : ""}`}>
+      <a className="skip-link" href="#main">Skip to content</a>
       <header className="portal-bar">
         <button
           type="button"
           className="nav-toggle"
           aria-label={navOpen ? "Close navigation" : "Open navigation"}
           aria-expanded={navOpen}
+          aria-controls="app-nav"
           onClick={() => setNavOpen((open) => !open)}
         >
           <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -211,11 +244,11 @@ export function Shell({
         <div className="portal-account" ref={accountRef}>
           {viewer ? (
             <>
-              <button type="button" className="portal-account-btn" aria-expanded={accountOpen} aria-haspopup="menu" onClick={() => setAccountOpen((open) => !open)}>
+              <button type="button" ref={accountBtn} className="portal-account-btn" aria-expanded={accountOpen} aria-haspopup="menu" aria-label={`Account menu for ${viewer.username}`} onClick={() => setAccountOpen((open) => !open)}>
                 {viewer.username}
               </button>
               {accountOpen ? (
-                <div className="portal-menu" role="menu">
+                <div className="portal-menu" role="menu" aria-label="Account" onKeyDown={menuKeys}>
                   <Link href="/admin?tab=users" role="menuitem" onClick={() => setAccountOpen(false)}>Account</Link>
                   <Link href="/settings" role="menuitem" onClick={() => setAccountOpen(false)}>Settings</Link>
                   <button type="button" role="menuitem" onClick={toggleTheme}>{theme === "dark" ? "Light mode" : "Dark mode"}</button>
@@ -229,7 +262,7 @@ export function Shell({
         </div>
       </header>
       {navOpen ? <button type="button" className="nav-scrim" aria-label="Close navigation" onClick={() => setNavOpen(false)} /> : null}
-      <aside className="sidebar">
+      <div className="sidebar" id="app-nav">
         <nav className="nav" aria-label="Workspace">
           {links.map((link) => (
             <Link key={link.href} href={link.href} aria-current={isNavActive(pathname, link.href) ? "page" : undefined} onClick={() => setNavOpen(false)}>
@@ -246,16 +279,16 @@ export function Shell({
                 {link.label}
               </Link>
             ))}
+            <Link href="/" className="public-home">Public home</Link>
           </nav>
-          <Link href="/" className="public-home">Public home</Link>
           {!viewer ? (
             <button type="button" className="btn quiet" onClick={toggleTheme}>
               {theme === "dark" ? "Light mode" : "Dark mode"}
             </button>
           ) : null}
         </div>
-      </aside>
-      <div className="main">{children}</div>
+      </div>
+      <main className="main" id="main" tabIndex={0} aria-label={pageTitle(pathname)}>{children}</main>
       <SiteFooter variant="app" />
     </div>
   );

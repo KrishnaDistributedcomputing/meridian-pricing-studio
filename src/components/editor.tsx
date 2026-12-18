@@ -192,7 +192,8 @@ export function Editor({ id }: { id: string }) {
 
   return (
     <div className="workspace">
-      <section className="controls">
+      <section className="controls" aria-label="Sheet details">
+        <h1 className="sr-only">{doc.name || "Pricing sheet"}</h1>
         <div className="sheet-head-row">
         <label className="field sheet-title">
           <span className="field-label">Pricing sheet</span>
@@ -272,7 +273,7 @@ export function Editor({ id }: { id: string }) {
         <div className="bom-tools">
           {readOnly ? null : <button type="button" className="btn primary" onClick={() => setAdding(true)}>Add a service</button>}
           <input className="text-input bom-filter" placeholder="Filter this BOM" value={query} onChange={(event) => { setQuery(event.target.value); setShown(80); }} />
-          <select className="text-input bom-group" value={groupBy} onChange={(event) => setGroupBy(event.target.value as typeof groupBy)}>
+          <select className="text-input bom-group" aria-label="Group lines by" value={groupBy} onChange={(event) => setGroupBy(event.target.value as typeof groupBy)}>
             <option value="none">No grouping</option>
             <option value="service">Group by service</option>
             <option value="tag">Group by tag</option>
@@ -347,7 +348,7 @@ export function Editor({ id }: { id: string }) {
         </>) : null}
       </section>
 
-      <aside className="rail">
+      <aside className="rail" aria-label="Sheet totals">
         <div className="card pad">
           <div className="muted">Monthly, after discount and support</div>
           <div className="total num">{formatMoney(cost.monthly, doc.currency)}</div>
@@ -440,7 +441,7 @@ function BomRow({
       <button type="button" className="handle" aria-label="Drag to reorder" disabled={!draggable}>⋮⋮</button>
       <div>
         <header>
-          <input className="role" disabled={readOnly} value={line.role} onChange={(event) => onChange({ role: event.target.value })} />
+          <input className="role" aria-label={`Line name, ${line.serviceName}`} disabled={readOnly} value={line.role} onChange={(event) => onChange({ role: event.target.value })} />
           <span className="pill">{line.serviceFamily}</span>
           {line.priceSource === "unpriced" || cost.unpriced ? <span className="pill warn">Price unavailable</span> : null}
           {line.priceSource === "reference" ? <span className="pill warn">Reference rate</span> : null}
@@ -521,7 +522,11 @@ function SheetMenu({ items }: { items: MenuItem[] }) {
     const close = (event: MouseEvent | KeyboardEvent) => {
       const menu = ref.current;
       if (!menu?.open) return;
-      if (event instanceof KeyboardEvent ? event.key === "Escape" : !(event.target instanceof Node && menu.contains(event.target))) menu.open = false;
+      if (event instanceof KeyboardEvent ? event.key === "Escape" : !(event.target instanceof Node && menu.contains(event.target))) {
+        const inside = menu.contains(document.activeElement);
+        menu.open = false;
+        if (inside) menu.querySelector<HTMLElement>("summary")?.focus();
+      }
     };
     document.addEventListener("mousedown", close);
     document.addEventListener("keydown", close);
@@ -534,9 +539,27 @@ function SheetMenu({ items }: { items: MenuItem[] }) {
     if (ref.current) ref.current.open = false;
   };
   return (
-    <details className="more-menu" ref={ref}>
-      <summary className="btn quiet">More<span aria-hidden="true"> ▾</span></summary>
-      <div className="menu-pop" role="menu">
+    <details
+      className="more-menu"
+      ref={ref}
+      onToggle={(event) => { if (event.currentTarget.open) event.currentTarget.querySelector<HTMLElement>("[role=menuitem]")?.focus(); }}
+    >
+      <summary className="btn quiet" aria-haspopup="menu">More<span aria-hidden="true"> ▾</span></summary>
+      <div
+        className="menu-pop"
+        role="menu"
+        aria-label="More sheet actions"
+        onKeyDown={(event) => {
+          const list = [...event.currentTarget.querySelectorAll<HTMLElement>("[role=menuitem]")];
+          const at = list.indexOf(document.activeElement as HTMLElement);
+          const go = (index: number) => { event.preventDefault(); list[(index + list.length) % list.length]?.focus(); };
+          if (event.key === "ArrowDown") go(at + 1);
+          else if (event.key === "ArrowUp") go(at - 1);
+          else if (event.key === "Home") go(0);
+          else if (event.key === "End") go(list.length - 1);
+          else if (event.key === "Tab") done();
+        }}
+      >
         {items.map((item) =>
           item.href ? (
             <a key={item.label} role="menuitem" href={item.href} onClick={done}>{item.label}</a>

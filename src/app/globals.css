@@ -787,10 +787,12 @@ table.data th, .sheet-table th, .estimate-table th {
     max-height: calc(100vh - var(--header));
     z-index: 40;
     transform: translateX(-105%);
+    visibility: hidden;
+    transition: transform 180ms ease, visibility 0s linear 180ms;
     background: var(--bg-elev);
     box-shadow: var(--shadow);
   }
-  .app-shell.nav-open .sidebar { transform: none; }
+  .app-shell.nav-open .sidebar { transform: none; visibility: visible; transition: transform 180ms ease; }
   .main { grid-column: 1; grid-row: auto; overflow: visible; }
   .app-foot { grid-column: 1; grid-row: auto; }
 }
@@ -813,7 +815,7 @@ table.data th, .sheet-table th, .estimate-table th {
 }
 .top-links, .landing-foot nav { display: flex; gap: 20px; align-items: center; }
 .top-links { margin-left: auto; }
-.top-links a, .landing-foot a { color: #484644; text-decoration: none; white-space: nowrap; font-size: 14px; font-weight: 600; }
+.top-links a, .landing-foot a { color: var(--ink); text-decoration: none; white-space: nowrap; font-size: 14px; font-weight: 600; }
 .top-links a:hover, .landing-foot a:hover { color: #0078d4; }
 .menu-toggle {
   display: none;
@@ -884,15 +886,15 @@ table.data th, .sheet-table th, .estimate-table th {
   margin: 0 0 14px;
   padding: 4px 10px;
   border-radius: 4px;
-  background: #eff6fc;
-  color: #0078d4;
+  background: var(--accent-soft);
+  color: var(--accent);
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.01em;
   text-decoration: none;
 }
 .home-eyebrow:hover { background: #deecf9; }
-.hero-lead { max-width: 48ch; color: #484644; font-size: 1.0625rem; line-height: 1.5; }
+.hero-lead { max-width: 48ch; color: var(--muted); font-size: 1.0625rem; line-height: 1.5; }
 :root[data-theme="dark"] .hero-lead { color: var(--muted); }
 .home-cta { background: #0078d4; border-color: #0078d4; border-radius: 4px; height: 40px; padding: 0 16px; }
 .home-outline {
@@ -1486,3 +1488,24 @@ body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; 
 .line-feedback { font-size: 12px; }
 @media (max-width: 900px) { .feedback-layout { grid-template-columns: 1fr; } }
 .feedback-grid .span-all { grid-column: 1 / -1; }
+
+/* ---------- Accessibility layer (WCAG 2.2 AA) ---------- */
+/* Text colours tuned to at least 4.5:1 on every surface the app uses, light and dark. */
+:root { --muted: #565e66; --faint: #565e66; --accent: #0067b8; --accent-hover: #005a9e; --accent-active: #004578; }
+:root[data-theme="dark"] { --muted: #c8c6c4; --faint: #b3b0ad; --accent: #4cc2ff; --accent-hover: #74d0ff; --accent-active: #2899f5; }
+:root[data-theme="dark"] .home-eyebrow { background: var(--accent-tint); color: var(--accent); }
+.skip-link { position: absolute; left: 12px; top: -48px; z-index: 100; padding: 10px 16px; border-radius: var(--radius-sm); background: var(--bg-elev); color: var(--accent); font-weight: 600; box-shadow: var(--shadow-lg); text-decoration: none; transition: top 120ms; }
+.skip-link:focus { top: 8px; outline: 2px solid var(--accent); outline-offset: 2px; }
+main:focus { outline: none; }
+a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.portal-bar a:focus-visible, .portal-bar button:focus-visible, .portal-bar input:focus-visible { outline-color: #fff; }
+/* Links inside running text are underlined, so they do not rely on colour alone (WCAG 1.4.1). */
+.page p a, .quote p a, .card p a, .muted a, .feedback-context a { text-decoration: underline; text-underline-offset: 2px; }
+/* Comfortable touch targets (WCAG 2.5.8): at least 24px, and 40px for primary controls on touch screens. */
+.text-btn { min-height: 24px; }
+@media (pointer: coarse) { .btn, .icon-btn, .segmented button, .nav a { min-height: 40px; } }
+@media (forced-colors: active) { .btn, .segmented button.on, .pill, .card { border: 1px solid CanvasText; } .skip-link:focus { outline: 2px solid Highlight; } }
+main.main:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.nav a.public-home { margin: 4px 0 0; padding: 4px 12px; min-height: 0; font-size: 12px; font-weight: 400; color: var(--faint); background: none; }
+.nav a.public-home:hover { color: var(--accent); text-decoration: underline; }
+.tip[data-dismissed] .tip-pop { opacity: 0; pointer-events: none; }
