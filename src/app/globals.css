@@ -1931,3 +1931,24 @@ th.sorted .sort-mark { color: var(--accent); opacity: 1; }
 .recent-work li:first-child { border-top: 0; }
 .how-it-fits ol { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; padding: 0; list-style: none; counter-reset: fit; }
 .how-it-fits li { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--line); border-radius: 6px; }
+
+/* Overview: cost and capacity lifecycle diagram. */
+.lifecycle h2 { margin-bottom: 14px; }
+.lc-sources { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.lc-source { display: grid; gap: 4px; padding: 12px 14px; border: 1px dashed var(--accent); border-radius: 8px; background: var(--accent-soft, #e6f2fb); font-size: 13px; }
+.lc-source b { font-size: 14px; }
+.lc-merge { grid-column: 1 / -1; width: 100%; height: 24px; color: var(--accent); }
+.lc-stages { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 22px; }
+.lc-stage { position: relative; }
+.lc-stage:not(:last-child)::after { content: ""; position: absolute; top: 28px; right: -18px; width: 14px; height: 14px; border-top: 2px solid var(--accent); border-right: 2px solid var(--accent); transform: rotate(45deg); }
+.lc-stage > a { display: grid; gap: 4px; height: 100%; padding: 12px; border: 1px solid var(--line); border-radius: 8px; color: inherit; text-decoration: none; transition: border-color .15s, box-shadow .15s; }
+.lc-stage > a:hover, .lc-stage > a:focus-visible { border-color: var(--accent); box-shadow: 0 4px 14px rgb(0 0 0 / 8%); }
+.lc-num { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; }
+.lc-what { color: var(--muted); font-size: 12px; }
+.lc-stage ul { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; display: grid; gap: 2px; }
+.lc-loop { margin: 12px 0 0; font-size: 13px; }
+@media (max-width: 1000px) {
+  .lc-stages { grid-template-columns: 1fr; gap: 18px; }
+  .lc-stage:not(:last-child)::after { top: auto; bottom: -14px; right: 50%; transform: rotate(135deg); }
+  .lc-sources { grid-template-columns: 1fr; }
+}
