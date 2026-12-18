@@ -928,3 +928,14 @@ const INDEX = new Map<string, CostGuide>(GUIDES.flatMap((guide) => guide.names.m
 export function guideFor(serviceName: string): CostGuide | null {
   return INDEX.get(key(serviceName)) ?? null;
 }
+
+/**
+ * Lower-case names of every service whose guide knows a name containing `query`.
+ * Microsoft renames services (Azure OpenAI is billed as "Foundry Models"), so a
+ * search for the familiar name still finds the price-list one.
+ */
+export function aliasMatches(query: string): string[] {
+  const needle = key(query);
+  if (needle.length < 2) return [];
+  return GUIDES.filter((guide) => guide.names.some((name) => key(name).includes(needle))).flatMap((guide) => guide.names.map(key));
+}

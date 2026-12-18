@@ -10,10 +10,9 @@ import { formatMoney } from "@/lib/format";
 import { CURRENCIES } from "@/lib/pricing/types";
 import { searchSpecs } from "@/lib/vm/specs";
 import { api } from "./api";
-import { SharedSizeLinks } from "./shared-sizes";
 
 type Service = { serviceFamily: string; serviceName: string; seenCount: number };
-type Progress = { pagesDone: number; itemsSeen: number; serviceCount: number; complete: boolean; error: string | null };
+type Progress = { pagesDone: number; itemsSeen: number; serviceCount: number; complete: boolean; error: string | null; updatedAt?: string | null };
 type Rate = {
   productName: string;
   skuName: string;
@@ -264,7 +263,11 @@ export function Catalog() {
 
       <p className="catalog-status">
         {progress
-          ? `${progress.serviceCount.toLocaleString("en-US")} services synced from the Retail Prices API${progress.complete ? "" : " · sync still running"}`
+          ? `${Math.max(progress.serviceCount, services.length).toLocaleString("en-US")} Azure services from Microsoft's Retail Prices API${
+              progress.complete && progress.updatedAt
+                ? ` · updated ${new Date(progress.updatedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
+                : " · product details updating"
+            }`
           : "Loading the catalog…"}
         {` · ${regionName} · ${currency}`}
       </p>
@@ -298,7 +301,7 @@ export function Catalog() {
               ))}
             </div>
           ) : (
-            <p className="muted">{selected && !synced ? `${selected} is not in the synced catalog yet. Live rates are loaded beside this list.` : "No services match this search. Try another family, or open a VM size below."}</p>
+            <p className="muted">{selected && !synced ? `${selected} is not in the synced catalog yet. Live rates are loaded beside this list.` : "No services match this search. Try another name or family."}</p>
           )}
         </section>
 
@@ -372,12 +375,6 @@ export function Catalog() {
           ) : null}
         </aside>
       </div>
-
-      <section className="catalog-vms">
-        <h2>Popular VM sizes</h2>
-        <p>Open a size for hourly rates, reservations, and hardware.</p>
-        <SharedSizeLinks />
-      </section>
     </div>
   );
 }
