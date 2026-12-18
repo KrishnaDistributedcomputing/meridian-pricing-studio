@@ -213,7 +213,7 @@ export function CustomersPage() {
           <p className="muted">{canManage ? "Add your first customer with its agreement discount and support plan. Sheets then pick it from a list instead of typing the name." : "An administrator has not added any customers yet. Ask one to add yours so sheets can use its agreement terms."}</p>
           {canManage ? <button className="btn primary" type="button" onClick={startNew}>New customer</button> : null}
         </div>
-      )) : visible.length === 0 ? <p className="muted">No customers match that search.</p> : (
+      ) : visible.length === 0 ? <p className="muted">No customers match that search.</p> : (
         <div className="table-wrap">
           <table className="sheet-table">
             <thead>
