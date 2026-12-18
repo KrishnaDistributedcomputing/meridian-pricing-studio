@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ServiceCosting } from "./service-costing";
 import { REGIONS, regionsByGeography } from "@/lib/azure/regions";
@@ -43,8 +43,13 @@ const FAMILY_ORDER = [
   "Other",
 ];
 
+/** Services whose sizes can be requested as reserved capacity. */
+const CAPACITY_SERVICES = new Set(["virtual machines"]);
+const isVmSku = (sku: string) => /^Standard_[A-Za-z0-9_-]+$/.test(sku);
+
 export function Catalog() {
   const params = useSearchParams();
+  const router = useRouter();
   const [query, setQuery] = useState(params.get("q") ?? "");
   const [services, setServices] = useState<Service[]>([]);
   const [progress, setProgress] = useState<Progress | null>(null);
@@ -56,6 +61,7 @@ export function Catalog() {
   const [synced, setSynced] = useState(true);
   const [loadedProducts, setProducts] = useState<string[]>([]);
   const [product, setProduct] = useState("");
+  const [rateFilter, setRateFilter] = useState("");
   const [loadedRates, setRates] = useState<Rate[]>([]);
   const [loadedName, setRateName] = useState("");
   // The service the loaded rates belong to, so nothing from the previous service is ever shown.
@@ -73,8 +79,7 @@ export function Catalog() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const q = params.get("q") ?? "";
-    setQuery(q);
+    setQuery(params.get("q") ?? "");
     void fetch("/api/auth/session")
       .then((response) => (response.ok ? response.json() : null))
       .then((body: { user?: unknown } | null) => setSignedIn(Boolean(body?.user)))
@@ -106,11 +111,10 @@ export function Catalog() {
       setSelected(target.serviceName);
       setLinkedFamily(target.family);
       setSynced(true);
-      if (appliedLink.current !== linkKey) {
+      if (fresh) {
         appliedLink.current = linkKey;
         setFamily("All");
         setProduct("");
-        setQuery("");
       }
       return;
     }
@@ -122,17 +126,12 @@ export function Catalog() {
     setSelected(target.serviceName);
     setLinkedFamily(null);
     setSynced(false);
-    if (appliedLink.current !== linkKey) {
+    if (fresh) {
       appliedLink.current = linkKey;
       setProduct("");
       setQuery(target.serviceName);
     }
   }, [linkKey, params, progress, services]);
-
-  useEffect(() => {
-    if (!params.get("service") || !selected) return;
-    detailRef.current?.scrollIntoView({ block: "nearest" });
-  }, [params, selected]);
 
   const rateNames = useMemo(() => (selected ? serviceCandidates(selected) : []), [selected]);
   useEffect(() => { setAliasIndex(0); }, [selected, region, currency, product]);
@@ -188,6 +187,31 @@ export function Catalog() {
     };
   }, [aliasIndex, currency, product, rateNames, region, selected, retryKey]);
 
+  function urlFor(service: string) {
+    const search = new URLSearchParams();
+    if (query.trim()) search.set("q", query.trim());
+    if (service) search.set("service", service);
+    const text = search.toString();
+    return text ? `/catalog?${text}` : "/catalog";
+  }
+
+  function choose(service: Service) {
+    // Each service gets its own address, so a link can be shared and Back returns to the last one.
+    appliedLink.current = `${service.serviceName}|`;
+    setSelected(service.serviceName);
+    setLinkedFamily(service.serviceFamily);
+    setSynced(true);
+    setProduct("");
+    setRateFilter("");
+    router.push(urlFor(service.serviceName), { scroll: false });
+    if (window.matchMedia("(max-width: 900px)").matches) window.scrollTo({ top: 0 });
+  }
+
+  function closeDetail() {
+    setSelected("");
+    router.push(urlFor(""), { scroll: false });
+  }
+
   async function syncCatalog() {
     setRunning(true);
     setError("");
@@ -208,17 +232,25 @@ export function Catalog() {
     }
   }
 
+  const familyRank = (name: string) => {
+    const index = FAMILY_ORDER.indexOf(name);
+    return index === -1 ? 99 : index;
+  };
   const families = useMemo(() => {
     const counts = new Map<string, number>();
     for (const service of services) counts.set(service.serviceFamily, (counts.get(service.serviceFamily) ?? 0) + 1);
-    return [...counts.entries()].sort((a, b) => {
-      const ai = FAMILY_ORDER.indexOf(a[0]);
-      const bi = FAMILY_ORDER.indexOf(b[0]);
-      return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi) || a[0].localeCompare(b[0]);
-    });
+    return [...counts.entries()].sort((a, b) => familyRank(a[0]) - familyRank(b[0]) || a[0].localeCompare(b[0]));
   }, [services]);
+  const groups = useMemo(() => {
+    const shown = family === "All" ? services : services.filter((service) => service.serviceFamily === family);
+    const byFamily = new Map<string, Service[]>();
+    for (const service of shown) byFamily.set(service.serviceFamily, [...(byFamily.get(service.serviceFamily) ?? []), service]);
+    return [...byFamily.entries()]
+      .sort((a, b) => familyRank(a[0]) - familyRank(b[0]) || a[0].localeCompare(b[0]))
+      .map(([name, items]) => ({ name, items: items.sort((a, b) => a.serviceName.localeCompare(b.serviceName)) }));
+  }, [services, family]);
+  const shownCount = groups.reduce((sum, group) => sum + group.items.length, 0);
 
-  const visible = family === "All" ? services : services.filter((service) => service.serviceFamily === family);
   const selectedMeta = services.find((service) => service.serviceName === selected);
   const current = Boolean(selected) && loadedFor === selected;
   const rates = current ? loadedRates : [];
@@ -230,20 +262,27 @@ export function Catalog() {
   // The synced catalog has no products for some services; fall back to the products in the rates.
   const productList = products.length ? products : [...new Set(rates.map((rate) => rate.productName))].sort();
   const familyName = selectedMeta?.serviceFamily ?? linkedFamily;
-  const needle = query.trim().toLowerCase();
+  const needle = rateFilter.trim().toLowerCase();
   const shownRates = needle
     ? rates.filter((rate) => `${rate.productName} ${rate.skuName} ${rate.meterName} ${rate.armSkuName}`.toLowerCase().includes(needle))
     : rates;
-  const sizeHits = needle.length >= 2 ? searchSpecs(query, 4) : [];
+  const rateGroups = useMemo(() => {
+    const byProduct = new Map<string, Rate[]>();
+    for (const rate of shownRates) byProduct.set(rate.productName, [...(byProduct.get(rate.productName) ?? []), rate]);
+    const bySku = (a: Rate, b: Rate) => a.skuName.localeCompare(b.skuName, undefined, { numeric: true }) || a.meterName.localeCompare(b.meterName);
+    return [...byProduct.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([name, items]) => [name, items.slice().sort(bySku)] as const);
+  }, [shownRates]);
+  const sizeHits = query.trim().length >= 2 ? searchSpecs(query, 4) : [];
   const regionName = REGIONS.find((item) => item.id === region)?.name ?? region;
+  const capacityService = selected ? CAPACITY_SERVICES.has((rateName || selected).toLowerCase()) : false;
 
   return (
     <div className="page catalog-page">
       <header className="page-head">
         <div>
-          <div className="kicker">Retail Prices</div>
-          <h1>Azure Service Catalog</h1>
-          <p>Browse Azure service families, services, and products synced from the Microsoft Retail Prices API. Select any service to inspect SKUs and live retail rates.</p>
+          <div className="kicker">Retail prices</div>
+          <h1>Azure service catalog</h1>
+          <p>Live Microsoft list prices for every Azure service, with the ways to commit and pay less. Pick a service to price it in an estimate or, for VM sizes, request reserved capacity.</p>
         </div>
       </header>
 
@@ -257,14 +296,21 @@ export function Catalog() {
             className="text-input"
             type="search"
             value={query}
-            placeholder="Search services, products, or SKUs…"
-            aria-label="Search services, products, or SKUs"
+            placeholder="Find a service, e.g. SQL, Firewall, OpenAI"
+            aria-label="Find a service"
             onChange={(event) => setQuery(event.target.value)}
           />
         </label>
         <label className="catalog-select">
+          <span>Family</span>
+          <select className="text-input" value={family} onChange={(event) => setFamily(event.target.value)}>
+            <option value="All">All families ({services.length})</option>
+            {families.map(([name, count]) => <option key={name} value={name}>{name} ({count})</option>)}
+          </select>
+        </label>
+        <label className="catalog-select">
           <span>Region</span>
-          <select className="text-input" aria-label="Region" value={region} onChange={(event) => setRegion(event.target.value)}>
+          <select className="text-input" value={region} onChange={(event) => setRegion(event.target.value)}>
             {regionsByGeography().map((group) => (
               <optgroup key={group.geography} label={group.geography}>
                 {group.regions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -272,9 +318,9 @@ export function Catalog() {
             ))}
           </select>
         </label>
-        <label className="catalog-select">
+        <label className="catalog-select narrow">
           <span>Currency</span>
-          <select className="text-input" aria-label="Currency" value={currency} onChange={(event) => setCurrency(event.target.value)}>
+          <select className="text-input" value={currency} onChange={(event) => setCurrency(event.target.value)}>
             {CURRENCIES.map((code) => <option key={code}>{code}</option>)}
           </select>
         </label>
@@ -285,159 +331,163 @@ export function Catalog() {
         ) : null}
       </div>
 
-      <div className="catalog-pills" role="tablist" aria-label="Service families">
-        <button type="button" role="tab" aria-selected={family === "All"} className={family === "All" ? "on" : ""} onClick={() => setFamily("All")}>
-          All <span>{services.length}</span>
-        </button>
-        {families.map(([name, count]) => (
-          <button type="button" role="tab" aria-selected={family === name} key={name} className={family === name ? "on" : ""} onClick={() => setFamily(name)}>
-            {name} <span>{count}</span>
-          </button>
-        ))}
-      </div>
-
-      <p className="catalog-status">
-        {progress
-          ? `${Math.max(progress.serviceCount, services.length).toLocaleString("en-US")} Azure services from Microsoft's Retail Prices API${
-              progress.complete && progress.updatedAt
-                ? ` · updated ${new Date(progress.updatedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
-                : " · product details updating"
-            }`
-          : "Loading the catalog…"}
-        {` · ${regionName} · ${currency}`}
-      </p>
-      {error ? <p className="warn">{error}</p> : null}
+      {error ? <p className="warn" role="alert">{error}</p> : null}
       {sizeHits.length ? (
         <div className="catalog-size-hits">
-          <span>Matching sizes</span>
+          <span>VM sizes</span>
           {sizeHits.map((spec) => (
             <Link key={spec.sku} href={`/vm/${encodeURIComponent(spec.sku)}`}>{spec.sku.replace(/^Standard_/, "")}</Link>
           ))}
         </div>
       ) : null}
 
-      <div className="catalog-layout">
-        <section aria-label="Services">
-          {visible.length ? (
-            <div className="catalog-services">
-              {visible.map((service) => (
-                <button
-                  type="button"
-                  key={`${service.serviceFamily}:${service.serviceName}`}
-                  className={selected === service.serviceName ? "on" : ""}
-                  onClick={() => { setSelected(service.serviceName); setLinkedFamily(service.serviceFamily); setSynced(true); setProduct(""); }}
-                >
-                  <span>
-                    <strong>{service.serviceName}</strong>
-                    <em>{service.serviceFamily}</em>
-                  </span>
-                  <span className="catalog-inspect">{selected === service.serviceName ? "Selected" : "Inspect"}</span>
-                </button>
-              ))}
+      <div className={`catalog-layout${selected ? " has-selection" : ""}`}>
+        <nav className="catalog-list" aria-label="Azure services">
+          <p className="catalog-status">
+            {progress ? `${shownCount.toLocaleString("en-US")} of ${Math.max(progress.serviceCount, services.length).toLocaleString("en-US")} services` : "Loading services…"}
+          </p>
+          {groups.length ? groups.map((group) => (
+            <section key={group.name} className="catalog-group">
+              <h2>{group.name} <span>{group.items.length}</span></h2>
+              <ul>
+                {group.items.map((service) => {
+                  const retired = serviceRetirement(service.serviceName);
+                  const on = selected === service.serviceName;
+                  return (
+                    <li key={`${service.serviceFamily}:${service.serviceName}`}>
+                      <button type="button" className={on ? "on" : ""} aria-current={on ? "true" : undefined} onClick={() => choose(service)}>
+                        <span>{service.serviceName}</span>
+                        {retired ? <em className={retired.status}>{retired.status === "retired" ? "Retired" : "Retiring"}</em> : null}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )) : progress ? (
+            <p className="muted">{selected && !synced ? `${selected} is not in the synced catalog yet. Its live rates are shown alongside.` : "No services match. Try a shorter name, or choose All families."}</p>
+          ) : null}
+        </nav>
+
+        <article className="catalog-detail" id="catalog-service-detail" ref={detailRef} aria-live="polite" aria-label={selected || "Service details"}>
+          {!selected ? (
+            <div className="catalog-empty">
+              <h2>Choose a service</h2>
+              <p className="muted">See its live list prices in {regionName}, the commitments that lower them, and how Microsoft bills it.</p>
+              <div className="catalog-quick">
+                {["Virtual Machines", "SQL Database", "Azure Kubernetes Service", "Foundry Models", "Storage", "Azure Firewall"].map((name) => {
+                  const service = services.find((item) => item.serviceName === name);
+                  return service ? <button type="button" key={name} onClick={() => choose(service)}>{name}</button> : null;
+                })}
+              </div>
             </div>
           ) : (
-            <p className="muted">{selected && !synced ? `${selected} is not in the synced catalog yet. Live rates are loaded beside this list.` : "No services match this search. Try another name or family."}</p>
-          )}
-        </section>
-
-        <aside className="catalog-detail" id="catalog-service-detail" ref={detailRef} aria-live="polite">
-          {selected && overview ? (
-            <div className="catalog-summary">
-              <div className="catalog-summary-title">
-                <h2>{selected}</h2>
-                {familyName ? <em>{familyName}</em> : <em>{synced ? "Service" : "Live rates"}</em>}
-              </div>
+            <>
+              <button type="button" className="text-btn catalog-back" onClick={closeDetail}>← All services</button>
+              <header className="catalog-detail-head">
+                <div>
+                  <h2>{selected}</h2>
+                  <p className="muted">
+                    {familyName ?? "Azure service"}
+                    {rateName && rateName.toLowerCase() !== selected.toLowerCase() ? ` · priced as ${rateName}` : ""}
+                    {` · ${regionName} · ${currency}`}
+                  </p>
+                </div>
+                <div className="btn-row">
+                  {capacityService ? <Link className="btn primary" href={`/capacity?new=1&region=${encodeURIComponent(region)}`}>Request capacity</Link> : null}
+                  <Link className={`btn${capacityService ? "" : " primary"}`} href="/studio">Estimate in Studio</Link>
+                  {overview ? <a className="btn quiet" href={overview.docsUrl} target="_blank" rel="noopener noreferrer">Microsoft pricing<span className="sr-only"> (opens in a new tab)</span></a> : null}
+                </div>
+              </header>
               {retirement ? (
                 <p className="warn" role="note">
-                  {retirement.status === "retired" ? `Retired on ${retirement.date}.` : `Retiring on ${retirement.date}.`} Microsoft {retirement.status === "retired" ? "no longer offers" : "is retiring"} this service; plan on {retirement.replacement} instead. Any meters below are left over in the price list.
+                  {retirement.status === "retired" ? `Retired on ${retirement.date}.` : `Retiring on ${retirement.date}.`} Plan on {retirement.replacement} instead. Any meters below are left over in Microsoft&apos;s price list.
                 </p>
               ) : null}
-              <p>{overview.summary}</p>
-              <a href={overview.docsUrl} target="_blank" rel="noopener noreferrer">Microsoft pricing</a>
-              {!synced ? <p className="muted">This service is not in the local catalog yet. Rates below come from the Retail Prices API{rateName && rateName !== selected ? ` as ${rateName}` : ""}.</p> : null}
-              {rateName && rateName !== selected ? <p className="muted">Retail service name: {rateName}</p> : null}
-            </div>
-          ) : <h2>Products and rates</h2>}
-          {selected ? <ServiceCosting name={rateName || selected} /> : null}
-          {selected ? null : <p className="muted">Select a service to see its products, SKUs, and live retail rates.</p>}
-          {selected ? (
-            <div className="catalog-detail-filters">
-              <label>
-                Region
-                <select className="text-input" aria-label="Service region" value={region} onChange={(event) => setRegion(event.target.value)}>
-                  {regionsByGeography().map((group) => (
-                    <optgroup key={group.geography} label={group.geography}>
-                      {group.regions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-                    </optgroup>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Currency
-                <select className="text-input" aria-label="Service currency" value={currency} onChange={(event) => setCurrency(event.target.value)}>
-                  {CURRENCIES.map((code) => <option key={code}>{code}</option>)}
-                </select>
-              </label>
-            </div>
-          ) : null}
-          {productList.length > 1 || product ? (
-            <div className="catalog-pills catalog-products" aria-label="Products">
-              <button type="button" className={product ? "" : "on"} onClick={() => setProduct("")}>All products</button>
-              {productList.slice(0, 24).map((name) => (
-                <button type="button" key={name} className={product === name ? "on" : ""} onClick={() => setProduct(name)}>{name}</button>
-              ))}
-            </div>
-          ) : null}
-          {busy ? (
-            <p className="muted" role="status">
-              {slowRates ? `Still waiting on Microsoft's Retail Prices API for ${selected} in ${regionName}. A first lookup can take up to half a minute.` : "Loading rates…"}
-            </p>
-          ) : null}
-          {ratesError && !busy ? (
-            <p className="warn" role="alert">
-              {ratesError} <button type="button" className="text-btn" onClick={() => setRetryKey((key) => key + 1)}>Try again</button>
-            </p>
-          ) : null}
-          {selected && !busy && !ratesError && rates.length === 0 ? (
-            <div className="catalog-elsewhere">
-              <p className="muted">
-                {`No retail meters came back for ${rateName || selected} in ${regionName}.`}
-                {elsewhere?.regions.length ? " It is priced in these regions:" : elsewhere?.global ? " Its meters are not tied to a region; choose any region or check the Microsoft pricing page." : " Try another region."}
-              </p>
-              {elsewhere?.regions.length ? (
-                <div className="catalog-pills">
-                  {elsewhere.regions.map((id) => (
-                    <button type="button" key={id} onClick={() => setRegion(id)}>{REGIONS.find((item) => item.id === id)?.name ?? id}</button>
-                  ))}
+              {overview && !overview.summary.includes("is priced from the Microsoft Retail Prices API") ? <p className="catalog-summary">{overview.summary}</p> : null}
+
+              <ServiceCosting name={rateName || selected} part="levers" />
+              {capacityService ? <p className="muted">Looking for one size? Type it in the search box above, for example “D4s v5”, to open its specs and prices.</p> : null}
+
+              <section className="catalog-rates-section" aria-labelledby="catalog-rates-title">
+                <div className="catalog-rates-head">
+                  <h3 id="catalog-rates-title">Pay-as-you-go list prices</h3>
+                  {rates.length > 6 ? (
+                    <input className="text-input" type="search" value={rateFilter} placeholder="Filter SKU or meter" aria-label="Filter rates" onChange={(event) => setRateFilter(event.target.value)} />
+                  ) : null}
                 </div>
-              ) : null}
-            </div>
-          ) : null}
-          {selected && !busy && rates.length > 0 && shownRates.length === 0 ? (
-            <p className="muted">No rates match the search “{query}”.</p>
-          ) : null}
-          {shownRates.length ? (
-            <div className="estimate-table-wrap">
-              <table className="estimate-table catalog-rate-table">
-                <thead><tr><th>Product</th><th>SKU</th><th>Meter</th><th className="num">Price</th><th></th></tr></thead>
-                <tbody>
-                  {shownRates.map((rate) => {
-                    const href = rate.armSkuName ? `/vm/${encodeURIComponent(rate.armSkuName)}` : "/studio";
-                    return (
-                      <tr key={`${rate.productName}-${rate.skuName}-${rate.meterName}-${rate.unitOfMeasure}-${rate.retailPrice}`}>
-                        <td>{rate.productName}</td>
-                        <td>{rate.skuName}</td>
-                        <td>{rate.meterName}</td>
-                        <td className="num">{formatMoney(rate.retailPrice, rate.currencyCode || currency, rate.retailPrice < 1 ? 4 : 2)} <small>/ {rate.unitOfMeasure}</small></td>
-                        <td><Link className="btn quiet" href={href}>{rate.armSkuName ? "Price in Studio" : "Add to sheet"}</Link></td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
-        </aside>
+                {productList.length > 1 || product ? (
+                  <div className="catalog-pills catalog-products" aria-label="Products">
+                    <button type="button" className={product ? "" : "on"} aria-pressed={!product} onClick={() => setProduct("")}>All products</button>
+                    {productList.slice(0, 24).map((name) => (
+                      <button type="button" key={name} className={product === name ? "on" : ""} aria-pressed={product === name} onClick={() => setProduct(name)}>{name}</button>
+                    ))}
+                  </div>
+                ) : null}
+                {busy ? (
+                  <p className="muted" role="status">
+                    {slowRates ? `Still waiting on Microsoft's Retail Prices API for ${selected} in ${regionName}. A first lookup can take up to half a minute.` : "Loading prices…"}
+                  </p>
+                ) : null}
+                {ratesError && !busy ? (
+                  <p className="warn" role="alert">
+                    {ratesError} <button type="button" className="text-btn" onClick={() => setRetryKey((key) => key + 1)}>Try again</button>
+                  </p>
+                ) : null}
+                {!busy && !ratesError && rates.length === 0 ? (
+                  <div className="catalog-elsewhere">
+                    <p className="muted">
+                      {`No list prices for ${rateName || selected} in ${regionName}.`}
+                      {elsewhere?.regions.length ? " It is priced in:" : elsewhere?.global ? " Its meters are not tied to a region; check the Microsoft pricing page." : " Try another region."}
+                    </p>
+                    {elsewhere?.regions.length ? (
+                      <div className="catalog-pills wrap">
+                        {elsewhere.regions.map((id) => (
+                          <button type="button" key={id} onClick={() => setRegion(id)}>{REGIONS.find((item) => item.id === id)?.name ?? id}</button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+                {!busy && rates.length > 0 && shownRates.length === 0 ? <p className="muted">No prices match “{rateFilter}”.</p> : null}
+                {!busy && rateGroups.length ? (
+                  <div className="catalog-rate-groups">
+                    {rateGroups.map(([productName, items]) => (
+                      <section key={productName}>
+                        {rateGroups.length > 1 || productName.toLowerCase() !== (rateName || selected).toLowerCase() ? <h4>{productName}</h4> : null}
+                        <ul className="catalog-rate-list">
+                          {items.map((rate) => (
+                            <li key={`${rate.skuName}-${rate.meterName}-${rate.unitOfMeasure}-${rate.retailPrice}`}>
+                              <span className="catalog-rate-name">
+                                <b>{rate.skuName || rate.meterName}</b>
+                                {rate.skuName && rate.meterName !== rate.skuName ? <small>{rate.meterName}</small> : null}
+                              </span>
+                              <span className="catalog-rate-price">
+                                {formatMoney(rate.retailPrice, rate.currencyCode || currency, rate.retailPrice < 1 ? 4 : 2)}
+                                <small>per {rate.unitOfMeasure.replace(/^1 /, "").replace(/^1\//, "")}</small>
+                              </span>
+                              {isVmSku(rate.armSkuName) ? (
+                                <span className="catalog-rate-actions">
+                                  <Link href={`/vm/${encodeURIComponent(rate.armSkuName)}`}>Compare</Link>
+                                  {/spot|low priority/i.test(`${rate.skuName} ${rate.meterName}`) ? null : (
+                                    <Link href={`/capacity?new=1&sku=${encodeURIComponent(rate.armSkuName)}&region=${encodeURIComponent(region)}`}>Request capacity</Link>
+                                  )}
+                                </span>
+                              ) : null}
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    ))}
+                    {rates.length >= 60 ? <p className="muted">Showing the first 60 prices. Pick a product or filter to narrow them.</p> : null}
+                  </div>
+                ) : null}
+              </section>
+
+              <ServiceCosting name={rateName || selected} part="guide" />
+            </>
+          )}
+        </article>
       </div>
     </div>
   );

@@ -12,13 +12,15 @@ vi.mock("next/navigation", () => ({
 describe("catalog page", () => {
   it("uses plain catalog copy and a search toolbar", () => {
     const html = renderToStaticMarkup(createElement(Catalog));
-    expect(html).toContain("Azure Service Catalog");
-    expect(html).toContain("Browse Azure service families, services, and products synced from the Microsoft Retail Prices API.");
-    expect(html).toContain("Search services, products, or SKUs");
+    expect(html).toContain("Azure service catalog");
+    expect(html).toContain("Live Microsoft list prices for every Azure service");
+    expect(html).toContain('aria-label="Find a service"');
     expect(html).not.toContain("Popular VM sizes");
     expect(html).not.toContain("Every service Microsoft publishes");
     expect(html).not.toContain("walks the Retail Prices");
-    expect(html).toContain('aria-label="Region"');
-    expect(html).toContain('aria-label="Currency"');
+    expect(html).toContain("<span>Family</span>");
+    expect(html).toContain("<span>Region</span>");
+    expect(html).toContain("<span>Currency</span>");
+    expect(html).toContain("Choose a service");
   });
 });
