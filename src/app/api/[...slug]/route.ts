@@ -1009,7 +1009,13 @@ async function catalogRates(request: Request) {
       });
       if (rows.length >= 24) break;
     }
-    return json({ items: rows });
+    if (rows.length || !region || !service) return json({ items: rows });
+    // Nothing in this region: say where the service is sold, so the page can offer those regions.
+    const anywhere = await searchMeters({ serviceName: service, query: product || query, region: "", currency }).catch(() => []);
+    const listed = new Set(REGIONS.map((item) => item.id));
+    const found = new Set(anywhere.map((item) => item.armRegionName));
+    const regions = REGIONS.map((item) => item.id).filter((id) => found.has(id)).slice(0, 12);
+    return json({ items: rows, regions, global: anywhere.some((item) => !listed.has(item.armRegionName)) });
   } catch (error) {
     return json({ error: retailFailureMessage(error) }, 502);
   }
