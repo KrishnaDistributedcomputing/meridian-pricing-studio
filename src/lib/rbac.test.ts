@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it } from "vitest";
 import { PERMISSIONS, decidePermission, permissionList, scrubAuditText } from "./rbac-catalog";
@@ -65,13 +65,10 @@ describe("rbac decisions", () => {
 describe("rbac migration", () => {
   it("seeds the built-in roles and blocks nothing in the catalog", async () => {
     const db = new PGlite();
-    for (const name of ["001_init.sql", "002_accounts.sql", "004_teams.sql", "005_saved_estimates.sql", "006_rbac.sql", "007_email_verified.sql", "008_customers.sql", "009_feedback.sql"]) {
-      const path = name.startsWith("00") && name < "004" ? `migrations/${name}` : `db/migrations/${name}`;
-      const sql = name === "001_init.sql" || name === "002_accounts.sql"
-        ? await readFile(`migrations/${name}`, "utf8")
-        : await readFile(`db/migrations/${name}`, "utf8");
-      await db.exec(sql);
-      expect(path).toContain(name);
+    for (const dir of ["migrations", "db/migrations"]) {
+      for (const file of (await readdir(dir)).filter((name) => name.endsWith(".sql")).sort()) {
+        await db.exec(await readFile(`${dir}/${file}`, "utf8"));
+      }
     }
     const roles = await db.query<{ slug: string; is_system: boolean; permissions: unknown }>(
       "select slug, is_system, permissions from rbac_roles order by slug",
@@ -84,9 +81,11 @@ describe("rbac migration", () => {
     expect(permissionList(viewer?.permissions)).toEqual(["sheets:read"]);
     const auditor = roles.rows.find((row) => row.slug === "finops-auditor");
     expect(permissionList(auditor?.permissions).sort()).toEqual(["admin:view_audit", "sheets:export", "sheets:read"]);
-    await db.exec(await readFile("db/migrations/006_rbac.sql", "utf8"));
+    await db.exec(await readFile("db/migrations/012_capacity.sql", "utf8"));
     const again = await db.query<{ count: string }>("select count(*)::text as count from rbac_roles");
     expect(again.rows[0].count).toBe("5");
+    const rerun = await db.query<{ permissions: unknown }>("select permissions from rbac_roles where id = 'role-admin'");
+    expect(permissionList(rerun.rows[0].permissions).filter((item) => item === "capacity:approve")).toHaveLength(1);
     await db.close();
   });
 });
