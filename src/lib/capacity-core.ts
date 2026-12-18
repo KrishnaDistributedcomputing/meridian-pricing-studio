@@ -1,3 +1,4 @@
+import { REGIONS } from "./azure/regions";
 import { HOURS_PER_MONTH } from "./pricing/types";
 
 /** Pure rules for capacity requests: validation, the approval workflow, pricing and the register. */
@@ -52,6 +53,10 @@ export type CapacityInput = {
   environment: CapacityEnvironment;
   workload: string;
   supportTicket: string;
+  /** Regional: anywhere in the region. Zonal: pinned to one availability zone. */
+  placement: "regional" | "zonal";
+  /** Logical zone 1-3 when zonal. */
+  zone: number | null;
   justification: string;
   neededBy: string | null;
   termMonths: number;
@@ -87,9 +92,13 @@ export function sanitizeCapacityInput(input: unknown): { ok: true; value: Capaci
   const neededBy = typeof raw.neededBy === "string" && DATE.test(raw.neededBy) ? raw.neededBy : null;
   const environment = (ENVIRONMENTS as readonly string[]).includes(String(raw.environment)) ? (raw.environment as CapacityEnvironment) : "production";
   const commitment = (COMMITMENTS as readonly string[]).includes(String(raw.commitment)) ? (raw.commitment as CapacityCommitment) : "payg";
+  const zonalRegion = REGIONS.some((item) => item.id === region && item.zones);
+  const placement = raw.placement === "zonal" && zonalRegion ? "zonal" : "regional";
+  const zone = placement === "zonal" ? Math.floor(Number(raw.zone)) : null;
+  if (placement === "zonal" && (zone == null || !(zone >= 1 && zone <= 3))) return { ok: false, error: "Choose availability zone 1, 2 or 3." };
   return {
     ok: true,
-    value: { title, sku, region, quantity, environment, workload: line(raw.workload, 80), supportTicket: line(raw.supportTicket, 60), justification: block(raw.justification, 2000), neededBy, termMonths, commitment },
+    value: { title, sku, region, quantity, environment, workload: line(raw.workload, 80), supportTicket: line(raw.supportTicket, 60), placement, zone, justification: block(raw.justification, 2000), neededBy, termMonths, commitment },
   };
 }
 

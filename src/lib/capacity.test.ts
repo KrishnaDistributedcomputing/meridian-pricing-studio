@@ -116,3 +116,16 @@ describe("capacity requests", () => {
     await db.close();
   });
 });
+
+describe("capacity placement", () => {
+  const base = { title: "Zonal ask", sku: "Standard_D4s_v5", quantity: 2 };
+  it("keeps a zone only in a region that has zones", () => {
+    const zonal = sanitizeCapacityInput({ ...base, region: "eastus", placement: "zonal", zone: 2 });
+    expect(zonal.ok && zonal.value).toMatchObject({ placement: "zonal", zone: 2 });
+    const noZones = sanitizeCapacityInput({ ...base, region: "northcentralus", placement: "zonal", zone: 2 });
+    expect(noZones.ok && noZones.value).toMatchObject({ placement: "regional", zone: null });
+    expect(sanitizeCapacityInput({ ...base, region: "eastus", placement: "zonal", zone: 4 }).ok).toBe(false);
+    const regional = sanitizeCapacityInput({ ...base, region: "eastus", zone: 1 });
+    expect(regional.ok && regional.value).toMatchObject({ placement: "regional", zone: null });
+  });
+});
