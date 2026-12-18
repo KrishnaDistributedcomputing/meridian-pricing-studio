@@ -5,7 +5,7 @@ export const HOURS_PER_THREE_YEARS = 26280;
 export const CURRENCIES = ["USD", "CAD", "EUR", "GBP", "AUD", "JPY", "INR"] as const;
 export type CurrencyCode = (typeof CURRENCIES)[number];
 
-export type PricingModel = "payg" | "ri-1" | "ri-3" | "sp-1" | "sp-3" | "spot" | "low";
+export type PricingModel = "payg" | "ri-1m" | "ri-1" | "ri-3" | "sp-1" | "sp-3" | "spot" | "low";
 export type RiBilling = "monthly" | "upfront";
 export type SupportPlan = "basic" | "developer" | "standard" | "professional-direct";
 export type PriceSource = "live" | "reference" | "snapshot" | "unpriced";
@@ -27,6 +27,7 @@ export const SUPPORT_LABEL: Record<SupportPlan, string> = {
 
 export const MODEL_LABEL: Record<PricingModel, string> = {
   payg: "Pay as you go",
+  "ri-1m": "1 month reserved",
   "ri-1": "1 year reserved",
   "ri-3": "3 year reserved",
   "sp-1": "1 year savings plan",
@@ -37,6 +38,7 @@ export const MODEL_LABEL: Record<PricingModel, string> = {
 
 export const MODEL_SHORT: Record<PricingModel, string> = {
   payg: "Pay as you go",
+  "ri-1m": "1-month reservation",
   "ri-1": "1-year RI",
   "ri-3": "3-year RI",
   "sp-1": "1-year savings plan",
@@ -55,6 +57,8 @@ export type PriceBook = {
   low?: number;
   sp1?: number;
   sp3?: number;
+  /** One-month reservation (Foundry provisioned throughput), as a full-term commitment. */
+  rim?: number;
   ri1?: number;
   ri3?: number;
   tiers?: PriceTier[];
@@ -80,6 +84,8 @@ export type BomComponent = {
   model: PricingModel;
   riBilling: RiBilling;
   followParent: boolean;
+  /** Billed once for each of the line's units (a per-VM fee), so it scales when the line's quantity changes. */
+  perUnit?: boolean;
 };
 
 export type BomLine = {

@@ -48,7 +48,7 @@ export const STEADY_HOURS = 511;
 /** Business hours: 12 hours a day, 5 days a week. */
 export const SCHEDULED_HOURS = 260;
 
-const COMMITMENTS: PricingModel[] = ["sp-3", "ri-3", "sp-1", "ri-1"];
+const COMMITMENTS: PricingModel[] = ["sp-3", "ri-3", "sp-1", "ri-1", "ri-1m"];
 const BURSTY = /\b(batch|render|rendering|worker|workers|build|ci|agent|agents|hpc|queue|job|jobs|etl|crawler|simulation)\b/i;
 const MIN_SAVING_RATIO = 0.01;
 

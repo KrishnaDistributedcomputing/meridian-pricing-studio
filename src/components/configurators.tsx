@@ -69,12 +69,14 @@ function VmForm({ region, busy, onAdd }: { region: string; busy: boolean; onAdd:
   const [diskSize, setDiskSize] = useState("P20");
   const [diskCount, setDiskCount] = useState(0);
   const [egress, setEgress] = useState(0);
+  const [recoveryRegion, setRecoveryRegion] = useState("");
   const matches = searchSpecs(query, 6);
   return (
     <form className="stack" onSubmit={(event) => { event.preventDefault(); onAdd([{
       kind: "vm", role, region, sku, os, model, riBilling: billing, quantity, hoursPerMonth: hours,
       disks: diskCount > 0 ? [{ series: diskSize.startsWith("E") ? "standard-ssd" : diskSize.startsWith("S") ? "standard-hdd" : "premium", size: diskSize, redundancy: "LRS", count: diskCount }] : [],
       egress: egress > 0 ? { mode: "internet", gb: egress } : undefined,
+      siteRecovery: recoveryRegion ? { targetRegion: recoveryRegion } : undefined,
     }]); }}>
       <Field label="Workload role"><input className="text-input" value={role} onChange={(event) => setRole(event.target.value)} /></Field>
       <Field label="SKU" hint="B-series, Bsv2, Basv2, Bpsv2, Av2, and constrained sizes such as E4-2s v5 are in this list. Any other published armSkuName still prices from the live Retail Prices API.">
@@ -127,6 +129,12 @@ function VmForm({ region, busy, onAdd }: { region: string; busy: boolean; onAdd:
         <Field label="Disk count"><input className="text-input" type="number" min={0} value={diskCount} onChange={(event) => setDiskCount(Number(event.target.value))} /></Field>
       </div>
       <Field label="Outbound GB / month"><input className="text-input" type="number" min={0} value={egress} onChange={(event) => setEgress(Number(event.target.value))} /></Field>
+      <Field label="Site Recovery" hint="Protect these VMs with Azure Site Recovery: a per-VM fee, replica disks in the target region, and replication of changed data (50 GB per VM a month, editable on the line).">
+        <select className="text-input" value={recoveryRegion} onChange={(event) => setRecoveryRegion(event.target.value)}>
+          <option value="">Off</option>
+          {REGIONS.filter((item) => item.id !== region).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>
+      </Field>
       <button className="btn primary" disabled={busy} type="submit">{busy ? "Pricing…" : "Add to BOM"}</button>
     </form>
   );

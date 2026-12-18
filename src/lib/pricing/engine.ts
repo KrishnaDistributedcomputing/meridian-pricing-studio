@@ -45,6 +45,7 @@ function finite(value: number | undefined): value is number {
 
 export function bookHas(book: PriceBook | undefined, model: PricingModel): boolean {
   if (!book) return false;
+  if (model === "ri-1m") return finite(book.rim);
   if (model === "ri-1") return finite(book.ri1);
   if (model === "ri-3") return finite(book.ri3);
   if (model === "sp-1") return finite(book.sp1);
@@ -91,12 +92,12 @@ export function costBook(
       : 0;
   const paygKnown = finite(book.payg) || Boolean(book.tiers && book.tiers.length);
 
-  if (model === "ri-1" || model === "ri-3") {
-    const commitment = model === "ri-1" ? book.ri1 : book.ri3;
+  if (model === "ri-1m" || model === "ri-1" || model === "ri-3") {
+    const commitment = model === "ri-1m" ? book.rim : model === "ri-1" ? book.ri1 : book.ri3;
     if (!finite(commitment)) {
       return { listUpfront: 0, listMonthly: 0, amortizedMonthly: 0, paygMonthly, unpriced: true };
     }
-    const termMonths = model === "ri-1" ? 12 : 36;
+    const termMonths = model === "ri-1m" ? 1 : model === "ri-1" ? 12 : 36;
     const amortized = (commitment * qty) / termMonths;
     if (riBilling === "upfront") {
       return {
@@ -250,7 +251,7 @@ export function costLine(line: BomLine, doc: Pick<EstimateDocument, "eaDiscountP
       choice.model,
       choice.riBilling,
       component.hoursPerMonth,
-      component.quantity,
+      component.perUnit ? component.quantity * (Number.isFinite(line.quantity) ? line.quantity : 0) : component.quantity,
       false,
       false,
       factor,
@@ -323,8 +324,8 @@ export function costSheet(doc: EstimateDocument): SheetCost {
   };
 }
 
-export function reservationHourly(commitment: number, model: "ri-1" | "ri-3"): number {
-  return commitment / (model === "ri-1" ? HOURS_PER_YEAR : HOURS_PER_THREE_YEARS);
+export function reservationHourly(commitment: number, model: "ri-1m" | "ri-1" | "ri-3"): number {
+  return commitment / (model === "ri-1m" ? HOURS_PER_MONTH : model === "ri-1" ? HOURS_PER_YEAR : HOURS_PER_THREE_YEARS);
 }
 
 export function canUseModel(set: PriceSet, model: PricingModel, hybrid: boolean): boolean {
@@ -364,6 +365,7 @@ export function sheetWithModel(doc: EstimateDocument, model: PricingModel, riBil
 }
 
 export function hourlyEquivalent(book: PriceBook, model: PricingModel): number | null {
+  if (model === "ri-1m" && finite(book.rim)) return reservationHourly(book.rim, "ri-1m");
   if (model === "ri-1" && finite(book.ri1)) return reservationHourly(book.ri1, "ri-1");
   if (model === "ri-3" && finite(book.ri3)) return reservationHourly(book.ri3, "ri-3");
   if (model === "sp-1" && finite(book.sp1)) return book.sp1;
