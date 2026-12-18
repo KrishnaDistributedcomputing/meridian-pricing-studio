@@ -82,6 +82,7 @@ const SECTIONS = [
   { id: "flow", label: "How a price is built" },
   { id: "commit", label: "Pick how to pay" },
   { id: "hours", label: "The 730-hour month" },
+  { id: "commitments", label: "Reservations and savings plans" },
   { id: "licence", label: "Licences" },
   { id: "agreement", label: "Discounts and support" },
   { id: "around", label: "Costs around a VM" },
@@ -103,6 +104,14 @@ export default function GuidePage() {
   const discounted = withTerms.monthly - support;
   const discount = list - discounted;
 
+  // Hours a month one VM must run before a commitment costs less than paying by the hour.
+  const vmLabel = SNAPSHOT.label.split(" · ")[0].replace("Standard_", "");
+  const breakEven = [
+    { label: "3-year reservation", monthly: SNAPSHOT.ri3 / 36 },
+    { label: "3-year savings plan", monthly: SNAPSHOT.sp3 * 730 },
+    { label: "1-year reservation", monthly: SNAPSHOT.ri1 / 12 },
+    { label: "1-year savings plan", monthly: SNAPSHOT.sp1 * 730 },
+  ].map((row) => ({ ...row, hours: row.monthly / SNAPSHOT.payg }));
   const linuxMonth = SNAPSHOT.payg * 730;
   const windowsMonth = SNAPSHOT.windows * 730;
   const licence = windowsMonth - linuxMonth;
@@ -221,6 +230,85 @@ export default function GuidePage() {
             </ul>
             <p className="guide-note">B-series sizes bank CPU credits while idle; the meter is still the hourly rate. Constrained sizes such as E4-2s v5 keep the memory and run fewer cores, so licence meters follow the smaller core count.</p>
             <div className="guide-learn"><LearnChip link={LEARN.burstable} /><LearnChip link={LEARN.constrained} /></div>
+          </section>
+
+          <section id="commitments" aria-labelledby="commitments-title">
+            <h2 id="commitments-title">Reservations and savings plans</h2>
+            <p>Both trade a promise for a lower rate. A <b>reservation</b> promises a VM size in a region. A <b>savings plan</b> promises an amount of compute spend each hour, wherever it lands. Either way you pay for the promise every hour of the term, whether or not anything uses it.</p>
+
+            <h3>How the discount is applied</h3>
+            <ol className="guide-decide">
+              <li><b>Every hour, automatically.</b> <span>Azure checks what is running and gives the discount to matching usage. Nothing is attached to a VM; it is a billing discount.</span></li>
+              <li><b>Use it or lose it.</b> <span>An hour that nothing matches is still paid and can&apos;t be carried forward. A reservation for one VM that runs 8 hours a day is paid for 24.</span></li>
+              <li><b>Reservations first, then savings plans, then pay as you go.</b> <span>Usage above what you committed is billed at the normal rate.</span></li>
+              <li><b>Compute only.</b> <span>Windows and SQL licence meters, disks and data transfer are billed separately; use Hybrid Benefit for the licence.</span></li>
+              <li><b>A price, not capacity.</b> <span>Neither one holds VMs for you. To be sure they are there, add an on-demand capacity reservation, which a reservation can discount; raise it on the <Link href="/capacity">Capacity</Link> page.</span></li>
+            </ol>
+
+            <figure className="guide-chart">
+              <figcaption>Hours a month one {vmLabel} must run before each option beats pay as you go</figcaption>
+              <ul className="guide-bars">
+                {breakEven.map((row) => (
+                  <li key={row.label} title={`${row.label}: ${Math.round(row.hours)} hours a month`}>
+                    <span className="guide-bar-label">{row.label}</span>
+                    <span className="guide-bar-track"><span className="guide-bar" style={{ width: `${(row.hours / 730) * 100}%` }} /></span>
+                    <span className="guide-bar-value">{Math.round(row.hours)} h<small>{pct(row.hours / 730)} of the month</small></span>
+                  </li>
+                ))}
+              </ul>
+              <details className="guide-table-view">
+                <summary>Show as a table</summary>
+                <table className="data">
+                  <thead><tr><th>Option</th><th>Monthly</th><th>Break-even hours</th><th>Share of 730</th></tr></thead>
+                  <tbody>
+                    {breakEven.map((row) => <tr key={row.label}><td>{row.label}</td><td>{usd(row.monthly)}</td><td>{Math.round(row.hours)}</td><td>{pct(row.hours / 730)}</td></tr>)}
+                  </tbody>
+                </table>
+              </details>
+            </figure>
+            <p>The monthly cost of a commitment divided by the pay-as-you-go hourly rate gives the break-even. Below it, pay as you go is cheaper. The 217-hour dev box above costs {usd(SNAPSHOT.payg * 217)} a month on demand; a 1-year reservation for it would cost {usd(SNAPSHOT.ri1 / 12)}.</p>
+
+            <h3>Reservation or savings plan</h3>
+            <div className="guide-compare-wrap">
+              <table className="data guide-compare">
+                <thead><tr><th scope="col" /><th scope="col">Reservation</th><th scope="col">Savings plan for compute</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">You commit to</th><td>A VM size family in one region, for 1 or 3 years</td><td>A fixed spend per hour, for 1 or 3 years</td></tr>
+                  <tr><th scope="row">It covers</th><td>Matching VMs; with instance size flexibility, other sizes in the same group by ratio</td><td>Eligible compute in any region and size: VMs, dedicated hosts, App Service Premium v3 and Isolated v2, Functions Premium, Container Instances and Container Apps, among others</td></tr>
+                  <tr><th scope="row">Discount on this VM</th><td>{pct(1 - (SNAPSHOT.ri1 / 12) / payg)} (1 year) · {pct(1 - (SNAPSHOT.ri3 / 36) / payg)} (3 years)</td><td>{pct(1 - SNAPSHOT.sp1 / SNAPSHOT.payg)} (1 year) · {pct(1 - SNAPSHOT.sp3 / SNAPSHOT.payg)} (3 years)</td></tr>
+                  <tr><th scope="row">Paying</th><td colSpan={2}>All upfront or monthly; the total is the same either way</td></tr>
+                  <tr><th scope="row">Scope</th><td colSpan={2}>Shared across the billing account, a management group, one subscription or one resource group</td></tr>
+                  <tr><th scope="row">Changing your mind</th><td>Exchanges and limited refunds, under rules Microsoft has been tightening for compute</td><td>Can&apos;t be cancelled, exchanged or refunded; a reservation can be traded in for one</td></tr>
+                  <tr><th scope="row">Best for</th><td>A steady, known size that won&apos;t move</td><td>Steady spend whose shape changes: resizing, new regions, VMs moving to containers</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3>1 year or 3 years</h3>
+            <ul className="guide-points">
+              <li><b>3 years saves more</b>: {pct(1 - (SNAPSHOT.ri3 / 36) / payg)} against {pct(1 - (SNAPSHOT.ri1 / 12) / payg)} here, and it breaks even at fewer hours.</li>
+              <li><b>3 years is a long time for hardware.</b> A new VM generation is usually cheaper for the same work; a 3-year reservation can lock you to the old one. A savings plan moves with you.</li>
+              <li><b>Match the term to the workload&apos;s life</b>: a planned migration, a contract end or a data-centre exit should cap the term.</li>
+              <li><b>Budget and cash flow</b>: paying upfront moves the whole term into this year; monthly spreads it at no extra cost.</li>
+            </ul>
+
+            <h3>Before you commit</h3>
+            <ol className="guide-checklist">
+              <li>Look at at least 30 days of real usage; Azure Advisor recommends purchases from 7, 30 or 60 days.</li>
+              <li>Commit to the floor, not the peak. Cover the always-on base and leave bursts on pay as you go or Spot.</li>
+              <li>Layer them: reservations for fixed, steady VMs; a savings plan over the rest of the steady compute; pay as you go on top.</li>
+              <li>Right-size and switch off idle VMs first, or you commit to waste.</li>
+              <li>Prefer shared scope so any subscription can use an idle hour.</li>
+              <li>Name an owner who checks utilization monthly, and decides on renewal before the end date.</li>
+              <li>Report amortized cost in Cost Management, so the upfront payment is spread over the months that use it.</li>
+            </ol>
+            <div className="guide-learn">
+              <LearnChip link={LEARN.reservationCharges} />
+              <LearnChip link={LEARN.sizeFlexibility} />
+              <LearnChip link={LEARN.savingsPlanApply} />
+              <LearnChip link={LEARN.reservationExchange} />
+              <LearnChip link={LEARN.decide} />
+            </div>
           </section>
 
           <section id="licence" aria-labelledby="licence-title">
