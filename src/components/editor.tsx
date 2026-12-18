@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { forgetSheet, rememberSheet } from "@/lib/recent";
 import { costSheet, lineSupportsModel } from "@/lib/pricing/engine";
-import { CURRENCIES, ENVIRONMENTS, ENVIRONMENT_LABEL, MODEL_SHORT, SUPPORT_LABEL, type BomLine, type Environment, type EstimateDocument, type PricingModel, type SupportPlan } from "@/lib/pricing/types";
+import { CURRENCIES, ENVIRONMENTS, ENVIRONMENT_LABEL, MODEL_SHORT, type BomLine, type Environment, type EstimateDocument, type PricingModel } from "@/lib/pricing/types";
 import { formatMoney, formatPercent } from "@/lib/format";
 import { regionLabel, REGIONS } from "@/lib/azure/regions";
 import type { WorkDraft } from "@/lib/azure/resolve";
@@ -16,12 +16,8 @@ import { MoreMenu } from "./more-menu";
 import { AddPanel } from "./configurators";
 import { Donut } from "./charts";
 import { Dialog, Field, Money, Percent, Tip } from "./ui";
-import { SheetTeams } from "./sheet-teams";
-import { useOrgTerms } from "@/lib/session-client";
-import { TAG_LABEL } from "@/lib/org-terms";
 import { CAPACITY_GUIDE_URL, capacityTips, costSteps } from "@/lib/vm-capacity";
 import { environmentOf } from "@/lib/finops/plan";
-import { AGREEMENT_LABEL, applyCustomerTerms, type Customer } from "@/lib/customer-terms";
 import { FinopsSummary, FinopsTabs, ForecastPanel, OptimizePanel, ReadinessPanel, ShowbackPanel, useFinops, type FinopsView } from "./finops-panels";
 
 /** Reservation terms a pay-as-you-go line could move to, for the "Reservation available" hint. */
@@ -53,9 +49,6 @@ export function Editor({ id }: { id: string }) {
   const { confirm, dialog } = useConfirm();
   const [adding, setAdding] = useState(false);
   const [view, setView] = useState<FinopsView>("bom");
-  const [detailsOpen, setDetailsOpen] = useState(false);
-  const terms = useOrgTerms();
-  const [customers, setCustomers] = useState<Customer[] | null>(null);
   const saveTimer = useRef<number | null>(null);
   const latest = useRef<EstimateDocument | null>(null);
 
@@ -71,9 +64,6 @@ export function Editor({ id }: { id: string }) {
         setStatus("Saved");
       })
       .catch((reason: Error) => setError(reason.message));
-    void api<{ customers: Customer[] }>("/api/customers")
-      .then((data) => { if (alive) setCustomers(data.customers); })
-      .catch(() => { if (alive) setCustomers([]); });
     return () => {
       alive = false;
     };
@@ -100,18 +90,6 @@ export function Editor({ id }: { id: string }) {
   if (!doc || !cost) return <div className="page">{error || "Loading the pricing sheet…"}</div>;
   const sheet = doc;
   const readOnly = permission === "view";
-  const linked = doc.clientId ? customers?.find((customer) => customer.id === doc.clientId) : undefined;
-  const chooseCustomer = (value: string) => {
-    if (value === "__unlinked") return;
-    const customer = customers?.find((item) => item.id === value) ?? null;
-    if (!customer) {
-      update({ ...applyCustomerTerms(sheet, null), clientName: "" });
-      return;
-    }
-    const next = { ...applyCustomerTerms(sheet, customer), defaultRegion: customer.region };
-    if (customer.currency !== sheet.currency) void reprice({ ...next, currency: customer.currency });
-    else update(next);
-  };
   const needle = query.trim().toLowerCase();
   const filtered = doc.items
     .map((line, index) => ({ line, index }))
@@ -201,61 +179,6 @@ export function Editor({ id }: { id: string }) {
     update({ ...sheet, items });
   };
 
-  const reprice = async (patch: Partial<EstimateDocument>) => {
-    const next = { ...sheet, ...patch };
-    if (!sheet.items.length) {
-      update(next);
-      return;
-    }
-    setBusy(true);
-    setError("");
-    try {
-      const drafts = sheet.items.map((line) => ({
-        ...line.draft,
-        role: line.role,
-        group: line.group,
-        notes: line.notes,
-        model: line.model,
-        riBilling: line.riBilling,
-        hoursPerMonth: line.hoursPerMonth,
-        quantity: line.quantity,
-      }));
-      const lines: BomLine[] = [];
-      const warnings: string[] = [];
-      let unitsPerUsd = next.unitsPerUsd;
-      let fxSource = next.fxSource;
-      for (let offset = 0; offset < drafts.length; offset += 40) {
-        const chunk = drafts.slice(offset, offset + 40);
-        const quoted = await api<{ lines: BomLine[]; warnings?: string[]; unitsPerUsd: number; fxSource: EstimateDocument["fxSource"] }>("/api/prices/quote", {
-          method: "POST",
-          body: JSON.stringify({ currency: next.currency, drafts: chunk }),
-        });
-        if (quoted.lines.length !== chunk.length) throw new Error(quoted.warnings?.[0] || "Pricing did not return every line");
-        lines.push(...quoted.lines);
-        warnings.push(...(quoted.warnings ?? []));
-        unitsPerUsd = quoted.unitsPerUsd || unitsPerUsd;
-        fxSource = quoted.fxSource || fxSource;
-      }
-      update({
-        ...next,
-        unitsPerUsd,
-        fxSource,
-        items: lines.map((line, index) => ({
-          ...line,
-          id: sheet.items[index]?.id ?? line.id,
-          role: sheet.items[index]?.role || line.role,
-          group: sheet.items[index]?.group || line.group,
-          notes: sheet.items[index]?.notes || line.notes,
-        })),
-      });
-      if (warnings[0]) setError(warnings[0]);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not reprice in that currency");
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <div className="workspace">
       <section className="controls">
@@ -295,48 +218,6 @@ export function Editor({ id }: { id: string }) {
           <span className="muted">{status}{readOnly ? " · view only" : ""}</span>
         </div>
         </div>
-        <p className="sheet-summary">
-          <span>{[doc.clientName || `No ${terms.recordLower}`, ...terms.tags.map((key) => doc[key]), doc.projectName].filter(Boolean).join(" · ")}</span>
-          <span className="muted">{doc.currency} · {regionLabel(doc.defaultRegion)}{doc.eaDiscountPct ? ` · ${doc.eaDiscountPct}% agreement discount` : ""} · {SUPPORT_LABEL[doc.supportPlan]} support{doc.devTest ? " · Dev/Test" : ""}</span>
-          <button type="button" className="text-btn" aria-expanded={detailsOpen} onClick={() => setDetailsOpen((open) => !open)}>{detailsOpen ? "Hide details" : readOnly ? "Details" : "Edit details"}</button>
-        </p>
-        {detailsOpen ? (<>
-        <div className="sheet-fields">
-        <Field label={terms.record} hint={`${terms.records} and their agreement terms are set up once on the ${terms.records} page. The sheet takes its name, discount, support plan and Dev/Test eligibility from there.`}>
-          <select className="text-input" disabled={readOnly || busy || customers === null} value={doc.clientId ?? (doc.clientName ? "__unlinked" : "")} onChange={(event) => chooseCustomer(event.target.value)}>
-            <option value="">No {terms.recordLower}</option>
-            {!doc.clientId && doc.clientName ? <option value="__unlinked">{doc.clientName} (not in {terms.records})</option> : null}
-            {(customers ?? []).filter((customer) => customer.status === "active" || customer.id === doc.clientId).map((customer) => (
-              <option key={customer.id} value={customer.id}>{customer.name}{customer.status === "archived" ? " (archived)" : ""}</option>
-            ))}
-          </select>
-        </Field>
-        {terms.tags.map((key) => (
-          <Field key={key} label={TAG_LABEL[key]}><input className="text-input" maxLength={80} disabled={readOnly} value={doc[key] ?? ""} onChange={(event) => update({ ...doc, [key]: event.target.value })} placeholder="Optional" /></Field>
-        ))}
-        <Field label="Project"><input className="text-input" disabled={readOnly} value={doc.projectName} onChange={(event) => update({ ...doc, projectName: event.target.value })} /></Field>
-        <Field label="Currency" hint="USD is Microsoft’s authoritative retail currency. Other currencies are estimated from a live USD comparison. Changing currency reprices the sheet.">
-          <select className="text-input" disabled={readOnly || busy} value={doc.currency} onChange={(event) => void reprice({ currency: event.target.value as EstimateDocument["currency"] })}>
-            {CURRENCIES.map((code) => <option key={code}>{code}</option>)}
-          </select>
-        </Field>
-        <Field label="Default region">
-          <select className="text-input" disabled={readOnly} value={doc.defaultRegion} onChange={(event) => update({ ...doc, defaultRegion: event.target.value })}>
-            {REGIONS.map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}
-          </select>
-        </Field>
-        <Field label="EA / MCA %" hint="Applied to Azure usage, reservations, and savings plans. It does not discount support.">
-          <input className="text-input" type="number" min={0} max={50} disabled={readOnly || Boolean(linked)} title={linked ? `Set by ${linked.name}: ${AGREEMENT_LABEL[linked.agreement]}` : undefined} value={doc.eaDiscountPct} onChange={(event) => update({ ...doc, eaDiscountPct: Number(event.target.value) })} />
-        </Field>
-        <Field label="Support" hint="Published entry fees, converted with the sheet currency. Enterprise agreements sometimes differ.">
-          <select className="text-input" disabled={readOnly || Boolean(linked)} title={linked ? `Set by ${linked.name}` : undefined} value={doc.supportPlan} onChange={(event) => update({ ...doc, supportPlan: event.target.value as SupportPlan })}>
-            {Object.entries(SUPPORT_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </Field>
-        <label className="field devtest-field"><span className="field-label">Dev/Test <Tip label="Removes Windows and SQL license once, the same way Hybrid Benefit does. The two do not stack." /></span><input type="checkbox" disabled={readOnly || (Boolean(linked) && !linked?.devTestEligible)} title={linked && !linked.devTestEligible ? `${linked.name} is not eligible for Dev/Test pricing` : undefined} checked={doc.devTest} onChange={(event) => update({ ...doc, devTest: event.target.checked })} /></label>
-        </div>
-        <SheetTeams sheetId={id} canAttach={permission === "owner"} />
-        </>) : null}
       </section>
 
       <section>
