@@ -1,30 +1,44 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { JsonLd } from "@/components/json-ld";
 import { GUIDE_FAQS, faqGraph, pageMeta } from "@/lib/agent/site";
-import { formatMoney, formatPercent } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
+import { LEARN, LEARNING_PATH, type LearnLink } from "@/lib/learn-links";
 import { costLine, costSheet } from "@/lib/pricing/engine";
 import { blankDocument, type BomLine, type PricingModel } from "@/lib/pricing/types";
 
 export const metadata: Metadata = pageMeta({
   path: "/guide",
   title: "Pricing guide — Meridian",
-  description: "How Meridian prices pay as you go, reservations, savings plans, Hybrid Benefit, the 730-hour month, and supporting Azure meters from the public Retail Prices API.",
+  description: "How an Azure price is built, step by step: the Retail Prices API meter, reservations, savings plans, Spot, Hybrid Benefit, the 730-hour month, agreement discounts and support, with links to Microsoft Learn.",
 });
 
-const SNAPSHOT = "Canada Central, Standard_D4s_v5 Linux, captured from the Retail Prices API: $0.214 per hour pay as you go, savings plan $0.1456484 (1 year) and $0.0976054 (3 years), low priority $0.0428, reservation commitments $1,157 (1 year) and $2,221 (3 years).";
-const DOC = { eaDiscountPct: 0, devTest: false, hybridBenefit: false };
+/** One published snapshot, so every figure on this page can be checked by hand. */
+const SNAPSHOT = {
+  label: "Standard_D4s_v5 · Linux · Canada Central · USD",
+  captured: "December 2026",
+  payg: 0.214,
+  spot: 0.069486,
+  low: 0.0428,
+  sp1: 0.1456484,
+  sp3: 0.0976054,
+  ri1: 1157,
+  ri3: 2221,
+  windows: 0.398,
+};
+const NO_TERMS = { eaDiscountPct: 0, devTest: false, hybridBenefit: false };
 
-const MODELS: { model: PricingModel; label: string; pick: string }[] = [
-  { model: "payg", label: "Pay as you go", pick: "Short work, a size you may change, or anything you have not committed to." },
-  { model: "ri-1", label: "1-year reserved instance", pick: "The same size and region will run for the year. The commitment is locked to that SKU and region." },
-  { model: "ri-3", label: "3-year reserved instance", pick: "A steady production size. The longer term is a larger retail reduction on this snapshot." },
-  { model: "sp-1", label: "1-year savings plan", pick: "Steady compute spend that may move across sizes. It is an hourly spend commitment, not a single SKU." },
-  { model: "sp-3", label: "3-year savings plan", pick: "The same idea as a 1-year plan, with a deeper published hourly rate on this snapshot." },
-  { model: "spot", label: "Spot", pick: "Work Azure can interrupt. There is no capacity promise." },
-  { model: "low", label: "Low priority", pick: "The older preemptible meter, when Microsoft still publishes one for the size." },
+const MODELS: { model: PricingModel; label: string; flexible: string; pick: string; learn: LearnLink }[] = [
+  { model: "payg", label: "Pay as you go", flexible: "Change or stop any time", pick: "Short-lived work, or anything not yet sized.", learn: LEARN.retailApi },
+  { model: "sp-1", label: "1-year savings plan", flexible: "Moves across sizes and regions", pick: "Steady spend that may change shape.", learn: LEARN.savingsPlan },
+  { model: "ri-1", label: "1-year reservation", flexible: "One size family, one region", pick: "A known size running all year.", learn: LEARN.reservations },
+  { model: "sp-3", label: "3-year savings plan", flexible: "Moves across sizes and regions", pick: "Long-term compute spend, shape unknown.", learn: LEARN.savingsPlan },
+  { model: "ri-3", label: "3-year reservation", flexible: "One size family, one region", pick: "A steady production size for years.", learn: LEARN.reservations },
+  { model: "low", label: "Low priority", flexible: "Can be evicted", pick: "Batch work, where Microsoft still sells it.", learn: LEARN.spot },
+  { model: "spot", label: "Spot", flexible: "Can be evicted at short notice", pick: "Interruptible work: batch, CI, rendering.", learn: LEARN.spot },
 ];
 
-function sample(model: PricingModel, quantity = 2): BomLine {
+function sample(model: PricingModel, quantity = 1): BomLine {
   return {
     id: model,
     kind: "vm",
@@ -42,7 +56,7 @@ function sample(model: PricingModel, quantity = 2): BomLine {
     spec: "Standard_D4s_v5, Linux",
     sku: "Standard_D4s_v5",
     prices: {
-      standard: { unit: "hour", payg: 0.214, low: 0.0428, sp1: 0.1456484, sp3: 0.0976054, ri1: 1157, ri3: 2221 },
+      standard: { unit: "hour", payg: SNAPSHOT.payg, spot: SNAPSHOT.spot, low: SNAPSHOT.low, sp1: SNAPSHOT.sp1, sp3: SNAPSHOT.sp3, ri1: SNAPSHOT.ri1, ri3: SNAPSHOT.ri3 },
     },
     components: [],
     pricedCurrency: "USD",
@@ -52,158 +66,248 @@ function sample(model: PricingModel, quantity = 2): BomLine {
   };
 }
 
-function money(model: PricingModel, field: "monthly" | "upfront" | "tco3y") {
-  return formatMoney(costLine(sample(model), DOC)[field], "USD");
+const usd = (value: number, digits?: number) => formatMoney(value, "USD", digits);
+const pct = (value: number) => `${Math.round(value * 100)}%`;
+
+function LearnChip({ link }: { link: LearnLink }) {
+  return (
+    <a className="learn-chip" href={link.href} target="_blank" rel="noopener noreferrer">
+      <span aria-hidden="true">↗</span> {link.source === "Microsoft Learn" ? "Learn" : "Azure"}: {link.title}
+      <span className="sr-only"> (opens in a new tab)</span>
+    </a>
+  );
 }
 
+const SECTIONS = [
+  { id: "flow", label: "How a price is built" },
+  { id: "commit", label: "Pick how to pay" },
+  { id: "hours", label: "The 730-hour month" },
+  { id: "licence", label: "Licences" },
+  { id: "agreement", label: "Discounts and support" },
+  { id: "around", label: "Costs around a VM" },
+  { id: "source", label: "Where prices come from" },
+  { id: "learn", label: "Keep learning" },
+  { id: "questions", label: "Questions" },
+];
+
 export default function GuidePage() {
-  const sheet = blankDocument({
-    currency: "USD",
-    eaDiscountPct: 15,
-    supportPlan: "standard",
-    items: [sample("ri-3")],
-  });
-  const cost = costSheet(sheet);
-  const payg = costLine(sample("payg", 1), DOC).monthly;
+  // Purchase models for one VM, cheapest last.
+  const rows = MODELS.map((item) => ({ ...item, monthly: costLine(sample(item.model), NO_TERMS).monthly }));
+  const payg = rows.find((row) => row.model === "payg")?.monthly ?? 0;
+  const widest = Math.max(...rows.map((row) => row.monthly));
+
+  // Two VMs on a 3-year reservation, then a 15% agreement discount and Standard support.
+  const list = costLine(sample("ri-3", 2), NO_TERMS).monthly;
+  const support = 100;
+  const withTerms = costSheet(blankDocument({ currency: "USD", eaDiscountPct: 15, supportPlan: "standard", items: [sample("ri-3", 2)] }));
+  const discounted = withTerms.monthly - support;
+  const discount = list - discounted;
+
+  const linuxMonth = SNAPSHOT.payg * 730;
+  const windowsMonth = SNAPSHOT.windows * 730;
+  const licence = windowsMonth - linuxMonth;
+
+  const flow = [
+    { n: 1, title: "Meter", body: "Microsoft publishes a price per meter, per region, per currency.", href: "#source", learn: LEARN.retailApi },
+    { n: 2, title: "How you pay", body: "Pay as you go, a reservation, a savings plan or Spot picks the rate.", href: "#commit", learn: LEARN.decide },
+    { n: 3, title: "Licence", body: "Hybrid Benefit or Dev/Test removes the Windows or SQL licence.", href: "#licence", learn: LEARN.hybridBenefit },
+    { n: 4, title: "Hours × quantity", body: "Hourly rates run for 730 hours a month unless you set a schedule.", href: "#hours", learn: LEARN.reservations },
+    { n: 5, title: "Agreement discount", body: "Your EA or MCA discount comes off Azure usage.", href: "#agreement", learn: LEARN.mca },
+    { n: 6, title: "Support", body: "The support plan is added last, undiscounted.", href: "#agreement", learn: LEARN.supportPlans },
+  ];
+
+  const around: { title: string; body: string; learn: LearnLink }[] = [
+    { title: "Managed disks", body: "Sized monthly SKUs. Premium SSD v2 and Ultra add IOPS and throughput meters.", learn: LEARN.disks },
+    { title: "Internet egress", body: "Tiered per GB. Transfer between regions is a separate meter.", learn: LEARN.bandwidth },
+    { title: "VNet peering", body: "Per GB in each direction; cross-region costs more.", learn: LEARN.peering },
+    { title: "NAT Gateway", body: "Hourly resource charge plus data processed.", learn: LEARN.nat },
+    { title: "Load balancing", body: "Load Balancer rules and data; Application Gateway hours and capacity units.", learn: LEARN.appGateway },
+    { title: "Private endpoints", body: "Hourly per endpoint, plus data processed.", learn: LEARN.privateEndpoint },
+  ];
+
   return (
-    <article className="page guide">
+    <article className="page guide guide-visual">
       <JsonLd data={faqGraph(GUIDE_FAQS)} />
-      <div className="kicker">How the pricing engine works</div>
-      <h1>Every number has a reason.</h1>
-      <p>
-        Meridian reads Microsoft’s public Retail Prices API and turns those meters into a project bill of materials.
-        USD is the currency Microsoft publishes as authoritative. CAD, EUR, GBP, AUD, JPY, and INR are live estimates from the same API.
-      </p>
+      <header className="guide-hero">
+        <div className="kicker">Pricing guide</div>
+        <h1>How an Azure price is built</h1>
+        <p>Every figure in Meridian comes from Microsoft&apos;s public price list and a few plain rules. Follow one virtual machine through them below, then go deeper on Microsoft Learn.</p>
+        <p className="guide-snapshot">Worked example: <b>{SNAPSHOT.label}</b>, prices captured {SNAPSHOT.captured}. Other sizes and regions differ.</p>
+      </header>
 
-      <h2>Commitment &amp; Discount Models</h2>
-      <p>
-        Pay as you go has no term. A reserved instance is a 1-year or 3-year commitment for one size in one region.
-        A compute savings plan is an hourly spend commitment you can move across eligible compute. Spot and low priority trade a lower rate for the chance that Azure reclaims the capacity.
-        Microsoft’s own pages describe reserved instances as saving up to about 72 percent versus pay as you go when Hybrid Benefit is included, and savings plans up to about 65 percent. Those are ceilings, not a rate Meridian applies.
-        The table uses one published snapshot. Another size or region will differ.
-      </p>
-      <p>{SNAPSHOT}</p>
-      <div className="table-wrap card flat">
-        <table className="data">
-          <thead>
-            <tr>
-              <th>Model</th>
-              <th>One D4s v5, 730 hours</th>
-              <th>Versus pay as you go</th>
-              <th>When to pick it</th>
-            </tr>
-          </thead>
-          <tbody>
-            {MODELS.map((item) => {
-              const monthly = costLine(sample(item.model, 1), DOC).monthly;
-              const ratio = item.model === "payg" || payg <= 0 ? null : (payg - monthly) / payg;
-              return (
-                <tr key={item.model}>
-                  <td>{item.label}</td>
-                  <td>{formatMoney(monthly, "USD")}</td>
-                  <td>{item.model === "payg" ? "Baseline" : formatPercent(ratio)}</td>
-                  <td>{item.pick}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      <div className="guide-layout">
+        <nav className="guide-toc" aria-label="On this page">
+          <ol>
+            {SECTIONS.map((section) => <li key={section.id}><a href={`#${section.id}`}>{section.label}</a></li>)}
+          </ol>
+        </nav>
+
+        <div className="guide-body">
+          <section id="flow" aria-labelledby="flow-title">
+            <h2 id="flow-title">How a price is built</h2>
+            <p>Six steps turn a meter into the monthly number on a sheet. Each links to its section here and to Microsoft&apos;s explanation.</p>
+            <ol className="guide-flow">
+              {flow.map((step) => (
+                <li key={step.n}>
+                  <span className="guide-step-n" aria-hidden="true">{step.n}</span>
+                  <h3><a href={step.href}>{step.title}</a></h3>
+                  <p>{step.body}</p>
+                  <a className="guide-flow-learn" href={step.learn.href} target="_blank" rel="noopener noreferrer">Learn more ↗<span className="sr-only"> about {step.learn.title} (opens in a new tab)</span></a>
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          <section id="commit" aria-labelledby="commit-title">
+            <h2 id="commit-title">Pick how to pay</h2>
+            <p>The same VM costs very different amounts depending on how you commit. Here is one {SNAPSHOT.label.split(" · ")[0].replace("Standard_", "")} for a 730-hour month.</p>
+            <figure className="guide-chart">
+              <figcaption>Monthly cost of one VM, by purchase model</figcaption>
+              <ul className="guide-bars">
+                {rows.map((row) => (
+                  <li key={row.model} title={`${row.label}: ${usd(row.monthly)} a month`}>
+                    <span className="guide-bar-label">{row.label}</span>
+                    <span className="guide-bar-track"><span className={`guide-bar${row.model === "payg" ? " base" : ""}`} style={{ width: `${Math.max(2, (row.monthly / widest) * 100)}%` }} /></span>
+                    <span className="guide-bar-value">{usd(row.monthly)}<small>{row.model === "payg" ? "baseline" : `${pct((payg - row.monthly) / payg)} less`}</small></span>
+                  </li>
+                ))}
+              </ul>
+              <details className="guide-table-view">
+                <summary>Show as a table</summary>
+                <table className="data">
+                  <thead><tr><th>Model</th><th>Monthly</th><th>Versus pay as you go</th><th>Flexibility</th><th>When to pick it</th></tr></thead>
+                  <tbody>
+                    {rows.map((row) => (
+                      <tr key={row.model}>
+                        <td>{row.label}</td>
+                        <td>{usd(row.monthly)}</td>
+                        <td>{row.model === "payg" ? "Baseline" : pct((payg - row.monthly) / payg)}</td>
+                        <td>{row.flexible}</td>
+                        <td>{row.pick}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </details>
+            </figure>
+
+            <h3>Which one fits?</h3>
+            <ol className="guide-decide">
+              <li><b>Can the work be interrupted?</b> <span>Yes → <a href={LEARN.spot.href} target="_blank" rel="noopener noreferrer">Spot</a>, the deepest discount, with no capacity promise.</span></li>
+              <li><b>Will it run steadily for a year or more?</b> <span>No → pay as you go.</span></li>
+              <li><b>Will it stay the same size in the same region?</b> <span>Yes → a <a href={LEARN.reservations.href} target="_blank" rel="noopener noreferrer">reservation</a>. No, or not sure → a <a href={LEARN.savingsPlan.href} target="_blank" rel="noopener noreferrer">savings plan</a>.</span></li>
+              <li><b>Must the VMs be there when you need them?</b> <span>Add an <a href={LEARN.capacityReservation.href} target="_blank" rel="noopener noreferrer">on-demand capacity reservation</a>. Raise it on the <Link href="/capacity">Capacity</Link> page, where each option is priced side by side.</span></li>
+            </ol>
+            <p className="guide-note">Microsoft quotes savings of up to about 72% for reservations (with Hybrid Benefit) and 65% for savings plans. Those are ceilings for the best case, not a rate Meridian applies; the bars above are the real snapshot.</p>
+            <div className="guide-learn"><LearnChip link={LEARN.decide} /><LearnChip link={LEARN.reservations} /><LearnChip link={LEARN.savingsPlan} /></div>
+          </section>
+
+          <section id="hours" aria-labelledby="hours-title">
+            <h2 id="hours-title">The 730-hour month</h2>
+            <div className="guide-formula" aria-label="Monthly cost formula">
+              <span><b>{usd(SNAPSHOT.payg, 3)}</b><small>rate per hour</small></span>
+              <i aria-hidden="true">×</i>
+              <span><b>730</b><small>hours (24 × 365 ÷ 12)</small></span>
+              <i aria-hidden="true">×</i>
+              <span><b>1</b><small>VM</small></span>
+              <i aria-hidden="true">=</i>
+              <span className="total"><b>{usd(payg)}</b><small>a month</small></span>
+            </div>
+            <p>Reservations are published as the whole term. Meridian spreads them evenly: a 1-year price ÷ 12 and a 3-year price ÷ 36 per month. So {usd(SNAPSHOT.ri3, 0)} for three years is {usd(SNAPSHOT.ri3 / 36)} a month. Paid upfront, the whole amount shows now and the months show {usd(0)}.</p>
+            <p>Hours you set on a line are used as typed. A dev environment run 10 hours a day on weekdays is about 217 hours, not 730:</p>
+            <ul className="guide-bars compact" aria-label="Always on versus a weekday schedule">
+              <li><span className="guide-bar-label">Always on · 730 h</span><span className="guide-bar-track"><span className="guide-bar base" style={{ width: "100%" }} /></span><span className="guide-bar-value">{usd(payg)}</span></li>
+              <li><span className="guide-bar-label">10 h × 5 days · 217 h</span><span className="guide-bar-track"><span className="guide-bar" style={{ width: `${(217 / 730) * 100}%` }} /></span><span className="guide-bar-value">{usd(SNAPSHOT.payg * 217)}<small>{pct(1 - 217 / 730)} less</small></span></li>
+            </ul>
+            <p className="guide-note">B-series sizes bank CPU credits while idle; the meter is still the hourly rate. Constrained sizes such as E4-2s v5 keep the memory and run fewer cores, so licence meters follow the smaller core count.</p>
+            <div className="guide-learn"><LearnChip link={LEARN.burstable} /><LearnChip link={LEARN.constrained} /></div>
+          </section>
+
+          <section id="licence" aria-labelledby="licence-title">
+            <h2 id="licence-title">Licences: Hybrid Benefit and Dev/Test</h2>
+            <p>A Windows VM&apos;s meter includes the Windows Server licence. If you already own licences with Software Assurance, Azure Hybrid Benefit removes that part. Dev/Test subscriptions remove it too. If both apply, the licence comes off once.</p>
+            <figure className="guide-chart">
+              <figcaption>One D4s v5 for a month: what the Windows meter is made of</figcaption>
+              <div className="guide-stack" role="img" aria-label={`Windows ${usd(windowsMonth)}: compute ${usd(linuxMonth)} plus licence ${usd(licence)}`}>
+                <span className="seg compute" style={{ width: `${(linuxMonth / windowsMonth) * 100}%` }}>Compute {usd(linuxMonth)}</span>
+                <span className="seg licence" style={{ width: `${(licence / windowsMonth) * 100}%` }}>Licence {usd(licence)}</span>
+              </div>
+              <p className="guide-stack-note">Windows pay as you go <b>{usd(windowsMonth)}</b> → with Hybrid Benefit <b>{usd(linuxMonth)}</b>, saving <b>{pct(licence / windowsMonth)}</b>. A Linux VM has no licence in the meter, so Hybrid Benefit changes nothing.</p>
+            </figure>
+            <div className="guide-learn"><LearnChip link={LEARN.hybridBenefit} /><LearnChip link={LEARN.devTest} /></div>
+          </section>
+
+          <section id="agreement" aria-labelledby="agreement-title">
+            <h2 id="agreement-title">Agreement discount and support</h2>
+            <p>Your negotiated EA or MCA discount is not in the public price list. Meridian applies the percentage on the sheet to Azure usage, reservations and savings plans included, and then adds support, which is not discounted.</p>
+            <figure className="guide-chart">
+              <figcaption>Two VMs on a 3-year reservation, 15% agreement discount, Standard support</figcaption>
+              <ol className="guide-waterfall">
+                <li><span>List price</span><b>{usd(list)}</b></li>
+                <li className="minus"><span>Agreement discount 15%</span><b>−{usd(discount)}</b></li>
+                <li className="plus"><span>Standard support</span><b>+{usd(support)}</b></li>
+                <li className="total"><span>Monthly on the sheet</span><b>{usd(withTerms.monthly)}</b></li>
+              </ol>
+              <p className="guide-stack-note">Over three years with support: <b>{usd(withTerms.tco3y)}</b>.</p>
+            </figure>
+            <div className="guide-learn"><LearnChip link={LEARN.mca} /><LearnChip link={LEARN.supportPlans} /></div>
+          </section>
+
+          <section id="around" aria-labelledby="around-title">
+            <h2 id="around-title">Costs around a VM</h2>
+            <p>The VM price covers compute only. Everything it needs to be useful is a separate meter and its own line on the sheet. A meter Microsoft doesn&apos;t publish stays unpriced; it is never treated as free.</p>
+            <div className="guide-hub">
+              <div className="guide-hub-core"><b>Virtual machine</b><small>compute hours</small></div>
+              <ul>
+                {around.map((item) => (
+                  <li key={item.title}>
+                    <h3>{item.title}</h3>
+                    <p>{item.body}</p>
+                    <a href={item.learn.href} target="_blank" rel="noopener noreferrer">Learn more ↗<span className="sr-only"> about {item.learn.title} (opens in a new tab)</span></a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </section>
+
+          <section id="source" aria-labelledby="source-title">
+            <h2 id="source-title">Where prices come from</h2>
+            <p>Meridian reads Microsoft&apos;s Retail Prices API at <code>prices.azure.com</code>, filtered by service, region and size, and follows its next-page links only while they stay on that host. USD is Microsoft&apos;s reference currency; CAD, EUR, GBP, AUD, JPY and INR are requested from the same API. If a rate or exchange ratio can&apos;t be read, the sheet says so rather than inventing one.</p>
+            <div className="guide-learn"><LearnChip link={LEARN.retailApi} /><LearnChip link={LEARN.calculator} /></div>
+          </section>
+
+          <section id="learn" aria-labelledby="learn-title">
+            <h2 id="learn-title">Keep learning on Microsoft Learn</h2>
+            <p>A path from first principles to running cost management as a practice.</p>
+            <ol className="guide-path">
+              {LEARNING_PATH.map((stage, index) => (
+                <li key={stage.step}>
+                  <span className="guide-step-n" aria-hidden="true">{index + 1}</span>
+                  <h3>{stage.step}</h3>
+                  <ul>
+                    {stage.links.map((link) => (
+                      <li key={link.href}>
+                        <a href={link.href} target="_blank" rel="noopener noreferrer">{link.title} ↗<span className="sr-only"> (opens in a new tab)</span></a>
+                        <small>{link.what}</small>
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          <section id="questions" aria-labelledby="questions-title">
+            <h2 id="questions-title">Questions</h2>
+            {GUIDE_FAQS.map((item) => (
+              <details key={item.question} className="guide-faq">
+                <summary>{item.question}</summary>
+                <p>{item.answer}</p>
+              </details>
+            ))}
+          </section>
+        </div>
       </div>
-      <div className="card example">
-        <p>Two machines, 730 hours, no enterprise discount:</p>
-        <p>Pay as you go is <strong>{money("payg", "monthly")}</strong> a month. That is 0.214 × 730 × 2.</p>
-        <p>A 3-year reservation billed monthly is <strong>{money("ri-3", "monthly")}</strong> a month, which is 2,221 × 2 ÷ 36. The same reservation paid upfront is <strong>{formatMoney(costLine({ ...sample("ri-3"), riBilling: "upfront" }, DOC).upfront, "USD")}</strong> now.</p>
-        <p>A 3-year savings plan is <strong>{money("sp-3", "monthly")}</strong> a month.</p>
-      </div>
-
-      <h2>Azure Hybrid Benefit (AHB)</h2>
-      <p>
-        Windows Server and SQL Server include a license in the retail meter. With Software Assurance, or an eligible subscription, Azure Hybrid Benefit prices that compute without the OS or SQL license uplift.
-        Meridian does this by switching to the Hybrid Benefit price book when Microsoft publishes one for the meter. A Linux line has no Windows license in the meter, so turning Hybrid Benefit on does nothing to it.
-        Dev/Test removes the same license for eligible subscriptions. If both are on, Meridian removes the license once. They do not stack.
-      </p>
-
-      <h2>Monthly Formula &amp; Hours</h2>
-      <p>
-        The default month is 730 hours, which is 24 × 365 ÷ 12. Pay as you go, spot, and low priority are the hourly rate times those hours times quantity.
-        A reservation’s retail price is the full term. One year is divided by 12 for a month and by 8,760 for an hour. Three years is divided by 36 and by 26,280.
-        Monthly reservation billing shows upfront $0 and the amortized amount each month. Upfront billing shows the whole commitment now.
-      </p>
-      <p>
-        A non-production 10×5 schedule is the hours you type on the line. Ten hours a day for 22 weekdays is 220 hours. Ten hours × 5 days × 52 weeks ÷ 12 months is about 216.7 hours. Either figure is a planning choice. Meridian multiplies the rate by the hours on the sheet. It does not assume 730 when you set another number.
-      </p>
-      <p>
-        Burstable B-series sizes earn CPU credits while they are quiet and spend them when they are busy. The retail meter is still that size’s hourly rate times hours. Credits change how much CPU the machine can use. They are not a second discount.
-        Constrained names such as Standard_E4-2s_v5 and the broader <code>-2s</code> / <code>-4s</code> pattern keep the parent size’s memory and run fewer active vCPUs. Windows and SQL license meters, when Microsoft publishes them for that name, follow the active cores, so the license uplift is the constrained size’s meter rather than the full parent. Meridian prices the published <code>armSkuName</code>.
-      </p>
-
-      <h2>Hidden &amp; Supporting Costs</h2>
-      <p>
-        The VM hourly price does not include the disks, the network path, or the private endpoint. Add those as their own lines. Meridian prices them from the same Retail Prices API when the meter is published. A missing meter stays unpriced. It is never treated as free.
-      </p>
-      <div className="model-grid">
-        <article className="card pad">
-          <h3>Managed disks</h3>
-          <p>Standard HDD, Standard SSD, and Premium SSD are sized monthly SKUs. Premium SSD v2 and Ultra Disk add capacity, IOPS, and throughput as separate meters.</p>
-        </article>
-        <article className="card pad">
-          <h3>Bandwidth egress</h3>
-          <p>Internet egress is a tiered Bandwidth meter. The first block of outbound data is often $0 on the public list, and later gigabytes step up. Inter-region transfer is a different meter.</p>
-        </article>
-        <article className="card pad">
-          <h3>VNet peering</h3>
-          <p>Peering is charged per GB in each direction. Traffic inside one region and traffic across regions are different meters. The VM price does not include either.</p>
-        </article>
-        <article className="card pad">
-          <h3>NAT Gateway</h3>
-          <p>A NAT gateway has an hourly resource charge plus a data-processed meter. Outbound internet through the gateway is not the same line as the VM’s compute.</p>
-        </article>
-        <article className="card pad">
-          <h3>Load Balancer and Application Gateway</h3>
-          <p>Standard Load Balancer includes rule and data-processed charges. Application Gateway adds gateway hours and capacity units. WAF is its own meter.</p>
-        </article>
-        <article className="card pad">
-          <h3>Private Link</h3>
-          <p>A private endpoint is an hourly charge per endpoint, plus data processed. Two endpoints are two hourly meters, not a property of the VM size.</p>
-        </article>
-      </div>
-
-      <h2>Retail List vs EA/MCA Pricing &amp; Live Data Source</h2>
-      <p>
-        Meridian queries <code>https://prices.azure.com/api/retail/prices?api-version=2023-01-01-preview</code> with <code>currencyCode</code>, <code>meterRegion=primary</code>, and an OData filter on <code>serviceName</code>, <code>armRegionName</code>, and <code>armSkuName</code>.
-        It follows <code>NextPageLink</code> only while the link stays on prices.azure.com.
-        That response is retail list. An Enterprise Agreement or Microsoft Customer Agreement price is not in the public file.
-      </p>
-      <p>
-        USD is requested directly. CAD, EUR, GBP, and the other supported currencies are requested from the same API. When a support fee has to move from USD, the ratio is the live East US Standard_D2s_v5 Linux pay-as-you-go price in that currency divided by the USD price. If that ratio cannot be read, the sheet says the exchange rate is unavailable and does not invent one.
-      </p>
-      <p>
-        The sheet’s EA / MCA field, from 0 to 50 percent, is applied after the meter is chosen and after Hybrid Benefit or Dev/Test. It discounts Azure usage, including reservations and savings plans. Support is a fixed published fee added after the discount: Basic $0, Developer $29, Standard $100, Professional Direct $1,000 per month in USD. An enterprise contract can price support differently. Meridian does not pretend the public API already contains a private discount.
-      </p>
-      <div className="card example">
-        <p>With a 15% enterprise discount and Standard support at $100, the two-machine 3-year reservation is <strong>{formatMoney(cost.monthly, "USD")}</strong> a month. The discount hits the Azure charge only. Support is added after it. The 3-year total for this reservation, plus support, is <strong>{formatMoney(cost.tco3y, "USD")}</strong>.</p>
-      </div>
-
-      <h2>What a line is</h2>
-      <p>
-        A line is one role in the estate: a VM group, a disk, a node pool, a database, or any other meter. A line can carry bundled parts.
-        You edit the role name. The specification stays in plain language, with the meter names behind the tooltip.
-      </p>
-      <ol>
-        <li>Pick the meter that matches the payment model.</li>
-        <li>If Hybrid Benefit or Dev/Test applies, use the license-removed rate once.</li>
-        <li>Extend the rate by hours and quantity. Tiered meters fill each bracket before the next.</li>
-        <li>Apply the enterprise discount to Azure usage.</li>
-        <li>Add support. Support is not discounted.</li>
-      </ol>
-
-      <h2>Questions</h2>
-      {GUIDE_FAQS.map((item) => (
-        <section key={item.question}>
-          <h3>{item.question}</h3>
-          <p>{item.answer}</p>
-        </section>
-      ))}
     </article>
   );
 }
