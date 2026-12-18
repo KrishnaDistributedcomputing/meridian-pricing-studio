@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
+
+import { orgId } from "../tenant";
 import ExcelJS from "exceljs";
 import { decimalSubtract } from "./money";
 import type { ParsedEstimate, ParsedLine } from "./parser";
@@ -111,6 +113,7 @@ async function permissionNames(query: QueryFn, actorId: string, estimateId: stri
      from rbac_assignments a
      join rbac_roles r on r.id = a.role_id
      where (a.expires_at is null or a.expires_at > now())
+       and a.org_id = ${orgSql()}
        and (
          (a.subject_type = 'user' and a.subject_id = $1)
          or (a.subject_type = 'team' and a.subject_id in (select team_id from team_members where user_id = $1))
@@ -151,12 +154,12 @@ async function teamEstimateRole(query: QueryFn, actorId: string, estimateId: str
 const ownerAccess: Access = { role: "owner", versions: "all", canUrl: true, canFile: true, canNegotiated: true };
 
 async function resolve(query: QueryFn, actorId: string, estimateId: string): Promise<{ row: EstimateRow; access: Access } | null> {
-  const rows = await query<EstimateRow>(`select * from saved_estimates where id = $1`, [estimateId]);
+  const rows = await query<EstimateRow>(`select * from saved_estimates where id = $1 and org_id = ${orgSql()}`, [estimateId]);
   const row = rows[0];
   if (!row) return null;
   if (row.owner_id === actorId) return { row, access: ownerAccess };
-  const admins = await query<{ role: string }>("select role from users where id = $1", [actorId]);
-  if (admins[0]?.role === "admin") return { row, access: ownerAccess };
+  const admins = await query<{ role: string }>("select role from memberships where user_id = $1 and org_id = $2", [actorId, orgId()]);
+  if (admins[0]?.role === "owner" || admins[0]?.role === "admin") return { row, access: ownerAccess };
   if (row.status === "deleted") return null;
   const grants = await query<{
     role: "viewer" | "editor";
@@ -273,9 +276,9 @@ async function insertEstimate(
   const estimateId = id();
   const versionId = id();
   await query(
-    `insert into saved_estimates (id, owner_id, current_version, name, customer, project, tags, scenario_label, price_level, is_negotiated_pricing)
-     values ($1, $2, 1, $3, $4, $5, $6::text[], $7, $8, $9)`,
-    [estimateId, actorId, estimate.name, estimate.customer, estimate.project, estimate.tags, estimate.scenario, estimate.priceLevel, extra.negotiated],
+    `insert into saved_estimates (id, owner_id, current_version, name, customer, project, tags, scenario_label, price_level, is_negotiated_pricing, org_id)
+     values ($1, $2, 1, $3, $4, $5, $6::text[], $7, $8, $9, $10)`,
+    [estimateId, actorId, estimate.name, estimate.customer, estimate.project, estimate.tags, estimate.scenario, estimate.priceLevel, extra.negotiated, orgId()],
   );
   await insertVersion(query, {
     versionId,
@@ -412,11 +415,11 @@ export async function addVersion(
     }
     const updated = await query<{ current_version: number }>(
       `update saved_estimates set current_version = current_version + 1, updated_at = now(), name = $3
-       where id = $1 and current_version = $2 and status = 'active' returning current_version`,
+       where id = $1 and org_id = ${orgSql()} and current_version = $2 and status = 'active' returning current_version`,
       [estimateId, input.expectedVersion, input.estimate.name || found.row.name],
     );
     if (!updated.length) {
-      const current = await query<{ current_version: number }>(`select current_version from saved_estimates where id = $1`, [estimateId]);
+      const current = await query<{ current_version: number }>(`select current_version from saved_estimates where id = $1 and org_id = ${orgSql()}`, [estimateId]);
       await audit(query, estimateId, input.expectedVersion, actorId, "version_conflict", "conflict");
       return { ok: false as const, code: "conflict", error: "A newer version was saved. Reload this estimate, or save the upload as a private copy.", currentVersion: current[0]?.current_version };
     }
@@ -470,7 +473,7 @@ export async function setCostingUrl(db: EstimateDb, actorId: string, estimateId:
 }
 
 export async function openEstimate(db: EstimateDb, actorId: string, estimateId: string, version?: number) {
-  const found = await db.query<EstimateRow>(`select * from saved_estimates where id = $1`, [estimateId]).then(async (rows) => {
+  const found = await db.query<EstimateRow>(`select * from saved_estimates where id = $1 and org_id = ${orgSql()}`, [estimateId]).then(async (rows) => {
     const row = rows[0];
     if (!row) return null;
     return resolve(db.query, actorId, estimateId);
@@ -762,13 +765,13 @@ export async function restoreEstimate(db: EstimateDb, actorId: string, estimateI
   return db.transaction(async (query) => {
     const rows = await query<EstimateRow>(
       manager
-        ? `select * from saved_estimates where id = $1`
-        : `select * from saved_estimates where id = $1 and owner_id = $2`,
+        ? `select * from saved_estimates where id = $1 and org_id = ${orgSql()}`
+        : `select * from saved_estimates where id = $1 and org_id = ${orgSql()} and owner_id = $2`,
       manager ? [estimateId] : [estimateId, actorId],
     );
     if (!rows[0] || rows[0].status === "active") return { ok: false as const, code: "denied", error: "Only the owner can restore this estimate." };
     await query(
-      `update saved_estimates set status = 'active', deleted_at = null, recovery_deadline_at = null, updated_at = now() where id = $1`,
+      `update saved_estimates set status = 'active', deleted_at = null, recovery_deadline_at = null, updated_at = now() where id = $1 and org_id = ${orgSql()}`,
       [estimateId],
     );
     await audit(query, estimateId, rows[0].current_version, actorId, "restored", "success");
@@ -780,8 +783,8 @@ export async function transferOwnership(db: EstimateDb, actorId: string, estimat
   return db.transaction(async (query) => {
     const rows = await query<{ current_version: number }>(
       manager
-        ? `update saved_estimates set owner_id = $2, updated_at = now() where id = $1 returning current_version`
-        : `update saved_estimates set owner_id = $3, updated_at = now() where id = $1 and owner_id = $2 returning current_version`,
+        ? `update saved_estimates set owner_id = $2, updated_at = now() where id = $1 and org_id = ${orgSql()} returning current_version`
+        : `update saved_estimates set owner_id = $3, updated_at = now() where id = $1 and org_id = ${orgSql()} and owner_id = $2 returning current_version`,
       manager ? [estimateId, nextOwnerId] : [estimateId, actorId, nextOwnerId],
     );
     if (!rows[0]) return { ok: false as const, code: "denied", error: "Only the owner can transfer this estimate." };
@@ -796,11 +799,11 @@ export async function softDelete(db: EstimateDb, actorId: string, estimateId: st
       manager
         ? `update saved_estimates
            set status = 'deleted', deleted_at = now(), recovery_deadline_at = now() + interval '30 days', updated_at = now()
-           where id = $1 and status <> 'deleted'
+           where id = $1 and org_id = ${orgSql()} and status <> 'deleted'
            returning current_version`
         : `update saved_estimates
            set status = 'deleted', deleted_at = now(), recovery_deadline_at = now() + interval '30 days', updated_at = now()
-           where id = $1 and owner_id = $2 and status <> 'deleted'
+           where id = $1 and org_id = ${orgSql()} and owner_id = $2 and status <> 'deleted'
            returning current_version`,
       manager ? [estimateId] : [estimateId, actorId],
     );
@@ -815,8 +818,8 @@ async function setStatus(db: EstimateDb, actorId: string, estimateId: string, st
   return db.transaction(async (query) => {
     const rows = await query<{ current_version: number }>(
       manager
-        ? `update saved_estimates set status = $2, updated_at = now() where id = $1 and status = 'active' returning current_version`
-        : `update saved_estimates set status = $3, updated_at = now() where id = $1 and owner_id = $2 and status = 'active' returning current_version`,
+        ? `update saved_estimates set status = $2, updated_at = now() where id = $1 and org_id = ${orgSql()} and status = 'active' returning current_version`
+        : `update saved_estimates set status = $3, updated_at = now() where id = $1 and org_id = ${orgSql()} and owner_id = $2 and status = 'active' returning current_version`,
       manager ? [estimateId, status] : [estimateId, actorId, status],
     );
     if (!rows[0]) return { ok: false as const, code: "denied", error: "Only the owner can change this estimate." };
@@ -837,7 +840,7 @@ export async function grantAccess(
   return db.transaction(async (query) => {
     const found = await resolve(query, actorId, estimateId);
     const row = found?.row ?? (manager
-      ? (await query<EstimateRow>(`select * from saved_estimates where id = $1 and status <> 'deleted'`, [estimateId]))[0]
+      ? (await query<EstimateRow>(`select * from saved_estimates where id = $1 and org_id = ${orgSql()} and status <> 'deleted'`, [estimateId]))[0]
       : undefined);
     if (!row || row.status === "deleted" || (!manager && found?.access.role !== "owner")) {
       return { ok: false as const, code: "denied", error: "Only the owner can share this estimate." };
@@ -861,7 +864,7 @@ export async function updateGrant(db: EstimateDb, actorId: string, estimateId: s
     const found = await resolve(query, actorId, estimateId);
     if ((!found || found.access.role !== "owner") && !manager) return { ok: false as const, code: "denied", error: "Only the owner can change access." };
     if (manager && !found) {
-      const rows = await query("select id from saved_estimates where id = $1", [estimateId]);
+      const rows = await query(`select id from saved_estimates where id = $1 and org_id = ${orgSql()}`, [estimateId]);
       if (!rows[0]) return { ok: false as const, code: "denied", error: "Only the owner can change access." };
     }
     await query(
@@ -889,7 +892,7 @@ export async function revokeGrant(db: EstimateDb, actorId: string, estimateId: s
     const found = await resolve(query, actorId, estimateId);
     if ((!found || found.access.role !== "owner") && !manager) return { ok: false as const, code: "denied", error: "Only the owner can revoke access." };
     if (manager && !found) {
-      const rows = await query("select id from saved_estimates where id = $1", [estimateId]);
+      const rows = await query(`select id from saved_estimates where id = $1 and org_id = ${orgSql()}`, [estimateId]);
       if (!rows[0]) return { ok: false as const, code: "denied", error: "Only the owner can revoke access." };
     }
     const removed = await query<{ grantee_type: string; grantee_id: string }>(
@@ -912,7 +915,7 @@ export async function listGrants(db: EstimateDb, actorId: string, estimateId: st
   const found = await resolve(db.query, actorId, estimateId);
   if ((!found || found.access.role !== "owner") && !manager) return { ok: false as const, code: "denied", error: "Only the owner can review access." };
   if (manager && !found) {
-    const rows = await db.query("select id from saved_estimates where id = $1", [estimateId]);
+    const rows = await db.query(`select id from saved_estimates where id = $1 and org_id = ${orgSql()}`, [estimateId]);
     if (!rows[0]) return { ok: false as const, code: "denied", error: "Only the owner can review access." };
   }
   const grants = await db.query(
@@ -942,7 +945,7 @@ export async function listEstimates(
   filter: { tab?: string; q?: string; currency?: string; ownerId?: string; scenario?: string; priceLevel?: string; category?: string; missingUrl?: boolean; from?: string; to?: string },
 ) {
   const tab = filter.tab || "mine";
-  const params: unknown[] = [actorId];
+  const params: unknown[] = [actorId, orgId()];
   const includeShared = tab === "shared" || tab === "all";
   const teamEstimates = includeShared && (await relationReady(db.query, "team_estimates"));
   const rbac = includeShared && (await relationReady(db.query, "rbac_assignments"));
@@ -964,6 +967,7 @@ export async function listEstimates(
           select 1 from rbac_assignments a
           join rbac_roles r on r.id = a.role_id
           where (a.expires_at is null or a.expires_at > now())
+            and a.org_id = e.org_id
             and ('sheets:read' = any(r.permissions) or 'sheets:edit' = any(r.permissions) or 'sheets:export' = any(r.permissions))
             and (
               (a.subject_type = 'user' and a.subject_id = $1)
@@ -1029,6 +1033,7 @@ export async function listEstimates(
         select 1 from rbac_assignments a
         join rbac_roles r on r.id = a.role_id
         where (a.expires_at is null or a.expires_at > now())
+          and a.org_id = e.org_id
           and PERMISSION = any(r.permissions)
           and (
             (a.subject_type = 'user' and a.subject_id = $1)
@@ -1080,7 +1085,7 @@ export async function listEstimates(
             ) as show_prices
      from saved_estimates e
      join saved_estimate_versions v on v.estimate_id = e.id and v.version_number = e.current_version
-     where ${where}
+     where e.org_id = $2 and (${where})
      order by e.updated_at desc
      limit 200`,
     params,
@@ -1113,4 +1118,14 @@ export async function listEstimates(
       negotiated,
     };
   });
+}
+
+/**
+ * The organization in use as a SQL literal. Organization ids are generated by Meridian
+ * (org- followed by hex, or org-default), and anything else is refused before it reaches SQL.
+ */
+function orgSql(): string {
+  const id = orgId();
+  if (!/^org-[a-z0-9-]{1,60}$/.test(id)) throw new Error("Invalid organization.");
+  return `'${id}'`;
 }

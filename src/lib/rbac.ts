@@ -2,6 +2,7 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { sql } from "./db";
+import { hasOrg, orgId } from "./tenant";
 import {
   COSTING_OWNER_PERMISSIONS,
   PERMISSIONS,
@@ -80,9 +81,10 @@ async function relationReady(name: string): Promise<boolean> {
   return flag(rows[0]?.ok);
 }
 
+/** Owners and admins of the organization in use hold every permission inside it. */
 async function isWorkspaceAdmin(userId: string): Promise<boolean> {
-  const rows = await sql<{ role: string }>("select role from users where id = $1", [userId]);
-  return rows[0]?.role === "admin";
+  const rows = await sql<{ role: string }>("select role from memberships where user_id = $1 and org_id = $2", [userId, orgId()]);
+  return rows[0]?.role === "owner" || rows[0]?.role === "admin";
 }
 
 function addAll(target: Set<string>, permissions: readonly string[]) {
@@ -106,8 +108,8 @@ async function sheetResourcePermissions(userId: string, sheetId: string): Promis
             ) as team_view
      from sheets s
      left join sheet_shares sh on sh.sheet_id = s.id and sh.user_id = $1
-     where s.id = $2`,
-    [userId, sheetId],
+     where s.id = $2 and s.org_id = $3`,
+    [userId, sheetId, orgId()],
   );
   const row = rows[0];
   if (!row) return perms;
@@ -119,7 +121,7 @@ async function sheetResourcePermissions(userId: string, sheetId: string): Promis
 
 async function estimateResourcePermissions(userId: string, estimateId: string): Promise<Set<string>> {
   const perms = new Set<string>();
-  const rows = await sql<{ owner_id: string; status: string }>("select owner_id, status from saved_estimates where id = $1", [estimateId]);
+  const rows = await sql<{ owner_id: string; status: string }>("select owner_id, status from saved_estimates where id = $1 and org_id = $2", [estimateId, orgId()]);
   const row = rows[0];
   if (!row) return perms;
   if (row.owner_id === userId) {
@@ -156,7 +158,10 @@ async function estimateResourcePermissions(userId: string, estimateId: string): 
 
 async function teamResourcePermissions(userId: string, teamId: string): Promise<Set<string>> {
   const perms = new Set<string>();
-  const rows = await sql<{ role: string }>("select role from team_members where team_id = $1 and user_id = $2", [teamId, userId]);
+  const rows = await sql<{ role: string }>(
+    "select tm.role from team_members tm join teams t on t.id = tm.team_id where tm.team_id = $1 and tm.user_id = $2 and t.org_id = $3",
+    [teamId, userId, orgId()],
+  );
   if (rows[0]?.role === "owner") perms.add("teams:manage");
   return perms;
 }
@@ -174,12 +179,13 @@ async function matchedAssignmentPermissions(userId: string, scope: PermissionSco
   const anyRows = await sql(
     `select 1 from rbac_assignments a
      where (a.expires_at is null or a.expires_at > now())
+       and a.org_id = $2
        and (
          (a.subject_type = 'user' and a.subject_id = $1)
          or (a.subject_type = 'team' and a.subject_id in (select team_id from team_members where user_id = $1))
        )
      limit 1`,
-    [userId],
+    [userId, orgId()],
   );
   const parts = ["(a.resource_type = 'workspace' and a.resource_id is null)"];
   const params: unknown[] = [userId];
@@ -198,12 +204,13 @@ async function matchedAssignmentPermissions(userId: string, scope: PermissionSco
      from rbac_assignments a
      join rbac_roles r on r.id = a.role_id
      where (a.expires_at is null or a.expires_at > now())
+       and a.org_id = $${params.length + 1}
        and (
          (a.subject_type = 'user' and a.subject_id = $1)
          or (a.subject_type = 'team' and a.subject_id in (select team_id from team_members where user_id = $1))
        )
        and (${parts.join(" or ")})`,
-    params,
+    [...params, orgId()],
   );
   const permissions = new Set<string>();
   for (const row of rows) {
@@ -235,7 +242,7 @@ export async function assignmentGrants(userId: string, permission: string, scope
   return Boolean(assigned?.permissions.has(permission));
 }
 
-export async function sheetRbacPredicates(userParam: string): Promise<{ edit: string; read: string } | null> {
+export async function sheetRbacPredicates(userParam: string, orgParam: string): Promise<{ edit: string; read: string } | null> {
   if (!(await relationReady("rbac_assignments"))) return null;
   const subject = `(
     (a.subject_type = 'user' and a.subject_id = ${userParam})
@@ -250,6 +257,7 @@ export async function sheetRbacPredicates(userParam: string): Promise<{ edit: st
     select 1 from rbac_assignments a
     join rbac_roles r on r.id = a.role_id
     where (a.expires_at is null or a.expires_at > now())
+      and a.org_id = ${orgParam}
       and (${predicate})
       and ${subject}
       and ${target}
@@ -275,7 +283,10 @@ function roleRecord(row: RoleRow): RoleRecord {
 }
 
 export async function listRoles(): Promise<RoleRecord[]> {
-  const rows = await sql<RoleRow>("select id, slug, name, description, is_system, permissions, created_at, updated_at from rbac_roles order by is_system desc, name");
+  const rows = await sql<RoleRow>(
+    "select id, slug, name, description, is_system, permissions, created_at, updated_at from rbac_roles where org_id is null or org_id = $1 order by is_system desc, name",
+    [orgId()],
+  );
   return rows.map(roleRecord);
 }
 
@@ -295,8 +306,8 @@ export async function createRole(
   const id = randomUUID();
   try {
     await sql(
-      `insert into rbac_roles (id, slug, name, description, is_system, permissions) values ($1, $2, $3, $4, false, $5::text[])`,
-      [id, slug, name, description, permissions],
+      `insert into rbac_roles (id, slug, name, description, is_system, permissions, org_id) values ($1, $2, $3, $4, false, $5::text[], $6)`,
+      [id, slug, name, description, permissions, orgId()],
     );
   } catch {
     return { ok: false, error: "A role with that name already exists.", status: 400 };
@@ -314,7 +325,10 @@ export async function updateRole(
   if (!(await checkPermission(actorId, "admin:manage_rbac", { resourceType: "workspace" }))) {
     return { ok: false, error: "You do not have permission to manage roles.", status: 403 };
   }
-  const current = await sql<RoleRow>("select id, slug, name, description, is_system, permissions, created_at, updated_at from rbac_roles where id = $1", [roleId]);
+  const current = await sql<RoleRow>(
+    "select id, slug, name, description, is_system, permissions, created_at, updated_at from rbac_roles where id = $1 and (org_id is null or org_id = $2)",
+    [roleId, orgId()],
+  );
   if (!current[0]) return { ok: false, error: "That role is no longer available.", status: 404 };
   if (flag(current[0].is_system)) return { ok: false, error: "Built-in roles stay as they are.", status: 400 };
   const name = (input.name ?? current[0].name).replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 80);
@@ -325,8 +339,8 @@ export async function updateRole(
   if (!permissions?.length) return { ok: false, error: "Choose at least one permission.", status: 400 };
   try {
     await sql(
-      `update rbac_roles set slug = $2, name = $3, description = $4, permissions = $5::text[], updated_at = now() where id = $1 and is_system = false`,
-      [roleId, slug, name, description, permissions],
+      `update rbac_roles set slug = $2, name = $3, description = $4, permissions = $5::text[], updated_at = now() where id = $1 and is_system = false and org_id = $6`,
+      [roleId, slug, name, description, permissions, orgId()],
     );
   } catch {
     return { ok: false, error: "A role with that name already exists.", status: 400 };
@@ -340,10 +354,10 @@ export async function deleteRole(actorId: string, roleId: string): Promise<{ ok:
   if (!(await checkPermission(actorId, "admin:manage_rbac", { resourceType: "workspace" }))) {
     return { ok: false, error: "You do not have permission to manage roles.", status: 403 };
   }
-  const current = await sql<{ is_system: boolean | string }>("select is_system from rbac_roles where id = $1", [roleId]);
+  const current = await sql<{ is_system: boolean | string }>("select is_system from rbac_roles where id = $1 and (org_id is null or org_id = $2)", [roleId, orgId()]);
   if (!current[0]) return { ok: false, error: "That role is no longer available.", status: 404 };
   if (flag(current[0].is_system)) return { ok: false, error: "Built-in roles stay in the catalog.", status: 400 };
-  await sql("delete from rbac_roles where id = $1 and is_system = false", [roleId]);
+  await sql("delete from rbac_roles where id = $1 and is_system = false and org_id = $2", [roleId, orgId()]);
   await recordAudit(actorId, "role_deleted", "success", "role", roleId);
   return { ok: true };
 }
@@ -370,8 +384,10 @@ export async function listAssignments(): Promise<AssignmentRecord[]> {
      join rbac_roles r on r.id = a.role_id
      left join users u on a.subject_type = 'user' and u.id = a.subject_id
      left join teams t on a.subject_type = 'team' and t.id = a.subject_id
+     where a.org_id = $1
      order by a.created_at desc
      limit 300`,
+    [orgId()],
   );
   return rows.map((row) => ({
     id: row.id,
@@ -405,18 +421,21 @@ export async function createAssignment(
     return { ok: false, error: "You do not have permission to manage roles.", status: 403 };
   }
   const roleId = (input.roleId ?? "").trim();
-  const roles = await sql("select id from rbac_roles where id = $1", [roleId]);
+  const roles = await sql("select id from rbac_roles where id = $1 and (org_id is null or org_id = $2)", [roleId, orgId()]);
   if (!roles[0]) return { ok: false, error: "Choose a role.", status: 400 };
   const subjectType = input.subjectType === "team" ? "team" : input.subjectType === "user" ? "user" : "";
   if (!subjectType) return { ok: false, error: "Choose a user or a team.", status: 400 };
   let subjectId = (input.subjectId ?? "").trim();
   if (subjectType === "user") {
     const username = (input.username ?? "").trim().toLowerCase();
-    const users = await sql<{ id: string }>("select id from users where username = $1", [username]);
-    if (!users[0]) return { ok: false, error: "No account uses that username.", status: 404 };
+    const users = await sql<{ id: string }>(
+      "select u.id from users u join memberships m on m.user_id = u.id and m.org_id = $2 where u.username = $1",
+      [username, orgId()],
+    );
+    if (!users[0]) return { ok: false, error: "No one in this organization uses that username.", status: 404 };
     subjectId = users[0].id;
   } else {
-    const teams = await sql("select id from teams where id = $1", [subjectId]);
+    const teams = await sql("select id from teams where id = $1 and org_id = $2", [subjectId, orgId()]);
     if (!teams[0]) return { ok: false, error: "Choose a team.", status: 400 };
   }
   const resourceType = RESOURCE_TYPES.find((item) => item === input.resourceType);
@@ -434,9 +453,9 @@ export async function createAssignment(
   }
   const id = randomUUID();
   await sql(
-    `insert into rbac_assignments (id, role_id, subject_type, subject_id, resource_type, resource_id, granted_by, expires_at)
-     values ($1, $2, $3, $4, $5, $6, $7, $8)`,
-    [id, roleId, subjectType, subjectId, resourceType, resourceId, actorId, expiresAt],
+    `insert into rbac_assignments (id, role_id, subject_type, subject_id, resource_type, resource_id, granted_by, expires_at, org_id)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    [id, roleId, subjectType, subjectId, resourceType, resourceId, actorId, expiresAt, orgId()],
   );
   await recordAudit(actorId, "assignment_created", "success", resourceType, resourceId);
   const assignments = await listAssignments();
@@ -448,7 +467,7 @@ export async function createAssignment(
 async function resourceExists(resourceType: ResourceType, resourceId: string): Promise<boolean> {
   const table = resourceType === "team" ? "teams" : resourceType === "sheet" ? "sheets" : resourceType === "estimate" ? "saved_estimates" : "";
   if (!table) return false;
-  const rows = await sql(`select id from ${table} where id = $1`, [resourceId]);
+  const rows = await sql(`select id from ${table} where id = $1 and org_id = $2`, [resourceId, orgId()]);
   return Boolean(rows[0]);
 }
 
@@ -457,8 +476,8 @@ export async function deleteAssignment(actorId: string, assignmentId: string): P
     return { ok: false, error: "You do not have permission to manage roles.", status: 403 };
   }
   const removed = await sql<{ resource_type: string; resource_id: string | null }>(
-    "delete from rbac_assignments where id = $1 returning resource_type, resource_id",
-    [assignmentId],
+    "delete from rbac_assignments where id = $1 and org_id = $2 returning resource_type, resource_id",
+    [assignmentId, orgId()],
   );
   if (!removed[0]) return { ok: false, error: "That assignment is already gone.", status: 404 };
   await recordAudit(actorId, "assignment_revoked", "success", removed[0].resource_type, removed[0].resource_id);
@@ -476,8 +495,8 @@ export async function recordAudit(
   const safeEvent = scrubAuditText(event);
   const safeOutcome = scrubAuditText(outcome);
   await sql(
-    `insert into rbac_audit (id, actor_id, event, outcome, resource_type, resource_id) values ($1, $2, $3, $4, $5, $6)`,
-    [randomUUID(), actorId, safeEvent === "redacted" ? "redacted" : safeEvent, safeOutcome === "redacted" ? "redacted" : safeOutcome, resourceType ?? null, resourceId ?? null],
+    `insert into rbac_audit (id, actor_id, event, outcome, resource_type, resource_id, org_id) values ($1, $2, $3, $4, $5, $6, $7)`,
+    [randomUUID(), actorId, safeEvent === "redacted" ? "redacted" : safeEvent, safeOutcome === "redacted" ? "redacted" : safeOutcome, resourceType ?? null, resourceId ?? null, hasOrg() ? orgId() : null],
   );
 }
 
@@ -487,13 +506,15 @@ export async function listAudit(actorId: string): Promise<{ ok: true; events: Au
   if (!allowed) return { ok: false, error: "You do not have permission to view the audit log.", status: 403 };
   const rows = await sql<{ at: string; event: string; outcome: string; source: "rbac" | "estimate"; actor_id: string | null; resource_type: string | null; resource_id: string | null }>(
     `select * from (
-       select created_at as at, event, outcome, 'rbac' as source, actor_id, resource_type, resource_id from rbac_audit
+       select created_at as at, event, outcome, 'rbac' as source, actor_id, resource_type, resource_id from rbac_audit where org_id = $1
        union all
-       select created_at as at, event, outcome, 'estimate' as source, actor_id, 'estimate' as resource_type, estimate_id as resource_id
-       from saved_estimate_audit
+       select a.created_at as at, a.event, a.outcome, 'estimate' as source, a.actor_id, 'estimate' as resource_type, a.estimate_id as resource_id
+       from saved_estimate_audit a join saved_estimates e on e.id = a.estimate_id
+       where e.org_id = $1
      ) events
      order by at desc
      limit 200`,
+    [orgId()],
   );
   return {
     ok: true,

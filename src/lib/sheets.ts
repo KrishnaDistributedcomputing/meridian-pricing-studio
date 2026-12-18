@@ -16,6 +16,8 @@ import {
 } from "./pricing/types";
 import type { SessionUser } from "./auth";
 import { checkPermission, sheetRbacPredicates } from "./rbac";
+import { orgAdminSql, orgMemberSql } from "./orgs";
+import { orgId } from "./tenant";
 import { sanitizeEnvironment, sanitizePlan } from "./finops/plan";
 import { withCustomerTerms } from "./customers";
 
@@ -92,9 +94,10 @@ const SHEET_PERMISSION = `
   end
 `;
 
-async function sheetAccess(userParam: string): Promise<{ permission: string; extra: string }> {
-  const rbac = await sheetRbacPredicates(userParam);
-  const admin = `exists (select 1 from users uadm where uadm.id = ${userParam} and uadm.role = 'admin')`;
+async function sheetAccess(userParam: string, orgParam: string): Promise<{ permission: string; extra: string }> {
+  const rbac = await sheetRbacPredicates(userParam, orgParam);
+  // Organization owners and admins can open every sheet in their organization.
+  const admin = orgAdminSql(userParam, orgParam);
   const edit = rbac?.edit ?? "false";
   const read = rbac?.read ?? "false";
   return {
@@ -104,21 +107,21 @@ async function sheetAccess(userParam: string): Promise<{ permission: string; ext
 }
 
 export async function listSheets(userId: string): Promise<SheetSummary[]> {
-  const access = await sheetAccess("$1");
+  const access = await sheetAccess("$1", "$2");
   const rows = await sql<{ id: string; name: string; document: string; created_at: string; updated_at: string; owner: string; permission: SheetAccess }>(
     `select s.id, s.name, s.document, s.created_at, s.updated_at, u.username as owner,
             ${access.permission} as permission
      from sheets s
      join users u on u.id = s.owner_id
      left join sheet_shares sh on sh.sheet_id = s.id and sh.user_id = $1
-     where s.owner_id = $1 or sh.user_id = $1 or exists (
+     where s.org_id = $2 and (s.owner_id = $1 or sh.user_id = $1 or exists (
        select 1 from team_sheets ts
        join team_members tm on tm.team_id = ts.team_id
        where ts.sheet_id = s.id and tm.user_id = $1
-     ) or ${access.extra}
+     ) or ${access.extra})
      order by s.updated_at desc
      limit 200`,
-    [userId],
+    [userId, orgId()],
   );
   const ids = rows.map((row) => row.id);
   const teamRows = ids.length
@@ -165,21 +168,21 @@ export async function listSheets(userId: string): Promise<SheetSummary[]> {
 }
 
 export async function getSheet(id: string, userId: string): Promise<SheetRecord | null> {
-  const access = await sheetAccess("$2");
+  const access = await sheetAccess("$2", "$3");
   const rows = await sql<{ id: string; name: string; document: string; created_at: string; updated_at: string; owner: string; permission: SheetAccess }>(
     `select s.id, s.name, s.document, s.created_at, s.updated_at, u.username as owner,
             ${access.permission} as permission
      from sheets s
      join users u on u.id = s.owner_id
      left join sheet_shares sh on sh.sheet_id = s.id and sh.user_id = $2
-     where s.id = $1 and (
+     where s.id = $1 and s.org_id = $3 and (
        s.owner_id = $2 or sh.user_id = $2 or exists (
          select 1 from team_sheets ts
          join team_members tm on tm.team_id = ts.team_id
          where ts.sheet_id = s.id and tm.user_id = $2
        ) or ${access.extra}
      )`,
-    [id, userId],
+    [id, userId, orgId()],
   );
   const row = rows[0];
   if (!row || !row.permission) return null;
@@ -197,7 +200,7 @@ export async function getSheet(id: string, userId: string): Promise<SheetRecord 
 export async function createSheet(user: SessionUser, document: EstimateDocument): Promise<SheetRecord> {
   const clean = await withCustomerTerms(sanitizeDocument(document));
   const id = randomUUID();
-  await sql("insert into sheets (id, owner_id, name, document) values ($1, $2, $3, $4)", [id, user.id, clean.name, JSON.stringify(clean)]);
+  await sql("insert into sheets (id, owner_id, name, document, org_id) values ($1, $2, $3, $4, $5)", [id, user.id, clean.name, JSON.stringify(clean), orgId()]);
   return (await getSheet(id, user.id)) as SheetRecord;
 }
 
@@ -205,15 +208,15 @@ export async function saveSheet(id: string, userId: string, input: unknown): Pro
   const current = await getSheet(id, userId);
   if (!current || current.permission === "view") return null;
   const document = await withCustomerTerms(sanitizeDocument(input, current.document));
-  await sql("update sheets set name = $1, document = $2, updated_at = now() where id = $3", [document.name, JSON.stringify(document), id]);
+  await sql("update sheets set name = $1, document = $2, updated_at = now() where id = $3 and org_id = $4", [document.name, JSON.stringify(document), id, orgId()]);
   return getSheet(id, userId);
 }
 
 export async function deleteSheet(id: string, userId: string): Promise<boolean> {
-  const rows = await sql("delete from sheets where id = $1 and owner_id = $2 returning id", [id, userId]);
+  const rows = await sql("delete from sheets where id = $1 and owner_id = $2 and org_id = $3 returning id", [id, userId, orgId()]);
   if (rows.length > 0) return true;
   if (!(await checkPermission(userId, "sheets:delete", { resourceType: "sheet", resourceId: id }))) return false;
-  const elevated = await sql("delete from sheets where id = $1 returning id", [id]);
+  const elevated = await sql("delete from sheets where id = $1 and org_id = $2 returning id", [id, orgId()]);
   return elevated.length > 0;
 }
 
@@ -267,17 +270,18 @@ async function reprice(document: EstimateDocument, region?: string): Promise<{ d
 }
 
 async function canShareSheet(id: string, actorId: string): Promise<boolean> {
-  const owned = await sql("select id from sheets where id = $1 and owner_id = $2", [id, actorId]);
+  const owned = await sql("select id from sheets where id = $1 and owner_id = $2 and org_id = $3", [id, actorId, orgId()]);
   if (owned[0]) return true;
   if (!(await checkPermission(actorId, "sheets:share", { resourceType: "sheet", resourceId: id }))) return false;
-  const exists = await sql("select id from sheets where id = $1", [id]);
+  const exists = await sql("select id from sheets where id = $1 and org_id = $2", [id, orgId()]);
   return Boolean(exists[0]);
 }
 
 export async function shareSheet(id: string, ownerId: string, username: string, permission: "view" | "edit"): Promise<{ ok: true } | { ok: false; error: string }> {
   if (!(await canShareSheet(id, ownerId))) return { ok: false, error: "Only the owner can share this sheet." };
-  const users = await sql<{ id: string }>("select id from users where username = $1", [username.trim().toLowerCase()]);
-  if (!users[0]) return { ok: false, error: "No account uses that username." };
+  // Only people in the same organization can be given a sheet.
+  const users = await sql<{ id: string }>(`select u.id from users u where u.username = $1 and ${orgMemberSql("u.id", "$2")}`, [username.trim().toLowerCase(), orgId()]);
+  if (!users[0]) return { ok: false, error: "No one in this organization uses that username." };
   if (users[0].id === ownerId) return { ok: false, error: "You already own this sheet." };
   await sql(
     `insert into sheet_shares (sheet_id, user_id, permission) values ($1, $2, $3)

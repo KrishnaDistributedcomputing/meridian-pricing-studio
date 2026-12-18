@@ -13,6 +13,7 @@ import { acceptAdminSecret } from "./admin-login";
 import { originAllowed } from "./origin";
 import { hashPassword, secretsMatch, verifyPassword } from "./password";
 import { RATE_LIMIT_SQL } from "./rate-limit-sql";
+import { addMemberDirect, isOrgAdminRole, sessionOrg, type OrgRole } from "./orgs";
 
 const COOKIE = "meridian_session";
 const WEEK = 7 * 24 * 60 * 60;
@@ -21,9 +22,18 @@ export type UserRole = "admin" | "member";
 export type SessionUser = {
   id: string;
   username: string;
+  /** "admin" when the user is an owner or admin of the organization in use. */
   role: UserRole;
   displayName: string;
   email: string;
+  emailVerified: boolean;
+  /** Runs the whole service: sees and suspends every organization. */
+  platformAdmin: boolean;
+  /** The organization in use. Null only when every organization the user belongs to is suspended. */
+  orgId: string | null;
+  orgName: string;
+  orgSlug: string;
+  orgRole: OrgRole | null;
 };
 
 type UserRow = {
@@ -32,10 +42,12 @@ type UserRow = {
   role: string;
   display_name: string;
   email: string;
+  email_verified?: boolean | string | null;
+  platform_admin?: boolean | string | null;
   password_hash?: string;
 };
 
-const USER_FIELDS = "id, username, role, display_name, email";
+const USER_FIELDS = "id, username, role, display_name, email, email_verified, platform_admin";
 
 export const FORGOT_MESSAGE =
   "If an account matches, and mail delivery is available for it, a reset link is on its way. The link expires in 30 minutes and works once.";
@@ -68,12 +80,17 @@ export async function ensureBootstrapAdmin(): Promise<void> {
   }
   await sql("update users set role = 'admin' where username = 'admin' and role <> 'admin'");
   const admins = await sql<{ id: string }>("select id from users where username = 'admin' and role = 'admin'");
+  const orgsReady = await sql<{ ok: boolean | string | null }>("select to_regclass('public.memberships') is not null as ok");
+  if (admins[0] && flagTrue(orgsReady[0]?.ok)) {
+    await sql("update users set platform_admin = true where id = $1 and platform_admin = false", [admins[0].id]);
+    await addMemberDirect("org-default", admins[0].id, "owner");
+  }
   const ready = await sql<{ ok: boolean | string | null }>("select to_regclass('public.rbac_roles') is not null as ok");
   const rbacReady = ready[0]?.ok === true || ready[0]?.ok === "t" || ready[0]?.ok === "true";
   if (admins[0] && rbacReady) {
     await sql(
-      `insert into rbac_assignments (id, role_id, subject_type, subject_id, resource_type, resource_id, granted_by)
-       select $1, 'role-admin', 'user', $2, 'workspace', null, $2
+      `insert into rbac_assignments (id, role_id, subject_type, subject_id, resource_type, resource_id, granted_by, org_id)
+       select $1, 'role-admin', 'user', $2, 'workspace', null, $2, 'org-default'
        where exists (select 1 from rbac_roles where id = 'role-admin')
        on conflict (id) do nothing`,
       [`assign-admin-${admins[0].id}`, admins[0].id],
@@ -137,17 +154,26 @@ export async function registerUser(input: {
 }
 
 export async function deleteAccount(actor: SessionUser, username: string): Promise<{ ok: true } | { ok: false; error: string }> {
-  if (actor.role !== "admin") return { ok: false, error: "Only an administrator can delete an account." };
+  if (!actor.platformAdmin) return { ok: false, error: "Only a platform administrator can delete an account. Organization admins remove people from their organization instead." };
   const name = normalizeUsername(username);
   if (!name) return { ok: false, error: "No account uses that username." };
-  const rows = await sql<{ id: string; role: string }>("select id, role from users where username = $1", [name]);
+  const rows = await sql<{ id: string; platform_admin: boolean | string | null }>("select id, platform_admin from users where username = $1", [name]);
   const target = rows[0];
   if (!target) return { ok: false, error: "No account uses that username." };
   if (target.id === actor.id) return { ok: false, error: "You cannot delete the account you are signed in with." };
-  if (target.role === "admin") {
-    const admins = await sql<{ count: string }>("select count(*)::text as count from users where role = 'admin'");
-    if (Number(admins[0]?.count ?? 0) <= 1) return { ok: false, error: "Keep at least one administrator." };
+  if (flagTrue(target.platform_admin)) {
+    const admins = await sql<{ count: string }>("select count(*)::text as count from users where platform_admin = true");
+    if (Number(admins[0]?.count ?? 0) <= 1) return { ok: false, error: "Keep at least one platform administrator." };
   }
+  const soleOwner = await sql<{ name: string }>(
+    `select o.name from memberships m join organizations o on o.id = m.org_id
+     where m.user_id = $1 and m.role = 'owner'
+       and not exists (select 1 from memberships m2 where m2.org_id = m.org_id and m2.role = 'owner' and m2.user_id <> $1)
+       and exists (select 1 from memberships m3 where m3.org_id = m.org_id and m3.user_id <> $1)
+     limit 1`,
+    [target.id],
+  );
+  if (soleOwner[0]) return { ok: false, error: `That account is the only owner of ${soleOwner[0].name}. Make someone else an owner first.` };
   try {
     await withTransaction(async (query) => {
     await query("delete from share_links where created_by = $1", [target.id]);
@@ -197,6 +223,7 @@ export async function deleteAccount(actor: SessionUser, username: string): Promi
 }
 
 export async function createUser(
+  orgId: string,
   username: string,
   password: string,
   displayName = "",
@@ -204,6 +231,7 @@ export async function createUser(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const result = await registerUser({ username, password, displayName, email: emailRaw, emailVerified: true });
   if (!result.ok) return result;
+  await addMemberDirect(orgId, result.user.id, "member");
   return { ok: true };
 }
 
@@ -296,30 +324,45 @@ export async function completeReset(token: string, password: string): Promise<Se
   return user;
 }
 
-export async function searchUsers(query: string): Promise<{ username: string }[]> {
+export async function searchUsers(orgId: string, query: string): Promise<{ username: string }[]> {
   const needle = `${query.trim().toLowerCase().replace(/[%_]/g, "")}%`;
   if (needle === "%") return [];
-  return sql<{ username: string }>("select username from users where username like $1 order by username limit 8", [needle]);
+  return sql<{ username: string }>(
+    `select u.username from users u join memberships m on m.user_id = u.id and m.org_id = $2
+     where u.username like $1 order by u.username limit 8`,
+    [needle, orgId],
+  );
 }
 
-export async function openSession(userId: string): Promise<{ token: string; maxAge: number }> {
+export async function openSession(userId: string, orgId: string | null = null): Promise<{ token: string; maxAge: number }> {
   const token = randomBytes(32).toString("base64url");
-  await sql("insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + interval '7 days')", [
+  await sql("insert into sessions (token_hash, user_id, expires_at, org_id) values ($1, $2, now() + interval '7 days', $3)", [
     hashToken(token),
     userId,
+    orgId,
   ]);
   return { token, maxAge: WEEK };
 }
 
 export async function userFromToken(token: string | undefined | null): Promise<SessionUser | null> {
   if (!token) return null;
-  const rows = await sql<UserRow>(
-    `select u.id, u.username, u.role, u.display_name, u.email
+  const tokenHash = hashToken(token);
+  const rows = await sql<UserRow & { org_id: string | null }>(
+    `select u.id, u.username, u.role, u.display_name, u.email, u.email_verified, u.platform_admin, s.org_id
      from sessions s join users u on u.id = s.user_id
      where s.token_hash = $1 and s.expires_at > now()`,
-    [hashToken(token)],
+    [tokenHash],
   );
-  return rows[0] ? sessionFrom(rows[0]) : null;
+  if (!rows[0]) return null;
+  const base = sessionFrom(rows[0]);
+  const org = await sessionOrg(base, rows[0].org_id, tokenHash);
+  if (!org) return base;
+  return { ...base, orgId: org.id, orgName: org.name, orgSlug: org.slug, orgRole: org.role, role: isOrgAdminRole(org.role) ? "admin" : "member" };
+}
+
+export function sessionTokenHash(request: Request): string | null {
+  const token = readCookie(request, COOKIE);
+  return token ? hashToken(token) : null;
 }
 
 export async function destroySession(token: string | undefined | null): Promise<void> {
@@ -387,7 +430,7 @@ export function clientKey(request: Request): string {
 async function userForResetToken(token: string): Promise<SessionUser | null> {
   if (!token || token.length > 200) return null;
   const rows = await sql<UserRow>(
-    `select u.id, u.username, u.role, u.display_name, u.email
+    `select u.id, u.username, u.role, u.display_name, u.email, u.email_verified, u.platform_admin
      from password_reset_tokens t
      join users u on u.id = t.user_id
      where t.token_hash = $1 and t.used_at is null and t.expires_at > now()`,
@@ -408,14 +451,25 @@ async function endSessions(userId: string, keepRawToken?: string | null): Promis
   await sql("delete from sessions where user_id = $1", [userId]);
 }
 
+/** The account alone. userFromToken adds the organization; until then the user is no one's admin. */
 function sessionFrom(row: UserRow): SessionUser {
   return {
     id: row.id,
     username: row.username,
-    role: row.role === "admin" ? "admin" : "member",
+    role: "member",
     displayName: row.display_name ?? "",
     email: row.email ?? "",
+    emailVerified: flagTrue(row.email_verified),
+    platformAdmin: flagTrue(row.platform_admin),
+    orgId: null,
+    orgName: "",
+    orgSlug: "",
+    orgRole: null,
   };
+}
+
+function flagTrue(value: unknown): boolean {
+  return value === true || value === "t" || value === "true";
 }
 
 function hashToken(token: string): string {
