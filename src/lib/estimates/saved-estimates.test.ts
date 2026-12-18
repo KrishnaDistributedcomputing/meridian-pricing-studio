@@ -7,7 +7,10 @@ import { runInOrg } from "../tenant";
 import { BULK_HEADERS, parseUpload, templateWorkbook, XLSX_MIME, type ParsedEstimate } from "./parser";
 import { validateCostingUrl } from "./url-validator";
 import {
+  addComment,
   addVersion,
+  deleteComment,
+  listComments,
   archiveEstimate,
   compareVersions,
   copyScenario,
@@ -441,6 +444,28 @@ describe("saved estimates", () => {
     expect(shared.events.some((event) => event.event === "shared")).toBe(true);
     expect(shared.events[0].event).toBe("shared");
   });
+
+  it("10 lets a viewer comment on a read-only import and remove only their own comments", async () => {
+    const { db } = await harness();
+    const bytes = await singleWorkbook();
+    const saved = await saveSingle(db, "owner", { fileName: "c.xlsx", mimeType: XLSX_MIME, bytes, estimate: await mustSingle(bytes) });
+    if (!saved.ok) throw new Error(saved.error);
+    expect((await addComment(db, "viewer", saved.id, { body: "Hi" })).ok).toBe(false);
+    await grantAccess(db, "owner", saved.id, { granteeType: "user", granteeId: "viewer", role: "viewer", scope: "entire" });
+    expect((await addComment(db, "viewer", saved.id, { body: "  " })).ok).toBe(false);
+    expect((await addComment(db, "viewer", saved.id, { body: "Why 2 VMs?", version: 1 })).ok).toBe(true);
+    expect((await addComment(db, "owner", saved.id, { body: "High availability" })).ok).toBe(true);
+    const listed = await listComments(db, "owner", saved.id);
+    if (!listed.ok) throw new Error(listed.error);
+    expect(listed.comments.map((c) => c.body).sort()).toEqual(["High availability", "Why 2 VMs?"]);
+    const theirs = listed.comments.find((c) => c.body === "Why 2 VMs?")!;
+    expect(theirs.mine).toBe(false);
+    expect(theirs.versionNumber).toBe(1);
+    expect((await deleteComment(db, "owner", saved.id, theirs.id)).ok).toBe(false);
+    expect((await deleteComment(db, "viewer", saved.id, theirs.id)).ok).toBe(true);
+    const opened = await openEstimate(db, "owner", saved.id);
+    expect(opened.ok && opened.version.monthlyTotal).toBe("120.50");
+  });
 });
 
 async function harness() {
@@ -456,6 +481,7 @@ async function harness() {
   await raw.exec(await readFile("db/migrations/009_feedback.sql", "utf8"));
   await raw.exec(await readFile("db/migrations/010_organizations.sql", "utf8"));
   await raw.exec(await readFile("db/migrations/016_org_kind_tags.sql", "utf8"));
+  await raw.exec(await readFile("db/migrations/017_estimate_comments.sql", "utf8"));
   for (const id of ["owner", "viewer", "other"]) {
     await raw.query("insert into users (id, username, password_hash, role) values ($1, $2, 'hash', 'member')", [id, id]);
   }

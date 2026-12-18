@@ -8,6 +8,7 @@ import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
 import { EstimateLineTable } from "./estimate-lines";
+import { EstimateComments } from "./estimate-comments";
 import { Field } from "./ui";
 import { TagFields, type TagValues } from "./tag-fields";
 import { useOrgTerms } from "@/lib/session-client";
@@ -361,6 +362,7 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
       {tab === "items" ? (
         <section className="card pad stack">
           <h2>Line items</h2>
+          <p className="muted">Imported from the Azure Pricing Calculator. These figures are read-only.</p>
           {estimate.version.summaryOnly ? <p className="muted">Summary only</p> : null}
           {typeof estimate.version.assumptions?.notes === "string" && estimate.version.assumptions.notes ? <p>{estimate.version.assumptions.notes}</p> : null}
           <EstimateLineTable lines={estimate.lines} currency={currency} monthlyTotal={estimate.pricingHidden ? null : estimate.version.monthlyTotal} upfrontTotal={estimate.pricingHidden ? null : estimate.version.upfrontTotal} />
@@ -380,6 +382,8 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
           </div>
         </section>
       ) : null}
+
+      {tab === "items" ? <EstimateComments estimateId={estimate.id} version={estimate.version.versionNumber} /> : null}
 
       {tab === "versions" ? (
         <section className="card pad stack">

@@ -25,6 +25,9 @@ import {
   softDelete,
   transferOwnership,
   updateGrant,
+  addComment,
+  deleteComment,
+  listComments,
 } from "@/lib/estimates/store";
 import { validateCostingUrl } from "@/lib/estimates/url-validator";
 import { assignmentGrants, checkPermission } from "@/lib/rbac";
@@ -191,6 +194,12 @@ async function estimateRoutes(request: Request, userId: string, path: string[]) 
   if (action === "audit" && request.method === "GET") {
     if (!(await checkPermission(userId, "sheets:read", { resourceType: "estimate", resourceId: id }))) return json({ error: "That saved estimate is not available to you." }, 403);
     return stored(await listEstimateAudit(db, userId, id));
+  }
+  if (action === "comments") {
+    if (!(await checkPermission(userId, "sheets:read", { resourceType: "estimate", resourceId: id }))) return json({ error: "That saved estimate is not available to you." }, 403);
+    if (request.method === "GET" && path.length === 2) return stored(await listComments(db, userId, id));
+    if (request.method === "POST" && path.length === 2) return stored(await addComment(db, userId, id, (await request.json()) as { body?: unknown; version?: unknown }), 201);
+    if (request.method === "DELETE" && path[2]) return stored(await deleteComment(db, userId, id, decodeURIComponent(path[2])));
   }
   if (action === "compare" && request.method === "GET") {
     if (!(await checkPermission(userId, "sheets:read", { resourceType: "estimate", resourceId: id }))) return json({ error: "That saved estimate is not available to you." }, 403);

@@ -5,12 +5,21 @@ import { formatMoney, formatPercent } from "@/lib/format";
 
 export function Tip({ label }: { label: string }) {
   const id = useId();
+  const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
+  // Fixed to the viewport and clamped so the bubble never runs off either edge
+  // or gets cut by a scrolling parent.
+  const show = (event: { currentTarget: HTMLElement }) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const width = Math.min(260, window.innerWidth * 0.7);
+    const left = Math.max(8, Math.min(box.left + box.width / 2 - width / 2, window.innerWidth - width - 8));
+    setPlace({ left, top: box.bottom + 6 });
+  };
   return (
-    <span className="tip">
+    <span className="tip" onMouseEnter={show} onFocus={show} onMouseLeave={() => setPlace(null)} onBlur={() => setPlace(null)}>
       <button type="button" className="tip-btn" aria-describedby={id} aria-label="Explanation">
         i
       </button>
-      <span role="tooltip" id={id} className="tip-pop">
+      <span role="tooltip" id={id} className={`tip-pop${place ? " on" : ""}`} style={place ?? undefined}>
         {label}
       </span>
     </span>
