@@ -659,9 +659,11 @@ table.data th, .sheet-table th, .estimate-table th {
 
 .catalog-page { min-width: 0; }
 .catalog-page .page-head p { font-size: 15px; line-height: 1.5; max-width: 72ch; }
-.catalog-toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 16px 0 12px; min-width: 0; }
+.catalog-toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 16px 0 14px; padding: 14px 16px; min-width: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-elev); }
+.catalog-toolbar > .btn { height: 40px; }
+.catalog-select.catalog-search-field { flex: 1 1 340px; }
 .catalog-search {
-  flex: 1 1 320px; min-width: 0; display: flex; align-items: center; gap: 8px; border: 1px solid var(--line-strong); border-radius: 8px;
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; border: 1px solid var(--line-strong); border-radius: 8px;
   padding: 0 10px; background: var(--bg-elev); height: 40px;
 }
 .catalog-search svg { width: 16px; height: 16px; color: var(--muted); flex-shrink: 0; }
@@ -670,7 +672,8 @@ table.data th, .sheet-table th, .estimate-table th {
 .catalog-search:focus-within { outline: 2px solid var(--accent); border-color: var(--accent); }
 .catalog-select { display: flex; flex-direction: column; gap: 4px; flex: 0 1 210px; min-width: 0; font-size: 12px; color: var(--muted); font-weight: 600; }
 .catalog-select.narrow { flex-basis: 110px; }
-.catalog-select .text-input { width: 100%; height: 40px; }
+.catalog-select .text-input { width: 100%; height: 40px; font-size: 14px; font-weight: 400; color: var(--ink); }
+.catalog-search .text-input { font-size: 14px; font-weight: 400; color: var(--ink); }
 .catalog-pills { display: flex; gap: 8px; overflow-x: auto; max-width: 100%; padding: 2px 0 8px; }
 .catalog-pills.wrap { flex-wrap: wrap; overflow: visible; }
 .catalog-pills button { flex: 0 0 auto; border: 1px solid var(--line); background: var(--bg-elev); color: var(--ink); border-radius: 999px; padding: 5px 12px; font-size: 13px; cursor: pointer; }
@@ -680,15 +683,16 @@ table.data th, .sheet-table th, .estimate-table th {
 .catalog-size-hits a { text-decoration: none; border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; color: var(--accent); font-weight: 600; }
 
 .catalog-layout { display: grid; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); gap: 20px; align-items: start; min-width: 0; }
-.catalog-list { position: sticky; top: 64px; max-height: calc(100vh - 140px); overflow: auto; padding-right: 4px; }
+.catalog-list { position: sticky; top: 64px; max-height: calc(100vh - 140px); overflow: auto; padding: 12px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-elev); }
+.catalog-list .catalog-status { padding: 0 8px; }
 .catalog-status { margin: 0 0 8px; color: var(--muted); font-size: 12px; }
 .catalog-group { margin-bottom: 14px; }
-.catalog-group h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 4px; padding: 0 8px; font-weight: 700; }
+.catalog-group h2 { position: sticky; top: -12px; z-index: 1; background: var(--bg-elev); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 4px; padding: 6px 8px; font-weight: 700; border-bottom: 1px solid var(--line); }
 .catalog-group h2 span { font-weight: 500; margin-left: 4px; }
 .catalog-group ul { list-style: none; margin: 0; padding: 0; }
 .catalog-group button {
   width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; border: 0; background: transparent;
-  color: var(--ink); padding: 7px 8px; border-radius: 6px; font-size: 14px; cursor: pointer;
+  color: var(--ink); padding: 6px 8px; border-radius: 6px; font-size: 13.5px; cursor: pointer;
 }
 .catalog-group button:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .catalog-group button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
@@ -731,6 +735,7 @@ table.data th, .sheet-table th, .estimate-table th {
 @media (max-width: 900px) {
   .catalog-layout { grid-template-columns: 1fr; }
   .catalog-list { position: static; max-height: none; overflow: visible; }
+  .catalog-toolbar > * { flex: 1 1 100%; }
   .catalog-layout.has-selection .catalog-list { display: none; }
   .catalog-layout:not(.has-selection) .catalog-detail { display: none; }
   .catalog-back { display: inline-block; }

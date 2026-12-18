@@ -290,7 +290,9 @@ export function Catalog() {
       </header>
 
       <div className="catalog-toolbar">
-        <label className="catalog-search">
+        <label className="catalog-select catalog-search-field">
+          <span>Service</span>
+          <span className="catalog-search">
           <svg viewBox="0 0 16 16" aria-hidden="true">
             <circle cx="7" cy="7" r="4.25" fill="none" stroke="currentColor" strokeWidth="1.4" />
             <path d="M10.2 10.2L13.5 13.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
@@ -303,6 +305,7 @@ export function Catalog() {
             aria-label="Find a service"
             onChange={(event) => setQuery(event.target.value)}
           />
+          </span>
         </label>
         <label className="catalog-select">
           <span>Family</span>
