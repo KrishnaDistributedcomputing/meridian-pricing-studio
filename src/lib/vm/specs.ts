@@ -1,3 +1,4 @@
+import PRICED_SKUS from "./azure-vm-skus.json";
 import { decodeSku, ioBand, memoryRatio, type SkuDecode } from "./decode";
 import microsoftSnapshot from "./azure-sku-specs.json";
 
@@ -430,7 +431,29 @@ function buildPopular(): VmSpec[] {
 }
 
 function buildAll(): VmSpec[] {
-  const curated = new Set(POPULAR.map((spec) => spec.sku));
-  const extra = Object.keys(MICROSOFT.skus).filter((name) => !curated.has(name)).map((name) => getVmSpec(name)).filter((spec) => spec.vcpus > 0);
+  const seen = new Set(POPULAR.map((spec) => spec.sku.toLowerCase()));
+  const names = [...Object.keys(MICROSOFT.skus), ...PRICED_SKUS.skus].filter((name) => {
+    const key = name.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const extra = names.map((name) => getVmSpec(name)).filter((spec) => spec.vcpus > 0);
   return [...POPULAR, ...extra];
+}
+
+const PRICED_NAMES = new Set(PRICED_SKUS.skus);
+
+/** Every VM size Meridian knows, sorted by name, including sizes whose shape the name decoder cannot read. */
+export function everySku(): { sku: string; spec: VmSpec | null }[] {
+  const known = new Map(ALL_SPECS.map((spec) => [spec.sku.toLowerCase(), spec]));
+  const names = new Set([...ALL_SPECS.map((spec) => spec.sku), ...PRICED_NAMES]);
+  return [...names]
+    .map((sku) => ({ sku, spec: known.get(sku.toLowerCase()) ?? null }))
+    .sort((a, b) => a.sku.localeCompare(b.sku, "en", { numeric: true }));
+}
+
+/** Every VM size Meridian knows, sorted by name: the published price list plus Microsoft's SKU list. */
+export function allSpecs(): VmSpec[] {
+  return [...ALL_SPECS].sort((a, b) => a.sku.localeCompare(b.sku, "en", { numeric: true }));
 }
