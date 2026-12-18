@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { forgetSheet, rememberSheet } from "@/lib/recent";
 import { costSheet, lineSupportsModel } from "@/lib/pricing/engine";
 import { CURRENCIES, ENVIRONMENTS, ENVIRONMENT_LABEL, MODEL_SHORT, SUPPORT_LABEL, type BomLine, type Environment, type EstimateDocument, type PricingModel, type SupportPlan } from "@/lib/pricing/types";
 import { formatMoney, formatPercent } from "@/lib/format";
@@ -56,6 +57,7 @@ export function Editor({ id }: { id: string }) {
         if (!alive) return;
         setDoc(data.sheet.document);
         latest.current = data.sheet.document;
+        rememberSheet({ id, name: data.sheet.document.name });
         setPermission(data.sheet.permission);
         setStatus("Saved");
       })
@@ -252,6 +254,7 @@ export function Editor({ id }: { id: string }) {
                       detail: "The sheet, its lines, and its share links are removed. This cannot be undone.",
                       onConfirm: async () => {
                         await api(`/api/sheets/${encodeURIComponent(id)}`, { method: "DELETE" });
+                        forgetSheet(id);
                         router.push("/sheets");
                       },
                     }),

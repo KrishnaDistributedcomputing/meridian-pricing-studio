@@ -71,6 +71,7 @@ export type SheetSummary = Omit<SheetRecord, "document"> & {
   currency: string;
   region: string;
   teamNames: string[];
+  clientId: string | null;
   clientName: string;
   projectName: string;
   devTest: boolean;
@@ -159,6 +160,7 @@ export async function listSheets(userId: string): Promise<SheetSummary[]> {
       currency: document.currency,
       region: document.defaultRegion,
       teamNames: teamsBySheet.get(row.id) ?? [],
+      clientId: document.clientId ?? null,
       clientName: document.clientName,
       projectName: document.projectName,
       devTest: document.devTest,

@@ -287,7 +287,7 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
       {dialog}
       <header className="page-head">
         <div>
-          <div className="kicker"><Link href="/estimates">Saved Estimates</Link></div>
+          <div className="kicker"><Link href="/estimates">Calculator imports</Link></div>
           <h1>{estimate.name}</h1>
           <p>{meta || "Saved Azure estimate"}{support ? ` · Support plan: ${support}` : ""}</p>
         </div>

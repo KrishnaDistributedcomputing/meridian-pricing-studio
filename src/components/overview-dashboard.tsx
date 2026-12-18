@@ -1,55 +1,433 @@
-import Link from "next/link";
-import { regionLabel } from "@/lib/azure/regions";
-import { TEMPLATE_CATEGORIES, templateList } from "@/lib/templates";
+"use client";
 
-const LAUNCH = [
-  { href: "/studio", title: "Open Studio", detail: "Start a new estimate or return to a saved bill of materials." },
-  { href: "/catalog", title: "Browse VM catalog", detail: "Search services and products, then price a size from the live catalog." },
-  { href: "/compare/Standard_D4s_v5-vs-Standard_D8s_v5", title: "Compare VMs", detail: "Put two sizes side by side, including burstable and constrained cores." },
-  { href: "/guide", title: "AI / FinOps guide", detail: "Read how reservations, Hybrid Benefit, hours, and supporting meters are calculated." },
-];
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { REGIONS } from "@/lib/azure/regions";
+import type { Customer } from "@/lib/customer-terms";
+import { formatMoney } from "@/lib/format";
+import { SUPPORT_LABEL } from "@/lib/pricing/types";
+import { currentCustomer, setCurrentCustomer } from "@/lib/recent";
+import { api } from "./api";
+
+type Sheet = {
+  id: string;
+  name: string;
+  updatedAt: string;
+  items: number;
+  monthly: number;
+  annual: number;
+  upfront: number;
+  tco3y: number;
+  currency: string;
+  region: string;
+  clientId: string | null;
+  clientName: string;
+  projectName: string;
+};
+
+type CalculatorImport = {
+  id: string;
+  name: string;
+  customer: string;
+  project: string;
+  currency: string;
+  monthlyTotal: string | null;
+  currentVersion: number;
+  updatedAt?: string;
+};
+
+type Totals = { monthly: number; annual: number; upfront: number; tco3y: number; count: number };
+
+const AGREEMENT_SHORT: Record<Customer["agreement"], string> = { payg: "Pay as you go", ea: "Enterprise Agreement", mca: "Microsoft Customer Agreement", csp: "Cloud Solution Provider" };
+const ALL = "all";
+
+function regionLabel(id: string): string {
+  return REGIONS.find((region) => region.id === id)?.name ?? id;
+}
+
+function day(value?: string): string {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
+function same(left: string, right: string): boolean {
+  return left.trim().toLowerCase() === right.trim().toLowerCase();
+}
+
+/** A sheet belongs to a customer when it links to them, or (older sheets) names them without a link. */
+export function sheetsForCustomer(sheets: Sheet[], customer: Pick<Customer, "id" | "name">): Sheet[] {
+  return sheets.filter((sheet) => sheet.clientId === customer.id || (!sheet.clientId && Boolean(sheet.clientName) && same(sheet.clientName, customer.name)));
+}
+
+/** Sums sheets per currency; amounts in different currencies are never added together. */
+export function totalsByCurrency(sheets: Sheet[]): Map<string, Totals> {
+  const out = new Map<string, Totals>();
+  for (const sheet of sheets) {
+    const row = out.get(sheet.currency) ?? { monthly: 0, annual: 0, upfront: 0, tco3y: 0, count: 0 };
+    row.monthly += sheet.monthly;
+    row.annual += sheet.annual;
+    row.upfront += sheet.upfront;
+    row.tco3y += sheet.tco3y;
+    row.count += 1;
+    out.set(sheet.currency, row);
+  }
+  return out;
+}
+
+function moneyList(totals: Map<string, Totals>, pick: (row: Totals) => number): string {
+  if (!totals.size) return "—";
+  return [...totals.entries()].map(([currency, row]) => formatMoney(pick(row), currency)).join(" + ");
+}
 
 export function OverviewDashboard() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const [customers, setCustomers] = useState<Customer[] | null>(null);
+  const [canManage, setCanManage] = useState(false);
+  const [sheets, setSheets] = useState<Sheet[]>([]);
+  const [imports, setImports] = useState<CalculatorImport[]>([]);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [remembered, setRemembered] = useState<string | null>(null);
+
+  useEffect(() => {
+    setRemembered(currentCustomer()?.id ?? ALL);
+    void Promise.all([
+      api<{ customers: Customer[]; canManage: boolean }>("/api/customers"),
+      api<{ sheets: Sheet[] }>("/api/sheets"),
+      api<{ estimates: CalculatorImport[] }>("/api/estimates?tab=all").catch(() => ({ estimates: [] as CalculatorImport[] })),
+    ])
+      .then(([customerData, sheetData, importData]) => {
+        setCustomers(customerData.customers.filter((customer) => customer.status === "active"));
+        setCanManage(customerData.canManage);
+        setSheets(sheetData.sheets);
+        setImports(importData.estimates);
+      })
+      .catch((reason: Error) => setError(reason.message));
+  }, []);
+
+  const requested = params.get("customer");
+  const selectedId = requested ?? remembered;
+  const customer = customers && selectedId && selectedId !== ALL ? customers.find((item) => item.id === selectedId) ?? null : null;
+
+  // Keep the sidebar's "Jump back in" and the New estimate button pointed at this customer.
+  useEffect(() => {
+    if (!customers || !requested) return;
+    if (requested === ALL) setCurrentCustomer(null);
+    else if (customer) setCurrentCustomer({ id: customer.id, name: customer.name });
+  }, [customers, requested, customer]);
+
+  function choose(id: string) {
+    router.replace(`/overview?customer=${encodeURIComponent(id)}`, { scroll: false });
+  }
+
+  async function newEstimate() {
+    if (!customer) return;
+    setBusy(true);
+    setError("");
+    try {
+      const data = await api<{ sheet: { id: string } }>("/api/sheets", {
+        method: "POST",
+        body: JSON.stringify({ document: { name: `${customer.name} estimate`, clientId: customer.id, currency: customer.currency, defaultRegion: customer.region } }),
+      });
+      router.push(`/s/${data.sheet.id}`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not create the sheet");
+      setBusy(false);
+    }
+  }
+
+  const picker = customers && customers.length ? (
+    <label className="field overview-picker">
+      <span className="field-label">Customer</span>
+      <select className="text-input" value={customer?.id ?? ALL} onChange={(event) => choose(event.target.value)}>
+        <option value={ALL}>All customers</option>
+        {customers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select>
+    </label>
+  ) : null;
+
+  if (!customers) {
+    return (
+      <div className="page overview-page">
+        <header className="page-head"><div><div className="kicker">Overview</div><h1>Overview</h1></div></header>
+        {error ? <p className="warn">{error}</p> : <p className="muted">Loading your customers and estimates…</p>}
+      </div>
+    );
+  }
+
+  return customer ? (
+    <CustomerView
+      customer={customer}
+      sheets={sheetsForCustomer(sheets, customer)}
+      imports={imports.filter((item) => item.customer && same(item.customer, customer.name))}
+      picker={picker}
+      canManage={canManage}
+      busy={busy}
+      error={error}
+      onNewEstimate={() => void newEstimate()}
+    />
+  ) : (
+    <PortfolioView customers={customers} sheets={sheets} picker={picker} canManage={canManage} error={error} onChoose={choose} />
+  );
+}
+
+function CustomerView({
+  customer,
+  sheets,
+  imports,
+  picker,
+  canManage,
+  busy,
+  error,
+  onNewEstimate,
+}: {
+  customer: Customer;
+  sheets: Sheet[];
+  imports: CalculatorImport[];
+  picker: React.ReactNode;
+  canManage: boolean;
+  busy: boolean;
+  error: string;
+  onNewEstimate: () => void;
+}) {
+  const totals = useMemo(() => totalsByCurrency(sheets), [sheets]);
+  const home = totals.get(customer.currency);
+  const others = [...totals.entries()].filter(([currency]) => currency !== customer.currency);
+  const ranked = useMemo(() => [...sheets].sort((left, right) => right.monthly - left.monthly), [sheets]);
+  const largest = ranked.length ? Math.max(...ranked.map((sheet) => sheet.monthly), 0) : 0;
+  const terms = [
+    `${AGREEMENT_SHORT[customer.agreement]}${customer.discountPct ? ` · ${customer.discountPct}% discount` : ""}`,
+    `${customer.currency} · ${regionLabel(customer.region)}`,
+    `${SUPPORT_LABEL[customer.supportPlan]} support`,
+    customer.devTestEligible ? "Dev/Test pricing eligible" : "",
+  ].filter(Boolean);
+
   return (
     <div className="page overview-page">
       <header className="page-head">
         <div>
-          <div className="kicker">Workspace</div>
-          <h1>Workspace overview</h1>
-          <p>Open Studio, compare sizes, or start from a sample architecture.</p>
+          <div className="kicker">Customer overview</div>
+          <h1>{customer.name}</h1>
+          <ul className="overview-terms" aria-label="Commercial terms">
+            {terms.map((term) => <li key={term}>{term}</li>)}
+          </ul>
+        </div>
+        <div className="overview-actions">
+          {picker}
+          <div className="btn-row">
+            <button className="btn primary" type="button" disabled={busy} onClick={onNewEstimate}>{busy ? "Creating…" : "New blank estimate"}</button>
+            <Link className="btn quiet" href={`/studio?customer=${encodeURIComponent(customer.id)}`}>Start from a sample</Link>
+            {canManage ? <Link className="btn quiet" href="/customers">Edit terms</Link> : null}
+          </div>
         </div>
       </header>
+      {error ? <p className="warn">{error}</p> : null}
 
-      <h2>Quick launch</h2>
-      <section className="launch-grid">
-        {LAUNCH.map((item) => (
-          <Link key={item.href} href={item.href} className="card pad launch-card">
-            <strong>{item.title}</strong>
-            <span>{item.detail}</span>
-          </Link>
-        ))}
+      <section className="kpi-grid" aria-label={`${customer.name} totals`}>
+        <div className="card kpi"><span>Monthly run rate</span><b>{formatMoney(home?.monthly ?? 0, customer.currency)}<small>/mo</small></b></div>
+        <div className="card kpi"><span>Annual</span><b>{formatMoney(home?.annual ?? 0, customer.currency)}</b></div>
+        <div className="card kpi"><span>3-year total cost</span><b>{formatMoney(home?.tco3y ?? 0, customer.currency)}</b></div>
+        <div className="card kpi"><span>Upfront commitments</span><b>{formatMoney(home?.upfront ?? 0, customer.currency)}</b></div>
+      </section>
+      <p className="muted overview-note">
+        Across {home?.count ?? 0} pricing {home?.count === 1 ? "sheet" : "sheets"} in {customer.currency}, after the customer&apos;s agreement terms.
+        {others.length ? ` Not included: ${others.map(([currency, row]) => `${row.count} in ${currency} (${formatMoney(row.monthly, currency)}/mo)`).join(", ")}.` : ""}
+      </p>
+
+      <section className="card pad">
+        <div className="section-head">
+          <h2>Pricing sheets</h2>
+          <Link href="/sheets">All sheets</Link>
+        </div>
+        {ranked.length ? (
+          <div className="table-scroll">
+            <table className="data overview-sheets">
+              <thead>
+                <tr><th>Sheet</th><th className="num">Lines</th><th className="num">Monthly</th><th className="num">Annual</th><th className="num">3-year</th><th>Updated</th></tr>
+              </thead>
+              <tbody>
+                {ranked.map((sheet) => (
+                  <tr key={sheet.id}>
+                    <td>
+                      <Link href={`/s/${sheet.id}`}>{sheet.name}</Link>
+                      <div className="muted overview-sub">
+                        {[sheet.projectName, regionLabel(sheet.region)].filter(Boolean).join(" · ")}
+                        {!sheet.clientId ? <span className="pill">Not linked</span> : null}
+                      </div>
+                      <span className="share-bar" aria-hidden="true"><i style={{ width: `${largest > 0 ? Math.max((sheet.monthly / largest) * 100, 2) : 0}%` }} /></span>
+                    </td>
+                    <td className="num">{sheet.items}</td>
+                    <td className="num">{formatMoney(sheet.monthly, sheet.currency)}</td>
+                    <td className="num">{formatMoney(sheet.annual, sheet.currency)}</td>
+                    <td className="num">{formatMoney(sheet.tco3y, sheet.currency)}</td>
+                    <td>{day(sheet.updatedAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="overview-empty">
+            <p>No pricing sheets for {customer.name} yet. A new estimate takes their agreement discount, currency and region automatically.</p>
+            <div className="btn-row">
+              <button className="btn primary" type="button" disabled={busy} onClick={onNewEstimate}>New blank estimate</button>
+              <Link className="btn quiet" href={`/studio?customer=${encodeURIComponent(customer.id)}`}>Start from a sample architecture</Link>
+            </div>
+          </div>
+        )}
+        {ranked.some((sheet) => !sheet.clientId) ? (
+          <p className="muted overview-note">Sheets marked “Not linked” name {customer.name} but were not linked to the customer record. Open one and choose the customer so it takes their current terms.</p>
+        ) : null}
       </section>
 
-      <h2>Sample architectures</h2>
-      {TEMPLATE_CATEGORIES.map((category) => {
-        const items = templateList().filter((item) => item.category === category.id);
-        if (!items.length) return null;
-        return (
-          <section key={category.id} aria-labelledby={`samples-${category.id}`}>
-            <h3 id={`samples-${category.id}`} className="kicker">{category.label} · {items.length}</h3>
-            <div className="launch-grid">
-              {items.map((item) => (
-                <article key={item.id} className="card pad">
-                  <div className="kicker">{regionLabel(item.region)} · {item.lines} lines</div>
-                  <h3>{item.name}</h3>
-                  <p>{item.summary}</p>
-                  <Link className="btn quiet" href={`/studio?template=${item.id}`}>Open in Studio</Link>
-                </article>
-              ))}
-            </div>
-          </section>
-        );
-      })}
+      <section className="card pad">
+        <div className="section-head">
+          <h2>Calculator imports</h2>
+          <Link href="/estimates">All imports</Link>
+        </div>
+        {imports.length ? (
+          <ul className="overview-list">
+            {imports.slice(0, 6).map((item) => (
+              <li key={item.id}>
+                <Link href={`/estimates/${item.id}`}>{item.name}</Link> <span className="pill">v{item.currentVersion}</span>
+                <span className="muted">{[item.project, item.monthlyTotal == null ? "Prices hidden" : `${formatMoney(Number(item.monthlyTotal), item.currency || "USD")}/mo`, day(item.updatedAt)].filter(Boolean).join(" · ")}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted">No Azure Pricing Calculator exports name {customer.name}. Uploads whose customer field matches appear here.</p>
+        )}
+      </section>
+
+      <HowItFits />
     </div>
+  );
+}
+
+function PortfolioView({
+  customers,
+  sheets,
+  picker,
+  canManage,
+  error,
+  onChoose,
+}: {
+  customers: Customer[];
+  sheets: Sheet[];
+  picker: React.ReactNode;
+  canManage: boolean;
+  error: string;
+  onChoose: (id: string) => void;
+}) {
+  const rows = useMemo(() => {
+    return customers
+      .map((customer) => {
+        const own = sheetsForCustomer(sheets, customer);
+        const totals = totalsByCurrency(own);
+        const latest = own.reduce((best, sheet) => (sheet.updatedAt > best ? sheet.updatedAt : best), "");
+        return { customer, count: own.length, totals, home: totals.get(customer.currency)?.monthly ?? 0, latest };
+      })
+      .sort((left, right) => right.home - left.home || left.customer.name.localeCompare(right.customer.name));
+  }, [customers, sheets]);
+  const claimed = new Set(rows.flatMap((row) => sheetsForCustomer(sheets, row.customer).map((sheet) => sheet.id)));
+  const unlinked = sheets.filter((sheet) => !claimed.has(sheet.id));
+  const all = totalsByCurrency(sheets.filter((sheet) => claimed.has(sheet.id)));
+
+  return (
+    <div className="page overview-page">
+      <header className="page-head">
+        <div>
+          <div className="kicker">Overview</div>
+          <h1>All customers</h1>
+          <p>Choose a customer to see their costs, estimates and next steps.</p>
+        </div>
+        <div className="overview-actions">
+          {picker}
+          <div className="btn-row">
+            <Link className="btn primary" href="/studio">New estimate</Link>
+            {canManage ? <Link className="btn quiet" href="/customers">Add a customer</Link> : null}
+          </div>
+        </div>
+      </header>
+      {error ? <p className="warn">{error}</p> : null}
+
+      {customers.length ? (
+        <>
+          <section className="kpi-grid" aria-label="Portfolio totals">
+            <div className="card kpi"><span>Active customers</span><b>{customers.length}</b></div>
+            <div className="card kpi"><span>Customer sheets</span><b>{claimed.size}</b></div>
+            <div className="card kpi"><span>Monthly run rate</span><b className="kpi-text">{moneyList(all, (row) => row.monthly)}</b></div>
+            <div className="card kpi"><span>Sheets without a customer</span><b>{unlinked.length}</b></div>
+          </section>
+          <section className="card pad">
+            <div className="section-head"><h2>Customers by monthly run rate</h2></div>
+            <div className="table-scroll">
+              <table className="data overview-portfolio">
+                <thead>
+                  <tr><th>Customer</th><th>Agreement</th><th className="num">Sheets</th><th className="num">Monthly run rate</th><th>Last change</th><th><span className="sr-only">Open</span></th></tr>
+                </thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <tr key={row.customer.id}>
+                      <td><button type="button" className="text-btn" onClick={() => onChoose(row.customer.id)}>{row.customer.name}</button></td>
+                      <td>{AGREEMENT_SHORT[row.customer.agreement]}{row.customer.discountPct ? ` · ${row.customer.discountPct}%` : ""}</td>
+                      <td className="num">{row.count}</td>
+                      <td className="num">{row.count ? moneyList(row.totals, (item) => item.monthly) : "—"}</td>
+                      <td>{day(row.latest) || "—"}</td>
+                      <td><button type="button" className="btn quiet" onClick={() => onChoose(row.customer.id)}>Open</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {unlinked.length ? (
+              <p className="muted overview-note">{unlinked.length} {unlinked.length === 1 ? "sheet is" : "sheets are"} not linked to any customer. Open them from <Link href="/sheets">Pricing sheets</Link> and choose a customer so they count here.</p>
+            ) : null}
+          </section>
+        </>
+      ) : (
+        <section className="card pad overview-empty">
+          <h2>Set up your first customer</h2>
+          <p>Meridian prices everything for a customer: their agreement discount, currency, region and support plan are set once and every estimate uses them.</p>
+          <div className="btn-row">
+            {canManage ? <Link className="btn primary" href="/customers">Add a customer</Link> : <span className="muted">Ask a workspace administrator to add your customers.</span>}
+            <Link className="btn quiet" href="/studio">Estimate without a customer</Link>
+          </div>
+        </section>
+      )}
+
+      <HowItFits />
+    </div>
+  );
+}
+
+/** One explanation of how the pieces relate, so Studio, sheets and imports are never confused. */
+function HowItFits() {
+  return (
+    <section className="card pad how-it-fits" aria-labelledby="how-it-fits">
+      <h2 id="how-it-fits">How Meridian fits together</h2>
+      <ol>
+        <li>
+          <strong><Link href="/customers">Customers</Link></strong>
+          <span>Set each customer&apos;s agreement, discount, currency and region once.</span>
+        </li>
+        <li>
+          <strong><Link href="/studio">New estimate</Link></strong>
+          <span>Start from a sample architecture or a blank sheet. It opens as a pricing sheet.</span>
+        </li>
+        <li>
+          <strong><Link href="/sheets">Pricing sheets</Link></strong>
+          <span>The estimates you build here, priced live from Microsoft. Edit, share and compare commitments.</span>
+        </li>
+        <li>
+          <strong><Link href="/estimates">Calculator imports</Link></strong>
+          <span>Azure Pricing Calculator exports you upload and keep with versions. Use them when the quote started in Microsoft&apos;s calculator.</span>
+        </li>
+      </ol>
+      <p className="muted">Need the capacity itself? Raise a <Link href="/capacity">capacity request</Link> for a VM size and region. Unsure how something is charged? See the <Link href="/guide">pricing guide</Link>.</p>
+    </section>
   );
 }

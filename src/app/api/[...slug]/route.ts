@@ -805,18 +805,23 @@ async function create(request: Request, user: SessionUser) {
 
 async function fromTemplate(request: Request, user: SessionUser) {
   const body = await readBody(request);
-  const template = templateDrafts(stringValue(body, "templateId"), stringValue(body, "region"));
+  // Opened for a customer: the sheet links to them and prices in their currency and region.
+  const clientId = stringValue(body, "clientId");
+  const customer = /^cus_[a-f0-9]{24}$/.test(clientId) ? await getCustomer(clientId) : null;
+  const region = stringValue(body, "region") || customer?.region || "";
+  const template = templateDrafts(stringValue(body, "templateId"), region);
   if (!template) return json({ error: "Unknown template." }, 404);
-  const currency = currencyOf(body);
+  const currency = customer ? customer.currency : currencyOf(body);
   const quoted = await quoteDrafts(template.drafts, currency);
   const fx = await unitsPerUsd(currency);
   const document = sanitizeDocument({
     ...blankDocument({
       name: template.info.name,
       currency,
-      defaultRegion: stringValue(body, "region") || template.info.region,
+      defaultRegion: region || template.info.region,
       projectName: "Production",
     }),
+    ...(customer ? { clientId: customer.id } : {}),
     items: quoted.lines,
     unitsPerUsd: fx.unitsPerUsd,
     fxSource: fx.source,

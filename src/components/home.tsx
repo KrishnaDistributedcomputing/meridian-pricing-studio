@@ -7,7 +7,6 @@ import { REGIONS } from "@/lib/azure/regions";
 import { formatMoney } from "@/lib/format";
 import { TEMPLATE_CATEGORIES, type TemplateCategory } from "@/lib/template-categories";
 import { api } from "./api";
-import { UploadCostingButton } from "./upload-costing";
 
 type SheetCard = {
   id: string;
@@ -68,6 +67,9 @@ export function Home() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  // Opened as "New estimate for <customer>": new sheets link to that customer and take their terms.
+  const customerId = /^cus_[a-f0-9]{24}$/.test(params.get("customer") ?? "") ? (params.get("customer") as string) : "";
+  const [customer, setCustomer] = useState<{ id: string; name: string; currency: string; region: string } | null>(null);
   const [revealUrl, setRevealUrl] = useState("");
 
   async function reload() {
@@ -86,6 +88,16 @@ export function Home() {
   }, []);
 
   useEffect(() => {
+    if (!customerId) {
+      setCustomer(null);
+      return;
+    }
+    void api<{ customer: { id: string; name: string; currency: string; region: string } }>(`/api/customers/${customerId}`)
+      .then((data) => setCustomer(data.customer))
+      .catch(() => setCustomer(null));
+  }, [customerId]);
+
+  useEffect(() => {
     const template = params.get("template");
     if (!template || started.current) return;
     started.current = true;
@@ -98,7 +110,7 @@ export function Home() {
     try {
       const data = await api<{ sheet: { id: string } }>("/api/sheets/template", {
         method: "POST",
-        body: JSON.stringify({ templateId: id, currency: "USD" }),
+        body: JSON.stringify({ templateId: id, currency: "USD", ...(customerId ? { clientId: customerId } : {}) }),
       });
       router.push(`/s/${data.sheet.id}`);
     } catch (reason) {
@@ -123,7 +135,11 @@ export function Home() {
   async function blank() {
     const data = await api<{ sheet: { id: string } }>("/api/sheets", {
       method: "POST",
-      body: JSON.stringify({ document: { name: "New pricing sheet", currency: "CAD", defaultRegion: "canadacentral" } }),
+      body: JSON.stringify({
+        document: customer
+          ? { name: `${customer.name} estimate`, clientId: customer.id, currency: customer.currency, defaultRegion: customer.region }
+          : { name: "New pricing sheet", currency: "CAD", defaultRegion: "canadacentral" },
+      }),
     });
     router.push(`/s/${data.sheet.id}`);
   }
@@ -154,17 +170,21 @@ export function Home() {
     <div className="page studio-page">
       <header className="page-head studio-head">
         <div>
-          <h1>Start from a real workload.</h1>
-          <p>Price a bill of materials, then compare regions, reservations, and discounts.</p>
+          <div className="kicker">New estimate{customer ? ` · for ${customer.name}` : ""}</div>
+          <h1>{customer ? `Start an estimate for ${customer.name}` : "Start a new estimate"}</h1>
+          <p className="studio-intro">
+            Pick a sample architecture or a blank sheet. Either opens as a <Link href="/sheets">pricing sheet</Link>, priced live from Microsoft
+            {customer ? ` in ${customer.name}'s currency and region, with their agreement terms.` : "."}
+            {" "}Quote already built in Microsoft&apos;s calculator? <Link href="/estimates">Import it instead</Link>.
+          </p>
         </div>
         <div className="btn-row">
-          <button className="btn quiet" type="button" onClick={() => void blank()}>Blank sheet</button>
+          <button className="btn primary" type="button" onClick={() => void blank()}>Blank sheet</button>
           <label className="btn quiet">
             Import JSON
             <input type="file" accept="application/json" hidden onChange={(event) => void importJson(event.target.files?.[0])} />
           </label>
-          <UploadCostingButton emphasis="primary" />
-          <Link className="btn quiet" href="/sheets">View all sheets</Link>
+          {customer ? <Link className="btn quiet" href="/studio">Not for {customer.name}</Link> : null}
         </div>
       </header>
       {error ? <p className="warn">{error}</p> : null}
@@ -180,7 +200,7 @@ export function Home() {
           <div className="studio-summaries">
             <div>
               <div className="studio-kicker">
-                <h3>Last saved pricing</h3>
+                <h3>Last pricing sheet</h3>
                 <Link href="/sheets">View all</Link>
               </div>
               {latest ? (
@@ -196,7 +216,7 @@ export function Home() {
             </div>
             <div>
               <div className="studio-kicker">
-                <h3>Saved estimates</h3>
+                <h3>Calculator imports</h3>
                 <Link href="/estimates">View all</Link>
               </div>
               {recentEstimates.length ? recentEstimates.slice(0, 2).map((estimate) => (

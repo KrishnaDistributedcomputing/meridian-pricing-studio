@@ -1,19 +1,48 @@
 export type AppRole = "admin" | "member" | null;
 
-export type NavItem = { href: string; label: string };
+/** `hint` explains the page in one line; it shows as the link's tooltip. */
+export type NavItem = { href: string; label: string; hint?: string };
+export type NavGroup = { label: string | null; items: NavItem[] };
 
-/** Workspace pages, listed at the top of the sidebar. */
-export function appNav(_role: AppRole): NavItem[] {
+/** The one action people come for most: a new pricing sheet. Studio is only its starting screen. */
+export const NEW_ESTIMATE: NavItem = {
+  href: "/studio",
+  label: "New estimate",
+  hint: "Start a pricing sheet from a sample architecture, a blank sheet, or a JSON file.",
+};
+
+/**
+ * Workspace pages, grouped by what the person is doing:
+ * the customer's own work first, then capacity, then reference material.
+ */
+export function appNavGroups(_role: AppRole): NavGroup[] {
   return [
-    { href: "/overview", label: "Overview" },
-    { href: "/sheets", label: "Your Sheets" },
-    { href: "/estimates", label: "Saved Estimates" },
-    { href: "/customers", label: "Customers" },
-    { href: "/capacity", label: "Capacity" },
-    { href: "/studio", label: "Studio" },
-    { href: "/catalog", label: "Catalog" },
-    { href: "/guide", label: "Pricing Guide" },
+    { label: null, items: [{ href: "/overview", label: "Overview", hint: "The chosen customer's costs, estimates and next steps." }] },
+    {
+      label: "Customer work",
+      items: [
+        { href: "/customers", label: "Customers", hint: "Each customer's agreement, discount, currency and region, set once." },
+        { href: "/sheets", label: "Pricing sheets", hint: "Estimates built in Meridian and priced live from Microsoft. Open one to edit it." },
+        { href: "/estimates", label: "Calculator imports", hint: "Azure Pricing Calculator exports you uploaded, kept with versions." },
+      ],
+    },
+    {
+      label: "Capacity",
+      items: [{ href: "/capacity", label: "Capacity requests", hint: "Ask for capacity on a VM size and region, and track approvals against quota." }],
+    },
+    {
+      label: "Reference",
+      items: [
+        { href: "/catalog", label: "Service catalog", hint: "Every Azure service and its live retail meters." },
+        { href: "/guide", label: "Pricing guide", hint: "How Azure charges, reservations and savings plans, with Microsoft Learn links." },
+      ],
+    },
   ];
+}
+
+/** Workspace pages in sidebar order. */
+export function appNav(role: AppRole): NavItem[] {
+  return appNavGroups(role).flatMap((group) => group.items);
 }
 
 /** Account and administration, pinned to the bottom of the sidebar. */
@@ -27,6 +56,9 @@ export function accountNav(_role: AppRole): NavItem[] {
 }
 
 export function isNavActive(pathname: string, href: string): boolean {
-  if (href === "/studio") return pathname === "/studio" || (pathname.startsWith("/s/") && !pathname.startsWith("/sheets"));
+  if (href === "/studio") return pathname === "/studio";
+  // An open sheet belongs to Pricing sheets; VM size and comparison pages belong to the catalog.
+  if (href === "/sheets") return pathname === "/sheets" || pathname.startsWith("/sheets/") || pathname.startsWith("/s/");
+  if (href === "/catalog") return pathname === "/catalog" || pathname.startsWith("/vm/") || pathname.startsWith("/compare");
   return pathname === href || pathname.startsWith(`${href}/`);
 }

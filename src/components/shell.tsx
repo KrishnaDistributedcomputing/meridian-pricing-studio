@@ -5,14 +5,16 @@ import { SiteFooter } from "./site-footer";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { OrgSwitcher, type ShellOrg } from "./org-switcher";
-import { accountNav, appNav, isNavActive, type AppRole } from "@/lib/nav";
+import { NEW_ESTIMATE, accountNav, appNavGroups, isNavActive, type AppRole } from "@/lib/nav";
+import { currentCustomer, onRecentChange, recentSheets, setActiveOrg, type RecentRef } from "@/lib/recent";
 
 const TITLES: Record<string, string> = {
   "/overview": "Overview",
-  "/sheets": "Your Sheets",
-  "/studio": "Studio",
-  "/estimates": "Saved Estimates",
-  "/catalog": "Catalog",
+  "/sheets": "Pricing sheets",
+  "/studio": "New estimate",
+  "/estimates": "Calculator imports",
+  "/catalog": "Service catalog",
+  "/capacity": "Capacity requests",
   "/guide": "Pricing Guide",
   "/admin": "Admin",
   "/settings": "Settings",
@@ -24,7 +26,7 @@ const TITLES: Record<string, string> = {
 
 function pageTitle(pathname: string): string {
   if (pathname.startsWith("/s/")) return "Pricing sheet";
-  if (pathname.startsWith("/estimates/")) return "Saved estimate";
+  if (pathname.startsWith("/estimates/")) return "Calculator import";
   if (pathname.startsWith("/vm/")) return "VM size";
   if (pathname.startsWith("/compare")) return "Compare";
   return TITLES[pathname] ?? "Meridian";
@@ -106,6 +108,15 @@ function NavIcon({ href }: { href: string }) {
       </svg>
     );
   }
+  if (href === "/capacity") {
+    return (
+      <svg viewBox="0 0 20 20" aria-hidden="true">
+        <rect x="3.5" y="4" width="13" height="4" rx="1" {...common} />
+        <rect x="3.5" y="12" width="13" height="4" rx="1" {...common} />
+        <path d="M6 6h.01M6 14h.01" {...common} />
+      </svg>
+    );
+  }
   if (href === "/settings") {
     return (
       <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -169,6 +180,17 @@ export function Shell({
     setAccountOpen(false);
   }, [pathname]);
 
+  // One-click return to the customer and sheets this person was last working on.
+  const viewerOrg = viewer?.org?.id ?? null;
+  const [recent, setRecent] = useState<{ customer: RecentRef | null; sheets: RecentRef[] }>({ customer: null, sheets: [] });
+  useEffect(() => {
+    if (!viewer) return;
+    setActiveOrg(viewerOrg);
+    const refresh = () => setRecent({ customer: currentCustomer(), sheets: recentSheets() });
+    refresh();
+    return onRecentChange(refresh);
+  }, [viewer, viewerOrg]);
+
   useEffect(() => {
     if (username) return;
     void fetch("/api/auth/session")
@@ -212,7 +234,7 @@ export function Shell({
     router.refresh();
   }
 
-  const links = appNav(viewer?.role ?? null);
+  const groups = appNavGroups(viewer?.role ?? null);
   const accountLinks = accountNav(viewer?.role ?? null);
 
   return (
@@ -265,14 +287,48 @@ export function Shell({
       {navOpen ? <button type="button" className="nav-scrim" aria-label="Close navigation" onClick={() => setNavOpen(false)} /> : null}
       <aside className="sidebar">
         {viewer?.org ? <OrgSwitcher org={viewer.org} onNavigate={() => setNavOpen(false)} /> : null}
+        {viewer ? (
+          <Link
+            href={recent.customer ? `${NEW_ESTIMATE.href}?customer=${encodeURIComponent(recent.customer.id)}` : NEW_ESTIMATE.href}
+            className="btn primary nav-new"
+            title={NEW_ESTIMATE.hint}
+            aria-current={isNavActive(pathname, NEW_ESTIMATE.href) ? "page" : undefined}
+            onClick={() => setNavOpen(false)}
+          >
+            <span aria-hidden="true">+</span> {NEW_ESTIMATE.label}
+            {recent.customer ? <small>for {recent.customer.name}</small> : null}
+          </Link>
+        ) : null}
         <nav className="nav" aria-label="Workspace">
-          {links.map((link) => (
-            <Link key={link.href} href={link.href} aria-current={isNavActive(pathname, link.href) ? "page" : undefined} onClick={() => setNavOpen(false)}>
-              <NavIcon href={link.href} />
-              {link.label}
-            </Link>
+          {groups.map((group, index) => (
+            <div key={group.label ?? index} className="nav-group" role="group" aria-label={group.label ?? undefined}>
+              {group.label ? <div className="nav-heading" aria-hidden="true">{group.label}</div> : null}
+              {group.items.map((link) => (
+                <Link key={link.href} href={link.href} title={link.hint} aria-current={isNavActive(pathname, link.href) ? "page" : undefined} onClick={() => setNavOpen(false)}>
+                  <NavIcon href={link.href} />
+                  {link.label}
+                </Link>
+              ))}
+            </div>
           ))}
         </nav>
+        {viewer && (recent.customer || recent.sheets.length) ? (
+          <nav className="nav nav-recent" aria-label="Jump back in">
+            <div className="nav-heading" aria-hidden="true">Jump back in</div>
+            {recent.customer ? (
+              <Link href={`/overview?customer=${encodeURIComponent(recent.customer.id)}`} title="This customer's costs and estimates" onClick={() => setNavOpen(false)}>
+                <NavIcon href="/customers" />
+                <span className="nav-recent-name">{recent.customer.name}</span>
+              </Link>
+            ) : null}
+            {recent.sheets.map((sheet) => (
+              <Link key={sheet.id} href={`/s/${sheet.id}`} title={`Open ${sheet.name}`} aria-current={pathname === `/s/${sheet.id}` ? "page" : undefined} onClick={() => setNavOpen(false)}>
+                <NavIcon href="/sheets" />
+                <span className="nav-recent-name">{sheet.name}</span>
+              </Link>
+            ))}
+          </nav>
+        ) : null}
         <div className="side-foot">
           <nav className="nav nav-account" aria-label="Account">
             {accountLinks.map((link) => (

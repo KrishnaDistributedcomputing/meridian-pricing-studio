@@ -242,6 +242,14 @@ a { color: inherit; }
 .nav a[aria-current="page"] svg { color: #fff; }
 .nav a[aria-current="page"]::before { content: none; }
 :root[data-theme="dark"] .nav a:hover { background: #3b3a39; }
+.nav-group { display: flex; flex-direction: column; gap: 2px; }
+.nav-group + .nav-group { margin-top: 10px; }
+.nav-heading { padding: 0 12px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.nav-new { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 2px 6px; margin: 2px 4px; text-align: center; text-decoration: none; }
+.nav-new small { flex-basis: 100%; font-size: 11px; font-weight: 400; opacity: 0.85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-recent { padding-top: 8px; border-top: 1px solid var(--line); }
+.nav-recent a { font-size: 13px; padding-top: 6px; padding-bottom: 6px; }
+.nav-recent-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding: 8px 0 4px; border-top: 1px solid var(--line); }
 .side-foot .public-home, .side-foot > .btn { margin: 0 12px; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
@@ -1837,3 +1845,35 @@ table.data.guide-compare td { white-space: normal; vertical-align: top; overflow
 .offered-groups h3 { font-size: 13px; margin: 0 0 6px; color: var(--muted); font-weight: 600; }
 .offered-groups ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
 .offered-groups small { color: var(--muted); }
+
+/* Customer overview */
+.overview-page { display: flex; flex-direction: column; gap: 14px; }
+.overview-page .page-head { align-items: flex-start; }
+.overview-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.overview-picker { min-width: 240px; }
+.overview-terms { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
+.overview-terms li { padding: 2px 8px; border: 1px solid var(--line); border-radius: 2px; font-size: 12px; color: var(--muted); background: var(--bg-elev, #fff); }
+.overview-note { margin: 0; font-size: 13px; }
+.overview-page .section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+.overview-page .section-head h2 { margin: 0; }
+.overview-page .table-scroll { overflow-x: auto; }
+.overview-sub { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.share-bar { display: block; height: 4px; margin-top: 6px; max-width: 220px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.share-bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+.overview-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.overview-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.overview-list .muted { font-size: 13px; }
+.overview-empty p { max-width: 640px; }
+.how-it-fits ol { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 8px 0 10px; padding: 0; list-style: none; counter-reset: fit; }
+.how-it-fits li { counter-increment: fit; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 2px; font-size: 13px; }
+.how-it-fits li strong::before { content: counter(fit) ". "; color: var(--muted); }
+.how-it-fits li span { color: var(--muted); }
+@media (max-width: 900px) {
+  .how-it-fits ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .overview-actions { align-items: stretch; width: 100%; }
+}
+@media (max-width: 560px) {
+  .how-it-fits ol { grid-template-columns: 1fr; }
+}
+.studio-head p.studio-intro { -webkit-line-clamp: unset; display: block; max-width: 880px; }
+.btn.nav-new { height: auto; min-height: 36px; padding: 7px 10px; line-height: 1.25; }
