@@ -21,7 +21,6 @@ export function appNavGroups(_role: AppRole): NavGroup[] {
     {
       label: "Estimates",
       items: [
-        { href: "/customers", label: "Customers", hint: "Each customer's agreement, discount, currency and region, set once." },
         { href: "/sheets", label: "Pricing sheets", hint: "Estimates built in Meridian and priced live from Microsoft. Open one to edit it." },
         { href: "/estimates", label: "Azure calculator imports", hint: "Azure Pricing Calculator exports you uploaded, kept with versions." },
       ],
@@ -50,6 +49,7 @@ export function accountNav(_role: AppRole): NavItem[] {
   return [
     { href: "/audit", label: "Audit trail" },
     { href: "/feedback", label: "Feedback" },
+    { href: "/customers", label: "Customers", hint: "Each customer's agreement, discount, currency and region, set once." },
     { href: "/organization", label: "Organization" },
     { href: "/admin", label: "Admin" },
     { href: "/settings", label: "Settings" },
