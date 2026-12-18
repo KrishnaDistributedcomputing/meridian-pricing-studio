@@ -57,6 +57,7 @@ import {
 } from "@/lib/sheets";
 import { templateDrafts, templateList } from "@/lib/templates";
 import { assignmentGrants, checkPermission, recordAudit } from "@/lib/rbac";
+import { PERMISSIONS } from "@/lib/rbac-catalog";
 import { listAllFeedback, listMyFeedback, submitFeedback, triageFeedback } from "@/lib/feedback";
 import { feedbackCsv } from "@/lib/feedback-core";
 import {
@@ -174,6 +175,11 @@ async function dispatch(request: Request, ctx: Ctx) {
     const orgResponse = await orgRoute(request, slug, user);
     if (orgResponse) return orgResponse;
     if (!user.orgId) return json({ error: "Join or create an organization to continue.", code: "no_org" }, 403);
+    if (slug === "auth/permissions" && request.method === "GET") {
+      // Workspace-wide permissions, so pages can hide what this person can't use. The server still checks every action.
+      const granted = await runInOrg(user.orgId, () => Promise.all(PERMISSIONS.map(async (permission) => (await checkPermission(user.id, permission, { resourceType: "workspace" })) ? permission : null)));
+      return json({ permissions: granted.filter(Boolean) });
+    }
     return await runInOrg(user.orgId, () => inOrganization(request, slug, user));
   } catch (error) {
     const status = typeof error === "object" && error && "status" in error ? Number((error as { status: number }).status) : 500;

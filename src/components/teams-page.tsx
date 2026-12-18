@@ -19,7 +19,7 @@ type Team = {
 type Sheet = { id: string; name: string; permission: string };
 type Estimate = { id: string; name: string };
 
-export function TeamsPage({ embedded = false }: { embedded?: boolean }) {
+export function TeamsPage({ embedded = false, canCreate = true }: { embedded?: boolean; canCreate?: boolean }) {
   const [teams, setTeams] = useState<Team[]>([]);
   const [sheets, setSheets] = useState<Sheet[]>([]);
   const [estimates, setEstimates] = useState<Estimate[]>([]);
@@ -71,14 +71,16 @@ export function TeamsPage({ embedded = false }: { embedded?: boolean }) {
       )}
       {error ? <p className="warn">{error}</p> : null}
       {message ? <p className="good">{message}</p> : null}
+      {canCreate ? (
       <form className="card pad stack" onSubmit={(event) => void create(event)}>
         <h2>Create team</h2>
         <Field label="Name"><input className="text-input" value={name} onChange={(event) => setName(event.target.value)} /></Field>
         <Field label="Description"><input className="text-input" value={description} onChange={(event) => setDescription(event.target.value)} /></Field>
         <button className="btn primary" type="submit">Create team</button>
       </form>
+      ) : null}
       <div className="team-list">
-        {teams.length === 0 ? <p className="muted">No teams yet.</p> : teams.map((team) => (
+        {teams.length === 0 ? <p className="muted">{canCreate ? "No teams yet." : "You're not on a team yet. An administrator or team owner can add you."}</p> : teams.map((team) => (
           <TeamCard key={team.id} team={team} sheets={sheets} estimates={estimates} onChange={() => void reload().catch((reason: Error) => setError(reason.message))} />
         ))}
       </div>
