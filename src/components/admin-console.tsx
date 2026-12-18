@@ -1,5 +1,6 @@
 "use client";
 
+import { PricingContextAdmin } from "./pricing-context-admin";
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PERMISSION_LABELS, PERMISSIONS, type Permission } from "@/lib/rbac-catalog";
@@ -14,6 +15,7 @@ const TABS = [
   { id: "roles", label: "Roles & RBAC" },
   { id: "users", label: "Users & SSO" },
   { id: "audit", label: "Audit Log" },
+  { id: "pricing", label: "Pricing context" },
 ] as const;
 
 type Tab = (typeof TABS)[number]["id"];
@@ -79,6 +81,7 @@ export function AdminConsole() {
       {tab === "roles" ? <RolesTab /> : null}
       {tab === "users" ? <UsersTab /> : null}
       {tab === "audit" ? <AuditTab /> : null}
+      {tab === "pricing" ? <PricingContextAdmin /> : null}
     </div>
   );
 }

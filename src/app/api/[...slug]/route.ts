@@ -1,5 +1,7 @@
+import { timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { crawlCatalog, listProducts, listServices } from "@/lib/azure/catalog";
+import { buildStatus, buildStep, listServiceContexts, serviceDetail } from "@/lib/pricing-context/store";
 import { retailFailureMessage } from "@/lib/azure/client";
 import { getAzureNews } from "@/lib/azure-news";
 import { REGIONS } from "@/lib/azure/regions";
@@ -104,6 +106,19 @@ async function dispatch(request: Request, ctx: Ctx) {
       if (slug === "catalog/rates" || slug === "prices" || slug === "prices/search") return catalogRates(request);
       if (slug.startsWith("catalog/")) return json({ error: "Not found." }, 404);
     }
+    if (slug === "pricing-context/cron" && request.method === "GET") return pricingContextCron(request);
+    if (request.method === "GET" || request.method === "HEAD") {
+      // The Azure pricing context is public reference data, read from its own database.
+      if (slug === "pricing-context") {
+        const result = await listServiceContexts(param(request, "q"));
+        return json(result, 200, { "cache-control": "public, max-age=300, stale-while-revalidate=3600" });
+      }
+      if (slug === "pricing-context/service") {
+        const name = param(request, "name");
+        if (!name || name.length > 140) return json({ error: "Name a service." }, 400);
+        return json(await serviceDetail(name), 200, { "cache-control": "public, max-age=300, stale-while-revalidate=3600" });
+      }
+    }
     if (slug.startsWith("shared/")) return shared(request, slug.slice("shared/".length));
 
     const user = await currentUser(request);
@@ -164,6 +179,14 @@ async function dispatch(request: Request, ctx: Ctx) {
       const result = await deleteTeam(user.id, teamId, true);
       if (result.ok) await recordAudit(user.id, "team_deleted", "success", "team", teamId);
       return result.ok ? json({ ok: true }) : json({ error: result.error }, 400);
+    }
+    if (slug === "pricing-context/status" || slug === "pricing-context/build") {
+      if (user.role !== "admin") return json({ error: "Only workspace administrators can rebuild the pricing context." }, 403);
+      if (request.method === "GET") return json(await buildStatus());
+      if (request.method === "POST") {
+        if (!(await rateLimit(`pricing-context:${user.id}`, 400, 60 * 60))) return json({ error: "Too many rebuild steps. Wait a while." }, 429);
+        return json(await buildStep(6, 40_000));
+      }
     }
     if (slug === "regions") return json({ regions: REGIONS });
     if (slug === "catalog/crawl" && request.method === "POST") {
@@ -231,6 +254,23 @@ async function dispatch(request: Request, ctx: Ctx) {
     if (status >= 500) console.error(message);
     return json({ error: status >= 500 ? "Something went wrong." : message }, status >= 400 && status < 600 ? status : 500);
   }
+}
+
+/** Vercel Cron: advances a pricing-context build, or starts one when the current one is a week old. */
+async function pricingContextCron(request: Request) {
+  const secret = process.env.CRON_SECRET?.trim() ?? "";
+  const given = request.headers.get("authorization") ?? "";
+  if (!secret || !safeEqual(given, `Bearer ${secret}`)) return json({ error: "Not allowed." }, 401);
+  const status = await buildStatus();
+  const stale = !status.current || Date.now() - Date.parse(status.current.finishedAt) > 7 * 24 * 60 * 60 * 1000;
+  if (!status.building && !stale) return json({ ok: true, skipped: "current" });
+  return json(await buildStep(10, 50_000));
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  return left.length === right.length && timingSafeEqual(left, right);
 }
 
 async function feedbackRoute(request: Request, user: SessionUser, slug: string) {

@@ -1486,3 +1486,21 @@ body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; 
 .line-feedback { font-size: 12px; }
 @media (max-width: 900px) { .feedback-layout { grid-template-columns: 1fr; } }
 .feedback-grid .span-all { grid-column: 1 / -1; }
+
+/* Azure pricing context */
+.costing { display: grid; gap: 10px; margin: 14px 0; padding: 14px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.costing h3 { margin: 0; font-size: 16px; }
+.costing h4 { margin: 0 0 4px; font-size: 13px; }
+.costing-facts { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
+.costing-options { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.costing-options li { padding: 2px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 600; }
+.costing-source { font-size: 12px; margin: 0; }
+.costing-guide { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 18px; }
+.costing-guide ul { margin: 0; padding-left: 18px; display: grid; gap: 2px; font-size: 13px; }
+.costing-guide p { grid-column: 1 / -1; margin: 0; }
+.costing-meters .estimate-table-wrap { max-height: 420px; overflow: auto; margin-top: 8px; }
+.pricing-admin { display: grid; gap: 12px; max-width: 860px; }
+.pricing-admin h2 { margin: 0; }
+.pricing-admin-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
+.pricing-admin-facts dt { color: var(--muted); }
+.pricing-admin-facts dd { margin: 0; }

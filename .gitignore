@@ -10,3 +10,4 @@ dist
 coverage
 .vercel
 tsconfig.tsbuildinfo
+.pglite-pricing
