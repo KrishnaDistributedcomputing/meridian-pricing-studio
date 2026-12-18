@@ -9,6 +9,7 @@ export const PERMISSIONS = [
   "sheets:view_negotiated_pricing",
   "teams:manage",
   "customers:manage",
+  "feedback:manage",
   "admin:manage_rbac",
   "admin:view_audit",
 ] as const;
@@ -26,6 +27,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "sheets:view_negotiated_pricing": "View negotiated pricing",
   "teams:manage": "Manage teams",
   "customers:manage": "Manage customers and their commercial terms",
+  "feedback:manage": "Review and triage user feedback",
   "admin:manage_rbac": "Manage roles and assignments",
   "admin:view_audit": "View the audit log",
 };

@@ -53,6 +53,8 @@ import {
 } from "@/lib/sheets";
 import { templateDrafts, templateList } from "@/lib/templates";
 import { assignmentGrants, checkPermission, recordAudit } from "@/lib/rbac";
+import { listAllFeedback, listMyFeedback, submitFeedback, triageFeedback } from "@/lib/feedback";
+import { feedbackCsv } from "@/lib/feedback-core";
 import { createCustomer, deleteCustomer, getCustomer, listCustomers, setCustomerStatus, updateCustomer } from "@/lib/customers";
 import { addTeamMember, attachTeamEstimate, attachTeamSheet, createTeam, deleteTeam, detachTeamEstimate, detachTeamSheet, listTeams, removeTeamMember } from "@/lib/teams";
 import { CURRENCIES, blankDocument, type CurrencyCode } from "@/lib/pricing/types";
@@ -120,6 +122,7 @@ async function dispatch(request: Request, ctx: Ctx) {
     const userAccount = slug.match(/^users\/([^/]+)$/);
     if (userAccount && request.method === "DELETE") return removeAccount(user, decodeURIComponent(userAccount[1]));
     if (slug === "customers" || slug.startsWith("customers/")) return customersRoute(request, user, slug);
+    if (slug === "feedback" || slug.startsWith("feedback/")) return feedbackRoute(request, user, slug);
     if (slug === "teams" && request.method === "GET") return json({ teams: await listTeams(user.id) });
     if (slug === "teams" && request.method === "POST") {
       if (!(await checkPermission(user.id, "teams:manage", { resourceType: "workspace" }))) return json({ error: "You do not have permission to manage teams." }, 403);
@@ -228,6 +231,34 @@ async function dispatch(request: Request, ctx: Ctx) {
     if (status >= 500) console.error(message);
     return json({ error: status >= 500 ? "Something went wrong." : message }, status >= 400 && status < 600 ? status : 500);
   }
+}
+
+async function feedbackRoute(request: Request, user: SessionUser, slug: string) {
+  const canManage = await checkPermission(user.id, "feedback:manage", { resourceType: "workspace" });
+  if (slug === "feedback" && request.method === "GET") return json({ items: await listMyFeedback(user.id), canManage });
+  if (slug === "feedback" && request.method === "POST") {
+    if (!(await rateLimit(`feedback:${user.id}`, 30, 60 * 60))) return json({ error: "Too much feedback in the last hour. Try again later." }, 429);
+    const result = await submitFeedback(user.id, await readBody(request));
+    return result.ok ? json({ item: result.item }, 201) : json({ error: result.error }, 400);
+  }
+  if (!canManage) return json({ error: "Only workspace administrators can review feedback." }, 403);
+  if (slug === "feedback/inbox" && request.method === "GET") return json({ items: await listAllFeedback() });
+  if (slug === "feedback/inbox.csv" && request.method === "GET") {
+    return new Response(feedbackCsv(await listAllFeedback()), {
+      headers: {
+        "content-type": "text/csv; charset=utf-8",
+        "content-disposition": 'attachment; filename="meridian-feedback.csv"',
+        "cache-control": "no-store",
+      },
+    });
+  }
+  const one = slug.match(/^feedback\/(fb_[a-f0-9]{24})$/);
+  if (one && request.method === "PATCH") {
+    const result = await triageFeedback(one[1], await readBody(request));
+    if (result.ok) await recordAudit(user.id, "feedback_triaged", "success", "feedback", one[1]);
+    return result.ok ? json({ item: result.item }) : json({ error: result.error }, result.status ?? 400);
+  }
+  return json({ error: "Not found." }, 404);
 }
 
 async function customersRoute(request: Request, user: SessionUser, slug: string) {

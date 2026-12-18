@@ -38,7 +38,7 @@ describe("customers table", () => {
     const db = new PGlite();
     for (const dir of ["migrations", "db/migrations"]) {
       for (const file of (await readdir(dir)).filter((name) => name.endsWith(".sql")).sort()) {
-        if (dir === "db/migrations" && file > "008_customers.sql") continue;
+        if (dir === "db/migrations" && file > "009_feedback.sql") continue;
         await db.exec(await readFile(`${dir}/${file}`, "utf8"));
       }
     }
