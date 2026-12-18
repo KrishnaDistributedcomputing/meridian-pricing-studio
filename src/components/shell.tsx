@@ -161,6 +161,7 @@ export function Shell({
   const pathname = usePathname();
   const router = useRouter();
   const accountRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const [theme, setTheme] = useState("light");
   const [navOpen, setNavOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -217,6 +218,24 @@ export function Shell({
       .catch(() => undefined);
   }, [username]);
 
+  // "/" jumps to search from anywhere that isn't already a text field; Escape closes open menus.
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setAccountOpen(false);
+        setNavOpen(false);
+        return;
+      }
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      event.preventDefault();
+      searchRef.current?.focus();
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
   useEffect(() => {
     if (!accountOpen) return;
     function close(event: MouseEvent) {
@@ -264,21 +283,27 @@ export function Shell({
         </button>
         <Link href="/overview" className="portal-brand">
           <svg className="mark" viewBox="0 0 32 32" aria-hidden="true">
-            <rect width="32" height="32" rx="2" fill="#ffffff" />
-            <path d="M8 21.5c3.2-6.4 6.2-9.6 8-9.6s4.8 3.2 8 9.6" stroke="#0078D4" strokeWidth="1.6" strokeLinecap="round" />
-            <circle cx="16" cy="11.2" r="2.1" fill="#0078D4" />
+            <rect width="32" height="32" rx="8" fill="var(--accent)" />
+            <path d="M8 21.5c3.2-6.4 6.2-9.6 8-9.6s4.8 3.2 8 9.6" stroke="var(--accent-ink)" strokeWidth="2" fill="none" strokeLinecap="round" />
+            <circle cx="16" cy="11.2" r="2.3" fill="var(--accent-ink)" />
           </svg>
           <b>Meridian</b>
         </Link>
         <span className="portal-crumb">{pageTitle(pathname)}</span>
         <form className="portal-search" role="search" action="/catalog" method="get">
-          <input name="q" type="search" placeholder="Search services" aria-label="Search services" />
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
+            <path d="M13 13l4 4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
+          <input ref={searchRef} name="q" type="search" placeholder="Search Azure services" aria-label="Search services" aria-keyshortcuts="/" />
+          <kbd aria-hidden="true">/</kbd>
         </form>
         <span className="portal-meta">Retail rates · USD</span>
         <div className="portal-account" ref={accountRef}>
           {viewer ? (
             <>
               <button type="button" className="portal-account-btn" aria-expanded={accountOpen} aria-haspopup="menu" onClick={() => setAccountOpen((open) => !open)}>
+                <span className="avatar" aria-hidden="true">{viewer.username.slice(0, 2)}</span>
                 {viewer.username}
               </button>
               {accountOpen ? (
@@ -286,6 +311,7 @@ export function Shell({
                   <Link href="/admin?tab=users" role="menuitem" onClick={() => setAccountOpen(false)}>Account</Link>
                   <Link href="/settings" role="menuitem" onClick={() => setAccountOpen(false)}>Settings</Link>
                   <button type="button" role="menuitem" onClick={toggleTheme}>{theme === "dark" ? "Light mode" : "Dark mode"}</button>
+                  <hr />
                   <button type="button" role="menuitem" onClick={() => void signOut()}>Sign out</button>
                 </div>
               ) : null}
