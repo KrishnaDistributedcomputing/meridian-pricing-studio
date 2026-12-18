@@ -1,10 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { FormEvent, useEffect, useState } from "react";
-import { passwordsMatch } from "@/lib/account-policy";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { passwordError, usernameError } from "@/lib/account-policy";
 import { safeNext } from "@/lib/safe-next";
-import { PasswordFields, UsernameHints } from "./credential-hints";
+import { NewPasswordField, UsernameField } from "./credential-hints";
+import { usernameFromEmail } from "@/lib/signup";
 
 export type AuthMode = "sign-in" | "create" | "forgot";
 
@@ -28,10 +29,13 @@ export function AuthPanel({
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [organization, setOrganization] = useState("");
+  const [usernameEdited, setUsernameEdited] = useState(false);
+  const orgRef = useRef<HTMLInputElement>(null);
+  const usernameRef = useRef<HTMLInputElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [locked, setLocked] = useState(false);
@@ -48,6 +52,11 @@ export function AuthPanel({
       .then((data: { loginAvailable?: boolean }) => setLocked(!data.loginAvailable))
       .catch(() => setLocked(false));
   }, []);
+
+  // A message about the last attempt is stale as soon as the person edits a field.
+  useEffect(() => {
+    setError("");
+  }, [organization, email, username, password]);
 
   function choose(nextMode: AuthMode) {
     setMode(nextMode);
@@ -73,15 +82,27 @@ export function AuthPanel({
         setNotice(data.message || "If an account matches, a reset link is on its way.");
         return;
       }
-      if (mode === "create" && !passwordsMatch(password, confirm)) {
-        throw new Error("Passwords don't match.");
+      if (mode !== "create" && (!username.trim() || !password)) throw new Error("Enter your username and password.");
+      if (mode === "create") {
+        // Check here first so the person is taken straight to the field to fix.
+        const problem: [string | null, React.RefObject<HTMLInputElement | null>][] = [
+          [!invite && organization.trim().length < 2 ? "Name your organization (at least 2 characters)." : null, orgRef],
+          [email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ? "Enter a valid email address, or leave it blank." : null, emailRef],
+          [usernameError(username), usernameRef],
+          [passwordError(password, username), passwordRef],
+        ];
+        const first = problem.find(([message]) => message);
+        if (first) {
+          first[1].current?.focus();
+          throw new Error(first[0] as string);
+        }
       }
       const response = await fetch(mode === "create" ? "/api/auth/register" : "/api/auth/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(
           mode === "create"
-            ? { username, password, confirm, displayName, email, ...(invite ? { invite: invite.token } : { organization }) }
+            ? { username, password, confirm: password, displayName: "", email, ...(invite ? { invite: invite.token } : { organization }) }
             : { username, password },
         ),
       });
@@ -117,7 +138,7 @@ export function AuthPanel({
   const pendingLabel = mode === "create" ? "Setting up…" : mode === "forgot" ? "Sending…" : "Signing in…";
 
   return (
-    <form className="auth-form" onSubmit={(event) => void onSubmit(event)} noValidate={false} aria-busy={pending}>
+    <form className="auth-form" onSubmit={(event) => void onSubmit(event)} noValidate aria-busy={pending}>
       {mode !== "forgot" ? (
         <div className="segmented auth-tabs" role="tablist" aria-label="Account">
           <button type="button" role="tab" aria-selected={mode === "sign-in"} className={mode === "sign-in" ? "on" : ""} onClick={() => choose("sign-in")}>
@@ -139,53 +160,69 @@ export function AuthPanel({
         <p className="auth-locked" role="status">Sign-in isn't available yet. An administrator needs to finish setting up this workspace.</p>
       ) : (
       <>
-          {mode === "create" && !invite ? (
-            <label className="field">
-              <span className="field-label">Organization name</span>
-              <input
-                className="text-input"
-                name="organization"
-                required
-                autoFocus={heading}
-                minLength={2}
-                maxLength={80}
-                autoComplete="organization"
-                placeholder="Company or team name"
-                value={organization}
-                onChange={(event) => setOrganization(event.target.value)}
-              />
-            </label>
-          ) : null}
-          <label className="field">
-            <span className="field-label">{mode === "forgot" ? "Username or email" : "Username"}</span>
-            <input
-              className="text-input"
-              name="username"
-              required
-              autoFocus={heading && !(mode === "create" && !invite)}
-              autoCapitalize="none"
-              spellCheck={false}
-              autoComplete="username"
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-            />
-          </label>
-          {mode === "create" ? <UsernameHints username={username} /> : null}
           {mode === "create" ? (
             <>
+              {!invite ? (
+                <label className="field">
+                  <span className="field-label">Organization name</span>
+                  <input
+                    ref={orgRef}
+                    className="text-input"
+                    name="organization"
+                    required
+                    autoFocus={heading}
+                    maxLength={80}
+                    autoComplete="organization"
+                    placeholder="Company or team"
+                    value={organization}
+                    onChange={(event) => setOrganization(event.target.value)}
+                  />
+                </label>
+              ) : null}
               <label className="field">
-                <span className="field-label">Display name <em className="optional">optional</em></span>
-                <input className="text-input" autoComplete="name" value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
+                <span className="field-label">Work email <em className="optional">for password resets</em></span>
+                <input
+                  ref={emailRef}
+                  className="text-input"
+                  type="email"
+                  name="email"
+                  autoFocus={heading && Boolean(invite)}
+                  autoComplete="email"
+                  placeholder="name@company.com"
+                  value={email}
+                  onChange={(event) => {
+                    setEmail(event.target.value);
+                    // Suggest a username from the email until the person types their own.
+                    if (!usernameEdited) setUsername(usernameFromEmail(event.target.value));
+                  }}
+                />
               </label>
-              <label className="field">
-                <span className="field-label">Email <em className="optional">optional, used for password resets</em></span>
-                <input className="text-input" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} />
-              </label>
+              <UsernameField
+                inputRef={usernameRef}
+                value={username}
+                onChange={(value) => {
+                  setUsername(value);
+                  setUsernameEdited(true);
+                }}
+              />
+              <NewPasswordField inputRef={passwordRef} value={password} username={username} onChange={setPassword} />
             </>
-          ) : null}
-          {mode === "create" ? (
-            <PasswordFields username={username} password={password} confirm={confirm} onPassword={setPassword} onConfirm={setConfirm} />
-          ) : null}
+          ) : (
+            <label className="field">
+              <span className="field-label">{mode === "forgot" ? "Username or email" : "Username"}</span>
+              <input
+                className="text-input"
+                name="username"
+                required
+                autoFocus={heading}
+                autoCapitalize="none"
+                spellCheck={false}
+                autoComplete="username"
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+              />
+            </label>
+          )}
           {mode === "sign-in" ? (
             <div className="field">
               <div className="auth-label-row">
@@ -297,3 +334,4 @@ function MicrosoftMark() {
     </svg>
   );
 }
+
