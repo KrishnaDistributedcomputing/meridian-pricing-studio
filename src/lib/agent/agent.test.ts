@@ -141,11 +141,13 @@ describe("public html without javascript", () => {
     expect(login.length).toBeGreaterThan(500);
 
     const guide = renderToStaticMarkup(createElement(GuidePage));
-    expect(guide).toContain("Commitment &amp; Discount Models");
-    expect(guide).toContain("Azure Hybrid Benefit (AHB)");
-    expect(guide).toContain("Monthly Formula &amp; Hours");
-    expect(guide).toContain("Hidden &amp; Supporting Costs");
-    expect(guide).toContain("Retail List vs EA/MCA Pricing &amp; Live Data Source");
+    expect(guide).toContain("How an Azure price is built");
+    expect(guide).toContain("Pick how to pay");
+    expect(guide).toContain("Licences: Hybrid Benefit and Dev/Test");
+    expect(guide).toContain("Costs around a VM");
+    expect(guide).toContain("Agreement discount and support");
+    expect(guide).toContain("learn.microsoft.com");
+    expect(guide).not.toContain("$0.00<small>100% less");
     expect(guide).toContain("730");
     expect(guide).toContain("prices.azure.com");
 
