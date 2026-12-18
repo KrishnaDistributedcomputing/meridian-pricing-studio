@@ -37,7 +37,7 @@ export function gateFor(pathname: string): Gate {
   }
   if (pathname === "/estimates" || pathname.startsWith("/estimates/")) {
     return {
-      kicker: "Calculator imports",
+      kicker: "Azure calculator imports",
       title: "Sign in to open your calculator imports",
       detail: "Azure Pricing Calculator exports your organization uploaded, kept with their versions.",
       points: [],

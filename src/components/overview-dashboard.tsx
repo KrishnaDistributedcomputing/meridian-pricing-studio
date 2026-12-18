@@ -9,6 +9,8 @@ import { formatMoney } from "@/lib/format";
 import { SUPPORT_LABEL } from "@/lib/pricing/types";
 import { currentCustomer, setCurrentCustomer } from "@/lib/recent";
 import { api } from "./api";
+import { useOrgTerms } from "@/lib/session-client";
+import type { OrgTerms } from "@/lib/org-terms";
 import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 
 type Sheet = {
@@ -111,6 +113,7 @@ export function OverviewDashboard() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [remembered, setRemembered] = useState<string | null>(null);
+  const words = useOrgTerms();
 
   useEffect(() => {
     setRemembered(currentCustomer()?.id ?? ALL);
@@ -161,9 +164,9 @@ export function OverviewDashboard() {
 
   const picker = customers && customers.length ? (
     <label className="field overview-picker">
-      <span className="field-label">Customer</span>
+      <span className="field-label">{words.record}</span>
       <select className="text-input" value={customer?.id ?? ALL} onChange={(event) => choose(event.target.value)}>
-        <option value={ALL}>All customers</option>
+        <option value={ALL}>All {words.recordsLower}</option>
         {customers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select>
     </label>
@@ -173,7 +176,7 @@ export function OverviewDashboard() {
     return (
       <div className="page overview-page">
         <header className="page-head"><div><div className="kicker">Overview</div><h1>Overview</h1></div></header>
-        {error ? <p className="warn">{error}</p> : <p className="muted">Loading your customers and estimates…</p>}
+        {error ? <p className="warn">{error}</p> : <p className="muted">Loading your estimates…</p>}
       </div>
     );
   }
@@ -188,9 +191,10 @@ export function OverviewDashboard() {
       busy={busy}
       error={error}
       onNewEstimate={() => void newEstimate()}
+      words={words}
     />
   ) : (
-    <PortfolioView customers={customers} sheets={sheets} picker={picker} canManage={canManage} error={error} onChoose={choose} />
+    <PortfolioView customers={customers} sheets={sheets} imports={imports} picker={picker} canManage={canManage} error={error} onChoose={choose} words={words} />
   );
 }
 
@@ -203,7 +207,9 @@ function CustomerView({
   busy,
   error,
   onNewEstimate,
+  words,
 }: {
+  words: OrgTerms;
   customer: Customer;
   sheets: Sheet[];
   imports: CalculatorImport[];
@@ -230,7 +236,7 @@ function CustomerView({
     <div className="page overview-page">
       <header className="page-head">
         <div>
-          <div className="kicker">Customer overview</div>
+          <div className="kicker">{words.record} overview</div>
           <h1>{customer.name}</h1>
           <ul className="overview-terms" aria-label="Commercial terms">
             {terms.map((term) => <li key={term}>{term}</li>)}
@@ -314,7 +320,7 @@ function CustomerView({
 
       <section className="card pad">
         <div className="section-head">
-          <h2>Calculator imports</h2>
+          <h2>Azure calculator imports</h2>
           <Link href="/estimates">All imports</Link>
         </div>
         {imports.length ? (
@@ -331,7 +337,7 @@ function CustomerView({
         )}
       </section>
 
-      <HowItFits />
+      <HowItFits words={words} />
     </div>
   );
 }
@@ -343,7 +349,11 @@ function PortfolioView({
   canManage,
   error,
   onChoose,
+  imports,
+  words,
 }: {
+  imports: CalculatorImport[];
+  words: OrgTerms;
   customers: Customer[];
   sheets: Sheet[];
   picker: React.ReactNode;
@@ -371,14 +381,14 @@ function PortfolioView({
       <header className="page-head">
         <div>
           <div className="kicker">Overview</div>
-          <h1>All customers</h1>
-          <p>Choose a customer to see their costs, estimates and next steps.</p>
+          <h1>{customers.length ? `All ${words.recordsLower}` : "Welcome to Meridian"}</h1>
+          <p>{customers.length ? `Choose a ${words.recordLower} to see its costs, estimates and next steps.` : "Price Azure workloads, compare commitments and secure capacity. Start with one of these."}</p>
         </div>
         <div className="overview-actions">
           {picker}
           <div className="btn-row">
             <Link className="btn primary" href="/studio">New estimate</Link>
-            {canManage ? <Link className="btn quiet" href="/customers">Add a customer</Link> : null}
+            {canManage && customers.length ? <Link className="btn quiet" href="/customers">Add a {words.recordLower}</Link> : null}
           </div>
         </div>
       </header>
@@ -387,18 +397,18 @@ function PortfolioView({
       {customers.length ? (
         <>
           <section className="kpi-grid" aria-label="Portfolio totals">
-            <div className="card kpi"><span>Active customers</span><b>{customers.length}</b></div>
-            <div className="card kpi"><span>Customer sheets</span><b>{claimed.size}</b></div>
+            <div className="card kpi"><span>Active {words.recordsLower}</span><b>{customers.length}</b></div>
+            <div className="card kpi"><span>Linked sheets</span><b>{claimed.size}</b></div>
             <div className="card kpi"><span>Monthly run rate</span><b className="kpi-text">{moneyList(all, (row) => row.monthly)}</b></div>
-            <div className="card kpi"><span>Sheets without a customer</span><b>{unlinked.length}</b></div>
+            <div className="card kpi"><span>Sheets without a {words.recordLower}</span><b>{unlinked.length}</b></div>
           </section>
           <section className="card pad">
-            <div className="section-head"><h2>Customers by monthly run rate</h2></div>
+            <div className="section-head"><h2>{words.records} by monthly run rate</h2></div>
             <div className="table-scroll">
               <table className="data overview-portfolio">
                 <thead>
                   <tr>
-                    <SortTh table={portfolio} sortKey="name">Customer</SortTh>
+                    <SortTh table={portfolio} sortKey="name">{words.record}</SortTh>
                     <SortTh table={portfolio} sortKey="agreement">Agreement</SortTh>
                     <SortTh table={portfolio} sortKey="sheets" numeric>Sheets</SortTh>
                     <SortTh table={portfolio} sortKey="monthly" numeric>Monthly run rate</SortTh>
@@ -419,38 +429,76 @@ function PortfolioView({
                   ))}
                 </tbody>
               </table>
-              <Pager table={portfolio} label="customers" />
+              <Pager table={portfolio} label={words.recordsLower} />
             </div>
             {unlinked.length ? (
-              <p className="muted overview-note">{unlinked.length} {unlinked.length === 1 ? "sheet is" : "sheets are"} not linked to any customer. Open them from <Link href="/sheets">Pricing sheets</Link> and choose a customer so they count here.</p>
+              <p className="muted overview-note">{unlinked.length} {unlinked.length === 1 ? "sheet is" : "sheets are"} not linked to any {words.recordLower}. Open them from <Link href="/sheets">Pricing sheets</Link> and choose one in Edit details so they count here.</p>
             ) : null}
           </section>
         </>
       ) : (
-        <section className="card pad overview-empty">
-          <h2>Set up your first customer</h2>
-          <p>Meridian prices everything for a customer: their agreement discount, currency, region and support plan are set once and every estimate uses them.</p>
-          <div className="btn-row">
-            {canManage ? <Link className="btn primary" href="/customers">Add a customer</Link> : <span className="muted">Ask a workspace administrator to add your customers.</span>}
-            <Link className="btn quiet" href="/studio">Estimate without a customer</Link>
-          </div>
-        </section>
+        <>
+          <StartGrid words={words} canManage={canManage} />
+          <RecentWork sheets={sheets} imports={imports} />
+        </>
       )}
 
-      <HowItFits />
+      {customers.length ? <HowItFits words={words} /> : null}
     </div>
   );
 }
 
+/** First steps as large, clickable tiles. */
+function StartGrid({ words, canManage }: { words: OrgTerms; canManage: boolean }) {
+  const tiles = [
+    canManage
+      ? { href: "/customers", title: `Add a ${words.recordLower}`, text: "Agreement, discount, currency and region, set once and used by every estimate." }
+      : { href: "/customers", title: `See ${words.recordsLower}`, text: `An administrator adds ${words.recordsLower} and their agreement terms.` },
+    { href: "/studio", title: "New estimate", text: "Start from a sample architecture or a blank sheet, priced live from Microsoft." },
+    { href: "/estimates", title: "Upload a calculator export", text: "Keep Azure Pricing Calculator exports with versions, tags and a share link." },
+    { href: "/capacity", title: "Request capacity", text: "Ask for cores on a VM size and region and track approval against quota." },
+  ];
+  return (
+    <nav className="start-grid" aria-label="Get started">
+      {tiles.map((tile, index) => (
+        <Link key={tile.href} href={tile.href} className="card start-tile">
+          <span className="start-step" aria-hidden="true">{index + 1}</span>
+          <b>{tile.title}</b>
+          <span>{tile.text}</span>
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+/** The last few things touched, so returning is one click. */
+function RecentWork({ sheets, imports }: { sheets: Sheet[]; imports: CalculatorImport[] }) {
+  const items = [
+    ...sheets.map((sheet) => ({ href: `/s/${sheet.id}`, name: sheet.name, kind: "Pricing sheet", at: sheet.updatedAt })),
+    ...imports.map((item) => ({ href: `/estimates/${item.id}`, name: item.name, kind: "Azure calculator import", at: item.updatedAt ?? "" })),
+  ].sort((left, right) => right.at.localeCompare(left.at)).slice(0, 6);
+  if (!items.length) return null;
+  return (
+    <section className="card pad">
+      <div className="section-head"><h2>Recent work</h2><Link href="/sheets">All pricing sheets</Link></div>
+      <ul className="recent-work">
+        {items.map((item) => (
+          <li key={item.href}><Link href={item.href}>{item.name}</Link><span className="muted">{item.kind}{item.at ? ` · ${day(item.at)}` : ""}</span></li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** One explanation of how the pieces relate, so Studio, sheets and imports are never confused. */
-function HowItFits() {
+function HowItFits({ words }: { words: OrgTerms }) {
   return (
     <section className="card pad how-it-fits" aria-labelledby="how-it-fits">
       <h2 id="how-it-fits">How Meridian fits together</h2>
       <ol>
         <li>
-          <strong><Link href="/customers">Customers</Link></strong>
-          <span>Set each customer&apos;s agreement, discount, currency and region once.</span>
+          <strong><Link href="/customers">{words.records}</Link></strong>
+          <span>Set each {words.recordLower}&apos;s agreement, discount, currency and region once.</span>
         </li>
         <li>
           <strong><Link href="/studio">New estimate</Link></strong>
@@ -461,7 +509,7 @@ function HowItFits() {
           <span>The estimates you build here, priced live from Microsoft. Edit, share and compare commitments.</span>
         </li>
         <li>
-          <strong><Link href="/estimates">Calculator imports</Link></strong>
+          <strong><Link href="/estimates">Azure calculator imports</Link></strong>
           <span>Azure Pricing Calculator exports you upload and keep with versions. Use them when the quote started in Microsoft&apos;s calculator.</span>
         </li>
       </ol>

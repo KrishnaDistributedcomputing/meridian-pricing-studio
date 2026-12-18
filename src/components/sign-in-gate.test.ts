@@ -7,7 +7,7 @@ describe("sign-in gate", () => {
     expect(gateFor("/studio").points.length).toBeGreaterThan(0);
     expect(gateFor("/overview").kicker).toBe("Customer overview");
     expect(gateFor("/s/abc").kicker).toBe("Pricing sheets");
-    expect(gateFor("/estimates/e1").kicker).toBe("Calculator imports");
+    expect(gateFor("/estimates/e1").kicker).toBe("Azure calculator imports");
     expect(gateFor("/admin").title).toBe("Sign in to continue");
   });
 });

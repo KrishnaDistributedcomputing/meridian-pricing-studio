@@ -216,7 +216,7 @@ export function Home() {
             </div>
             <div>
               <div className="studio-kicker">
-                <h3>Calculator imports</h3>
+                <h3>Azure calculator imports</h3>
                 <Link href="/estimates">View all</Link>
               </div>
               {recentEstimates.length ? recentEstimates.slice(0, 2).map((estimate) => (

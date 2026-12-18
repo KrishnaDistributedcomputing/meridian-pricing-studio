@@ -158,6 +158,9 @@ export type EstimateDocument = {
   clientId?: string;
   clientName: string;
   projectName: string;
+  /** Tags for filtering. A partner tags customer, business unit and department; a business, business unit (the linked record) and department. */
+  businessUnit?: string;
+  department?: string;
   notes: string;
   currency: CurrencyCode;
   defaultRegion: string;

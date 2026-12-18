@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { SiteFooter } from "./site-footer";
+import { PageExtras } from "./page-extras";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { forgetSession, loadSession } from "@/lib/session-client";
+import { forgetSession, loadSession, useOrgTerms } from "@/lib/session-client";
 import { OrgSwitcher, type ShellOrg } from "./org-switcher";
 import { NEW_ESTIMATE, accountNav, appNavGroups, isNavActive, type AppRole } from "@/lib/nav";
 import { currentCustomer, onRecentChange, recentSheets, setActiveOrg, type RecentRef } from "@/lib/recent";
@@ -13,7 +14,7 @@ const TITLES: Record<string, string> = {
   "/overview": "Overview",
   "/sheets": "Pricing sheets",
   "/studio": "New estimate",
-  "/estimates": "Calculator imports",
+  "/estimates": "Azure calculator imports",
   "/catalog": "Service catalog",
   "/capacity": "Capacity requests",
   "/guide": "Pricing Guide",
@@ -27,7 +28,7 @@ const TITLES: Record<string, string> = {
 
 function pageTitle(pathname: string): string {
   if (pathname.startsWith("/s/")) return "Pricing sheet";
-  if (pathname.startsWith("/estimates/")) return "Calculator import";
+  if (pathname.startsWith("/estimates/")) return "Azure calculator import";
   if (pathname.startsWith("/vm/")) return "VM size";
   if (pathname.startsWith("/compare")) return "Compare";
   return TITLES[pathname] ?? "Meridian";
@@ -234,6 +235,7 @@ export function Shell({
     router.refresh();
   }
 
+  const terms = useOrgTerms();
   const groups = appNavGroups(viewer?.role ?? null);
   const accountLinks = accountNav(viewer?.role ?? null);
 
@@ -306,7 +308,7 @@ export function Shell({
               {group.items.map((link) => (
                 <Link key={link.href} href={link.href} title={link.hint} aria-current={isNavActive(pathname, link.href) ? "page" : undefined} onClick={() => setNavOpen(false)}>
                   <NavIcon href={link.href} />
-                  {link.label}
+                  {link.href === "/customers" ? terms.records : link.label}
                 </Link>
               ))}
             </div>
@@ -346,7 +348,10 @@ export function Shell({
           ) : null}
         </div>
       </aside>
-      <div className="main">{children}</div>
+      <div className="main">
+        {children}
+        {viewer ? <PageExtras pathname={pathname} /> : null}
+      </div>
       <SiteFooter variant="app" />
     </div>
   );

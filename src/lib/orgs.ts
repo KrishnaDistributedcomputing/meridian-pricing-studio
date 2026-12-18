@@ -4,6 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { titleCaseName } from "./account-policy";
 import { clearRequestMemo } from "./tenant";
 import { sql, withTransaction, type SqlQuery } from "./db";
+import { ORG_KINDS, orgKindOf, type OrgKind } from "./org-terms";
 
 export type OrgRole = "owner" | "admin" | "member";
 export type OrgStatus = "active" | "suspended";
@@ -14,6 +15,8 @@ export type OrgMembership = {
   slug: string;
   status: OrgStatus;
   role: OrgRole;
+  /** What the organization prices for: customers (partner), its business units, or its departments. */
+  kind?: OrgKind;
 };
 
 export type OrgMember = {
@@ -83,7 +86,7 @@ export async function listMyOrgs(userId: string): Promise<OrgMembership[]> {
  */
 export async function sessionOrg(user: { id: string }, chosen: string | null, tokenHash: string | null): Promise<OrgMembership | null> {
   const memberships = await sql<OrgMembership & { last_org_id: string | null }>(
-    `select o.id, o.name, o.slug, o.status, m.role, u.last_org_id
+    `select o.id, o.name, o.slug, o.status, o.kind, m.role, u.last_org_id
      from memberships m join organizations o on o.id = m.org_id join users u on u.id = m.user_id
      where m.user_id = $1 and o.status = 'active'
      order by m.created_at, o.id`,
@@ -93,7 +96,7 @@ export async function sessionOrg(user: { id: string }, chosen: string | null, to
   const row = memberships.find((org) => org.id === chosen) ?? memberships.find((org) => org.id === last) ?? memberships[0];
   if (!row) return null;
   if (tokenHash && row.id !== chosen) await sql("update sessions set org_id = $1 where token_hash = $2", [row.id, tokenHash]);
-  return { id: row.id, name: row.name, slug: row.slug, status: row.status, role: row.role };
+  return { id: row.id, name: row.name, slug: row.slug, status: row.status, role: row.role, kind: orgKindOf(row.kind) };
 }
 
 export async function createOrg(userId: string, rawName: string, query: SqlQuery = sql): Promise<OrgMembership> {
@@ -110,7 +113,7 @@ export async function createOrg(userId: string, rawName: string, query: SqlQuery
     if (rows[0]) {
       await query("insert into memberships (org_id, user_id, role) values ($1, $2, 'owner')", [id, userId]);
       await query("update users set last_org_id = $1 where id = $2", [id, userId]);
-      return { id, name, slug, status: "active", role: "owner" };
+      return { id, name, slug, status: "active", role: "owner", kind: "partner" };
     }
   }
   throw new Error("The organization could not be created.");
@@ -133,6 +136,12 @@ export async function renameOrg(orgId: string, rawName: string): Promise<{ ok: t
   const name = cleanOrgName(rawName);
   if (name.length < 2) return { ok: false, error: "Give the organization a name of at least 2 characters." };
   await sql("update organizations set name = $1 where id = $2", [name, orgId]);
+  return { ok: true };
+}
+
+export async function setOrgKind(orgId: string, value: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!ORG_KINDS.includes(value as OrgKind)) return { ok: false, error: "Choose customers, business units or departments." };
+  await sql("update organizations set kind = $1 where id = $2", [value, orgId]);
   return { ok: true };
 }
 

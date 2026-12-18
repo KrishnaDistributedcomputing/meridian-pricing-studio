@@ -92,6 +92,7 @@ import {
   listMyOrgs,
   removeMember,
   renameOrg,
+  setOrgKind,
   revokeInvite,
   setMemberRole,
   setOrgStatus,
@@ -399,7 +400,7 @@ async function orgRoute(request: Request, slug: string, user: SessionUser): Prom
   const admin = isOrgAdminRole(user.orgRole);
   if (slug === "org" && request.method === "GET") {
     return json({
-      org: { id: orgId, name: user.orgName, slug: user.orgSlug, role: user.orgRole },
+      org: { id: orgId, name: user.orgName, slug: user.orgSlug, role: user.orgRole, kind: user.orgKind },
       me: user.id,
       members: await listMembers(orgId),
       invites: admin ? await listInvites(orgId) : [],
@@ -412,7 +413,14 @@ async function orgRoute(request: Request, slug: string, user: SessionUser): Prom
   }
   if (!admin) return json({ error: "Only organization owners and admins can do that." }, 403);
   if (slug === "org" && request.method === "PATCH") {
-    const result = await renameOrg(orgId, stringValue(await readBody(request), "name"));
+    const body = await readBody(request);
+    if (body && typeof body === "object" && "kind" in body) {
+      const result = await setOrgKind(orgId, (body as { kind?: unknown }).kind);
+      if (!result.ok) return json({ error: result.error }, 400);
+      await recordAudit(user.id, "org_kind_changed", "success", "organization", orgId);
+      if (!("name" in body)) return json({ ok: true });
+    }
+    const result = await renameOrg(orgId, stringValue(body, "name"));
     return result.ok ? json({ ok: true }) : json({ error: result.error }, 400);
   }
   if (slug === "org/invites" && request.method === "POST") {
@@ -819,7 +827,7 @@ function publicUser(user: SessionUser) {
     displayName: user.displayName,
     email: user.email,
     platformAdmin: user.platformAdmin,
-    org: user.orgId ? { id: user.orgId, name: user.orgName, slug: user.orgSlug, role: user.orgRole } : null,
+    org: user.orgId ? { id: user.orgId, name: user.orgName, slug: user.orgSlug, role: user.orgRole, kind: user.orgKind } : null,
   };
 }
 

@@ -43,6 +43,9 @@ export type ParsedEstimate = {
   name: string;
   customer: string;
   project: string;
+  /** Tags set by the person saving the import; a calculator export never carries them. */
+  businessUnit?: string;
+  department?: string;
   tags: string[];
   currency: string | null;
   currencyFlag: string | null;

@@ -48,6 +48,8 @@ export function sanitizeDocument(input: unknown, fallback?: EstimateDocument): E
     ...(typeof source.clientId === "string" && /^cus_[a-f0-9]{24}$/.test(source.clientId) ? { clientId: source.clientId } : {}),
     clientName: clip(source.clientName, 140),
     projectName: clip(source.projectName, 140),
+    ...(clip(source.businessUnit, 80) ? { businessUnit: clip(source.businessUnit, 80) } : {}),
+    ...(clip(source.department, 80) ? { department: clip(source.department, 80) } : {}),
     notes: clip(source.notes, 4000),
     currency,
     defaultRegion: region(source.defaultRegion, base.defaultRegion),
@@ -74,6 +76,8 @@ export type SheetSummary = Omit<SheetRecord, "document"> & {
   clientId: string | null;
   clientName: string;
   projectName: string;
+  businessUnit: string;
+  department: string;
   devTest: boolean;
   tags: string[];
 };
@@ -163,6 +167,8 @@ export async function listSheets(userId: string): Promise<SheetSummary[]> {
       clientId: document.clientId ?? null,
       clientName: document.clientName,
       projectName: document.projectName,
+      businessUnit: document.businessUnit ?? "",
+      department: document.department ?? "",
       devTest: document.devTest,
       tags: sheetTags(document),
     };

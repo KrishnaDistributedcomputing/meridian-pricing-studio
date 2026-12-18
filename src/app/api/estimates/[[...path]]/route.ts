@@ -21,6 +21,7 @@ import {
   saveBulk,
   saveSingle,
   setCostingUrl,
+  setEstimateTags,
   softDelete,
   transferOwnership,
   updateGrant,
@@ -71,6 +72,9 @@ async function handle(request: Request, ctx: Ctx) {
             missingUrl: url.searchParams.get("missingUrl") === "1",
             from: url.searchParams.get("from") || undefined,
             to: url.searchParams.get("to") || undefined,
+            customer: url.searchParams.get("customer") || undefined,
+            businessUnit: url.searchParams.get("businessUnit") || undefined,
+            department: url.searchParams.get("department") || undefined,
           }),
         });
       }
@@ -166,6 +170,11 @@ async function estimateRoutes(request: Request, userId: string, path: string[]) 
     if (!(await checkPermission(userId, "sheets:read", { resourceType: "estimate", resourceId: id }))) return json({ error: "That saved estimate is not available to you." }, 403);
     const version = numberOrUndefined(url.searchParams.get("v"));
     return stored(await openEstimate(db, userId, id, version));
+  }
+  if (!action && request.method === "PATCH") {
+    if (!(await checkPermission(userId, "sheets:edit", { resourceType: "estimate", resourceId: id }))) return json({ error: "You can view this import, not change it." }, 403);
+    const body = (await request.json()) as { customer?: unknown; businessUnit?: unknown; department?: unknown };
+    return stored(await setEstimateTags(db, userId, id, body));
   }
   if (action === "download" && request.method === "GET") {
     if (!(await checkPermission(userId, "sheets:export", { resourceType: "estimate", resourceId: id }))) return json({ error: "You do not have permission to export this saved estimate." }, 403);
@@ -307,9 +316,13 @@ function withSheetFields(estimate: ParsedEstimate, form: FormData): ParsedEstima
   const name = String(form.get("name") ?? "").trim().slice(0, 180);
   const environment = String(form.get("environment") ?? "").trim().slice(0, 120);
   const notes = String(form.get("notes") ?? "").trim().slice(0, 500);
+  const tag = (key: string) => String(form.get(key) ?? "").trim().slice(0, 80);
   return {
     ...estimate,
     name: name || estimate.name,
+    customer: tag("customer") || estimate.customer,
+    businessUnit: tag("businessUnit"),
+    department: tag("department"),
     project: estimate.project || environment,
     assumptions: {
       ...estimate.assumptions,

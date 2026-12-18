@@ -6,6 +6,8 @@ import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
 import { orgInitials } from "./org-switcher";
+import { forgetSession } from "@/lib/session-client";
+import { ORG_KINDS, TAG_LABEL, orgKindOf, orgTerms, type OrgKind } from "@/lib/org-terms";
 
 type Role = "owner" | "admin" | "member";
 type Member = { userId: string; username: string; displayName: string; email: string; role: Role; joinedAt: string };
@@ -24,7 +26,7 @@ const INVITE_SORTERS: Sorters<Invite> = {
   expires: (invite) => invite.expiresAt,
 };
 type OrgData = {
-  org: { id: string; name: string; slug: string; role: Role };
+  org: { id: string; name: string; slug: string; role: Role; kind?: string };
   me: string;
   members: Member[];
   invites: Invite[];
@@ -90,6 +92,14 @@ export function OrganizationPage() {
       await api("/api/org", { method: "PATCH", body: JSON.stringify({ name }) });
       router.refresh();
     }, "Organization renamed.");
+  }
+
+  async function chooseKind(kind: OrgKind) {
+    await run("kind", async () => {
+      await api("/api/org", { method: "PATCH", body: JSON.stringify({ kind }) });
+      forgetSession();
+      router.refresh();
+    }, `Saved. Records are now called ${orgTerms(kind).recordsLower}.`);
   }
 
   async function invite(event: FormEvent) {
@@ -301,6 +311,27 @@ export function OrganizationPage() {
             </label>
             <button className="btn" type="submit" disabled={busy === "rename" || name.trim() === org.name || name.trim().length < 2}>Save</button>
           </form>
+        </section>
+      ) : null}
+
+      {canManage ? (
+        <section className="card pad org-section" aria-labelledby="org-kind-title">
+          <div className="org-section-head">
+            <h2 id="org-kind-title">Who you price Azure for</h2>
+            <p className="muted">Sets what the central records are called and which tags sheets and Azure calculator imports carry. Agreement terms work the same either way.</p>
+          </div>
+          <fieldset className="org-kinds" disabled={busy === "kind"}>
+            <legend className="sr-only">Who you price Azure for</legend>
+            {ORG_KINDS.map((kind) => {
+              const terms = orgTerms(kind);
+              return (
+                <label key={kind} className="check-line">
+                  <input type="radio" name="org-kind" checked={orgKindOf(org.kind) === kind} onChange={() => void chooseKind(kind)} />
+                  <span><b>{terms.records}</b> <span className="muted">{terms.summary} Tags: {[terms.record, ...terms.tags.map((tag) => TAG_LABEL[tag])].join(", ")}.</span></span>
+                </label>
+              );
+            })}
+          </fieldset>
         </section>
       ) : null}
 

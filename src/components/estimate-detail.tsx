@@ -9,6 +9,8 @@ import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
 import { EstimateLineTable } from "./estimate-lines";
 import { Field } from "./ui";
+import { TagFields, type TagValues } from "./tag-fields";
+import { useOrgTerms } from "@/lib/session-client";
 
 type Line = {
   lineOrder: number;
@@ -27,6 +29,8 @@ type Estimate = {
   name: string;
   customer: string;
   project: string;
+  businessUnit: string;
+  department: string;
   tags: string[];
   scenarioLabel: string;
   priceLevel: string;
@@ -111,6 +115,21 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
   const [versionUrl, setVersionUrl] = useState("");
   const [changeNote, setChangeNote] = useState("");
   const { confirm, dialog } = useConfirm();
+  const terms = useOrgTerms();
+  const [tagDraft, setTagDraft] = useState<TagValues | null>(null);
+
+  async function saveTags() {
+    if (!tagDraft) return;
+    setError("");
+    try {
+      await api(`/api/estimates/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(tagDraft) });
+      setTagDraft(null);
+      setNotice("Tags saved.");
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not save the tags.");
+    }
+  }
 
   async function load(next = version) {
     const data = await api<Estimate & { ok: boolean }>(`/api/estimates/${encodeURIComponent(id)}${next ? `?v=${encodeURIComponent(next)}` : ""}`);
@@ -289,7 +308,7 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
   const money = (value: string | null) => estimate.pricingHidden ? "Hidden" : formatEstimateAmount(value, currency);
   const support = supportPlanFromLines(estimate.lines, estimate.version.supportPlan);
   const recovery = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" });
-  const meta = [estimate.customer, estimate.project, estimate.scenarioLabel, estimate.priceLevel, estimate.version.agreement].filter(Boolean).join(" · ");
+  const meta = [estimate.customer, estimate.businessUnit, estimate.department, estimate.project, estimate.scenarioLabel, estimate.priceLevel, estimate.version.agreement].filter(Boolean).join(" · ");
   const pricingDate = estimate.version.originalPricingDate ? new Date(estimate.version.originalPricingDate).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "—";
 
   return (
@@ -297,11 +316,12 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
       {dialog}
       <header className="page-head">
         <div>
-          <div className="kicker"><Link href="/estimates">Calculator imports</Link></div>
+          <div className="kicker"><Link href="/estimates">Azure calculator imports</Link></div>
           <h1>{estimate.name}</h1>
           <p>{meta || "Saved Azure estimate"}{support ? ` · Support plan: ${support}` : ""}</p>
         </div>
         <div className="btn-row">
+          {canEdit ? <button className="btn" type="button" onClick={() => setTagDraft({ customer: estimate.customer, businessUnit: estimate.businessUnit, department: estimate.department })}>Tag</button> : null}
           <button className="btn" type="button" onClick={() => void copyMeridian()}>Copy Meridian link</button>
           {estimate.urlState === "present" && estimate.costingUrl ? <a className="btn" href={estimate.costingUrl} target="_blank" rel="noopener noreferrer">Open in Azure</a> : <button className="btn" type="button" disabled>Open in Azure</button>}
           {estimate.fileAvailable || estimate.version.summaryOnly ? <a className="btn" href={`/api/estimates/${encodeURIComponent(id)}/download?v=${estimate.version.versionNumber}`}>Download</a> : null}
@@ -309,6 +329,15 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
       </header>
       {error ? <p className="warn">{error}</p> : null}
       {notice ? <p className="good">{notice}</p> : null}
+      {tagDraft ? (
+        <form className="card pad stack" onSubmit={(event) => { event.preventDefault(); void saveTags(); }}>
+          <TagFields terms={terms} value={tagDraft} onChange={setTagDraft} />
+          <div className="btn-row">
+            <button className="btn primary" type="submit">Save tags</button>
+            <button className="btn quiet" type="button" onClick={() => setTagDraft(null)}>Cancel</button>
+          </div>
+        </form>
+      ) : null}
       {estimate.status === "deleted" ? <p className="warn">Deleted. Private restore is available until {estimate.recoveryDeadlineAt ?? "the recovery deadline"}.</p> : null}
       {estimate.pricingHidden ? <p className="warn">Negotiated prices are hidden for this share.</p> : null}
       <dl className="estimate-kpis">
