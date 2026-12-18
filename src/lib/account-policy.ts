@@ -130,16 +130,20 @@ export function passwordStrength(password: string, username: string): { score: n
 }
 
 /**
- * Display names read in Title Case: "krishna" and "KRISHNA" become "Krishna". Words typed with
- * deliberate mixed case, such as "McDonald", are kept as typed.
+ * Profile names are always Title Case: the first letter of each word upper case, the rest lower
+ * case. A word is a run of letters and digits, so "o'brien" becomes "O'Brien" and "mary-jane"
+ * becomes "Mary-Jane". This matches Postgres initcap(), which migration 014 used on stored names.
  */
+export function titleCaseName(raw: string): string {
+  return raw.replace(/[\p{L}\p{M}\p{N}]+/gu, (word) => {
+    const [first = "", ...rest] = Array.from(word.toLocaleLowerCase());
+    return first.toLocaleUpperCase() + rest.join("");
+  });
+}
+
 export function cleanDisplayName(raw: string): string {
-  const clean = raw.replace(/[\u0000-\u001f\u007f]/g, "").replace(/\s+/g, " ").trim().slice(0, 80);
-  return clean.replace(/[\p{L}\p{N}'’-]+/gu, (word) =>
-    word === word.toLowerCase() || word === word.toUpperCase()
-      ? word.toLowerCase().replace(/(^|[-'’])(\p{L})/gu, (_, mark: string, letter: string) => mark + letter.toUpperCase())
-      : word,
-  );
+  const cleaned = raw.replace(/[\u0000-\u001f\u007f]/g, "").replace(/\s+/g, " ").trim();
+  return titleCaseName(cleaned).slice(0, 80).trim();
 }
 
 export function cleanEmail(raw: string): { ok: true; email: string } | { ok: false; error: string } {

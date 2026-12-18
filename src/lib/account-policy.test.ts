@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanDisplayName, cleanEmail, passwordError, passwordRules, usernameError, usernameRules } from "./account-policy";
+import { cleanEmail, passwordError, passwordRules, usernameError, usernameRules } from "./account-policy";
 
 describe("username policy", () => {
   it("accepts a normal enterprise username and stores it lowercase", () => {
@@ -59,12 +59,13 @@ describe("password policy", () => {
   });
 });
 
-describe("display names", () => {
-  it("writes names in Title Case and keeps deliberate mixed case", () => {
-    expect(cleanDisplayName("krishna")).toBe("Krishna");
-    expect(cleanDisplayName("  JANE   DOE ")).toBe("Jane Doe");
-    expect(cleanDisplayName("mary-jane o'neil")).toBe("Mary-Jane O'Neil");
-    expect(cleanDisplayName("Ian McDonald")).toBe("Ian McDonald");
+describe("profile names", () => {
+  it("are always Title Case", async () => {
+    const { cleanDisplayName, titleCaseName } = await import("./account-policy");
+    expect(cleanDisplayName("  krishna   KUMAR ")).toBe("Krishna Kumar");
+    expect(cleanDisplayName("mary-jane o'brien")).toBe("Mary-Jane O'Brien");
+    expect(cleanDisplayName("ÉLODIE dupont")).toBe("Élodie Dupont");
     expect(cleanDisplayName("")).toBe("");
+    expect(titleCaseName("Alex Chen")).toBe("Alex Chen");
   });
 });

@@ -455,7 +455,7 @@ async function harness() {
   await raw.exec(await readFile("db/migrations/008_customers.sql", "utf8"));
   await raw.exec(await readFile("db/migrations/009_feedback.sql", "utf8"));
   await raw.exec(await readFile("db/migrations/010_organizations.sql", "utf8"));
-  await raw.exec(await readFile("db/migrations/014_org_kind_tags.sql", "utf8"));
+  await raw.exec(await readFile("db/migrations/016_org_kind_tags.sql", "utf8"));
   for (const id of ["owner", "viewer", "other"]) {
     await raw.query("insert into users (id, username, password_hash, role) values ($1, $2, 'hash', 'member')", [id, id]);
   }

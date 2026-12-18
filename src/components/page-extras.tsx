@@ -5,81 +5,17 @@ import { CATEGORY_LABEL, FEEDBACK_CATEGORIES, type FeedbackCategory } from "@/li
 import { api } from "./api";
 import { Dialog, Field } from "./ui";
 
-type ActivityEvent = { at: string; event: string; actor: string };
-
-/** Which audit trail a page shows: a type, and an id for pages about one thing. */
-export function activityFor(pathname: string): { type: string; id?: string } | null {
-  const one = (prefix: string) => (pathname.startsWith(prefix) ? decodeURIComponent(pathname.slice(prefix.length).split("/")[0] ?? "") : "");
-  if (one("/s/")) return { type: "sheet", id: one("/s/") };
-  if (one("/estimates/")) return { type: "estimate", id: one("/estimates/") };
-  const types: Record<string, string> = {
-    "/sheets": "sheet",
-    "/overview": "sheet",
-    "/customers": "customer",
-    "/capacity": "capacity_request",
-    "/teams": "team",
-    "/organization": "organization",
-  };
-  return types[pathname] ? { type: types[pathname] } : null;
-}
-
-/** "sheet_edited" reads as "Sheet edited". */
-export function eventLabel(event: string): string {
-  const text = event.replace(/[_.]+/g, " ").trim();
-  return text ? text[0].toUpperCase() + text.slice(1) : "Changed";
-}
-
-function ago(value: string): string {
-  const minutes = Math.round((Date.now() - new Date(value).getTime()) / 60000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
-  if (minutes < 60 * 24) return `${Math.round(minutes / 60)} h ago`;
-  return new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
-
-/** Bottom of every signed-in page: send feedback about this page, and its last few changes. */
+/** Bottom of every signed-in page: send feedback about this page. */
 export function PageExtras({ pathname }: { pathname: string }) {
-  const target = activityFor(pathname);
-  const key = target ? `${target.type}:${target.id ?? ""}` : "";
-  const [events, setEvents] = useState<ActivityEvent[] | null>(null);
-  const [showTrail, setShowTrail] = useState(false);
   const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    setEvents(null);
-    setShowTrail(false);
-  }, [key]);
-
-  useEffect(() => {
-    if (!showTrail || !target || events) return;
-    const query = new URLSearchParams({ type: target.type, ...(target.id ? { id: target.id } : {}) });
-    void api<{ events: ActivityEvent[] }>(`/api/activity?${query}`)
-      .then((data) => setEvents(data.events))
-      .catch(() => setEvents([]));
-  }, [showTrail, target, events]);
-
+  const sheetId = pathname.startsWith("/s/") ? decodeURIComponent(pathname.slice(3).split("/")[0] ?? "") : undefined;
   return (
     <div className="page-extras">
       <div className="page-extras-row">
-        {target ? (
-          <button type="button" className="text-btn" aria-expanded={showTrail} onClick={() => setShowTrail((value) => !value)}>
-            {showTrail ? "Hide recent changes" : "Recent changes"}
-          </button>
-        ) : <span />}
+        <span className="muted">Something missing or wrong on this page?</span>
         <button type="button" className="btn quiet" onClick={() => setOpen(true)}>Send feedback</button>
       </div>
-      {showTrail ? (
-        events === null ? <p className="muted">Loading…</p> : events.length === 0 ? <p className="muted">No changes recorded yet.</p> : (
-          <ol className="audit-trail">
-            {events.map((item, index) => (
-              <li key={`${item.at}-${index}`}>
-                <b>{eventLabel(item.event)}</b> <span className="muted">by {item.actor} · <time dateTime={item.at} title={new Date(item.at).toLocaleString()}>{ago(item.at)}</time></span>
-              </li>
-            ))}
-          </ol>
-        )
-      ) : null}
-      <FeedbackDialog open={open} onClose={() => setOpen(false)} page={pathname} sheetId={target?.type === "sheet" ? target.id : undefined} />
+      <FeedbackDialog open={open} onClose={() => setOpen(false)} page={pathname} sheetId={sheetId} />
     </div>
   );
 }

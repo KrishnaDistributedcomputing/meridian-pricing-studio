@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createHash, randomBytes } from "node:crypto";
+import { titleCaseName } from "./account-policy";
 import { clearRequestMemo } from "./tenant";
 import { sql, withTransaction, type SqlQuery } from "./db";
 import { ORG_KINDS, orgKindOf, type OrgKind } from "./org-terms";
@@ -155,7 +156,7 @@ export async function listMembers(orgId: string): Promise<OrgMember[]> {
   return rows.map((row) => ({
     userId: row.user_id,
     username: row.username,
-    displayName: row.display_name ?? "",
+    displayName: titleCaseName(row.display_name ?? ""),
     email: row.email ?? "",
     role: row.role,
     joinedAt: new Date(row.created_at).toISOString(),

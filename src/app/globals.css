@@ -1913,10 +1913,9 @@ th.sorted .sort-mark { color: var(--accent); opacity: 1; }
 .bom-head .bom-sort.sorted .sort-mark { opacity: 1; }
 .bom-sort-note { margin: 8px 0 0; }
 
-/* Bottom of every signed-in page: feedback and the short audit trail. */
+/* Bottom of every signed-in page: feedback. */
 .page-extras { max-width: var(--page-max, 1280px); margin: 24px auto 0; padding: 12px 24px 0; border-top: 1px solid var(--line, #e5e7eb); font-size: 13px; }
 .page-extras-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.audit-trail { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
 .vm-guide { grid-column: 1 / -1; display: grid; gap: 6px; font-size: 13px; }
 .vm-guide summary { cursor: pointer; font-weight: 600; }
 .vm-guide ol, .vm-guide ul { margin: 6px 0; padding-left: 18px; display: grid; gap: 4px; }

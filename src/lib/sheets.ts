@@ -15,8 +15,7 @@ import {
   type SupportPlan,
 } from "./pricing/types";
 import type { SessionUser } from "./auth";
-import { checkPermission, recordAudit, sheetRbacPredicates } from "./rbac";
-import { recordSheetSave } from "./activity";
+import { checkPermission, sheetRbacPredicates } from "./rbac";
 import { orgAdminSql, orgMemberSql } from "./orgs";
 import { orgId } from "./tenant";
 import { sanitizeEnvironment, sanitizePlan } from "./finops/plan";
@@ -210,7 +209,6 @@ export async function createSheet(user: SessionUser, document: EstimateDocument)
   const clean = await withCustomerTerms(sanitizeDocument(document));
   const id = randomUUID();
   await sql("insert into sheets (id, owner_id, name, document, org_id) values ($1, $2, $3, $4, $5)", [id, user.id, clean.name, JSON.stringify(clean), orgId()]);
-  await recordAudit(user.id, "sheet_created", "success", "sheet", id);
   return (await getSheet(id, user.id)) as SheetRecord;
 }
 
@@ -219,19 +217,14 @@ export async function saveSheet(id: string, userId: string, input: unknown): Pro
   if (!current || current.permission === "view") return null;
   const document = await withCustomerTerms(sanitizeDocument(input, current.document));
   await sql("update sheets set name = $1, document = $2, updated_at = now() where id = $3 and org_id = $4", [document.name, JSON.stringify(document), id, orgId()]);
-  await recordSheetSave(userId, id);
   return getSheet(id, userId);
 }
 
 export async function deleteSheet(id: string, userId: string): Promise<boolean> {
   const rows = await sql("delete from sheets where id = $1 and owner_id = $2 and org_id = $3 returning id", [id, userId, orgId()]);
-  if (rows.length > 0) {
-    await recordAudit(userId, "sheet_deleted", "success", "sheet", id);
-    return true;
-  }
+  if (rows.length > 0) return true;
   if (!(await checkPermission(userId, "sheets:delete", { resourceType: "sheet", resourceId: id }))) return false;
   const elevated = await sql("delete from sheets where id = $1 and org_id = $2 returning id", [id, orgId()]);
-  if (elevated.length > 0) await recordAudit(userId, "sheet_deleted", "success", "sheet", id);
   return elevated.length > 0;
 }
 

@@ -1,0 +1,92 @@
+/* The page audit trail. Kept in its own file so theme work in globals.css stays separate. */
+.page-activity {
+  margin: 32px 0 8px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius, 6px);
+  background: var(--bg-elev);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.page-activity-title {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.page-activity-empty {
+  margin: 0;
+  color: var(--muted);
+}
+
+.page-activity-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.page-activity-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 5px 0;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+}
+
+.page-activity-item:first-child {
+  border-top: 0;
+}
+
+.page-activity-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-activity-text strong {
+  font-weight: 600;
+}
+
+.page-activity-text em {
+  font-style: normal;
+  font-weight: 500;
+}
+
+.page-activity-text a {
+  color: var(--accent);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.page-activity-text a:hover {
+  text-decoration: underline;
+}
+
+.page-activity-time {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 640px) {
+  .page-activity-item {
+    flex-direction: column;
+    gap: 0;
+  }
+  .page-activity-text {
+    white-space: normal;
+  }
+}
+
+@media print {
+  .page-activity {
+    display: none;
+  }
+}
