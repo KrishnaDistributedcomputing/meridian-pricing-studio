@@ -1399,10 +1399,7 @@ h3, .guide h3 { font-size: 0.95rem; font-weight: 600; }
 .sheet-head-row .sheet-title { flex: 1 1 320px; }
 .sheet-head-row .sheet-actions { align-items: center; }
 .sheet-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px 12px; align-items: end; }
-.sheet-summary { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin: 6px 0 0; font-size: 13px; }
 .tag-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px 12px; }
-.devtest-field { align-items: flex-start; }
-.devtest-field input { width: 18px; height: 18px; margin: 7px 0; accent-color: var(--accent); }
 .sheet-teams { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0; padding-top: 12px; border-top: 1px solid var(--line); }
 .sheet-teams .field-label { margin: 0; }
 .team-chips { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; }
