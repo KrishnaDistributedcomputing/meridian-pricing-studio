@@ -7,8 +7,11 @@ export type ClientSession = {
   displayName?: string;
   role?: string;
   platformAdmin?: boolean;
-  org?: { id: string; name: string; role: string | null } | null;
+  org?: { id: string; name: string; role: string | null; kind?: string } | null;
 } | null;
+
+import { useEffect, useState } from "react";
+import { orgTerms, type OrgTerms } from "./org-terms";
 
 const FRESH_MS = 30_000;
 let cached: { at: number; value: Promise<ClientSession> } | null = null;
@@ -29,4 +32,19 @@ export function loadSession(): Promise<ClientSession> {
 /** Call after signing in or out, or switching organization. */
 export function forgetSession(): void {
   cached = null;
+}
+
+/** The words this organization uses for its records and tags (customers, business units, departments). */
+export function useOrgTerms(): OrgTerms {
+  const [terms, setTerms] = useState<OrgTerms>(() => orgTerms("partner"));
+  useEffect(() => {
+    let live = true;
+    void loadSession().then((session) => {
+      if (live) setTerms(orgTerms(session?.org?.kind));
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return terms;
 }

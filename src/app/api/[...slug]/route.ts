@@ -57,6 +57,7 @@ import {
 } from "@/lib/sheets";
 import { templateDrafts, templateList } from "@/lib/templates";
 import { assignmentGrants, checkPermission, recordAudit } from "@/lib/rbac";
+import { ACTIVITY_TYPES, recentActivity, type ActivityType } from "@/lib/activity";
 import { PERMISSIONS } from "@/lib/rbac-catalog";
 import { listAllFeedback, listMyFeedback, submitFeedback, triageFeedback } from "@/lib/feedback";
 import { feedbackCsv } from "@/lib/feedback-core";
@@ -92,6 +93,7 @@ import {
   listMyOrgs,
   removeMember,
   renameOrg,
+  setOrgKind,
   revokeInvite,
   setMemberRole,
   setOrgStatus,
@@ -201,6 +203,7 @@ async function inOrganization(request: Request, slug: string, user: SessionUser)
     if (userAccount && request.method === "DELETE") return removeAccount(user, decodeURIComponent(userAccount[1]));
     if (slug === "customers" || slug.startsWith("customers/")) return customersRoute(request, user, slug);
     if (slug === "feedback" || slug.startsWith("feedback/")) return feedbackRoute(request, user, slug);
+    if (slug === "activity" && request.method === "GET") return activityRoute(request, user);
     if (slug === "capacity" || slug.startsWith("capacity/")) return capacityRoute(request, user, slug);
     if (slug === "teams" && request.method === "GET") return json({ teams: await listTeams(user.id) });
     if (slug === "teams" && request.method === "POST") {
@@ -383,7 +386,7 @@ async function orgRoute(request: Request, slug: string, user: SessionUser): Prom
   const admin = isOrgAdminRole(user.orgRole);
   if (slug === "org" && request.method === "GET") {
     return json({
-      org: { id: orgId, name: user.orgName, slug: user.orgSlug, role: user.orgRole },
+      org: { id: orgId, name: user.orgName, slug: user.orgSlug, role: user.orgRole, kind: user.orgKind },
       me: user.id,
       members: await listMembers(orgId),
       invites: admin ? await listInvites(orgId) : [],
@@ -396,7 +399,14 @@ async function orgRoute(request: Request, slug: string, user: SessionUser): Prom
   }
   if (!admin) return json({ error: "Only organization owners and admins can do that." }, 403);
   if (slug === "org" && request.method === "PATCH") {
-    const result = await renameOrg(orgId, stringValue(await readBody(request), "name"));
+    const body = await readBody(request);
+    if (body && typeof body === "object" && "kind" in body) {
+      const result = await setOrgKind(orgId, (body as { kind?: unknown }).kind);
+      if (!result.ok) return json({ error: result.error }, 400);
+      await recordAudit(user.id, "org_kind_changed", "success", "organization", orgId);
+      if (!("name" in body)) return json({ ok: true });
+    }
+    const result = await renameOrg(orgId, stringValue(body, "name"));
     return result.ok ? json({ ok: true }) : json({ error: result.error }, 400);
   }
   if (slug === "org/invites" && request.method === "POST") {
@@ -517,6 +527,22 @@ async function capacityRoute(request: Request, user: SessionUser, slug: string) 
     return result.ok ? json({ ok: true, register: await capacityRegisterForOrg() }) : json({ error: result.error }, 400);
   }
   return json({ error: "Not found." }, 404);
+}
+
+/** A page's recent changes: what happened, who did it, when. Only for things the caller can open. */
+async function activityRoute(request: Request, user: SessionUser) {
+  const type = param(request, "type") as ActivityType;
+  if (!ACTIVITY_TYPES.includes(type)) return json({ error: "Unknown activity type." }, 400);
+  const id = param(request, "id") || undefined;
+  if (type === "sheet") {
+    if (id) return json({ events: (await getSheet(id, user.id)) ? await recentActivity("sheet", { id }) : [] });
+    return json({ events: await recentActivity("sheet", { visibleIds: (await listSheets(user.id)).map((sheet) => sheet.id) }) });
+  }
+  if (type === "estimate") {
+    if (!id || !(await checkPermission(user.id, "sheets:read", { resourceType: "estimate", resourceId: id }))) return json({ events: [] });
+    return json({ events: await recentActivity("estimate", { id }) });
+  }
+  return json({ events: await recentActivity(type, { id }) });
 }
 
 async function feedbackRoute(request: Request, user: SessionUser, slug: string) {
@@ -803,7 +829,7 @@ function publicUser(user: SessionUser) {
     displayName: user.displayName,
     email: user.email,
     platformAdmin: user.platformAdmin,
-    org: user.orgId ? { id: user.orgId, name: user.orgName, slug: user.orgSlug, role: user.orgRole } : null,
+    org: user.orgId ? { id: user.orgId, name: user.orgName, slug: user.orgSlug, role: user.orgRole, kind: user.orgKind } : null,
   };
 }
 

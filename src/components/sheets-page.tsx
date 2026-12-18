@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { REGIONS } from "@/lib/azure/regions";
 import { forgetSheet } from "@/lib/recent";
+import { useOrgTerms } from "@/lib/session-client";
 import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
@@ -16,6 +17,8 @@ type SheetCard = {
   name: string;
   clientName: string;
   projectName: string;
+  businessUnit: string;
+  department: string;
   currency: string;
   region: string;
   items: number;
@@ -56,6 +59,10 @@ export function SheetsPage() {
   const [query, setQuery] = useState("");
   const [currency, setCurrency] = useState("all");
   const [team, setTeam] = useState("all");
+  const [record, setRecord] = useState("all");
+  const [unit, setUnit] = useState("all");
+  const [department, setDepartment] = useState("all");
+  const terms = useOrgTerms();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const { confirm, dialog } = useConfirm();
@@ -73,9 +80,16 @@ export function SheetsPage() {
 
   const currencies = useMemo(() => [...new Set(sheets.map((sheet) => sheet.currency))].sort(), [sheets]);
   const teams = useMemo(() => [...new Set(sheets.flatMap((sheet) => sheet.teamNames))].sort((a, b) => a.localeCompare(b)), [sheets]);
+  const distinct = (pick: (sheet: SheetCard) => string) => [...new Set(sheets.map(pick).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const records = useMemo(() => distinct((sheet) => sheet.clientName), [sheets]);
+  const units = useMemo(() => distinct((sheet) => sheet.businessUnit), [sheets]);
+  const departments = useMemo(() => distinct((sheet) => sheet.department), [sheets]);
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return sheets.filter((sheet) => {
+      if (record !== "all" && sheet.clientName !== record) return false;
+      if (unit !== "all" && sheet.businessUnit !== unit) return false;
+      if (department !== "all" && sheet.department !== department) return false;
       if (currency !== "all" && sheet.currency !== currency) return false;
       if (team === "none" && sheet.teamNames.length > 0) return false;
       if (team !== "all" && team !== "none" && !sheet.teamNames.includes(team)) return false;
@@ -84,6 +98,8 @@ export function SheetsPage() {
         sheet.name,
         sheet.clientName,
         sheet.projectName,
+        sheet.businessUnit,
+        sheet.department,
         sheet.currency,
         regionLabel(sheet.region),
         sheet.devTest ? "dev/test" : "",
@@ -92,8 +108,8 @@ export function SheetsPage() {
       ].join(" ").toLowerCase();
       return haystack.includes(needle);
     });
-  }, [sheets, query, currency, team]);
-  const table = useTable(visible, SHEET_SORTERS, { initial: { key: "updated", dir: "desc" }, resetKey: `${query}|${currency}|${team}` });
+  }, [sheets, query, currency, team, record, unit, department]);
+  const table = useTable(visible, SHEET_SORTERS, { initial: { key: "updated", dir: "desc" }, resetKey: `${query}|${currency}|${team}|${record}|${unit}|${department}` });
   // Columns that would only show dashes or zeros for every sheet are left out.
   const showTeams = sheets.some((sheet) => sheet.teamNames.length > 0);
   const showUpfront = sheets.some((sheet) => sheet.upfront > 0);
@@ -130,9 +146,9 @@ export function SheetsPage() {
     <div className="page">
       <header className="page-head">
         <div>
-          <div className="kicker">Customer work</div>
+          <div className="kicker">Estimates</div>
           <h1>Pricing sheets</h1>
-          <p>Estimates you build in Meridian, priced live from Microsoft, including sheets shared with you. Open one to keep editing. To start one, use <Link href="/studio">New estimate</Link>; uploaded Azure Pricing Calculator exports live in <Link href="/estimates">Calculator imports</Link>.</p>
+          <p>Estimates you build in Meridian, priced live from Microsoft, including sheets shared with you. Open one to keep editing. To start one, use <Link href="/studio">New estimate</Link>; uploaded Azure Pricing Calculator exports live in <Link href="/estimates">Azure calculator imports</Link>.</p>
         </div>
         <div className="btn-row">
           <Link className="btn primary" href="/studio">New estimate</Link>
@@ -146,7 +162,25 @@ export function SheetsPage() {
       {error ? <p className="warn">{error}</p> : null}
       {notice ? <p className="good">{notice}</p> : null}
       <div className="sheet-filters">
-        <input className="text-input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search sheets, customers, tags or teams" aria-label="Search sheets" />
+        <input className="text-input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={`Search sheets, ${terms.recordsLower}, tags or teams`} aria-label="Search sheets" />
+        {records.length ? (
+          <select className="text-input" value={record} onChange={(event) => setRecord(event.target.value)} aria-label={`Filter by ${terms.recordLower}`}>
+            <option value="all">All {terms.recordsLower}</option>
+            {records.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+        ) : null}
+        {terms.tags.includes("businessUnit") && units.length ? (
+          <select className="text-input" value={unit} onChange={(event) => setUnit(event.target.value)} aria-label="Filter by business unit">
+            <option value="all">All business units</option>
+            {units.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+        ) : null}
+        {terms.tags.includes("department") && departments.length ? (
+          <select className="text-input" value={department} onChange={(event) => setDepartment(event.target.value)} aria-label="Filter by department">
+            <option value="all">All departments</option>
+            {departments.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+        ) : null}
         {currencies.length > 1 ? (
           <select className="text-input" value={currency} onChange={(event) => setCurrency(event.target.value)} aria-label="Filter by currency">
             <option value="all">All currencies</option>
@@ -184,7 +218,7 @@ export function SheetsPage() {
                     <Link href={`/s/${sheet.id}`}>{sheet.name}</Link>
                     {sheet.permission === "owner" ? null : <span className="pill quiet">Shared · {sheet.permission}</span>}
                     <div className="sheet-meta">
-                      {[sheet.clientName, regionLabel(sheet.region), sheet.devTest ? "Dev/Test" : "", ...sheet.tags].filter(Boolean).join(" · ")}
+                      {[sheet.clientName, sheet.businessUnit, sheet.department, regionLabel(sheet.region), sheet.devTest ? "Dev/Test" : "", ...sheet.tags].filter(Boolean).join(" · ")}
                     </div>
                   </td>
                   {showTeams ? <td data-label="Team">{sheet.teamNames.length ? sheet.teamNames.join(", ") : "—"}</td> : null}

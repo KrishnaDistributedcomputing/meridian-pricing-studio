@@ -9,6 +9,7 @@ import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
 import { Field } from "./ui";
+import { useOrgTerms } from "@/lib/session-client";
 
 type Draft = {
   name: string;
@@ -69,6 +70,8 @@ export function CustomersPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const { confirm, dialog } = useConfirm();
+  const terms = useOrgTerms();
+  const one = terms.recordLower;
 
   async function reload() {
     const data = await api<{ customers: Customer[]; canManage: boolean }>("/api/customers");
@@ -114,7 +117,7 @@ export function CustomersPage() {
     try {
       if (editing === "new") {
         await api("/api/customers", { method: "POST", body: JSON.stringify(draft) });
-        setNotice(`${draft.name} was added. Pick it in the Customer field of any pricing sheet.`);
+        setNotice(`${draft.name} was added. Pick it in the ${terms.record} field of any pricing sheet.`);
       } else if (editing) {
         const result = await api<{ sheetsUpdated: number }>(`/api/customers/${encodeURIComponent(editing)}`, { method: "PATCH", body: JSON.stringify(draft) });
         setNotice(result.sheetsUpdated ? `${draft.name} was saved and ${result.sheetsUpdated} linked ${result.sheetsUpdated === 1 ? "sheet was" : "sheets were"} updated with the new terms.` : `${draft.name} was saved.`);
@@ -146,11 +149,16 @@ export function CustomersPage() {
     <div className="page">
       <header className="page-head">
         <div>
-          <div className="kicker">Workspace</div>
-          <h1>Customers</h1>
-          <p>Customer details and commercial terms live here, once. A pricing sheet picks its customer and takes the name, agreement discount, support plan and Dev/Test eligibility from this record, so every estimate for a customer uses the same terms.</p>
+          <div className="kicker">Estimates</div>
+          <h1>{terms.records}</h1>
+          <p>
+            {terms.kind === "partner"
+              ? "You price Azure for these customers. Each keeps its agreement, discount, currency and region once; its pricing sheets and Azure calculator imports take those terms, and the Sheets column opens them."
+              : `You are the customer, and Azure cost is split by ${terms.recordLower}. Each ${terms.recordLower} keeps its own agreement terms, currency and region; sheets and imports tagged with it use them.`}
+            {" "}{canManage ? <>Partner or customer is set on the <Link href="/organization">Organization</Link> page.</> : "An administrator sets whether this organization is a partner or the customer."}
+          </p>
         </div>
-        {canManage ? <div className="btn-row"><button className="btn primary" type="button" onClick={startNew}>New customer</button></div> : null}
+        {canManage ? <div className="btn-row"><button className="btn primary" type="button" onClick={startNew}>New {one}</button></div> : null}
       </header>
       {dialog}
       {error ? <p className="warn" role="alert">{error}</p> : null}
@@ -158,12 +166,12 @@ export function CustomersPage() {
 
       {editing ? (
         <form className="card pad customer-form" onSubmit={(event) => void save(event)}>
-          <h2>{editing === "new" ? "New customer" : `Edit ${editingCustomer?.name ?? "customer"}`}</h2>
+          <h2>{editing === "new" ? `New ${one}` : `Edit ${editingCustomer?.name ?? one}`}</h2>
           {editingCustomer && editingCustomer.sheetCount > 0 ? (
             <p className="muted">Changes to the agreement, discount, support plan or Dev/Test eligibility apply to its {editingCustomer.sheetCount} linked {editingCustomer.sheetCount === 1 ? "sheet" : "sheets"} when you save.</p>
           ) : null}
           <fieldset>
-            <legend>Customer</legend>
+            <legend>{terms.record}</legend>
             <div className="customer-grid">
               <Field label="Name"><input className="text-input" required minLength={2} maxLength={140} value={draft.name} onChange={(event) => set("name", event.target.value)} /></Field>
               <Field label="Legal entity" hint="The registered company name printed on quotes. Leave blank to use the name."><input className="text-input" maxLength={200} value={draft.legalName} onChange={(event) => set("legalName", event.target.value)} /></Field>
@@ -206,32 +214,32 @@ export function CustomersPage() {
             </div>
           </fieldset>
           <div className="btn-row">
-            <button className="btn primary" type="submit" disabled={busy}>{busy ? "Saving…" : editing === "new" ? "Add customer" : "Save customer"}</button>
+            <button className="btn primary" type="submit" disabled={busy}>{busy ? "Saving…" : editing === "new" ? `Add ${one}` : `Save ${one}`}</button>
             <button className="btn quiet" type="button" onClick={() => setEditing(null)}>Cancel</button>
           </div>
         </form>
       ) : null}
 
       <div className="sheet-filters">
-        <input className="text-input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name or contact" aria-label="Search customers" />
+        <input className="text-input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name or contact" aria-label={`Search ${terms.recordsLower}`} />
         {archivedCount ? (
           <label className="check-line"><input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} /> Show {archivedCount} archived</label>
         ) : null}
-        <span className="muted">{visible.length} {visible.length === 1 ? "customer" : "customers"}</span>
+        <span className="muted">{visible.length} {visible.length === 1 ? one : terms.recordsLower}</span>
       </div>
 
       {!loaded ? <p className="muted">Loading customers…</p> : customers.length === 0 ? (editing ? null : 
         <div className="card pad empty-state">
-          <h2>No customers yet</h2>
-          <p className="muted">{canManage ? "Add your first customer with its agreement discount and support plan. Sheets then pick it from a list instead of typing the name." : "An administrator has not added any customers yet. Ask one to add yours so sheets can use its agreement terms."}</p>
-          {canManage ? <button className="btn primary" type="button" onClick={startNew}>New customer</button> : null}
+          <h2>No {terms.recordsLower} yet</h2>
+          <p className="muted">{canManage ? `Add your first ${one} with its agreement discount and support plan. Sheets then pick it from a list instead of typing the name.` : `An administrator has not added any ${terms.recordsLower} yet. Ask one to add yours so sheets can use its agreement terms.`}</p>
+          {canManage ? <button className="btn primary" type="button" onClick={startNew}>New {one}</button> : null}
         </div>
-      ) : visible.length === 0 ? <p className="muted">No customers match that search.</p> : (
+      ) : visible.length === 0 ? <p className="muted">Nothing matches that search.</p> : (
         <div className="table-wrap">
           <table className="sheet-table">
             <thead>
               <tr>
-                <SortTh table={customerTable} sortKey="name">Customer</SortTh>
+                <SortTh table={customerTable} sortKey="name">{terms.record}</SortTh>
                 <SortTh table={customerTable} sortKey="agreement">Agreement</SortTh>
                 <SortTh table={customerTable} sortKey="discount" numeric className="right">Discount</SortTh>
                 <SortTh table={customerTable} sortKey="support">Support</SortTh>
@@ -246,7 +254,7 @@ export function CustomersPage() {
               {customerTable.rows.map((customer) => (
                 <tr key={customer.id} className={customer.status === "archived" ? "is-archived" : ""}>
                   <td>
-                    <b>{customer.name}</b>
+                    <Link href={`/overview?customer=${encodeURIComponent(customer.id)}`}><b>{customer.name}</b></Link>
                     {customer.status === "archived" ? <> <span className="pill">Archived</span></> : null}
                     {customer.legalName && customer.legalName !== customer.name ? <div className="muted">{customer.legalName}</div> : null}
                   </td>
@@ -259,7 +267,7 @@ export function CustomersPage() {
                     <div>{customer.contactName || "—"}</div>
                     {customer.contactEmail ? <div className="muted">{customer.contactEmail}</div> : null}
                   </td>
-                  <td className="right num">{customer.sheetCount ? <Link href={`/sheets?q=${encodeURIComponent(customer.name)}`}>{customer.sheetCount}</Link> : 0}</td>
+                  <td className="right num">{customer.sheetCount ? <Link href={`/overview?customer=${encodeURIComponent(customer.id)}`}>{customer.sheetCount}</Link> : 0}</td>
                   {canManage ? (
                     <td>
                       <div className="sheet-actions">
@@ -274,9 +282,9 @@ export function CustomersPage() {
                             className="text-btn danger"
                             type="button"
                             onClick={() => confirm({
-                              title: "Delete customer",
+                              title: `Delete ${one}`,
                               item: customer.name,
-                              detail: "No sheets use this customer. Its details are removed. This cannot be undone.",
+                              detail: `No sheets use this ${one}. Its details are removed. This cannot be undone.`,
                               onConfirm: async () => {
                                 await api(`/api/customers/${encodeURIComponent(customer.id)}`, { method: "DELETE" });
                                 setNotice(`${customer.name} was deleted.`);

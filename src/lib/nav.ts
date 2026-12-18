@@ -19,11 +19,11 @@ export function appNavGroups(_role: AppRole): NavGroup[] {
   return [
     { label: null, items: [{ href: "/overview", label: "Overview", hint: "The chosen customer's costs, estimates and next steps." }] },
     {
-      label: "Customer work",
+      label: "Estimates",
       items: [
         { href: "/customers", label: "Customers", hint: "Each customer's agreement, discount, currency and region, set once." },
         { href: "/sheets", label: "Pricing sheets", hint: "Estimates built in Meridian and priced live from Microsoft. Open one to edit it." },
-        { href: "/estimates", label: "Calculator imports", hint: "Azure Pricing Calculator exports you uploaded, kept with versions." },
+        { href: "/estimates", label: "Azure calculator imports", hint: "Azure Pricing Calculator exports you uploaded, kept with versions." },
       ],
     },
     {

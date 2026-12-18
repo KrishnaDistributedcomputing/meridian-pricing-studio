@@ -29,6 +29,8 @@ type EstimateRow = {
   name: string;
   customer: string;
   project: string;
+  business_unit: string | null;
+  department: string | null;
   tags: string[] | null;
   scenario_label: string;
   price_level: string;
@@ -276,9 +278,9 @@ async function insertEstimate(
   const estimateId = id();
   const versionId = id();
   await query(
-    `insert into saved_estimates (id, owner_id, current_version, name, customer, project, tags, scenario_label, price_level, is_negotiated_pricing, org_id)
-     values ($1, $2, 1, $3, $4, $5, $6::text[], $7, $8, $9, $10)`,
-    [estimateId, actorId, estimate.name, estimate.customer, estimate.project, estimate.tags, estimate.scenario, estimate.priceLevel, extra.negotiated, orgId()],
+    `insert into saved_estimates (id, owner_id, current_version, name, customer, project, tags, scenario_label, price_level, is_negotiated_pricing, org_id, business_unit, department)
+     values ($1, $2, 1, $3, $4, $5, $6::text[], $7, $8, $9, $10, $11, $12)`,
+    [estimateId, actorId, estimate.name, tagText(estimate.customer), estimate.project, estimate.tags, estimate.scenario, estimate.priceLevel, extra.negotiated, orgId(), tagText(estimate.businessUnit), tagText(estimate.department)],
   );
   await insertVersion(query, {
     versionId,
@@ -509,6 +511,8 @@ export async function openEstimate(db: EstimateDb, actorId: string, estimateId: 
     name: found.row.name,
     customer: found.row.customer,
     project: found.row.project,
+    businessUnit: found.row.business_unit ?? "",
+    department: found.row.department ?? "",
     tags: tagsOf(found.row.tags),
     scenarioLabel: found.row.scenario_label,
     priceLevel: found.row.price_level,
@@ -711,6 +715,8 @@ export async function copyScenario(db: EstimateDb, actorId: string, estimateId: 
     name: `${opened.name} scenario`,
     customer: opened.customer,
     project: opened.project,
+    businessUnit: opened.businessUnit,
+    department: opened.department,
     tags: opened.tags,
     currency: opened.version.currency,
     currencyFlag: null,
@@ -754,6 +760,38 @@ export async function copyScenario(db: EstimateDb, actorId: string, estimateId: 
     });
     await audit(query, created.id, 1, actorId, "scenario_copied", "success");
     return { ok: true as const, id: created.id };
+  });
+}
+
+/** Tags are short labels; trimmed and capped so a pasted paragraph cannot become one. */
+function tagText(value: unknown): string {
+  return typeof value === "string" ? value.trim().replace(/\s+/g, " ").slice(0, 80) : "";
+}
+
+/**
+ * Sets the record (customer, business unit or department, by organization kind) and the tags
+ * below it. Pricing and versions are untouched, so the import's "updated" date does not move.
+ */
+export async function setEstimateTags(
+  db: EstimateDb,
+  actorId: string,
+  estimateId: string,
+  tags: { customer?: unknown; businessUnit?: unknown; department?: unknown },
+) {
+  return db.transaction(async (query) => {
+    const found = await resolve(query, actorId, estimateId);
+    if (!found || found.access.role === "viewer") return { ok: false as const, code: "denied", error: "You can view this import, not change it." };
+    const next = {
+      customer: tags.customer === undefined ? found.row.customer : tagText(tags.customer),
+      businessUnit: tags.businessUnit === undefined ? found.row.business_unit ?? "" : tagText(tags.businessUnit),
+      department: tags.department === undefined ? found.row.department ?? "" : tagText(tags.department),
+    };
+    await query(
+      `update saved_estimates set customer = $2, business_unit = $3, department = $4 where id = $1 and org_id = ${orgSql()}`,
+      [estimateId, next.customer, next.businessUnit, next.department],
+    );
+    await audit(query, estimateId, found.row.current_version, actorId, "tagged", "success");
+    return { ok: true as const, ...next };
   });
 }
 
@@ -946,7 +984,7 @@ const CATEGORY_SQL = `coalesce((
 export async function listEstimates(
   db: EstimateDb,
   actorId: string,
-  filter: { tab?: string; q?: string; currency?: string; ownerId?: string; scenario?: string; priceLevel?: string; category?: string; missingUrl?: boolean; from?: string; to?: string },
+  filter: { tab?: string; q?: string; currency?: string; ownerId?: string; scenario?: string; priceLevel?: string; category?: string; missingUrl?: boolean; from?: string; to?: string; customer?: string; businessUnit?: string; department?: string },
 ) {
   const tab = filter.tab || "mine";
   const params: unknown[] = [actorId, orgId()];
@@ -995,7 +1033,13 @@ export async function listEstimates(
   if (filter.q) {
     params.push(`%${filter.q}%`);
     const mark = `$${params.length}`;
-    where += ` and (e.name ilike ${mark} or e.customer ilike ${mark} or e.project ilike ${mark} or e.id ilike ${mark} or exists (select 1 from unnest(e.tags) tag where tag ilike ${mark}))`;
+    where += ` and (e.name ilike ${mark} or e.customer ilike ${mark} or e.project ilike ${mark} or e.business_unit ilike ${mark} or e.department ilike ${mark} or e.id ilike ${mark} or exists (select 1 from unnest(e.tags) tag where tag ilike ${mark}))`;
+  }
+  // Tag filters match the whole tag, ignoring case.
+  for (const [column, value] of [["customer", filter.customer], ["business_unit", filter.businessUnit], ["department", filter.department]] as const) {
+    if (!value) continue;
+    params.push(value);
+    where += ` and lower(e.${column}) = lower($${params.length})`;
   }
   if (filter.ownerId) {
     params.push(filter.ownerId);
@@ -1050,7 +1094,7 @@ export async function listEstimates(
       )`
     : "";
   const rows = await db.query(
-    `select e.id, e.name, e.customer, e.project, e.tags, e.scenario_label, e.price_level, e.status, e.updated_at, e.current_version, e.owner_id,
+    `select e.id, e.name, e.customer, e.project, e.business_unit, e.department, e.tags, e.scenario_label, e.price_level, e.status, e.updated_at, e.current_version, e.owner_id,
             e.is_negotiated_pricing, v.currency,
             v.monthly_total::text as monthly_total, v.annual_total::text as annual_total, v.upfront_total::text as upfront_total,
             ${CATEGORY_SQL} as category,
@@ -1105,6 +1149,8 @@ export async function listEstimates(
       name: String(row.name),
       customer: String(row.customer ?? ""),
       project: String(row.project ?? ""),
+      businessUnit: String(row.business_unit ?? ""),
+      department: String(row.department ?? ""),
       tags: tagsOf(row.tags),
       scenario: String(row.scenario_label ?? ""),
       priceLevel: String(row.price_level ?? ""),

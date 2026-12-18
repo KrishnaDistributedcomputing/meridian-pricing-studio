@@ -17,6 +17,9 @@ import { AddPanel } from "./configurators";
 import { Donut } from "./charts";
 import { Dialog, Field, Money, Percent, Tip } from "./ui";
 import { SheetTeams } from "./sheet-teams";
+import { useOrgTerms } from "@/lib/session-client";
+import { TAG_LABEL } from "@/lib/org-terms";
+import { CAPACITY_GUIDE_URL, capacityTips, costSteps } from "@/lib/vm-capacity";
 import { environmentOf } from "@/lib/finops/plan";
 import { AGREEMENT_LABEL, applyCustomerTerms, type Customer } from "@/lib/customer-terms";
 import { FinopsSummary, FinopsTabs, ForecastPanel, OptimizePanel, ReadinessPanel, ShowbackPanel, useFinops, type FinopsView } from "./finops-panels";
@@ -50,6 +53,8 @@ export function Editor({ id }: { id: string }) {
   const { confirm, dialog } = useConfirm();
   const [adding, setAdding] = useState(false);
   const [view, setView] = useState<FinopsView>("bom");
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const terms = useOrgTerms();
   const [customers, setCustomers] = useState<Customer[] | null>(null);
   const saveTimer = useRef<number | null>(null);
   const latest = useRef<EstimateDocument | null>(null);
@@ -290,16 +295,25 @@ export function Editor({ id }: { id: string }) {
           <span className="muted">{status}{readOnly ? " · view only" : ""}</span>
         </div>
         </div>
+        <p className="sheet-summary">
+          <span>{[doc.clientName || `No ${terms.recordLower}`, ...terms.tags.map((key) => doc[key]), doc.projectName].filter(Boolean).join(" · ")}</span>
+          <span className="muted">{doc.currency} · {regionLabel(doc.defaultRegion)}{doc.eaDiscountPct ? ` · ${doc.eaDiscountPct}% agreement discount` : ""} · {SUPPORT_LABEL[doc.supportPlan]} support{doc.devTest ? " · Dev/Test" : ""}</span>
+          <button type="button" className="text-btn" aria-expanded={detailsOpen} onClick={() => setDetailsOpen((open) => !open)}>{detailsOpen ? "Hide details" : readOnly ? "Details" : "Edit details"}</button>
+        </p>
+        {detailsOpen ? (<>
         <div className="sheet-fields">
-        <Field label="Customer" hint="Customers and their agreement terms are set up once on the Customers page. The sheet takes its name, discount, support plan and Dev/Test eligibility from there.">
+        <Field label={terms.record} hint={`${terms.records} and their agreement terms are set up once on the ${terms.records} page. The sheet takes its name, discount, support plan and Dev/Test eligibility from there.`}>
           <select className="text-input" disabled={readOnly || busy || customers === null} value={doc.clientId ?? (doc.clientName ? "__unlinked" : "")} onChange={(event) => chooseCustomer(event.target.value)}>
-            <option value="">No customer</option>
-            {!doc.clientId && doc.clientName ? <option value="__unlinked">{doc.clientName} (not in Customers)</option> : null}
+            <option value="">No {terms.recordLower}</option>
+            {!doc.clientId && doc.clientName ? <option value="__unlinked">{doc.clientName} (not in {terms.records})</option> : null}
             {(customers ?? []).filter((customer) => customer.status === "active" || customer.id === doc.clientId).map((customer) => (
               <option key={customer.id} value={customer.id}>{customer.name}{customer.status === "archived" ? " (archived)" : ""}</option>
             ))}
           </select>
         </Field>
+        {terms.tags.map((key) => (
+          <Field key={key} label={TAG_LABEL[key]}><input className="text-input" maxLength={80} disabled={readOnly} value={doc[key] ?? ""} onChange={(event) => update({ ...doc, [key]: event.target.value })} placeholder="Optional" /></Field>
+        ))}
         <Field label="Project"><input className="text-input" disabled={readOnly} value={doc.projectName} onChange={(event) => update({ ...doc, projectName: event.target.value })} /></Field>
         <Field label="Currency" hint="USD is Microsoft’s authoritative retail currency. Other currencies are estimated from a live USD comparison. Changing currency reprices the sheet.">
           <select className="text-input" disabled={readOnly || busy} value={doc.currency} onChange={(event) => void reprice({ currency: event.target.value as EstimateDocument["currency"] })}>
@@ -322,6 +336,7 @@ export function Editor({ id }: { id: string }) {
         <label className="field devtest-field"><span className="field-label">Dev/Test <Tip label="Removes Windows and SQL license once, the same way Hybrid Benefit does. The two do not stack." /></span><input type="checkbox" disabled={readOnly || (Boolean(linked) && !linked?.devTestEligible)} title={linked && !linked.devTestEligible ? `${linked.name} is not eligible for Dev/Test pricing` : undefined} checked={doc.devTest} onChange={(event) => update({ ...doc, devTest: event.target.checked })} /></label>
         </div>
         <SheetTeams sheetId={id} canAttach={permission === "owner"} />
+        </>) : null}
       </section>
 
       <section>
@@ -386,6 +401,7 @@ export function Editor({ id }: { id: string }) {
                   line={line}
                   cost={cost.lines[index]}
                   currency={doc.currency}
+                  sheetTerms={doc}
                   expanded={open === line.id}
                   readOnly={readOnly}
                   draggable={!needle && !lineSort && groupBy === "none" && !readOnly}
@@ -484,6 +500,7 @@ function BomRow({
   line,
   cost,
   currency,
+  sheetTerms,
   expanded,
   readOnly,
   draggable,
@@ -499,6 +516,7 @@ function BomRow({
   line: BomLine;
   cost: { upfront: number; monthly: number; annual: number; savingsPct: number | null; unpriced: boolean };
   currency: string;
+  sheetTerms: { eaDiscountPct: number; devTest: boolean; hybridBenefit: boolean };
   expanded: boolean;
   readOnly: boolean;
   draggable: boolean;
@@ -546,6 +564,7 @@ function BomRow({
               </select>
             </Field>
             {line.kind === "vm" ? <SiteRecoveryFields line={line} readOnly={readOnly} onRequote={onRequote} /> : null}
+            {line.kind === "vm" ? <VmGuide line={line} sheetTerms={sheetTerms} currency={currency} /> : null}
             <Field label="Group tag" hint="The workload this line belongs to. Budget & forecast plans migration waves by this tag."><input className="text-input" disabled={readOnly} value={line.group} onChange={(event) => onChange({ group: event.target.value })} /></Field>
             <Field label="Environment" hint="Drives scheduling and Dev/Test advice and the environment showback. Left blank, it is read from the group tag and name.">
               <select className="text-input" disabled={readOnly} value={line.environment ?? ""} onChange={(event) => onChange({ environment: (event.target.value || undefined) as Environment | undefined })}>
@@ -786,5 +805,28 @@ function SiteRecoveryFields({ line, readOnly, onRequote }: { line: BomLine; read
         </Field>
       ) : null}
     </>
+  );
+}
+
+/** For a VM line: how its cost is reached, and how to design for capacity (Microsoft Well-Architected). */
+function VmGuide({ line, sheetTerms, currency }: { line: BomLine; sheetTerms: { eaDiscountPct: number; devTest: boolean; hybridBenefit: boolean }; currency: string }) {
+  const steps = costSteps(line, sheetTerms, (value) => formatMoney(value, currency, value > 0 && value < 1 ? 4 : 2));
+  const tips = capacityTips(line);
+  return (
+    <div className="vm-guide span-all">
+      <details>
+        <summary>How this cost is arrived at</summary>
+        <ol>{steps.map((step) => <li key={step}>{step}</li>)}</ol>
+      </details>
+      <details>
+        <summary>Design for capacity ({tips.length} checks)</summary>
+        <ul>
+          {tips.map((tip) => (
+            <li key={tip.title}><b>{tip.title}.</b> {tip.detail}{tip.href ? <> <a href={tip.href} target="_blank" rel="noopener noreferrer">Learn more</a></> : null}</li>
+          ))}
+        </ul>
+        <p className="muted">From Microsoft&apos;s <a href={CAPACITY_GUIDE_URL} target="_blank" rel="noopener noreferrer">How to design for capacity resilience</a>. Need the cores? <Link href="/capacity">Request capacity</Link>.</p>
+      </details>
+    </div>
   );
 }

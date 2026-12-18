@@ -106,9 +106,3 @@ function formatScaled(value: bigint, scale: number): string {
   return `${neg ? "-" : ""}${unit}.${frac}`;
 }
 
-export function moneyText(value: unknown): string | null {
-  if (value == null) return null;
-  const text = String(value).trim();
-  if (!text) return null;
-  return text;
-}

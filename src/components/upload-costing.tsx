@@ -6,6 +6,8 @@ import { useId, useState } from "react";
 import { validateCostingUrl } from "@/lib/estimates/url-validator";
 import { columnMapPayload, LineMapper, type LineMapping } from "./line-mapper";
 import { Dialog, Field } from "./ui";
+import { NO_TAGS, TagFields, type TagValues } from "./tag-fields";
+import { useOrgTerms } from "@/lib/session-client";
 
 type Saved = { id: string; name: string; extra?: number };
 
@@ -24,6 +26,8 @@ export function UploadCostingButton({
   const [file, setFile] = useState<File | null>(null);
   const [url, setUrl] = useState("");
   const [environment, setEnvironment] = useState("");
+  const [tags, setTags] = useState<TagValues>(NO_TAGS);
+  const terms = useOrgTerms();
   const [notes, setNotes] = useState("");
   const [negotiated, setNegotiated] = useState(false);
   const [hot, setHot] = useState(false);
@@ -41,6 +45,7 @@ export function UploadCostingButton({
     setFile(null);
     setUrl("");
     setEnvironment("");
+    setTags(NO_TAGS);
     setNotes("");
     setNegotiated(false);
     setError("");
@@ -130,6 +135,7 @@ export function UploadCostingButton({
       if (url.trim()) body.set("costingUrl", url.trim());
       if (name.trim()) body.set("name", name.trim());
       if (environment.trim()) body.set("environment", environment.trim());
+      for (const [key, tag] of Object.entries(tags)) if (tag.trim()) body.set(key, tag.trim());
       if (notes.trim()) body.set("notes", notes.trim());
       body.set("negotiated", negotiated ? "true" : "false");
       const response = await fetch("/api/estimates", { method: "POST", body });
@@ -157,7 +163,7 @@ export function UploadCostingButton({
           {saved ? (
             <div className="stack">
               <p className="good">Saved {saved.name}.</p>
-              <p><Link href={`/estimates/${saved.id}`}>Open estimate</Link>{saved.extra ? ` and ${saved.extra} more in Calculator imports.` : null}</p>
+              <p><Link href={`/estimates/${saved.id}`}>Open estimate</Link>{saved.extra ? ` and ${saved.extra} more in Azure calculator imports.` : null}</p>
               <button className="btn quiet" type="button" onClick={close}>Close</button>
             </div>
           ) : (
@@ -182,6 +188,7 @@ export function UploadCostingButton({
                 <input className="text-input" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://azure.microsoft.com/en-us/pricing/calculator/..." inputMode="url" aria-invalid={Boolean(urlCheck && !urlCheck.ok)} />
               </Field>
               {urlCheck && !urlCheck.ok ? <p className="warn">{urlCheck.error}</p> : <p className="muted">Links look like https://azure.microsoft.com/.../pricing/calculator/... or https://azure.com/e/...</p>}
+              <TagFields terms={terms} value={tags} onChange={setTags} />
               <Field label="Environment, optional">
                 <input className="text-input" value={environment} onChange={(event) => setEnvironment(event.target.value)} placeholder="Production, Canada Central" />
               </Field>

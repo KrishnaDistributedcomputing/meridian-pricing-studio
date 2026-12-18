@@ -85,10 +85,6 @@ export function gate(pathname: string, accept: string | null, _hasSession: boole
   return { action: "next" };
 }
 
-export function isPublicDocument(pathname: string): boolean {
-  return pathname === "/" || pathname === "/about" || pathname === "/guide" || pathname === "/contact" || pathname === "/privacy" || pathname === "/login" || pathname === "/reset-password";
-}
-
 function mdLink(title: string, path: string): string {
   return `- [${title}](${SITE_URL}${path})`;
 }

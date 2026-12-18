@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanEmail, passwordError, passwordRules, usernameError, usernameRules } from "./account-policy";
+import { cleanDisplayName, cleanEmail, passwordError, passwordRules, usernameError, usernameRules } from "./account-policy";
 
 describe("username policy", () => {
   it("accepts a normal enterprise username and stores it lowercase", () => {
@@ -56,5 +56,15 @@ describe("password policy", () => {
     expect(cleanEmail("")).toEqual({ ok: true, email: "" });
     expect(cleanEmail("Alex@Example.com")).toEqual({ ok: true, email: "alex@example.com" });
     expect(cleanEmail("not-an-email").ok).toBe(false);
+  });
+});
+
+describe("display names", () => {
+  it("writes names in Title Case and keeps deliberate mixed case", () => {
+    expect(cleanDisplayName("krishna")).toBe("Krishna");
+    expect(cleanDisplayName("  JANE   DOE ")).toBe("Jane Doe");
+    expect(cleanDisplayName("mary-jane o'neil")).toBe("Mary-Jane O'Neil");
+    expect(cleanDisplayName("Ian McDonald")).toBe("Ian McDonald");
+    expect(cleanDisplayName("")).toBe("");
   });
 });

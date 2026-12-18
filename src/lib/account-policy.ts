@@ -129,8 +129,17 @@ export function passwordStrength(password: string, username: string): { score: n
   return { score, label: "Weak" };
 }
 
+/**
+ * Display names read in Title Case: "krishna" and "KRISHNA" become "Krishna". Words typed with
+ * deliberate mixed case, such as "McDonald", are kept as typed.
+ */
 export function cleanDisplayName(raw: string): string {
-  return raw.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 80);
+  const clean = raw.replace(/[\u0000-\u001f\u007f]/g, "").replace(/\s+/g, " ").trim().slice(0, 80);
+  return clean.replace(/[\p{L}\p{N}'’-]+/gu, (word) =>
+    word === word.toLowerCase() || word === word.toUpperCase()
+      ? word.toLowerCase().replace(/(^|[-'’])(\p{L})/gu, (_, mark: string, letter: string) => mark + letter.toUpperCase())
+      : word,
+  );
 }
 
 export function cleanEmail(raw: string): { ok: true; email: string } | { ok: false; error: string } {
