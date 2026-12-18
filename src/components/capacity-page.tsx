@@ -39,6 +39,8 @@ type CapacityRequest = {
   environment: CapacityEnvironment;
   workload: string;
   supportTicket: string;
+  placement: "regional" | "zonal";
+  zone: number | null;
   justification: string;
   neededBy: string | null;
   termMonths: number;
@@ -68,6 +70,8 @@ type Draft = {
   environment: CapacityEnvironment;
   workload: string;
   supportTicket: string;
+  placement: "regional" | "zonal";
+  zone: number | null;
   justification: string;
   neededBy: string;
   termMonths: number;
@@ -82,6 +86,8 @@ const EMPTY: Draft = {
   environment: "production",
   workload: "",
   supportTicket: "",
+  placement: "regional",
+  zone: null,
   justification: "",
   neededBy: "",
   termMonths: 12,
@@ -301,6 +307,8 @@ function draftOf(request: CapacityRequest): Draft {
     environment: request.environment,
     workload: request.workload,
     supportTicket: request.supportTicket ?? "",
+    placement: request.placement ?? "regional",
+    zone: request.zone ?? null,
     justification: request.justification,
     neededBy: request.neededBy ?? "",
     termMonths: request.termMonths,
@@ -375,13 +383,35 @@ function RequestForm({ initial, requestId, onCancel, onSaved }: { initial: Draft
             </div>
           </Field>
           <Field label="Region">
-            <select className="text-input" value={draft.region} onChange={(event) => set("region", event.target.value)}>
+            <select className="text-input" value={draft.region} onChange={(event) => {
+              const next = event.target.value;
+              const zonal = REGIONS.some((item) => item.id === next && item.zones);
+              setDraft((current) => ({ ...current, region: next, ...(zonal ? {} : { placement: "regional" as const, zone: null }) }));
+            }}>
               {REGIONS.map((region) => <option key={region.id} value={region.id}>{region.name}{region.zones ? " · zones" : ""}</option>)}
             </select>
             <ZoneNote region={draft.region} />
           </Field>
+          <Field label="Placement" hint="Regional: Azure places the VMs anywhere in the region. Zonal: the VMs and any capacity reservation are pinned to one availability zone.">
+            <select className="text-input" value={draft.placement} onChange={(event) => setDraft((current) => ({ ...current, placement: event.target.value as Draft["placement"], zone: event.target.value === "zonal" ? current.zone ?? 1 : null }))}>
+              <option value="regional">Regional</option>
+              {regionHasZones(draft.region) ? <option value="zonal">Zonal</option> : null}
+            </select>
+          </Field>
+          {draft.placement === "zonal" && regionHasZones(draft.region) ? (
+            <Field label="Availability zone" hint="Zone numbers are logical and differ per subscription. Check which physical datacenter zone it maps to before you raise the ask.">
+              <select className="text-input" value={draft.zone ?? 1} onChange={(event) => set("zone", Number(event.target.value))}>
+                {[1, 2, 3].map((zone) => <option key={zone} value={zone}>Zone {zone}</option>)}
+              </select>
+              <ZoneMapNote region={draft.region} zone={draft.zone ?? 1} />
+            </Field>
+          ) : null}
           <Field label="Support ticket" hint="The Azure support request number raised for the quota or capacity increase, if one is open."><input className="text-input" maxLength={60} value={draft.supportTicket} placeholder="e.g. 2412180010001234" onChange={(event) => set("supportTicket", event.target.value)} /></Field>
           <Field label="Number of VMs"><input className="text-input" type="number" min={1} max={10000} required value={draft.quantity} onChange={(event) => set("quantity", Math.max(1, Math.floor(Number(event.target.value) || 1)))} /></Field>
+          <Field label="vCPUs required" hint="Number of VMs × vCPUs per VM. This is what the quota for the VM family must cover.">
+            <input className="text-input" readOnly value={spec ? (draft.quantity * spec.vcpus).toLocaleString("en-US") : "—"} aria-describedby="vcpu-note" />
+            <p className="field-note" id="vcpu-note">{spec ? `${draft.quantity} × ${spec.vcpus} vCPU` : "Pick a VM size"}</p>
+          </Field>
           <Field label="Environment">
             <select className="text-input" value={draft.environment} onChange={(event) => set("environment", event.target.value as CapacityEnvironment)}>
               {ENVIRONMENTS.map((value) => <option key={value} value={value}>{ENVIRONMENT_LABEL[value]}</option>)}
@@ -522,6 +552,7 @@ function RequestDialog({ id, userId, canApprove, onClose, onEdit, onChanged }: {
               <div><dt>vCPUs</dt><dd>{request.totalVcpus.toLocaleString("en-US")} in {request.family}</dd></div>
               <div><dt>Environment</dt><dd>{ENVIRONMENT_LABEL[request.environment]}{request.workload ? ` · ${request.workload}` : ""}</dd></div>
               <div><dt>Region</dt><dd>{zoneText(request.region)}</dd></div>
+              <div><dt>Placement</dt><dd>{request.placement === "zonal" && request.zone ? `Zonal · zone ${request.zone}` : "Regional"}</dd></div>
               {request.supportTicket ? <div><dt>Support ticket</dt><dd>{request.supportTicket}</dd></div> : null}
               <div><dt>Needed by</dt><dd>{request.neededBy ?? "Not set"}</dd></div>
               <div><dt>Chosen option</dt><dd>{COMMITMENT_LABEL[request.commitment]}</dd></div>
@@ -675,5 +706,19 @@ function ZoneNote({ region }: { region: string }) {
     <p className="field-note"><span className="pill good">Availability zones</span> Spread the VMs across zones, and reserve capacity per zone if you use capacity reservations.</p>
   ) : (
     <p className="field-note"><span className="pill quiet">No availability zones</span> Use availability sets for resilience, or pick a zonal region.</p>
+  );
+}
+
+function regionHasZones(regionId: string): boolean {
+  return REGIONS.some((item) => item.id === regionId && item.zones);
+}
+
+/** Logical zone numbers map to different physical datacenters in each subscription. */
+function ZoneMapNote({ region, zone }: { region: string; zone: number }) {
+  return (
+    <p className="field-note">
+      Logical zone {zone} in {regionName(region)}. To see the physical zone (datacenter) it maps to in your subscription, run{" "}
+      <code>az rest --method get --url /subscriptions/&lt;id&gt;/locations?api-version=2022-12-01</code> and read <code>availabilityZoneMappings</code> for {region}.
+    </p>
   );
 }
