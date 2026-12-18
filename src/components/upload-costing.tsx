@@ -65,7 +65,7 @@ export function UploadCostingButton({
 
   async function submit() {
     if (!file) {
-      setError("Choose a costing sheet.");
+      setError("Choose a calculator export file.");
       return;
     }
     if (urlCheck && !urlCheck.ok) {
@@ -135,13 +135,13 @@ export function UploadCostingButton({
       const response = await fetch("/api/estimates", { method: "POST", body });
       const data = await response.json();
       if (data.code === "mapping") throw new Error(data.error || "Map the columns, then save.");
-      if (!response.ok || !data.id) throw new Error(data.error || "The costing sheet was not saved.");
+      if (!response.ok || !data.id) throw new Error(data.error || "The calculator export was not saved.");
       const result = { id: String(data.id), name: name.trim() || file.name };
       setSaved(result);
       onSaved?.(result);
       if (!onSaved) router.push(`/estimates/${data.id}`);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "The costing sheet was not saved.");
+      setError(reason instanceof Error ? reason.message : "The calculator export was not saved.");
     } finally {
       setBusy(false);
     }
@@ -150,9 +150,9 @@ export function UploadCostingButton({
   return (
     <>
       <button className={`btn ${emphasis}`} type="button" onClick={() => { reset(); setOpen(true); }}>
-        Upload costing sheet
+        Upload calculator export
       </button>
-      <Dialog title="Upload costing sheet" open={open} onClose={close}>
+      <Dialog title="Upload a calculator export" open={open} onClose={close}>
         <div aria-labelledby={titleId}>
           {saved ? (
             <div className="stack">

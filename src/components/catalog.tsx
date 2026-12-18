@@ -9,6 +9,7 @@ import { catalogLinkTarget, serviceCandidates, serviceOverview, serviceRetiremen
 import { formatMoney } from "@/lib/format";
 import { CURRENCIES } from "@/lib/pricing/types";
 import { searchSpecs } from "@/lib/vm/specs";
+import { loadSession } from "@/lib/session-client";
 import { api } from "./api";
 
 type Service = { serviceFamily: string; serviceName: string; seenCount: number };
@@ -83,10 +84,7 @@ export function Catalog() {
 
   useEffect(() => {
     setQuery(params.get("q") ?? "");
-    void fetch("/api/auth/session")
-      .then((response) => (response.ok ? response.json() : null))
-      .then((body: { user?: unknown } | null) => setSignedIn(Boolean(body?.user)))
-      .catch(() => setSignedIn(false));
+    void loadSession().then((user) => setSignedIn(Boolean(user)));
   }, [params]);
 
   useEffect(() => {

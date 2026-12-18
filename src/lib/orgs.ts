@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createHash, randomBytes } from "node:crypto";
+import { clearRequestMemo } from "./tenant";
 import { sql, withTransaction, type SqlQuery } from "./db";
 
 export type OrgRole = "owner" | "admin" | "member";
@@ -175,6 +176,7 @@ export async function setMemberRole(orgId: string, actorRole: OrgRole, userId: s
   if ((current === "owner" || role === "owner") && actorRole !== "owner") return { ok: false, error: "Only an owner can add or remove owners." };
   if (current === "owner" && role !== "owner" && (await ownerCount(orgId)) <= 1) return { ok: false, error: "Keep at least one owner." };
   await sql("update memberships set role = $1 where org_id = $2 and user_id = $3", [role, orgId, userId]);
+  clearRequestMemo();
   return { ok: true };
 }
 
@@ -229,6 +231,7 @@ async function detachMember(orgId: string, userId: string, heirId: string): Prom
     await query("delete from rbac_assignments where org_id = $1 and subject_type = 'user' and subject_id = $2", [orgId, userId]);
     await query("update sessions set org_id = null where user_id = $2 and org_id = $1", [orgId, userId]);
     await query("delete from memberships where org_id = $1 and user_id = $2", [orgId, userId]);
+    clearRequestMemo();
   });
   return { ok: true };
 }

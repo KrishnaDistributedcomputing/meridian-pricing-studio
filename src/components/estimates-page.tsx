@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { api } from "./api";
 import { UploadCostingButton } from "./upload-costing";
 
@@ -15,6 +16,14 @@ type ListItem = {
   monthlyTotal: string | null;
   upfrontTotal: string | null;
   updatedAt: string | null;
+};
+
+const IMPORT_SORTERS: Sorters<ListItem> = {
+  name: (item) => item.name,
+  category: (item) => item.category || "General",
+  monthly: (item) => (item.monthlyTotal == null ? null : Number(item.monthlyTotal)),
+  upfront: (item) => (item.upfrontTotal == null ? null : Number(item.upfrontTotal)),
+  updated: (item) => item.updatedAt,
 };
 
 const TABS: Record<View, string> = { all: "all", active: "mine", archived: "archived" };
@@ -37,7 +46,8 @@ export function EstimatesPage() {
   }, []);
 
   const categories = [...new Set(items.map((item) => item.category).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const shown = category ? items.filter((item) => item.category === category) : items;
+  const shown = useMemo(() => (category ? items.filter((item) => item.category === category) : items), [items, category]);
+  const importTable = useTable(shown, IMPORT_SORTERS, { initial: { key: "updated", dir: "desc" }, resetKey: `${view}|${category}` });
 
   function chooseView(next: View) {
     setView(next);
@@ -79,16 +89,16 @@ export function EstimatesPage() {
           <table className="data estimate-table">
             <thead>
               <tr>
-                <th>Name</th>
-                <th>Category</th>
-                <th>Monthly cost</th>
-                <th>Upfront cost</th>
-                <th>Updated</th>
+                <SortTh table={importTable} sortKey="name">Name</SortTh>
+                <SortTh table={importTable} sortKey="category">Category</SortTh>
+                <SortTh table={importTable} sortKey="monthly" numeric>Monthly cost</SortTh>
+                <SortTh table={importTable} sortKey="upfront" numeric>Upfront cost</SortTh>
+                <SortTh table={importTable} sortKey="updated">Updated</SortTh>
                 <th>View</th>
               </tr>
             </thead>
             <tbody>
-              {shown.map((item) => (
+              {importTable.rows.map((item) => (
                 <tr key={item.id}>
                   <td>{item.name}</td>
                   <td>{item.category || "General"}</td>
@@ -100,6 +110,7 @@ export function EstimatesPage() {
               ))}
             </tbody>
           </table>
+          <Pager table={importTable} label="imports" />
         </div>
       )}
     </div>

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { DISCOUNT_LABEL, type CostGuide } from "@/lib/pricing-context/guide-types";
 import { unitLabel } from "@/lib/pricing-context/model";
 import type { ServiceDetail } from "@/lib/pricing-context/store";
+import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { api } from "./api";
 
 const cache = new Map<string, Promise<ServiceDetail>>();
@@ -22,6 +23,19 @@ function loadDetail(name: string): Promise<ServiceDetail> {
  * How one Azure service is costed, in two parts: "levers" lists the commitments and discounts that
  * lower the bill; "guide" folds away the full explanation and the meters behind it.
  */
+type Meter = ServiceDetail["meters"][number];
+const NO_METERS: Meter[] = [];
+
+const meterType = (meter: Meter) => (meter.type === "Consumption" ? "Pay as you go" : meter.type === "DevTestConsumption" ? "Dev/Test" : `${meter.type}${meter.term ? ` ${meter.term}` : ""}`);
+
+const METER_SORTERS: Sorters<Meter> = {
+  product: (meter) => `${meter.product} ${meter.sku}`,
+  meter: (meter) => meter.meter,
+  type: meterType,
+  from: (meter) => meter.tierMin,
+  usd: (meter) => meter.usd,
+};
+
 export function ServiceCosting({ name, part }: { name: string; part: "levers" | "guide" }) {
   const [detail, setDetail] = useState<ServiceDetail | null>(null);
   const [failed, setFailed] = useState(false);
@@ -37,6 +51,8 @@ export function ServiceCosting({ name, part }: { name: string; part: "levers" | 
       .catch(() => { if (alive) setFailed(true); });
     return () => { alive = false; };
   }, [name]);
+
+  const meterTable = useTable(detail?.meters ?? NO_METERS, METER_SORTERS);
 
   if (failed || !detail) return null;
   const { service, guide } = detail;
@@ -88,19 +104,28 @@ export function ServiceCosting({ name, part }: { name: string; part: "levers" | 
             <div className="estimate-table-wrap">
               <table className="estimate-table">
                 <caption className="sr-only">Meters for {name}</caption>
-                <thead><tr><th scope="col">Product · SKU</th><th scope="col">Meter</th><th scope="col">Type</th><th scope="col" className="num">From</th><th scope="col" className="num">USD</th></tr></thead>
+                <thead>
+                  <tr>
+                    <SortTh table={meterTable} sortKey="product">Product · SKU</SortTh>
+                    <SortTh table={meterTable} sortKey="meter">Meter</SortTh>
+                    <SortTh table={meterTable} sortKey="type">Type</SortTh>
+                    <SortTh table={meterTable} sortKey="from" numeric>From</SortTh>
+                    <SortTh table={meterTable} sortKey="usd" numeric>USD</SortTh>
+                  </tr>
+                </thead>
                 <tbody>
-                  {detail.meters.map((meter, index) => (
+                  {meterTable.rows.map((meter, index) => (
                     <tr key={index}>
                       <td>{meter.product}<div className="muted">{meter.sku}</div></td>
                       <td>{meter.meter}<div className="muted">per {unitLabel(meter.unit)}{meter.region === "global" ? " · global" : ""}</div></td>
-                      <td>{meter.type === "Consumption" ? "Pay as you go" : meter.type === "DevTestConsumption" ? "Dev/Test" : `${meter.type}${meter.term ? ` ${meter.term}` : ""}`}</td>
+                      <td>{meterType(meter)}</td>
                       <td className="num">{meter.tierMin ? meter.tierMin.toLocaleString() : "—"}</td>
                       <td className="num">{meter.usd.toLocaleString(undefined, { maximumFractionDigits: 6 })}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+              <Pager table={meterTable} label="meters" />
               {detail.truncated ? <p className="muted">Showing the first {detail.meters.length}.</p> : null}
             </div>
           ) : null}

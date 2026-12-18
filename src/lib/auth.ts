@@ -347,15 +347,23 @@ export async function openSession(userId: string, orgId: string | null = null): 
 export async function userFromToken(token: string | undefined | null): Promise<SessionUser | null> {
   if (!token) return null;
   const tokenHash = hashToken(token);
-  const rows = await sql<UserRow & { org_id: string | null }>(
-    `select u.id, u.username, u.role, u.display_name, u.email, u.email_verified, u.platform_admin, s.org_id
+  // One round trip for the usual case: the session, its user, and the organization the session
+  // is already in (when the user is still an active member of it).
+  const rows = await sql<UserRow & { org_id: string | null; o_id: string | null; o_name: string | null; o_slug: string | null; o_status: string | null; o_role: string | null }>(
+    `select u.id, u.username, u.role, u.display_name, u.email, u.email_verified, u.platform_admin, s.org_id,
+            o.id as o_id, o.name as o_name, o.slug as o_slug, o.status as o_status, m.role as o_role
      from sessions s join users u on u.id = s.user_id
+     left join memberships m on m.user_id = u.id and m.org_id = s.org_id
+     left join organizations o on o.id = m.org_id and o.status = 'active'
      where s.token_hash = $1 and s.expires_at > now()`,
     [tokenHash],
   );
   if (!rows[0]) return null;
   const base = sessionFrom(rows[0]);
-  const org = await sessionOrg(base, rows[0].org_id, tokenHash);
+  const current = rows[0];
+  const org = current.o_id && current.o_name && current.o_slug && current.o_role
+    ? { id: current.o_id, name: current.o_name, slug: current.o_slug, role: current.o_role as OrgRole }
+    : await sessionOrg(base, current.org_id, tokenHash);
   if (!org) return base;
   return { ...base, orgId: org.id, orgName: org.name, orgSlug: org.slug, orgRole: org.role, role: isOrgAdminRole(org.role) ? "admin" : "member" };
 }

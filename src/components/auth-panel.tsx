@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { passwordError, usernameError } from "@/lib/account-policy";
 import { safeNext } from "@/lib/safe-next";
+import { forgetSession } from "@/lib/session-client";
 import { NewPasswordField, UsernameField } from "./credential-hints";
 import { usernameFromEmail } from "@/lib/signup";
 
@@ -117,7 +118,8 @@ export function AuthPanel({
           throw new Error(reason.error || "Signed in, but the invite could not be accepted.");
         }
       }
-      router.replace(invite ? "/studio" : safeNext(next));
+      forgetSession();
+      router.replace(invite ? "/overview" : safeNext(next));
       router.refresh();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "That didn't work");

@@ -7,6 +7,7 @@ import { REGIONS } from "@/lib/azure/regions";
 import { formatHourly, formatMoney, formatPercent } from "@/lib/format";
 import { HOURS_PER_MONTH } from "@/lib/pricing/types";
 import { computeDetail, getVmSpec } from "@/lib/vm/specs";
+import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { DiffBar, HBars } from "./charts";
 import { api } from "./api";
 import { Field, Segmented } from "./ui";
@@ -54,6 +55,26 @@ type View = {
 
 type Offered = { region: string; zones: string[] }[] | null;
 
+type PricedRegion = RegionRow & { price: number };
+type Alternative = View["alternatives"][number];
+const NO_ALTERNATIVES: Alternative[] = [];
+
+const REGION_SORTERS: Sorters<PricedRegion> = {
+  name: (row) => row.name,
+  geography: (row) => row.geography,
+  price: (row) => row.price,
+};
+
+const ALT_SORTERS: Sorters<Alternative> = {
+  sku: (alt) => alt.sku,
+  why: (alt) => alt.why,
+  vcpus: (alt) => alt.vcpus,
+  memory: (alt) => alt.memoryGiB,
+  linux: (alt) => alt.linuxHourly,
+  windows: (alt) => alt.windowsHourly,
+  diff: (alt) => alt.diffPct,
+};
+
 export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = null }: { sku: string; focusRegion?: string; offered?: Offered; offeredAsOf?: string | null }) {
   const router = useRouter();
   const focusGeo = REGIONS.find((region) => region.id === focusRegion)?.geography ?? "all";
@@ -89,6 +110,8 @@ export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = nu
   const focus = rows[0];
   const start = view?.stats.min ?? null;
   const geos = [...new Set((view?.regions ?? []).map((row) => row.geography))];
+  const regionTable = useTable(rows, REGION_SORTERS, { resetKey: `${geo}|${os}|${tier}|${model}` });
+  const altTable = useTable(view?.alternatives ?? NO_ALTERNATIVES, ALT_SORTERS);
 
   async function addToSheet() {
     try {
@@ -202,11 +225,12 @@ export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = nu
         ) : (
           <div className="table-wrap">
             <table className="data">
-              <thead><tr><th>Region</th><th>Geography</th><th className="right">Price</th></tr></thead>
+              <thead><tr><SortTh table={regionTable} sortKey="name">Region</SortTh><SortTh table={regionTable} sortKey="geography">Geography</SortTh><SortTh table={regionTable} sortKey="price" numeric className="right">Price</SortTh></tr></thead>
               <tbody>
-                {rows.map((row) => <tr key={row.region}><td>{row.name}</td><td>{row.geography}</td><td className="right num">{formatMoney(extend(row.price, period), currency)}</td></tr>)}
+                {regionTable.rows.map((row) => <tr key={row.region}><td>{row.name}</td><td>{row.geography}</td><td className="right num">{formatMoney(extend(row.price, period), currency)}</td></tr>)}
               </tbody>
             </table>
+            <Pager table={regionTable} label="regions" />
           </div>
         )}
       </section>
@@ -225,9 +249,19 @@ export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = nu
         <h2>Similar sizes</h2>
         <div className="table-wrap">
           <table className="data">
-            <thead><tr><th>Size</th><th>Why</th><th>vCPU</th><th>Memory</th><th className="right">Linux</th><th className="right">Windows</th><th>Versus this size</th></tr></thead>
+            <thead>
+              <tr>
+                <SortTh table={altTable} sortKey="sku">Size</SortTh>
+                <SortTh table={altTable} sortKey="why">Why</SortTh>
+                <SortTh table={altTable} sortKey="vcpus" numeric>vCPU</SortTh>
+                <SortTh table={altTable} sortKey="memory" numeric>Memory</SortTh>
+                <SortTh table={altTable} sortKey="linux" numeric className="right">Linux</SortTh>
+                <SortTh table={altTable} sortKey="windows" numeric className="right">Windows</SortTh>
+                <SortTh table={altTable} sortKey="diff" numeric>Versus this size</SortTh>
+              </tr>
+            </thead>
             <tbody>
-              {(view?.alternatives ?? []).map((alt) => (
+              {altTable.rows.map((alt) => (
                 <tr key={alt.sku}>
                   <td><Link href={`/vm/${encodeURIComponent(alt.sku)}`}>{alt.sku.replace("Standard_", "")}</Link> <Link className="muted" href={`/compare/${encodeURIComponent(spec.sku)}-vs-${encodeURIComponent(alt.sku)}`}>compare</Link></td>
                   <td style={{ whiteSpace: "normal" }}>{alt.why}</td>
@@ -240,6 +274,7 @@ export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = nu
               ))}
             </tbody>
           </table>
+          <Pager table={altTable} label="sizes" />
         </div>
       </section>
     </div>

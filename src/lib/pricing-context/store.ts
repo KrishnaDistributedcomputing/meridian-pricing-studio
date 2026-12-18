@@ -12,8 +12,6 @@ import { describeModel, meterKey, serviceModels, toMeterRow, type MeterRow, type
  * region. Together they cover the cost model of every service in the price list.
  */
 export const SWEEP = ["armRegionName eq 'eastus'", "armRegionName eq ''", "armRegionName eq 'Global'"] as const;
-export const REFERENCE_REGION = "eastus";
-
 export type BuildStatus = {
   database: "azure" | "app" | "local";
   current: { id: string; finishedAt: string; services: number; meters: number } | null;

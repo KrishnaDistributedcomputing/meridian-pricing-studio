@@ -5,11 +5,11 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { REGIONS } from "@/lib/azure/regions";
 import { forgetSheet } from "@/lib/recent";
+import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
 import { Money } from "./ui";
 import { MoreMenu } from "./more-menu";
-import { UploadCostingButton } from "./upload-costing";
 
 type SheetCard = {
   id: string;
@@ -40,8 +40,15 @@ function stamp(value: string): string {
   return date.toLocaleDateString(undefined, sameYear ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
 }
 
-type SortKey = "updated" | "name" | "monthly";
-const SORT_LABEL: Record<SortKey, string> = { updated: "Recently updated", name: "Name", monthly: "Monthly cost" };
+const SHEET_SORTERS: Sorters<SheetCard> = {
+  name: (sheet) => sheet.name,
+  team: (sheet) => sheet.teamNames.join(", "),
+  lines: (sheet) => sheet.items,
+  upfront: (sheet) => sheet.upfront,
+  monthly: (sheet) => sheet.monthly,
+  annual: (sheet) => sheet.annual,
+  updated: (sheet) => sheet.updatedAt,
+};
 
 export function SheetsPage() {
   const router = useRouter();
@@ -49,7 +56,6 @@ export function SheetsPage() {
   const [query, setQuery] = useState("");
   const [currency, setCurrency] = useState("all");
   const [team, setTeam] = useState("all");
-  const [sort, setSort] = useState<SortKey>("updated");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const { confirm, dialog } = useConfirm();
@@ -85,28 +91,13 @@ export function SheetsPage() {
         ...sheet.teamNames,
       ].join(" ").toLowerCase();
       return haystack.includes(needle);
-    }).sort((a, b) => {
-      if (sort === "name") return a.name.localeCompare(b.name);
-      if (sort === "monthly") return b.monthly - a.monthly;
-      return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
     });
-  }, [sheets, query, currency, team, sort]);
+  }, [sheets, query, currency, team]);
+  const table = useTable(visible, SHEET_SORTERS, { initial: { key: "updated", dir: "desc" }, resetKey: `${query}|${currency}|${team}` });
   // Columns that would only show dashes or zeros for every sheet are left out.
   const showTeams = sheets.some((sheet) => sheet.teamNames.length > 0);
   const showUpfront = sheets.some((sheet) => sheet.upfront > 0);
 
-  async function blank() {
-    setError("");
-    try {
-      const data = await api<{ sheet: { id: string } }>("/api/sheets", {
-        method: "POST",
-        body: JSON.stringify({ document: { name: "New pricing sheet", currency: "CAD", defaultRegion: "canadacentral" } }),
-      });
-      router.push(`/s/${data.sheet.id}`);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not create a sheet");
-    }
-  }
 
   async function importJson(file?: File) {
     if (!file) return;
@@ -144,8 +135,7 @@ export function SheetsPage() {
           <p>Estimates you build in Meridian, priced live from Microsoft, including sheets shared with you. Open one to keep editing. To start one, use <Link href="/studio">New estimate</Link>; uploaded Azure Pricing Calculator exports live in <Link href="/estimates">Calculator imports</Link>.</p>
         </div>
         <div className="btn-row">
-          <button className="btn primary" type="button" onClick={() => void blank()}>New sheet</button>
-          <UploadCostingButton emphasis="quiet" />
+          <Link className="btn primary" href="/studio">New estimate</Link>
           <label className="btn quiet">
             Import JSON
             <input type="file" accept="application/json" hidden onChange={(event) => void importJson(event.target.files?.[0])} />
@@ -170,28 +160,25 @@ export function SheetsPage() {
             {teams.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>
         ) : null}
-        <select className="text-input" value={sort} onChange={(event) => setSort(event.target.value as SortKey)} aria-label="Sort sheets">
-          {(Object.keys(SORT_LABEL) as SortKey[]).map((key) => <option key={key} value={key}>Sort: {SORT_LABEL[key]}</option>)}
-        </select>
         <span className="muted">{visible.length} {visible.length === 1 ? "sheet" : "sheets"}</span>
       </div>
-      {sheets.length === 0 ? <p className="muted">Nothing saved yet. A blank sheet or a Studio template is the fastest way to start a bill of materials.</p> : visible.length === 0 ? <p className="muted">No sheets match that search.</p> : (
+      {sheets.length === 0 ? <p className="muted">Nothing saved yet. Use <Link href="/studio">New estimate</Link> to start from a sample architecture or a blank sheet.</p> : visible.length === 0 ? <p className="muted">No sheets match that search.</p> : (
         <div className="table-wrap">
           <table className="sheet-table sheets-list">
             <thead>
               <tr>
-                <th>Sheet</th>
-                {showTeams ? <th>Team</th> : null}
-                <th className="right">Lines</th>
-                {showUpfront ? <th className="right">Upfront</th> : null}
-                <th className="right">Monthly</th>
-                <th className="right">Annual</th>
-                <th>Updated</th>
+                <SortTh table={table} sortKey="name">Sheet</SortTh>
+                {showTeams ? <SortTh table={table} sortKey="team">Team</SortTh> : null}
+                <SortTh table={table} sortKey="lines" numeric className="right">Lines</SortTh>
+                {showUpfront ? <SortTh table={table} sortKey="upfront" numeric className="right">Upfront</SortTh> : null}
+                <SortTh table={table} sortKey="monthly" numeric className="right">Monthly</SortTh>
+                <SortTh table={table} sortKey="annual" numeric className="right">Annual</SortTh>
+                <SortTh table={table} sortKey="updated">Updated</SortTh>
                 <th><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
-              {visible.map((sheet) => (
+              {table.rows.map((sheet) => (
                 <tr key={sheet.id}>
                   <td className="sheet-cell">
                     <Link href={`/s/${sheet.id}`}>{sheet.name}</Link>
@@ -235,6 +222,7 @@ export function SheetsPage() {
               ))}
             </tbody>
           </table>
+          <Pager table={table} label="sheets" />
         </div>
       )}
     </div>

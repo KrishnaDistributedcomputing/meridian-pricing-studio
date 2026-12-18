@@ -286,7 +286,7 @@ export function WorkspaceUsers() {
                     onClick={() => ask({
                       title: "Delete account",
                       item: person.username,
-                      detail: "They can no longer sign in. Pricing sheets and saved estimates they own are deleted, and access granted to them is revoked. This cannot be undone.",
+                      detail: "They can no longer sign in. Pricing sheets and calculator imports they own are deleted, and access granted to them is revoked. This cannot be undone.",
                       onConfirm: async () => {
                         await api(`/api/users/${encodeURIComponent(person.username)}`, { method: "DELETE" });
                         setPeople(people.filter((item) => item.username !== person.username));

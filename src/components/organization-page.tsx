@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
 import { orgInitials } from "./org-switcher";
@@ -9,6 +10,19 @@ import { orgInitials } from "./org-switcher";
 type Role = "owner" | "admin" | "member";
 type Member = { userId: string; username: string; displayName: string; email: string; role: Role; joinedAt: string };
 type Invite = { id: string; role: "admin" | "member"; email: string; createdBy: string; expiresAt: string; createdAt: string };
+
+const MEMBER_SORTERS: Sorters<Member> = {
+  person: (member) => member.displayName || member.username,
+  role: (member) => member.role,
+  joined: (member) => member.joinedAt,
+};
+
+const INVITE_SORTERS: Sorters<Invite> = {
+  email: (invite) => invite.email,
+  role: (invite) => invite.role,
+  createdBy: (invite) => invite.createdBy,
+  expires: (invite) => invite.expiresAt,
+};
 type OrgData = {
   org: { id: string; name: string; slug: string; role: Role };
   me: string;
@@ -102,6 +116,9 @@ export function OrganizationPage() {
     }
   }
 
+  const memberTable = useTable(data?.members ?? [], MEMBER_SORTERS, { initial: { key: "person", dir: "asc" } });
+  const inviteTable = useTable(data?.invites ?? [], INVITE_SORTERS, { initial: { key: "expires", dir: "asc" } });
+
   if (!data) {
     return (
       <div className="page">
@@ -122,7 +139,7 @@ export function OrganizationPage() {
             <div className="kicker">Organization</div>
             <h1>{org.name}</h1>
             <p>
-              Everything in Meridian (sheets, saved estimates, customers, teams and roles) belongs to an organization. People only see the organizations they are members of. You are {org.role === "admin" ? "an" : "a"} <strong>{ROLE_LABEL[org.role].toLowerCase()}</strong> here.
+              Everything in Meridian (customers, pricing sheets, calculator imports, teams and roles) belongs to an organization. People only see the organizations they are members of. You are {org.role === "admin" ? "an" : "a"} <strong>{ROLE_LABEL[org.role].toLowerCase()}</strong> here.
             </p>
           </div>
         </div>
@@ -168,10 +185,10 @@ export function OrganizationPage() {
               <table className="data org-table">
                 <caption className="sr-only">Pending invites</caption>
                 <thead>
-                  <tr><th scope="col">Pending invite</th><th scope="col">Role</th><th scope="col">Created by</th><th scope="col">Expires</th><th scope="col"><span className="sr-only">Actions</span></th></tr>
+                  <tr><SortTh table={inviteTable} sortKey="email">Pending invite</SortTh><SortTh table={inviteTable} sortKey="role">Role</SortTh><SortTh table={inviteTable} sortKey="createdBy">Created by</SortTh><SortTh table={inviteTable} sortKey="expires">Expires</SortTh><th scope="col"><span className="sr-only">Actions</span></th></tr>
                 </thead>
                 <tbody>
-                  {invites.map((item) => (
+                  {inviteTable.rows.map((item) => (
                     <tr key={item.id}>
                       <td>{item.email || <span className="muted">Link</span>}</td>
                       <td>{ROLE_LABEL[item.role]}</td>
@@ -186,6 +203,7 @@ export function OrganizationPage() {
                   ))}
                 </tbody>
               </table>
+              <Pager table={inviteTable} label="invites" />
             </div>
           ) : null}
         </section>
@@ -198,10 +216,10 @@ export function OrganizationPage() {
         <div className="org-table-wrap">
           <table className="data org-table">
             <thead>
-              <tr><th scope="col">Person</th><th scope="col">Role</th><th scope="col">Joined</th>{canManage ? <th scope="col"><span className="sr-only">Actions</span></th> : null}</tr>
+              <tr><SortTh table={memberTable} sortKey="person">Person</SortTh><SortTh table={memberTable} sortKey="role">Role</SortTh><SortTh table={memberTable} sortKey="joined">Joined</SortTh>{canManage ? <th scope="col"><span className="sr-only">Actions</span></th> : null}</tr>
             </thead>
             <tbody>
-              {members.map((member) => {
+              {memberTable.rows.map((member) => {
                 // Only owners change owners; your own row is changed with Leave organization.
                 const self = member.userId === me;
                 const editable = canManage && !self && (isOwner || member.role !== "owner");
@@ -266,6 +284,7 @@ export function OrganizationPage() {
               })}
             </tbody>
           </table>
+          <Pager table={memberTable} label="members" />
         </div>
       </section>
 
@@ -302,7 +321,7 @@ export function OrganizationPage() {
               confirmLabel: "Leave",
               onConfirm: () => run("leave", async () => {
                 await api("/api/org/leave", { method: "POST" });
-                router.replace("/studio");
+                router.replace("/overview");
                 router.refresh();
               }),
             })}

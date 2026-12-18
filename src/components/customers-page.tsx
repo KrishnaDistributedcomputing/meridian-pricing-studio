@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { REGIONS } from "@/lib/azure/regions";
 import { AGREEMENT_LABEL, type Agreement, type Customer } from "@/lib/customer-terms";
 import { CURRENCIES, SUPPORT_LABEL, type SupportPlan } from "@/lib/pricing/types";
+import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
 import { Field } from "./ui";
@@ -45,6 +46,17 @@ function regionLabel(id: string): string {
   return REGIONS.find((region) => region.id === id)?.name ?? id;
 }
 
+const CUSTOMER_SORTERS: Sorters<Customer> = {
+  name: (customer) => customer.name,
+  agreement: (customer) => AGREEMENT_SHORT[customer.agreement],
+  discount: (customer) => customer.discountPct,
+  support: (customer) => customer.supportPlan,
+  defaults: (customer) => `${customer.currency} ${regionLabel(customer.region)}`,
+  devTest: (customer) => customer.devTestEligible,
+  contact: (customer) => customer.contactName || customer.contactEmail,
+  sheets: (customer) => customer.sheetCount,
+};
+
 export function CustomersPage() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [canManage, setCanManage] = useState(false);
@@ -76,6 +88,7 @@ export function CustomersPage() {
       (!q || [customer.name, customer.legalName, customer.contactName, customer.contactEmail].some((value) => value.toLowerCase().includes(q))),
     );
   }, [customers, query, showArchived]);
+  const customerTable = useTable(visible, CUSTOMER_SORTERS, { initial: { key: "name", dir: "asc" }, resetKey: `${query}|${showArchived}` });
   const archivedCount = customers.filter((customer) => customer.status === "archived").length;
 
   function startNew() {
@@ -218,19 +231,19 @@ export function CustomersPage() {
           <table className="sheet-table">
             <thead>
               <tr>
-                <th>Customer</th>
-                <th>Agreement</th>
-                <th className="right">Discount</th>
-                <th>Support</th>
-                <th>Defaults</th>
-                <th>Dev/Test</th>
-                <th>Contact</th>
-                <th className="right">Sheets</th>
+                <SortTh table={customerTable} sortKey="name">Customer</SortTh>
+                <SortTh table={customerTable} sortKey="agreement">Agreement</SortTh>
+                <SortTh table={customerTable} sortKey="discount" numeric className="right">Discount</SortTh>
+                <SortTh table={customerTable} sortKey="support">Support</SortTh>
+                <SortTh table={customerTable} sortKey="defaults">Defaults</SortTh>
+                <SortTh table={customerTable} sortKey="devTest">Dev/Test</SortTh>
+                <SortTh table={customerTable} sortKey="contact">Contact</SortTh>
+                <SortTh table={customerTable} sortKey="sheets" numeric className="right">Sheets</SortTh>
                 {canManage ? <th>Actions</th> : null}
               </tr>
             </thead>
             <tbody>
-              {visible.map((customer) => (
+              {customerTable.rows.map((customer) => (
                 <tr key={customer.id} className={customer.status === "archived" ? "is-archived" : ""}>
                   <td>
                     <b>{customer.name}</b>
@@ -279,6 +292,7 @@ export function CustomersPage() {
               ))}
             </tbody>
           </table>
+          <Pager table={customerTable} label="customers" />
         </div>
       )}
     </div>

@@ -1,5 +1,7 @@
 "use client";
 
+import { forgetSession, loadSession } from "@/lib/session-client";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -23,13 +25,9 @@ export function PublicChrome({
 
   useEffect(() => {
     setTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light");
-    void fetch("/api/auth/session")
-      .then((response) => (response.ok ? response.json() : null))
-      .then((body: { user?: { username?: string; displayName?: string } | null } | null) => {
-        const data = body?.user;
-        setViewer(data?.username ? { username: data.username, displayName: data.displayName || "" } : null);
-      })
-      .catch(() => setViewer(null));
+    void loadSession().then((data) => {
+      setViewer(data?.username ? { username: data.username, displayName: data.displayName || "" } : null);
+    });
   }, []);
 
   function toggleTheme() {
@@ -42,6 +40,7 @@ export function PublicChrome({
 
   async function signOut() {
     await fetch("/api/auth/logout", { method: "POST" });
+    forgetSession();
     setViewer(null);
     setMenu(false);
     router.replace("/");

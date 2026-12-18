@@ -2,7 +2,7 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { sql } from "./db";
-import { hasOrg, orgId } from "./tenant";
+import { clearRequestMemo, hasOrg, orgId, requestMemo } from "./tenant";
 import {
   COSTING_OWNER_PERMISSIONS,
   PERMISSIONS,
@@ -76,15 +76,24 @@ function flag(value: unknown): boolean {
   return value === true || value === "t" || value === "true";
 }
 
+/** Tables are never dropped at runtime, so once a table exists the check is not repeated. */
+const readyRelations = new Set<string>();
+
 async function relationReady(name: string): Promise<boolean> {
+  if (readyRelations.has(name)) return true;
   const rows = await sql<{ ok: boolean | string | null }>("select to_regclass($1) is not null as ok", [`public.${name}`]);
-  return flag(rows[0]?.ok);
+  const ok = flag(rows[0]?.ok);
+  if (ok) readyRelations.add(name);
+  return ok;
 }
 
 /** Owners and admins of the organization in use hold every permission inside it. */
 async function isWorkspaceAdmin(userId: string): Promise<boolean> {
-  const rows = await sql<{ role: string }>("select role from memberships where user_id = $1 and org_id = $2", [userId, orgId()]);
-  return rows[0]?.role === "owner" || rows[0]?.role === "admin";
+  const org = orgId();
+  return requestMemo(`admin:${org}:${userId}`, async () => {
+    const rows = await sql<{ role: string }>("select role from memberships where user_id = $1 and org_id = $2", [userId, org]);
+    return rows[0]?.role === "owner" || rows[0]?.role === "admin";
+  });
 }
 
 function addAll(target: Set<string>, permissions: readonly string[]) {
@@ -176,20 +185,10 @@ async function resourcePermissions(userId: string, scope: PermissionScope): Prom
 
 async function matchedAssignmentPermissions(userId: string, scope: PermissionScope): Promise<{ permissions: Set<string>; any: boolean } | null> {
   if (!(await relationReady("rbac_assignments"))) return null;
-  const anyRows = await sql(
-    `select 1 from rbac_assignments a
-     where (a.expires_at is null or a.expires_at > now())
-       and a.org_id = $2
-       and (
-         (a.subject_type = 'user' and a.subject_id = $1)
-         or (a.subject_type = 'team' and a.subject_id in (select team_id from team_members where user_id = $1))
-       )
-     limit 1`,
-    [userId, orgId()],
-  );
   const parts = ["(a.resource_type = 'workspace' and a.resource_id is null)"];
   const params: unknown[] = [userId];
-  if (scope.resourceType && scope.resourceType !== "workspace" && scope.resourceId && RESOURCE_TYPES.includes(scope.resourceType)) {
+  const onResource = Boolean(scope.resourceType && scope.resourceType !== "workspace" && scope.resourceId && RESOURCE_TYPES.includes(scope.resourceType));
+  if (onResource) {
     params.push(scope.resourceId, scope.resourceType);
     parts.push(`(a.resource_type = $${params.length} and a.resource_id = $2)`);
     if (scope.resourceType === "sheet") {
@@ -199,24 +198,30 @@ async function matchedAssignmentPermissions(userId: string, scope: PermissionSco
       parts.push("(a.resource_type = 'team' and a.resource_id in (select team_id from team_estimates where estimate_id = $2))");
     }
   }
-  const rows = await sql<{ permissions: unknown }>(
-    `select r.permissions
-     from rbac_assignments a
-     join rbac_roles r on r.id = a.role_id
-     where (a.expires_at is null or a.expires_at > now())
-       and a.org_id = $${params.length + 1}
-       and (
-         (a.subject_type = 'user' and a.subject_id = $1)
-         or (a.subject_type = 'team' and a.subject_id in (select team_id from team_members where user_id = $1))
-       )
-       and (${parts.join(" or ")})`,
-    [...params, orgId()],
-  );
-  const permissions = new Set<string>();
-  for (const row of rows) {
-    for (const permission of permissionList(row.permissions)) permissions.add(permission);
-  }
-  return { permissions, any: anyRows.length > 0 };
+  const org = orgId();
+  // One read returns every live assignment of the user: "any" counts them all, the permissions
+  // come only from those that match the scope. Workspace-level results are shared for the request.
+  const load = async () => {
+    const rows = await sql<{ permissions: unknown; matched: boolean | string }>(
+      `select r.permissions, (${parts.join(" or ")}) as matched
+       from rbac_assignments a
+       join rbac_roles r on r.id = a.role_id
+       where (a.expires_at is null or a.expires_at > now())
+         and a.org_id = $${params.length + 1}
+         and (
+           (a.subject_type = 'user' and a.subject_id = $1)
+           or (a.subject_type = 'team' and a.subject_id in (select team_id from team_members where user_id = $1))
+         )`,
+      [...params, org],
+    );
+    const permissions = new Set<string>();
+    for (const row of rows) {
+      if (!flag(row.matched)) continue;
+      for (const permission of permissionList(row.permissions)) permissions.add(permission);
+    }
+    return { permissions, any: rows.length > 0 };
+  };
+  return onResource ? load() : requestMemo(`assign:${org}:${userId}`, load);
 }
 
 export async function checkPermission(userId: string, permission: string, scope: PermissionScope = {}): Promise<boolean> {
@@ -294,6 +299,7 @@ export async function createRole(
   actorId: string,
   input: { name?: string; description?: string; permissions?: unknown },
 ): Promise<{ ok: true; role: RoleRecord } | { ok: false; error: string; status: number }> {
+  clearRequestMemo();
   if (!(await checkPermission(actorId, "admin:manage_rbac", { resourceType: "workspace" }))) {
     return { ok: false, error: "You do not have permission to manage roles.", status: 403 };
   }
@@ -322,6 +328,7 @@ export async function updateRole(
   roleId: string,
   input: { name?: string; description?: string; permissions?: unknown },
 ): Promise<{ ok: true; role: RoleRecord } | { ok: false; error: string; status: number }> {
+  clearRequestMemo();
   if (!(await checkPermission(actorId, "admin:manage_rbac", { resourceType: "workspace" }))) {
     return { ok: false, error: "You do not have permission to manage roles.", status: 403 };
   }
@@ -351,6 +358,7 @@ export async function updateRole(
 }
 
 export async function deleteRole(actorId: string, roleId: string): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
+  clearRequestMemo();
   if (!(await checkPermission(actorId, "admin:manage_rbac", { resourceType: "workspace" }))) {
     return { ok: false, error: "You do not have permission to manage roles.", status: 403 };
   }
@@ -417,6 +425,7 @@ export async function createAssignment(
     expiresAt?: string | null;
   },
 ): Promise<{ ok: true; assignment: AssignmentRecord } | { ok: false; error: string; status: number }> {
+  clearRequestMemo();
   if (!(await checkPermission(actorId, "admin:manage_rbac", { resourceType: "workspace" }))) {
     return { ok: false, error: "You do not have permission to manage roles.", status: 403 };
   }
@@ -472,6 +481,7 @@ async function resourceExists(resourceType: ResourceType, resourceId: string): P
 }
 
 export async function deleteAssignment(actorId: string, assignmentId: string): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
+  clearRequestMemo();
   if (!(await checkPermission(actorId, "admin:manage_rbac", { resourceType: "workspace" }))) {
     return { ok: false, error: "You do not have permission to manage roles.", status: 403 };
   }
@@ -530,4 +540,3 @@ export async function listAudit(actorId: string): Promise<{ ok: true; events: Au
   };
 }
 
-export const permissionCatalog = PERMISSIONS;

@@ -9,7 +9,7 @@ const FEATURES = [
   },
   {
     title: "Sheets & Calculator Exports",
-    body: "Build multi-line BOMs in Studio or upload real Azure Pricing Calculator .xlsx workbooks with costing URLs.",
+    body: "Build multi-line estimates for each customer, or import Azure Pricing Calculator .xlsx workbooks with their costing URLs.",
     href: "/estimates",
     icon: "M6 4.5h8.5L19 9v10.5H6zM14.5 4.5V9H19M8.5 13h7M8.5 16h5",
   },

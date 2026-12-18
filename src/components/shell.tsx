@@ -4,6 +4,7 @@ import Link from "next/link";
 import { SiteFooter } from "./site-footer";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { forgetSession, loadSession } from "@/lib/session-client";
 import { OrgSwitcher, type ShellOrg } from "./org-switcher";
 import { NEW_ESTIMATE, accountNav, appNavGroups, isNavActive, type AppRole } from "@/lib/nav";
 import { currentCustomer, onRecentChange, recentSheets, setActiveOrg, type RecentRef } from "@/lib/recent";
@@ -193,10 +194,8 @@ export function Shell({
 
   useEffect(() => {
     if (username) return;
-    void fetch("/api/auth/session")
-      .then((response) => (response.ok ? response.json() : null))
-      .then((body: { user?: { username?: string; role?: string; platformAdmin?: boolean; org?: { id: string; name: string; role: string | null } | null } | null } | null) => {
-        const data = body?.user;
+    void loadSession()
+      .then((data) => {
         if (!data?.username) return;
         setViewer({
           username: data.username,
@@ -228,6 +227,7 @@ export function Shell({
 
   async function signOut() {
     await fetch("/api/auth/logout", { method: "POST" });
+    forgetSession();
     setViewer(null);
     setAccountOpen(false);
     router.replace("/login");

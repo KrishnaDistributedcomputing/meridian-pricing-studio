@@ -23,6 +23,3 @@ export function escapeOData(value: string): string {
   return value.replace(/'/g, "''");
 }
 
-export function isSafeToken(value: string, pattern: RegExp, max = 120): boolean {
-  return value.length > 0 && value.length <= max && pattern.test(value);
-}
