@@ -19,6 +19,7 @@ import {
 } from "../pricing/types";
 import { queryPrices, retailFailureMessage, type RetailItem } from "./client";
 import { escapeOData } from "./url";
+import { matchReservation, RESERVABLE_SERVICES, reservationTerms, type ReservationTerms } from "./reservations";
 
 export type WorkDraft = Record<string, unknown> & { kind?: string };
 
@@ -154,6 +155,10 @@ async function quoteVm(draft: WorkDraft, currency: string, warnings: string[]): 
       }),
     );
   }
+  const recovery = siteRecoveryOf(draft, region);
+  if (recovery) {
+    components.push(...(await siteRecoveryParts({ ...recovery, sourceRegion: region, disks, currency, warnings })));
+  }
   const hybrid = os === "windows-ahb" || os === "sql" ? true : os === "windows" ? false : false;
   return baseLine({
     kind: "vm",
@@ -179,7 +184,7 @@ async function quoteVm(draft: WorkDraft, currency: string, warnings: string[]): 
         return { count: num(record.count, 1), size: text(record.size, "disk") };
       }),
       egress: egress ? { mode: text(egress.mode, "internet"), gb: num(egress.gb, 0), destination: text(egress.destination, "") } : undefined,
-    }),
+    }) + (recovery ? ` · Site Recovery to ${regionLabel(recovery.targetRegion)}` : ""),
     sku,
     prices: os === "linux" ? { standard: prices.standard, devtest: prices.devtest } : prices,
     components,
@@ -691,11 +696,11 @@ async function quoteMeter(draft: WorkDraft, currency: string, warnings: string[]
   const model = modelOf(draft.model);
   const consumption = items.filter((item) => item.type === "Consumption" || item.type === "DevTestConsumption");
   const book = metersToBook(consumption.length ? consumption : items.filter((item) => item.type !== "Reservation"), usage);
-  const ri1 = items.find((item) => item.type === "Reservation" && item.reservationTerm === "1 Year");
-  const ri3 = items.find((item) => item.type === "Reservation" && item.reservationTerm === "3 Years");
-  if (ri1) book.ri1 = ri1.retailPrice;
-  if (ri3) book.ri3 = ri3.retailPrice;
-  const sample = items[0];
+  const sample = consumption[0] ?? items[0];
+  Object.assign(book, sample ? reservationTerms(matchReservation(sample, items)) : {});
+  if (sample && book.unit === "hour" && book.rim == null && book.ri1 == null && book.ri3 == null && RESERVABLE_SERVICES.has(sample.serviceName)) {
+    Object.assign(book, await lookupReservations(sample, currency, warnings));
+  }
   const dev = items.find((item) => item.type === "DevTestConsumption");
   return baseLine({
     kind: text(draft.kind, "meter"),
@@ -720,6 +725,94 @@ async function quoteMeter(draft: WorkDraft, currency: string, warnings: string[]
     priceSource: items.length ? "live" : "unpriced",
     draft,
   });
+}
+
+/** Reservations sold under another SKU or product than the meter (per-vCore SQL, Foundry PTU). */
+async function lookupReservations(sample: RetailItem, currency: string, warnings: string[]): Promise<ReservationTerms> {
+  const base = `serviceName eq '${escapeOData(sample.serviceName)}' and armRegionName eq '${escapeOData(sample.armRegionName)}' and priceType eq 'Reservation'`;
+  const byProduct = await safeQuery(`${base} and productName eq '${escapeOData(sample.productName)}'`, currency, warnings, 1);
+  const matched = matchReservation(sample, byProduct);
+  if (matched.length) return reservationTerms(matched);
+  const byMeter = await safeQuery(`${base} and meterName eq '${escapeOData(sample.meterName)}'`, currency, warnings, 1);
+  return reservationTerms(matchReservation(sample, byMeter));
+}
+
+/** Site Recovery settings on a VM draft: replicate to another region, with the data that changes each month per VM. */
+export function siteRecoveryOf(draft: WorkDraft, sourceRegion: string): { targetRegion: string; changeGb: number } | null {
+  const raw = draft.siteRecovery && typeof draft.siteRecovery === "object" ? (draft.siteRecovery as WorkDraft) : null;
+  const targetRegion = raw ? text(raw.targetRegion, "").toLowerCase() : "";
+  if (!targetRegion || targetRegion === sourceRegion) return null;
+  return { targetRegion, changeGb: Math.max(0, num(raw?.changeGb, SITE_RECOVERY_CHANGE_GB)) };
+}
+
+/** Changed data replicated per VM each month when the sheet does not say: a modest steady-state churn. */
+export const SITE_RECOVERY_CHANGE_GB = 50;
+
+/**
+ * Azure Site Recovery for Azure VMs: the per-VM protected-instance fee, managed replica disks in
+ * the target region (same type and size as the source), and inter-region transfer of changed data.
+ * Failover compute is only billed during a failover or test, so it is not a running cost here.
+ */
+async function siteRecoveryParts(input: {
+  sourceRegion: string;
+  targetRegion: string;
+  changeGb: number;
+  disks: unknown[];
+  currency: string;
+  warnings: string[];
+}): Promise<BomComponent[]> {
+  const items = await safeQuery(
+    `serviceName eq 'Azure Site Recovery' and armRegionName eq '${escapeOData(input.sourceRegion)}' and meterName eq 'VM Replicated to Azure'`,
+    input.currency,
+    input.warnings,
+    1,
+  );
+  const fee = items.find((item) => item.type === "Consumption");
+  if (!fee) input.warnings.push(`Site Recovery did not return a price in ${regionLabel(input.sourceRegion)}.`);
+  const parts: BomComponent[] = [
+    {
+      id: randomUUID(),
+      label: "Site Recovery protected instance",
+      serviceName: "Azure Site Recovery",
+      spec: `Azure Site Recovery · VM replicated to Azure (${regionLabel(input.targetRegion)}) · per VM per month`,
+      prices: { standard: fee ? { unit: "month", payg: fee.retailPrice, usage: 1 } : emptyBook("month") },
+      quantity: 1,
+      hoursPerMonth: HOURS_PER_MONTH,
+      model: "payg",
+      riBilling: "monthly",
+      followParent: false,
+      perUnit: true,
+    },
+  ];
+  for (const disk of input.disks) {
+    if (!disk || typeof disk !== "object") continue;
+    const record = disk as WorkDraft;
+    const replicas = await diskParts({
+      region: input.targetRegion,
+      currency: input.currency,
+      series: seriesOf(record.series),
+      size: text(record.size, "P10"),
+      redundancy: redundancyOf(record.redundancy),
+      count: num(record.count, 1),
+      operations: 0,
+      warnings: input.warnings,
+    });
+    for (const replica of replicas) {
+      parts.push({ ...replica, label: `Replica ${replica.label}`, spec: `${replica.spec} · Site Recovery replica in ${regionLabel(input.targetRegion)}`, prices: { standard: { ...replica.prices.standard, ri1: undefined, ri3: undefined } } });
+    }
+  }
+  if (input.changeGb > 0) {
+    const transfer = await bandwidthComponent({
+      region: input.sourceRegion,
+      currency: input.currency,
+      mode: "inter-region",
+      gb: input.changeGb,
+      destination: regionLabel(input.targetRegion),
+      warnings: input.warnings,
+    });
+    parts.push({ ...transfer, label: "Site Recovery replication", spec: `${transfer.spec} · ${input.changeGb} GB of changed data per VM`, perUnit: true });
+  }
+  return parts;
 }
 
 export async function searchMeters(input: { query?: string; serviceName?: string; region?: string; currency: string }): Promise<RetailItem[]> {
@@ -951,7 +1044,7 @@ function num(value: unknown, fallback: number): number {
 
 function modelOf(value: unknown): PricingModel {
   const model = text(value, "payg");
-  if (model === "ri-1" || model === "ri-3" || model === "sp-1" || model === "sp-3" || model === "spot" || model === "low" || model === "payg") return model;
+  if (model === "ri-1m" || model === "ri-1" || model === "ri-3" || model === "sp-1" || model === "sp-3" || model === "spot" || model === "low" || model === "payg") return model;
   return "payg";
 }
 

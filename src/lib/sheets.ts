@@ -33,7 +33,7 @@ export type SheetRecord = {
   document: EstimateDocument;
 };
 
-const MODELS = new Set<PricingModel>(["payg", "ri-1", "ri-3", "sp-1", "sp-3", "spot", "low"]);
+const MODELS = new Set<PricingModel>(["payg", "ri-1m", "ri-1", "ri-3", "sp-1", "sp-3", "spot", "low"]);
 const SUPPORT = new Set<SupportPlan>(["basic", "developer", "standard", "professional-direct"]);
 
 export function sanitizeDocument(input: unknown, fallback?: EstimateDocument): EstimateDocument {

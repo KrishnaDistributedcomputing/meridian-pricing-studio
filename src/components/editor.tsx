@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { costSheet } from "@/lib/pricing/engine";
+import { costSheet, lineSupportsModel } from "@/lib/pricing/engine";
 import { CURRENCIES, ENVIRONMENTS, ENVIRONMENT_LABEL, MODEL_SHORT, SUPPORT_LABEL, type BomLine, type Environment, type EstimateDocument, type PricingModel, type SupportPlan } from "@/lib/pricing/types";
 import { formatMoney, formatPercent } from "@/lib/format";
 import { regionLabel, REGIONS } from "@/lib/azure/regions";
@@ -18,7 +18,14 @@ import { environmentOf } from "@/lib/finops/plan";
 import { AGREEMENT_LABEL, applyCustomerTerms, type Customer } from "@/lib/customer-terms";
 import { FinopsSummary, FinopsTabs, ForecastPanel, OptimizePanel, ReadinessPanel, ShowbackPanel, useFinops, type FinopsView } from "./finops-panels";
 
-const MODELS: PricingModel[] = ["payg", "ri-1", "ri-3", "sp-1", "sp-3", "spot", "low"];
+/** Reservation terms a pay-as-you-go line could move to, for the "Reservation available" hint. */
+function reservable(line: BomLine): string {
+  if (line.model !== "payg") return "";
+  const terms = (["ri-1m", "ri-1", "ri-3"] as const).filter((model) => lineSupportsModel(line, model));
+  return terms.map((model) => MODEL_SHORT[model]).join(", ");
+}
+
+const MODELS: PricingModel[] = ["payg", "ri-1m", "ri-1", "ri-3", "sp-1", "sp-3", "spot", "low"];
 
 export function Editor({ id }: { id: string }) {
   const router = useRouter();
@@ -117,6 +124,32 @@ export function Editor({ id }: { id: string }) {
       if (quoted.warnings?.length) setError(quoted.warnings[0]);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Pricing failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Reprice one line from its draft with a change, keeping what the user set on the line. */
+  const requoteLine = async (index: number, draftPatch: WorkDraft) => {
+    const line = sheet.items[index];
+    if (!line) return;
+    setBusy(true);
+    setError("");
+    try {
+      const quoted = await api<{ lines: BomLine[]; warnings?: string[] }>("/api/prices/quote", {
+        method: "POST",
+        body: JSON.stringify({
+          currency: sheet.currency,
+          drafts: [{ ...line.draft, role: line.role, group: line.group, notes: line.notes, model: line.model, riBilling: line.riBilling, hoursPerMonth: line.hoursPerMonth, quantity: line.quantity, ...draftPatch }],
+        }),
+      });
+      const fresh = quoted.lines[0];
+      if (!fresh) throw new Error(quoted.warnings?.[0] || "Pricing did not return the line");
+      const items = sheet.items.map((item, i) => (i === index ? { ...item, ...fresh, id: item.id, role: item.role, group: item.group, notes: item.notes } : item));
+      update({ ...sheet, items });
+      if (quoted.warnings?.[0]) setError(quoted.warnings[0]);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not reprice that line");
     } finally {
       setBusy(false);
     }
@@ -329,6 +362,7 @@ export function Editor({ id }: { id: string }) {
                   draggable={!needle && groupBy === "none" && !readOnly}
                   onOpen={() => setOpen(open === line.id ? null : line.id)}
                   onChange={(patch) => patchLine(index, patch)}
+                  onRequote={(patch) => void requoteLine(index, patch)}
                   onDuplicate={() => update({ ...doc, items: [...doc.items.slice(0, index + 1), { ...line, id: crypto.randomUUID(), role: `${line.role} copy` }, ...doc.items.slice(index + 1)] })}
                   onDelete={() => confirm({
                     title: "Delete line",
@@ -413,6 +447,7 @@ function BomRow({
   onDuplicate,
   onDelete,
   onDrop,
+  onRequote,
 }: {
   sheetId: string;
   index: number;
@@ -424,6 +459,7 @@ function BomRow({
   draggable: boolean;
   onOpen: () => void;
   onChange: (patch: Partial<BomLine>) => void;
+  onRequote: (patch: WorkDraft) => void;
   onDuplicate: () => void;
   onDelete: () => void;
   onDrop: (from: number) => void;
@@ -444,6 +480,7 @@ function BomRow({
           <span className="pill">{line.serviceFamily}</span>
           {line.priceSource === "unpriced" || cost.unpriced ? <span className="pill warn">Price unavailable</span> : null}
           {line.priceSource === "reference" ? <span className="pill warn">Reference rate</span> : null}
+          {reservable(line) ? <span className="pill" title={`Reservations published for this meter: ${reservable(line)}. Change the commitment under Edit.`}>Reservation available</span> : null}
         </header>
         <p className="spec">
           {line.spec} <Tip label={line.spec} />
@@ -460,9 +497,10 @@ function BomRow({
             <Field label="Quantity"><input className="text-input" type="number" disabled={readOnly} value={line.quantity} onChange={(event) => onChange({ quantity: Number(event.target.value) })} /></Field>
             <Field label="Commitment">
               <select className="text-input" disabled={readOnly} value={line.model} onChange={(event) => onChange({ model: event.target.value as PricingModel })}>
-                {MODELS.map((model) => <option key={model} value={model}>{MODEL_SHORT[model]}</option>)}
+                {MODELS.filter((model) => model === "payg" || model === line.model || lineSupportsModel(line, model)).map((model) => <option key={model} value={model}>{MODEL_SHORT[model]}</option>)}
               </select>
             </Field>
+            {line.kind === "vm" ? <SiteRecoveryFields line={line} readOnly={readOnly} onRequote={onRequote} /> : null}
             <Field label="Group tag" hint="The workload this line belongs to. Budget & forecast plans migration waves by this tag."><input className="text-input" disabled={readOnly} value={line.group} onChange={(event) => onChange({ group: event.target.value })} /></Field>
             <Field label="Environment" hint="Drives scheduling and Dev/Test advice and the environment showback. Left blank, it is read from the group tag and name.">
               <select className="text-input" disabled={readOnly} value={line.environment ?? ""} onChange={(event) => onChange({ environment: (event.target.value || undefined) as Environment | undefined })}>
@@ -718,5 +756,27 @@ function CloneDialog({ id, open, name, onClose, onCloned }: { id: string; open: 
         <button className="btn primary" disabled={pending}>{pending ? "Repricing…" : "Create the copy"}</button>
       </form>
     </Dialog>
+  );
+}
+
+/** Azure Site Recovery on a VM line: pick a target region and the data that changes each month. */
+function SiteRecoveryFields({ line, readOnly, onRequote }: { line: BomLine; readOnly: boolean; onRequote: (patch: WorkDraft) => void }) {
+  const current = (line.draft?.siteRecovery ?? null) as { targetRegion?: string; changeGb?: number } | null;
+  const target = current?.targetRegion ?? "";
+  const [changeGb, setChangeGb] = useState(String(current?.changeGb ?? 50));
+  return (
+    <>
+      <Field label="Site Recovery" hint="Replicate these VMs to another region with Azure Site Recovery: a per-VM fee, replica disks there, and transfer of changed data. Failover compute is billed only during a failover or test.">
+        <select className="text-input" disabled={readOnly} value={target} onChange={(event) => onRequote({ siteRecovery: event.target.value ? { targetRegion: event.target.value, changeGb: Number(changeGb) || 0 } : null })}>
+          <option value="">Off</option>
+          {REGIONS.filter((region) => region.id !== line.region).map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}
+        </select>
+      </Field>
+      {target ? (
+        <Field label="Changed data per VM (GB / month)" hint="Replication sends the data that changes on each VM's disks to the target region.">
+          <input className="text-input" type="number" min={0} disabled={readOnly} value={changeGb} onChange={(event) => setChangeGb(event.target.value)} onBlur={() => { if (Number(changeGb) !== current?.changeGb) onRequote({ siteRecovery: { targetRegion: target, changeGb: Number(changeGb) || 0 } }); }} />
+        </Field>
+      ) : null}
+    </>
   );
 }

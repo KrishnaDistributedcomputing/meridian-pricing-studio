@@ -786,7 +786,7 @@ async function cloneOne(request: Request, id: string, user: SessionUser) {
   const currency = stringValue(body, "currency");
   const result = await cloneSheet(id, user, {
     name: stringValue(body, "name"),
-    model: model === "payg" || model === "ri-1" || model === "ri-3" || model === "sp-1" || model === "sp-3" || model === "spot" || model === "low" ? model : undefined,
+    model: model === "payg" || model === "ri-1m" || model === "ri-1" || model === "ri-3" || model === "sp-1" || model === "sp-3" || model === "spot" || model === "low" ? model : undefined,
     riBilling: stringValue(body, "riBilling") === "upfront" ? "upfront" : "monthly",
     region: stringValue(body, "region") || undefined,
     currency: CURRENCIES.includes(currency as CurrencyCode) ? (currency as CurrencyCode) : undefined,
