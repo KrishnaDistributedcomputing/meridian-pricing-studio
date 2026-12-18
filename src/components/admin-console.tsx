@@ -1,4 +1,5 @@
 "use client";
+import { providerSetupNote } from "./auth-panel";
 
 import { PricingContextAdmin } from "./pricing-context-admin";
 import { FormEvent, useEffect, useState } from "react";
@@ -326,6 +327,9 @@ function UsersTab() {
           <li><span>Google</span><span className={providers?.google ? "good" : "muted"}>{providers ? (providers.google ? "Configured" : "Not configured") : "Checking…"}</span></li>
           <li><span>Microsoft Entra ID</span><span className={providers?.microsoft ? "good" : "muted"}>{providers ? (providers.microsoft ? "Configured" : "Not configured") : "Checking…"}</span></li>
         </ul>
+        <p className="muted">Only configured providers appear on the sign-in page.</p>
+        {providers && !providers.microsoft ? <p className="muted"><strong>Microsoft Entra ID setup:</strong> {providerSetupNote("microsoft")}</p> : null}
+        {providers && !providers.google ? <p className="muted"><strong>Google setup:</strong> {providerSetupNote("google")}</p> : null}
       </section>
       <WorkspaceUsers />
     </div>

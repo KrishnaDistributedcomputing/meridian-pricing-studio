@@ -1504,3 +1504,62 @@ body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; 
 .pricing-admin-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
 .pricing-admin-facts dt { color: var(--muted); }
 .pricing-admin-facts dd { margin: 0; }
+
+/* ---------- Sign-in page ---------- */
+.login { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); background: var(--bg); }
+.login-story {
+  background: linear-gradient(160deg, #0b2a4a 0%, #0a3d6e 55%, #0067b8 100%);
+  padding: 40px 56px; gap: 40px;
+}
+.login-brand { display: inline-flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; font-weight: 600; font-size: 16px; }
+.login-mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 7px; background: #fff; color: #0a3d6e; font-weight: 700; font-size: 15px; }
+.login-pitch { display: grid; gap: 28px; max-width: 520px; }
+.login-story h1 { font-size: clamp(32px, 3.4vw, 46px); line-height: 1.12; letter-spacing: -0.02em; max-width: 16ch; color: #fff; margin: 0; }
+.login-facts { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.login-facts li { position: relative; padding-left: 30px; color: #e6eef7; font-size: 15px; line-height: 1.5; }
+.login-facts li::before {
+  content: ""; position: absolute; left: 0; top: 3px; width: 18px; height: 18px; border-radius: 50%;
+  background: rgba(255,255,255,0.16) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/12px no-repeat;
+}
+.login-fine { margin: 0; color: #c9d6e6; font-size: 13px; line-height: 1.5; max-width: 52ch; }
+.login-form { padding: 48px 32px; }
+.login-card { width: min(420px, 100%); gap: 0; padding: 36px 36px 32px; border-radius: 12px; border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(0,0,0,.04), 0 12px 32px rgba(15,35,60,.08); }
+.auth-form { display: flex; flex-direction: column; gap: 16px; }
+.auth-tabs { width: 100%; }
+.auth-tabs button { flex: 1; }
+.auth-head { display: grid; gap: 6px; margin-top: 4px; }
+.auth-head h2 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+.auth-head p { margin: 0; color: var(--muted); font-size: 14px; }
+.auth-form .field { display: grid; gap: 6px; }
+.auth-form .field-label { font-size: 13px; font-weight: 600; color: var(--ink); }
+.auth-form .optional { font-style: normal; font-weight: 400; color: var(--muted); margin-left: 4px; }
+.auth-form .text-input { min-height: 42px; font-size: 15px; }
+.auth-label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.auth-label-row .text-btn { font-size: 13px; padding: 0; }
+.auth-password { position: relative; }
+.auth-password .text-input { width: 100%; padding-right: 64px; }
+.auth-reveal {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  min-height: 30px; padding: 0 10px; border: 0; border-radius: 4px; background: transparent;
+  color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.auth-reveal:hover { background: var(--bg); }
+.auth-submit { min-height: 44px; font-size: 15px; width: 100%; justify-content: center; }
+.auth-fine { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.auth-locked { margin: 0; padding: 12px 14px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); color: var(--ink); font-size: 14px; }
+.auth-form .warn, .auth-form .good { margin: 0; font-size: 14px; }
+.oauth-btn { min-height: 44px; border-radius: 6px; border-color: var(--line-strong); background: var(--bg-elev); }
+.oauth-btn:hover { background: var(--bg); }
+.oauth-divider { margin: 0; text-transform: none; }
+@media (max-width: 900px) {
+  .login { display: flex; flex-direction: column; min-height: 0; }
+  .login-story { padding: 20px 20px 24px; gap: 14px; }
+  .login-facts, .login-fine { display: none; }
+  .login-story h1 { font-size: 22px; max-width: none; }
+  .login-pitch { gap: 0; }
+  .login-form { padding: 20px 16px 40px; place-items: start center; }
+  .login-card { padding: 24px 20px; box-shadow: none; }
+}
+/* Sign-in page meets WCAG AA contrast (4.5:1) for secondary text. */
+.login, .login ~ footer { --muted: #565e66; }
+.auth-tabs button:not(.on) { color: #4a5159; }
