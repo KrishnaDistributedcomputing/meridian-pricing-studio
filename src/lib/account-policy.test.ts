@@ -58,3 +58,14 @@ describe("password policy", () => {
     expect(cleanEmail("not-an-email").ok).toBe(false);
   });
 });
+
+describe("profile names", () => {
+  it("are always Title Case", async () => {
+    const { cleanDisplayName, titleCaseName } = await import("./account-policy");
+    expect(cleanDisplayName("  krishna   KUMAR ")).toBe("Krishna Kumar");
+    expect(cleanDisplayName("mary-jane o'brien")).toBe("Mary-Jane O'Brien");
+    expect(cleanDisplayName("ÉLODIE dupont")).toBe("Élodie Dupont");
+    expect(cleanDisplayName("")).toBe("");
+    expect(titleCaseName("Alex Chen")).toBe("Alex Chen");
+  });
+});

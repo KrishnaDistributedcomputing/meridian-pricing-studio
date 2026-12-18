@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { assertSameOrigin, rateLimit, userFromRequest } from "@/lib/auth";
 import { memberByUsername } from "@/lib/orgs";
 import { orgId, runInOrg } from "@/lib/tenant";
+import { withActivity } from "@/lib/activity";
 import { appDb } from "@/lib/estimates/app-db";
 import { bulkCounts, classifyRow, parseColumnMap, parsePaste, parseUpload, templateWorkbook, XLSX_MIME, type ParsedEstimate } from "@/lib/estimates/parser";
 import {
@@ -52,8 +53,9 @@ async function handle(request: Request, ctx: Ctx) {
     if (!user) return json({ error: "Sign in required." }, 401);
     if (!user.orgId) return json({ error: "Join or create an organization to continue.", code: "no_org" }, 403);
     // Every query below reads the organization from this scope, so none can cross tenants.
-    return await runInOrg(user.orgId, async () => {
-      const path = (await ctx.params).path ?? [];
+    const path = (await ctx.params).path ?? [];
+    // Every successful change also adds a line to the page audit trail.
+    return await runInOrg(user.orgId, () => withActivity("estimates", request, path, user, async () => {
       const db = appDb();
       if (path.length === 0 && request.method === "GET") {
         const url = new URL(request.url);
@@ -88,7 +90,7 @@ async function handle(request: Request, ctx: Ctx) {
         return estimateRoutes(request, user.id, path);
       }
       return json({ error: "That estimates action does not exist." }, 404);
-    });
+    }));
   } catch (error) {
     const status = error instanceof Error && "status" in error ? Number((error as { status?: number }).status) : 500;
     return json({ error: error instanceof Error ? error.message : "Request failed." }, status >= 400 && status < 600 ? status : 500);

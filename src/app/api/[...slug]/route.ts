@@ -99,6 +99,8 @@ import {
   type OrgRole,
 } from "@/lib/orgs";
 import { runInOrg } from "@/lib/tenant";
+import { listActivity, withActivity } from "@/lib/activity";
+import { scopeFromQuery } from "@/lib/activity-core";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -169,25 +171,39 @@ async function dispatch(request: Request, ctx: Ctx) {
     if (slug === "auth/session" && request.method === "GET") return json({ user: user ? publicUser(user) : null });
     if (!user) return json({ error: "Sign in required." }, 401);
 
-    if (slug === "auth/me" && request.method === "GET") return json(publicUser(user));
-    if (slug === "auth/logout" && request.method === "POST") return logout(request);
-    if (slug === "auth/profile" && request.method === "PATCH") return saveProfile(request, user);
-    if (slug === "auth/password" && request.method === "POST") return savePassword(request, user);
-    const orgResponse = await orgRoute(request, slug, user);
-    if (orgResponse) return orgResponse;
-    if (!user.orgId) return json({ error: "Join or create an organization to continue.", code: "no_org" }, 403);
-    if (slug === "auth/permissions" && request.method === "GET") {
-      // Workspace-wide permissions, so pages can hide what this person can't use. The server still checks every action.
-      const granted = await runInOrg(user.orgId, () => Promise.all(PERMISSIONS.map(async (permission) => (await checkPermission(user.id, permission, { resourceType: "workspace" })) ? permission : null)));
-      return json({ permissions: granted.filter(Boolean) });
+    if (slug === "activity" && request.method === "GET") {
+      if (!user.orgId) return json({ items: [] });
+      return await runInOrg(user.orgId, () => activityRoute(request, user));
     }
-    return await runInOrg(user.orgId, () => inOrganization(request, slug, user));
+    // Every successful change below also adds a line to the page audit trail.
+    return await withActivity("app", request, slug.split("/"), user, async () => {
+      if (slug === "auth/me" && request.method === "GET") return json(publicUser(user));
+      if (slug === "auth/logout" && request.method === "POST") return logout(request);
+      if (slug === "auth/profile" && request.method === "PATCH") return saveProfile(request, user);
+      if (slug === "auth/password" && request.method === "POST") return savePassword(request, user);
+      const orgResponse = await orgRoute(request, slug, user);
+      if (orgResponse) return orgResponse;
+      if (!user.orgId) return json({ error: "Join or create an organization to continue.", code: "no_org" }, 403);
+      if (slug === "auth/permissions" && request.method === "GET") {
+        // Workspace-wide permissions, so pages can hide what this person can't use. The server still checks every action.
+        const granted = await runInOrg(user.orgId, () => Promise.all(PERMISSIONS.map(async (permission) => (await checkPermission(user.id, permission, { resourceType: "workspace" })) ? permission : null)));
+        return json({ permissions: granted.filter(Boolean) });
+      }
+      return await runInOrg(user.orgId, () => inOrganization(request, slug, user));
+    });
   } catch (error) {
     const status = typeof error === "object" && error && "status" in error ? Number((error as { status: number }).status) : 500;
     const message = error instanceof Error ? error.message : "Something went wrong.";
     if (status >= 500) console.error(message);
     return json({ error: status >= 500 ? "Something went wrong." : message }, status >= 400 && status < 600 ? status : 500);
   }
+}
+
+/** The short audit trail at the foot of a studio page. */
+async function activityRoute(request: Request, user: SessionUser): Promise<Response> {
+  const scope = scopeFromQuery(param(request, "scope"), param(request, "id"));
+  if (!scope) return json({ error: "Name a page." }, 400);
+  return json({ items: await listActivity(user, scope) });
 }
 
 /** Vercel Cron: advances a pricing-context build, or starts one when the current one is a week old. */
