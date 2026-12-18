@@ -74,24 +74,24 @@ export async function listMyOrgs(userId: string): Promise<OrgMembership[]> {
 }
 
 /**
- * The organization a session works in. It is the one the session chose if the user still
- * belongs to it and it is active; otherwise the user's oldest active membership, saved back to
- * the session. A user with no memberships at all (a new single sign-on account, or someone
- * removed from every organization) gets a personal organization so they can keep working.
+ * The organization a session works in: the one the session chose, if the user still belongs to
+ * it and it is active; otherwise the one they used last, then the oldest. The choice is saved
+ * back to the session. Returns null when the user has no active organization: the app then
+ * asks them to create one or accept an invite, rather than inventing one for them.
  */
-export async function sessionOrg(user: { id: string; username: string; displayName: string }, chosen: string | null, tokenHash: string | null): Promise<OrgMembership | null> {
-  const memberships = await listMyOrgs(user.id);
-  const active = memberships.filter((org) => org.status === "active");
-  // Prefer the default workspace for people who were here before organizations existed.
-  const pick = active.find((org) => org.id === chosen) ?? active.find((org) => org.id === "org-default") ?? active[0];
-  if (pick) {
-    if (tokenHash && pick.id !== chosen) await sql("update sessions set org_id = $1 where token_hash = $2", [pick.id, tokenHash]);
-    return pick;
-  }
-  if (memberships.length) return null;
-  const created = await createOrg(user.id, `${user.displayName || user.username}'s organization`);
-  if (tokenHash) await sql("update sessions set org_id = $1 where token_hash = $2", [created.id, tokenHash]);
-  return created;
+export async function sessionOrg(user: { id: string }, chosen: string | null, tokenHash: string | null): Promise<OrgMembership | null> {
+  const memberships = await sql<OrgMembership & { last_org_id: string | null }>(
+    `select o.id, o.name, o.slug, o.status, m.role, u.last_org_id
+     from memberships m join organizations o on o.id = m.org_id join users u on u.id = m.user_id
+     where m.user_id = $1 and o.status = 'active'
+     order by m.created_at, o.id`,
+    [user.id],
+  );
+  const last = memberships[0]?.last_org_id ?? null;
+  const row = memberships.find((org) => org.id === chosen) ?? memberships.find((org) => org.id === last) ?? memberships[0];
+  if (!row) return null;
+  if (tokenHash && row.id !== chosen) await sql("update sessions set org_id = $1 where token_hash = $2", [row.id, tokenHash]);
+  return { id: row.id, name: row.name, slug: row.slug, status: row.status, role: row.role };
 }
 
 export async function createOrg(userId: string, rawName: string, query: SqlQuery = sql): Promise<OrgMembership> {
@@ -107,6 +107,7 @@ export async function createOrg(userId: string, rawName: string, query: SqlQuery
     );
     if (rows[0]) {
       await query("insert into memberships (org_id, user_id, role) values ($1, $2, 'owner')", [id, userId]);
+      await query("update users set last_org_id = $1 where id = $2", [id, userId]);
       return { id, name, slug, status: "active", role: "owner" };
     }
   }
@@ -122,6 +123,7 @@ export async function switchOrg(userId: string, tokenHash: string, orgId: string
   );
   if (!rows[0]) return null;
   await sql("update sessions set org_id = $1 where token_hash = $2 and user_id = $3", [orgId, tokenHash, userId]);
+  await sql("update users set last_org_id = $1 where id = $2", [orgId, userId]);
   return rows[0];
 }
 
@@ -271,22 +273,23 @@ export async function revokeInvite(orgId: string, id: string): Promise<boolean> 
   return rows.length > 0;
 }
 
-export async function inviteDetails(token: string): Promise<{ orgName: string; role: string; email: string } | null> {
+export async function inviteDetails(token: string): Promise<{ orgId: string; orgName: string; role: string; email: string } | null> {
   if (!token || token.length > 100) return null;
-  const rows = await sql<{ name: string; role: string; email: string }>(
-    `select o.name, i.role, i.email from org_invites i join organizations o on o.id = i.org_id
+  const rows = await sql<{ id: string; name: string; role: string; email: string }>(
+    `select o.id, o.name, i.role, i.email from org_invites i join organizations o on o.id = i.org_id
      where i.token_hash = $1 and i.accepted_at is null and i.revoked_at is null and i.expires_at > now() and o.status = 'active'`,
     [hashToken(token)],
   );
-  return rows[0] ? { orgName: rows[0].name, role: rows[0].role, email: rows[0].email } : null;
+  return rows[0] ? { orgId: rows[0].id, orgName: rows[0].name, role: rows[0].role, email: rows[0].email } : null;
 }
 
 /**
- * Joins an organization with an invite. An invite addressed to an email only works for an
- * account with that verified email. Accepting marks the invite used, in one statement, so a
- * link cannot be used twice.
+ * Joins an organization with an invite. The link is the credential: it is random, stored only
+ * as a hash, works once and expires. An email on the invite says where it was sent; it is not
+ * checked against the account, because whoever holds the link could set that email anyway.
+ * Accepting marks the invite used inside a locked transaction, so a link cannot be used twice.
  */
-export async function acceptInvite(token: string, user: { id: string; email: string; emailVerified: boolean }): Promise<{ ok: true; orgId: string } | { ok: false; error: string }> {
+export async function acceptInvite(token: string, user: { id: string }): Promise<{ ok: true; orgId: string } | { ok: false; error: string }> {
   if (!token || token.length > 100) return { ok: false, error: "This invite is no longer valid." };
   return withTransaction(async (query) => {
     const rows = await query<{ org_id: string; role: "admin" | "member"; email: string }>(
@@ -297,15 +300,15 @@ export async function acceptInvite(token: string, user: { id: string; email: str
     );
     const invite = rows[0];
     if (!invite) return { ok: false as const, error: "This invite is no longer valid." };
-    if (invite.email && (!user.emailVerified || user.email.toLowerCase() !== invite.email)) {
-      return { ok: false as const, error: `This invite is for ${invite.email}. Sign in with that verified email to accept it.` };
-    }
+    const already = await query("select 1 from memberships where org_id = $1 and user_id = $2", [invite.org_id, user.id]);
+    if (already.length) return { ok: true as const, orgId: invite.org_id };
     await query("update org_invites set accepted_at = now(), accepted_by = $2 where token_hash = $1", [hashToken(token), user.id]);
     await query(
       `insert into memberships (org_id, user_id, role) values ($1, $2, $3)
        on conflict (org_id, user_id) do nothing`,
       [invite.org_id, user.id, invite.role],
     );
+    await query("update users set last_org_id = $1 where id = $2", [invite.org_id, user.id]);
     return { ok: true as const, orgId: invite.org_id };
   });
 }

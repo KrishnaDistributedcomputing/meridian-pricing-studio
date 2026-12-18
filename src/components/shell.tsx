@@ -4,6 +4,7 @@ import Link from "next/link";
 import { SiteFooter } from "./site-footer";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { OrgSwitcher, type ShellOrg } from "./org-switcher";
 import { accountNav, appNav, isNavActive, type AppRole } from "@/lib/nav";
 
 const TITLES: Record<string, string> = {
@@ -18,6 +19,7 @@ const TITLES: Record<string, string> = {
   "/teams": "Teams",
   "/customers": "Customers",
   "/feedback": "Feedback",
+  "/organization": "Organization",
 };
 
 function pageTitle(pathname: string): string {
@@ -53,6 +55,15 @@ function NavIcon({ href }: { href: string }) {
       <svg viewBox="0 0 20 20" aria-hidden="true">
         <path d="M4 4.5h12v8.5H9l-3.5 3v-3H4z" {...common} />
         <path d="M7 8h6M7 10.5h4" {...common} />
+      </svg>
+    );
+  }
+  if (href === "/organization") {
+    return (
+      <svg viewBox="0 0 20 20" aria-hidden="true">
+        <circle cx="7.5" cy="7.5" r="2.5" {...common} />
+        <circle cx="13.5" cy="8.5" r="2" {...common} />
+        <path d="M3 16c.5-2.6 2.3-4 4.5-4s4 1.4 4.5 4M12.5 12.2c1.9-.2 3.6.9 4.2 3.3" {...common} />
       </svg>
     );
   }
@@ -115,10 +126,14 @@ function NavIcon({ href }: { href: string }) {
 export function Shell({
   username,
   role,
+  org,
+  platformAdmin,
   children,
 }: {
   username?: string;
   role?: AppRole;
+  org?: ShellOrg | null;
+  platformAdmin?: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -127,13 +142,27 @@ export function Shell({
   const [theme, setTheme] = useState("light");
   const [navOpen, setNavOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [viewer, setViewer] = useState<{ username: string; role: AppRole } | null>(
-    username ? { username, role: role === "admin" ? "admin" : "member" } : null,
+  const [viewer, setViewer] = useState<{ username: string; role: AppRole; org: ShellOrg | null; platformAdmin: boolean } | null>(
+    username ? { username, role: role === "admin" ? "admin" : "member", org: org ?? null, platformAdmin: Boolean(platformAdmin) } : null,
   );
 
   useEffect(() => {
     setTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light");
   }, []);
+
+  // The layout re-renders with new props after switching organization; keep the sidebar in step.
+  const orgId = org?.id;
+  const orgName = org?.name;
+  const orgRole = org?.role;
+  useEffect(() => {
+    if (!username) return;
+    setViewer({
+      username,
+      role: role === "admin" ? "admin" : "member",
+      org: orgId && orgName ? { id: orgId, name: orgName, role: orgRole ?? "member" } : null,
+      platformAdmin: Boolean(platformAdmin),
+    });
+  }, [username, role, orgId, orgName, orgRole, platformAdmin]);
 
   useEffect(() => {
     setNavOpen(false);
@@ -144,10 +173,15 @@ export function Shell({
     if (username) return;
     void fetch("/api/auth/session")
       .then((response) => (response.ok ? response.json() : null))
-      .then((body: { user?: { username?: string; role?: string } | null } | null) => {
+      .then((body: { user?: { username?: string; role?: string; platformAdmin?: boolean; org?: { id: string; name: string; role: string | null } | null } | null } | null) => {
         const data = body?.user;
         if (!data?.username) return;
-        setViewer({ username: data.username, role: data.role === "admin" ? "admin" : "member" });
+        setViewer({
+          username: data.username,
+          role: data.role === "admin" ? "admin" : "member",
+          org: data.org ? { id: data.org.id, name: data.org.name, role: data.org.role ?? "member" } : null,
+          platformAdmin: Boolean(data.platformAdmin),
+        });
       })
       .catch(() => undefined);
   }, [username]);
@@ -230,6 +264,7 @@ export function Shell({
       </header>
       {navOpen ? <button type="button" className="nav-scrim" aria-label="Close navigation" onClick={() => setNavOpen(false)} /> : null}
       <aside className="sidebar">
+        {viewer?.org ? <OrgSwitcher org={viewer.org} onNavigate={() => setNavOpen(false)} /> : null}
         <nav className="nav" aria-label="Workspace">
           {links.map((link) => (
             <Link key={link.href} href={link.href} aria-current={isNavActive(pathname, link.href) ? "page" : undefined} onClick={() => setNavOpen(false)}>

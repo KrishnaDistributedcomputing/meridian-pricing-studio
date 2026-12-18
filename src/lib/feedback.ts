@@ -2,6 +2,7 @@ import "server-only";
 
 import { randomBytes } from "node:crypto";
 import { sql } from "./db";
+import { hasOrg, orgId } from "./tenant";
 import { FEEDBACK_STATUSES, sanitizeFeedback, type FeedbackCategory, type FeedbackItem, type FeedbackStatus } from "./feedback-core";
 
 type Row = {
@@ -18,6 +19,7 @@ type Row = {
   status: FeedbackStatus;
   admin_note: string;
   author: string | null;
+  org_name?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -37,12 +39,13 @@ function toItem(row: Row): FeedbackItem {
     status: row.status,
     adminNote: row.admin_note,
     author: row.author ?? "Deleted account",
+    organization: row.org_name ?? "",
     createdAt: new Date(row.created_at).toISOString(),
     updatedAt: new Date(row.updated_at).toISOString(),
   };
 }
 
-const SELECT = `select f.*, u.username as author from feedback f left join users u on u.id = f.user_id`;
+const SELECT = `select f.*, u.username as author, o.name as org_name from feedback f left join users u on u.id = f.user_id left join organizations o on o.id = f.org_id`;
 
 export async function submitFeedback(userId: string, input: unknown): Promise<{ ok: true; item: FeedbackItem } | { ok: false; error: string }> {
   const parsed = sanitizeFeedback(input);
@@ -50,9 +53,9 @@ export async function submitFeedback(userId: string, input: unknown): Promise<{ 
   const f = parsed.feedback;
   const id = `fb_${randomBytes(12).toString("hex")}`;
   await sql(
-    `insert into feedback (id, user_id, category, summary, details, service, sku, region, expected, sheet_id, page)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-    [id, userId, f.category, f.summary, f.details, f.service, f.sku, f.region, f.expected, f.sheetId || null, f.page],
+    `insert into feedback (id, user_id, category, summary, details, service, sku, region, expected, sheet_id, page, org_id)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+    [id, userId, f.category, f.summary, f.details, f.service, f.sku, f.region, f.expected, f.sheetId || null, f.page, hasOrg() ? orgId() : null],
   );
   const rows = await sql<Row>(`${SELECT} where f.id = $1`, [id]);
   return { ok: true, item: toItem(rows[0]) };

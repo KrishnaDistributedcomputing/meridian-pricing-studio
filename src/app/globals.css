@@ -1563,3 +1563,87 @@ body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; 
 /* Sign-in page meets WCAG AA contrast (4.5:1) for secondary text. */
 .login, .login ~ footer { --muted: #565e66; }
 .auth-tabs button:not(.on) { color: #4a5159; }
+
+/* ---------- Organizations ---------- */
+.org-avatar {
+  display: inline-grid; place-items: center; flex: none;
+  width: 32px; height: 32px; border-radius: 8px;
+  background: linear-gradient(135deg, #0a3d6e, #0067b8); color: #fff;
+  font-size: 12.5px; font-weight: 700; letter-spacing: 0.02em;
+}
+.org-avatar.small { width: 26px; height: 26px; border-radius: 6px; font-size: 11px; }
+.org-avatar.large { width: 52px; height: 52px; border-radius: 12px; font-size: 19px; }
+.org-switcher { position: relative; margin: 2px 8px 10px; }
+.org-switcher-btn {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px;
+  padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--bg-elev); color: var(--ink); font: inherit; text-align: left; cursor: pointer;
+}
+.org-switcher-btn:hover { border-color: var(--line-strong); background: var(--bg); }
+.org-switcher-text { display: grid; min-width: 0; flex: 1; line-height: 1.25; }
+.org-switcher-text strong { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.org-switcher-text em { font-style: normal; font-size: 12px; color: var(--muted); }
+.org-switcher-chevron { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.org-menu {
+  position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; right: 0;
+  background: var(--bg-elev); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(15,35,60,.16); padding: 6px;
+}
+.org-menu-label { margin: 4px 8px 6px; font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.org-menu-note { margin: 6px 8px; font-size: 13px; color: var(--muted); }
+.org-menu ul { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow: auto; }
+.org-menu li button {
+  display: flex; align-items: center; gap: 9px; width: 100%; min-height: 40px; padding: 6px 8px;
+  border: 0; border-radius: 7px; background: transparent; color: var(--ink); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer;
+}
+.org-menu li button:hover, .org-menu li button:focus-visible { background: var(--bg); }
+.org-menu li button[aria-current="true"] { font-weight: 600; }
+.org-menu-name { flex: 1; min-width: 0; display: grid; line-height: 1.3; overflow-wrap: anywhere; }
+.org-menu-role { font-size: 12px; color: var(--muted); font-weight: 400; }
+.org-menu li button { align-items: center; padding-top: 7px; padding-bottom: 7px; }
+.org-check { width: 16px; height: 16px; color: var(--accent); flex: none; }
+.org-menu-foot { display: grid; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.org-menu-foot a { padding: 9px 8px; border-radius: 7px; color: var(--ink); text-decoration: none; font-size: 13.5px; }
+.org-menu-foot a:hover, .org-menu-foot a:focus-visible { background: var(--bg); }
+
+.org-page { display: grid; gap: 18px; max-width: 980px; }
+.org-title { display: flex; gap: 16px; align-items: flex-start; }
+.org-title h1 { margin: 2px 0 6px; }
+.org-section { display: grid; gap: 14px; }
+.org-section-head { display: grid; gap: 4px; }
+.org-section-head h2 { margin: 0; font-size: 17px; }
+.org-section-head p { margin: 0; }
+.org-invite-form { display: grid; grid-template-columns: minmax(0, 1fr) 160px auto; gap: 12px; align-items: end; }
+.org-invite-form .field, .org-rename .field { display: grid; gap: 6px; }
+.org-invite-form .field-label { font-size: 13px; font-weight: 600; }
+.org-invite-form .optional { font-style: normal; font-weight: 400; color: var(--muted); margin-left: 4px; }
+.org-invite-form .text-input, .org-rename .text-input { min-height: 40px; }
+.org-role-help { margin: -4px 0 0; font-size: 13px; }
+.org-link { display: grid; gap: 8px; padding: 14px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 7%, var(--bg-elev)); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line)); }
+.org-link p { margin: 0; font-size: 14px; }
+.org-link-row { display: flex; gap: 8px; }
+.org-link-row .text-input { flex: 1; min-width: 0; min-height: 40px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+.org-table-wrap { overflow-x: auto; }
+.org-table td { vertical-align: middle; }
+.org-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.org-person { display: flex; align-items: center; gap: 10px; }
+.org-person > span:last-child { display: grid; line-height: 1.3; }
+.org-person .muted { font-size: 12.5px; }
+.org-role-select { min-height: 34px; padding: 4px 8px; width: auto; }
+.org-actions { text-align: right; white-space: nowrap; }
+.org-role-badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--bg); border: 1px solid var(--line); color: var(--ink); }
+.org-role-badge.role-owner { background: #e8f1fb; border-color: #b6d3f2; color: #0a3d6e; }
+.org-role-badge.role-admin { background: #eef6ee; border-color: #bfdcc0; color: #1f5a24; }
+.org-role-badge.role-suspended { background: #fdecec; border-color: #f2c1c1; color: #8e1c22; }
+.org-rename { display: flex; gap: 10px; align-items: end; max-width: 520px; }
+.org-rename .field { flex: 1; }
+.org-danger { border-color: color-mix(in srgb, var(--danger) 30%, var(--line)); }
+.text-btn.danger { color: var(--danger); }
+.join-account { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 14px; }
+.join-account-label { color: var(--muted); }
+@media (max-width: 720px) {
+  .org-invite-form { grid-template-columns: 1fr; }
+  .org-title { flex-direction: column; }
+  .org-link-row { flex-direction: column; }
+}
+.org-you { margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); font-size: 11px; font-weight: 600; color: var(--muted); vertical-align: 1px; }

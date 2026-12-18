@@ -5,6 +5,7 @@ import { PrintButton } from "@/components/print-button";
 import { userFromToken } from "@/lib/auth";
 import { getSheet } from "@/lib/sheets";
 import { getCustomer } from "@/lib/customers";
+import { runInOrg } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -13,9 +14,12 @@ export default async function PrintQuotePage({ params }: { params: Promise<{ id:
   const jar = await cookies();
   const user = await userFromToken(jar.get("meridian_session")?.value);
   if (!user) redirect(`/login?next=/s/${id}/quote`);
-  const sheet = await getSheet(id, user.id);
+  if (!user.orgId) redirect("/welcome");
+  const { sheet, customer } = await runInOrg(user.orgId, async () => {
+    const found = await getSheet(id, user.id);
+    return { sheet: found, customer: found?.document.clientId ? await getCustomer(found.document.clientId) : null };
+  });
   if (!sheet) notFound();
-  const customer = sheet.document.clientId ? await getCustomer(sheet.document.clientId) : null;
   return (
     <div className="page">
       <div className="no-print btn-row" style={{ marginBottom: 16 }}>

@@ -14,12 +14,15 @@ export function AuthPanel({
   heading = true,
   sso,
   onMode,
+  invite,
 }: {
   initialMode?: AuthMode;
   next?: string;
   heading?: boolean;
   sso?: string | null;
   onMode?: (mode: AuthMode) => void;
+  /** Signing in or creating an account from an invite link joins that organization. */
+  invite?: { token: string; orgName: string; role: string };
 }) {
   const router = useRouter();
   const [mode, setMode] = useState<AuthMode>(initialMode);
@@ -28,6 +31,7 @@ export function AuthPanel({
   const [confirm, setConfirm] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
+  const [organization, setOrganization] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [locked, setLocked] = useState(false);
@@ -77,13 +81,22 @@ export function AuthPanel({
         headers: { "content-type": "application/json" },
         body: JSON.stringify(
           mode === "create"
-            ? { username, password, confirm, displayName, email }
+            ? { username, password, confirm, displayName, email, ...(invite ? { invite: invite.token } : { organization }) }
             : { username, password },
         ),
       });
       const data = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(data.error || "That didn't work");
-      router.replace(safeNext(next));
+      if (invite && mode === "sign-in") {
+        // An existing account accepts the invite right after signing in.
+        const accepted = await fetch(`/api/invites/${encodeURIComponent(invite.token)}/accept`, { method: "POST" });
+        if (!accepted.ok) {
+          const reason = (await accepted.json().catch(() => ({}))) as { error?: string };
+          router.refresh();
+          throw new Error(reason.error || "Signed in, but the invite could not be accepted.");
+        }
+      }
+      router.replace(invite ? "/studio" : safeNext(next));
       router.refresh();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "That didn't work");
@@ -92,13 +105,16 @@ export function AuthPanel({
     }
   }
 
-  const title = mode === "create" ? "Create your account" : mode === "forgot" ? "Reset your password" : "Sign in to Meridian";
-  const subtitle =
-    mode === "create" ? "Save estimates, share quotes and work with your team."
+  const title = invite
+    ? mode === "create" ? `Join ${invite.orgName}` : mode === "forgot" ? "Reset your password" : `Sign in to join ${invite.orgName}`
+    : mode === "create" ? "Create your organization" : mode === "forgot" ? "Reset your password" : "Sign in to Meridian";
+  const subtitle = invite
+    ? mode === "forgot" ? "Enter your username or email and we'll send a one-time reset link." : `You've been invited as ${invite.role === "admin" ? "an admin" : "a member"}. ${mode === "create" ? "Create your account to accept." : "Sign in with your existing account to accept."}`
+    : mode === "create" ? "Start a private workspace for your team. Invite colleagues once you're in."
     : mode === "forgot" ? "Enter your username or email and we'll send a one-time reset link."
     : "Welcome back. Pick up where you left off.";
-  const submitLabel = mode === "create" ? "Create account" : mode === "forgot" ? "Send reset link" : "Sign in";
-  const pendingLabel = mode === "create" ? "Creating account…" : mode === "forgot" ? "Sending…" : "Signing in…";
+  const submitLabel = mode === "create" ? (invite ? `Create account and join` : "Create organization") : mode === "forgot" ? "Send reset link" : "Sign in";
+  const pendingLabel = mode === "create" ? "Setting up…" : mode === "forgot" ? "Sending…" : "Signing in…";
 
   return (
     <form className="auth-form" onSubmit={(event) => void onSubmit(event)} noValidate={false} aria-busy={pending}>
@@ -123,13 +139,30 @@ export function AuthPanel({
         <p className="auth-locked" role="status">Sign-in isn't available yet. An administrator needs to finish setting up this workspace.</p>
       ) : (
       <>
+          {mode === "create" && !invite ? (
+            <label className="field">
+              <span className="field-label">Organization name</span>
+              <input
+                className="text-input"
+                name="organization"
+                required
+                autoFocus={heading}
+                minLength={2}
+                maxLength={80}
+                autoComplete="organization"
+                placeholder="Company or team name"
+                value={organization}
+                onChange={(event) => setOrganization(event.target.value)}
+              />
+            </label>
+          ) : null}
           <label className="field">
             <span className="field-label">{mode === "forgot" ? "Username or email" : "Username"}</span>
             <input
               className="text-input"
               name="username"
               required
-              autoFocus={heading}
+              autoFocus={heading && !(mode === "create" && !invite)}
               autoCapitalize="none"
               spellCheck={false}
               autoComplete="username"

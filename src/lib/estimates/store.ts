@@ -845,6 +845,10 @@ export async function grantAccess(
     if (!row || row.status === "deleted" || (!manager && found?.access.role !== "owner")) {
       return { ok: false as const, code: "denied", error: "Only the owner can share this estimate." };
     }
+    if (input.granteeType === "team") {
+      const team = await query("select 1 from teams where id = $1 and org_id = $2", [input.granteeId, orgId()]);
+      if (!team.length) return { ok: false as const, code: "invalid", error: "Choose a team in this organization." };
+    }
     const pin = scope === "version" ? input.pinnedVersion ?? row.current_version : null;
     const grantId = id();
     await query(

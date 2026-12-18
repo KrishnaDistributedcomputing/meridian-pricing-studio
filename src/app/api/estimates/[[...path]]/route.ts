@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { assertSameOrigin, findUserByUsername, rateLimit, userFromRequest } from "@/lib/auth";
+import { assertSameOrigin, rateLimit, userFromRequest } from "@/lib/auth";
+import { memberByUsername } from "@/lib/orgs";
+import { orgId, runInOrg } from "@/lib/tenant";
 import { appDb } from "@/lib/estimates/app-db";
 import { bulkCounts, classifyRow, parseColumnMap, parsePaste, parseUpload, templateWorkbook, XLSX_MIME, type ParsedEstimate } from "@/lib/estimates/parser";
 import {
@@ -48,41 +50,45 @@ async function handle(request: Request, ctx: Ctx) {
     if (request.method !== "GET" && request.method !== "HEAD") assertSameOrigin(request);
     const user = await userFromRequest(request);
     if (!user) return json({ error: "Sign in required." }, 401);
-    const path = (await ctx.params).path ?? [];
-    const db = appDb();
-    if (path.length === 0 && request.method === "GET") {
-      const url = new URL(request.url);
-      return json({
-        estimates: await listEstimates(db, user.id, {
-          tab: url.searchParams.get("tab") || "mine",
-          q: url.searchParams.get("q") || undefined,
-          currency: url.searchParams.get("currency") || undefined,
-          ownerId: url.searchParams.get("owner") || undefined,
-          scenario: url.searchParams.get("scenario") || undefined,
-          priceLevel: url.searchParams.get("priceLevel") || undefined,
-          category: url.searchParams.get("category") || undefined,
-          missingUrl: url.searchParams.get("missingUrl") === "1",
-          from: url.searchParams.get("from") || undefined,
-          to: url.searchParams.get("to") || undefined,
-        }),
-      });
-    }
-    if (path.length === 1 && path[0] === "template" && request.method === "GET") {
-      const bytes = await templateWorkbook();
-      return new Response(Buffer.from(bytes), {
-        headers: {
-          "content-type": XLSX_MIME,
-          "content-disposition": "attachment; filename=\"meridian-estimates-template.xlsx\"",
-        },
-      });
-    }
-    if (path.length === 1 && path[0] === "preview" && request.method === "POST") return preview(request, user.id);
-    if (path.length === 1 && path[0] === "bulk" && request.method === "POST") return bulk(request, user.id);
-    if (path.length === 0 && request.method === "POST") return createSingle(request, user.id);
-    if (path.length >= 1 && path[0] !== "template" && path[0] !== "preview" && path[0] !== "bulk") {
-      return estimateRoutes(request, user.id, path);
-    }
-    return json({ error: "That estimates action does not exist." }, 404);
+    if (!user.orgId) return json({ error: "Join or create an organization to continue.", code: "no_org" }, 403);
+    // Every query below reads the organization from this scope, so none can cross tenants.
+    return await runInOrg(user.orgId, async () => {
+      const path = (await ctx.params).path ?? [];
+      const db = appDb();
+      if (path.length === 0 && request.method === "GET") {
+        const url = new URL(request.url);
+        return json({
+          estimates: await listEstimates(db, user.id, {
+            tab: url.searchParams.get("tab") || "mine",
+            q: url.searchParams.get("q") || undefined,
+            currency: url.searchParams.get("currency") || undefined,
+            ownerId: url.searchParams.get("owner") || undefined,
+            scenario: url.searchParams.get("scenario") || undefined,
+            priceLevel: url.searchParams.get("priceLevel") || undefined,
+            category: url.searchParams.get("category") || undefined,
+            missingUrl: url.searchParams.get("missingUrl") === "1",
+            from: url.searchParams.get("from") || undefined,
+            to: url.searchParams.get("to") || undefined,
+          }),
+        });
+      }
+      if (path.length === 1 && path[0] === "template" && request.method === "GET") {
+        const bytes = await templateWorkbook();
+        return new Response(Buffer.from(bytes), {
+          headers: {
+            "content-type": XLSX_MIME,
+            "content-disposition": "attachment; filename=\"meridian-estimates-template.xlsx\"",
+          },
+        });
+      }
+      if (path.length === 1 && path[0] === "preview" && request.method === "POST") return preview(request, user.id);
+      if (path.length === 1 && path[0] === "bulk" && request.method === "POST") return bulk(request, user.id);
+      if (path.length === 0 && request.method === "POST") return createSingle(request, user.id);
+      if (path.length >= 1 && path[0] !== "template" && path[0] !== "preview" && path[0] !== "bulk") {
+        return estimateRoutes(request, user.id, path);
+      }
+      return json({ error: "That estimates action does not exist." }, 404);
+    });
   } catch (error) {
     const status = error instanceof Error && "status" in error ? Number((error as { status?: number }).status) : 500;
     return json({ error: error instanceof Error ? error.message : "Request failed." }, status >= 400 && status < 600 ? status : 500);
@@ -201,8 +207,9 @@ async function estimateRoutes(request: Request, userId: string, path: string[]) 
   if (action === "transfer" && request.method === "POST") {
     if (!(await checkPermission(userId, "sheets:delete", { resourceType: "estimate", resourceId: id }))) return json({ error: "Only the owner can transfer this estimate." }, 403);
     const body = (await request.json()) as { username?: string };
-    const next = await findUserByUsername(body.username ?? "");
-    if (!next) return json({ error: "No account uses that username." }, 404);
+    // Only people in this organization can own its estimates.
+    const next = await memberByUsername(orgId(), body.username ?? "");
+    if (!next) return json({ error: "No one in this organization uses that username." }, 404);
     return stored(await transferOwnership(db, userId, id, next.id, true));
   }
   if (action === "url" && (request.method === "POST" || request.method === "DELETE")) {
@@ -266,8 +273,8 @@ async function postGrant(request: Request, userId: string, id: string) {
   };
   let granteeId = body.granteeId ?? "";
   if (body.granteeType !== "team") {
-    const person = await findUserByUsername(body.username ?? "");
-    if (!person) return json({ error: "No account uses that username." }, 404);
+    const person = await memberByUsername(orgId(), body.username ?? "");
+    if (!person) return json({ error: "No one in this organization uses that username." }, 404);
     granteeId = person.id;
   }
   if (!granteeId) return json({ error: "Choose a person or a team." }, 400);

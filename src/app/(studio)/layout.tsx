@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { Shell } from "@/components/shell";
 import { userFromToken } from "@/lib/auth";
@@ -20,5 +21,11 @@ export default async function StudioLayout({ children }: { children: React.React
       </Shell>
     );
   }
-  return <Shell username={user.username} role={user.role}>{children}</Shell>;
+  // Signed in but in no active organization: create one or accept an invite first.
+  if (!user.orgId) redirect("/welcome");
+  return (
+    <Shell username={user.username} role={user.role} org={{ id: user.orgId, name: user.orgName, role: user.orgRole ?? "member" }} platformAdmin={user.platformAdmin}>
+      {children}
+    </Shell>
+  );
 }

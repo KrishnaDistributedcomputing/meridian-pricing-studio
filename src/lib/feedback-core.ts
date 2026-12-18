@@ -37,6 +37,8 @@ export type FeedbackItem = FeedbackInput & {
   status: FeedbackStatus;
   adminNote: string;
   author: string;
+  /** The organization the person was working in when they sent it (shown to platform admins). */
+  organization?: string;
   createdAt: string;
   updatedAt: string;
 };
@@ -80,7 +82,7 @@ export function feedbackCsv(items: FeedbackItem[]): string {
     const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
     return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
   };
-  const header = ["Created", "Status", "Category", "Summary", "Details", "Service", "SKU", "Region", "Expected", "Page", "From", "Admin note"];
+  const header = ["Created", "Status", "Category", "Summary", "Details", "Service", "SKU", "Region", "Expected", "Page", "From", "Organization", "Admin note"];
   const rows = items.map((item) => [
     item.createdAt,
     STATUS_LABEL[item.status],
@@ -93,6 +95,7 @@ export function feedbackCsv(items: FeedbackItem[]): string {
     item.expected,
     item.page,
     item.author,
+    item.organization ?? "",
     item.adminNote,
   ]);
   return [header, ...rows].map((row) => row.map(cell).join(",")).join("\n") + "\n";

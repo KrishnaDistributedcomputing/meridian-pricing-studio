@@ -206,7 +206,7 @@ describe("saved estimates", () => {
     const bytes = await singleWorkbook();
     const saved = await saveSingle(db, "owner", { fileName: "shared.xlsx", mimeType: XLSX_MIME, bytes, estimate: await mustSingle(bytes) });
     if (!saved.ok) throw new Error(saved.error);
-    await raw.query("insert into teams (id, name, created_by) values ('team-1', 'Finance', 'owner')");
+    await raw.query("insert into teams (id, name, created_by, org_id) values ('team-1', 'Finance', 'owner', 'org-default')");
     await raw.query("insert into team_members (team_id, user_id, role) values ('team-1', 'other', 'viewer')");
     const grant = await grantAccess(db, "owner", saved.id, { granteeType: "user", granteeId: "viewer", role: "viewer", scope: "entire" });
     if (!grant.ok) throw new Error(grant.error);
@@ -452,7 +452,9 @@ async function harness() {
   await raw.exec(await readFile("db/migrations/005_saved_estimates.sql", "utf8"));
   await raw.exec(await readFile("db/migrations/006_rbac.sql", "utf8"));
   await raw.exec(await readFile("db/migrations/007_email_verified.sql", "utf8"));
-  await raw.exec(await readFile("db/migrations/008_organizations.sql", "utf8"));
+  await raw.exec(await readFile("db/migrations/008_customers.sql", "utf8"));
+  await raw.exec(await readFile("db/migrations/009_feedback.sql", "utf8"));
+  await raw.exec(await readFile("db/migrations/010_organizations.sql", "utf8"));
   for (const id of ["owner", "viewer", "other"]) {
     await raw.query("insert into users (id, username, password_hash, role) values ($1, $2, 'hash', 'member')", [id, id]);
   }

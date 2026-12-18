@@ -88,3 +88,18 @@ create index if not exists rbac_assignments_org_idx on rbac_assignments (org_id)
 alter table rbac_audit add column if not exists org_id text references organizations (id) on delete cascade;
 update rbac_audit set org_id = 'org-default' where org_id is null;
 create index if not exists rbac_audit_org_created_idx on rbac_audit (org_id, created_at desc);
+
+-- Customers belong to one organization; names are unique within it.
+alter table customers add column if not exists org_id text references organizations (id) on delete cascade;
+update customers set org_id = 'org-default' where org_id is null;
+alter table customers alter column org_id set not null;
+drop index if exists customers_name_key;
+create unique index if not exists customers_org_name_key on customers (org_id, lower(name));
+
+-- Feedback goes to the people who run the service; it records which organization sent it.
+alter table feedback add column if not exists org_id text references organizations (id) on delete set null;
+update feedback set org_id = 'org-default' where org_id is null;
+create index if not exists feedback_org_idx on feedback (org_id, created_at desc);
+
+-- Signing in returns people to the organization they used last.
+alter table users add column if not exists last_org_id text references organizations (id) on delete set null;

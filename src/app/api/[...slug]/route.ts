@@ -28,6 +28,7 @@ import {
   registerUser,
   searchUsers,
   sessionCookie,
+  sessionTokenHash,
   updateProfile,
   userFromRequest,
   userFromToken,
@@ -63,6 +64,27 @@ import { CURRENCIES, blankDocument, type CurrencyCode } from "@/lib/pricing/type
 import { beginOAuth, completeOAuth, providerStatus } from "@/lib/oauth";
 import { RETAIL_LIMITS, type RetailAction } from "@/lib/retail-limit";
 import { publicOrigin } from "@/lib/origin";
+import {
+  acceptInvite,
+  cleanOrgName,
+  createInvite,
+  createOrg,
+  inviteDetails,
+  isOrgAdminRole,
+  leaveOrg,
+  listAllOrgs,
+  listInvites,
+  listMembers,
+  listMyOrgs,
+  removeMember,
+  renameOrg,
+  revokeInvite,
+  setMemberRole,
+  setOrgStatus,
+  switchOrg,
+  type OrgRole,
+} from "@/lib/orgs";
+import { runInOrg } from "@/lib/tenant";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -120,6 +142,12 @@ async function dispatch(request: Request, ctx: Ctx) {
       }
     }
     if (slug.startsWith("shared/")) return shared(request, slug.slice("shared/".length));
+    const inviteLookup = slug.match(/^invites\/([A-Za-z0-9_-]{20,80})$/);
+    if (inviteLookup && request.method === "GET") {
+      if (!(await rateLimit(`invite-lookup:${clientKey(request)}`, 30, 60 * 15))) return json({ error: "Too many requests. Wait a few minutes." }, 429);
+      const invite = await inviteDetails(inviteLookup[1]);
+      return invite ? json({ invite: { orgName: invite.orgName, role: invite.role } }) : json({ error: "This invite is no longer valid. Ask for a new one." }, 404);
+    }
 
     const user = await currentUser(request);
     // Signed-out visitors are normal on public pages: answer 200 so browsers do not log an error.
@@ -130,7 +158,22 @@ async function dispatch(request: Request, ctx: Ctx) {
     if (slug === "auth/logout" && request.method === "POST") return logout(request);
     if (slug === "auth/profile" && request.method === "PATCH") return saveProfile(request, user);
     if (slug === "auth/password" && request.method === "POST") return savePassword(request, user);
-    if (slug === "users" && request.method === "GET") return json({ users: await searchUsers(param(request, "q")) });
+    const orgResponse = await orgRoute(request, slug, user);
+    if (orgResponse) return orgResponse;
+    if (!user.orgId) return json({ error: "Join or create an organization to continue.", code: "no_org" }, 403);
+    return await runInOrg(user.orgId, () => inOrganization(request, slug, user));
+  } catch (error) {
+    const status = typeof error === "object" && error && "status" in error ? Number((error as { status: number }).status) : 500;
+    const message = error instanceof Error ? error.message : "Something went wrong.";
+    if (status >= 500) console.error(message);
+    return json({ error: status >= 500 ? "Something went wrong." : message }, status >= 400 && status < 600 ? status : 500);
+  }
+}
+
+/** Vercel Cron: advances a pricing-context build, or starts one when the current one is a week old. */
+/** Everything that reads or writes an organization's data runs here, inside runInOrg. */
+async function inOrganization(request: Request, slug: string, user: SessionUser): Promise<Response> {
+    if (slug === "users" && request.method === "GET") return json({ users: await searchUsers(user.orgId as string, param(request, "q")) });
     if (slug === "users" && request.method === "POST") return createAccount(request, user);
     const resetLink = slug.match(/^users\/([^/]+)\/reset-link$/);
     if (resetLink && request.method === "POST") return adminResetLink(request, user, decodeURIComponent(resetLink[1]));
@@ -181,7 +224,8 @@ async function dispatch(request: Request, ctx: Ctx) {
       return result.ok ? json({ ok: true }) : json({ error: result.error }, 400);
     }
     if (slug === "pricing-context/status" || slug === "pricing-context/build") {
-      if (user.role !== "admin") return json({ error: "Only workspace administrators can rebuild the pricing context." }, 403);
+      // The pricing context is shared by every organization, so only platform administrators rebuild it.
+      if (!user.platformAdmin) return json({ error: "Only platform administrators can rebuild the pricing context." }, 403);
       if (request.method === "GET") return json(await buildStatus());
       if (request.method === "POST") {
         if (!(await rateLimit(`pricing-context:${user.id}`, 400, 60 * 60))) return json({ error: "Too many rebuild steps. Wait a while." }, 429);
@@ -248,15 +292,117 @@ async function dispatch(request: Request, ctx: Ctx) {
     const csv = slug.match(/^sheets\/([^/]+)\/csv$/);
     if (csv && request.method === "GET") return sheetCsv(csv[1], user);
     return json({ error: "Not found." }, 404);
-  } catch (error) {
-    const status = typeof error === "object" && error && "status" in error ? Number((error as { status: number }).status) : 500;
-    const message = error instanceof Error ? error.message : "Something went wrong.";
-    if (status >= 500) console.error(message);
-    return json({ error: status >= 500 ? "Something went wrong." : message }, status >= 400 && status < 600 ? status : 500);
-  }
 }
 
-/** Vercel Cron: advances a pricing-context build, or starts one when the current one is a week old. */
+/**
+ * Organization routes. These work before the user has an organization (create, accept an invite)
+ * and act on the session's organization by id, so they do not need runInOrg. Returns null when
+ * the slug is not one of them.
+ */
+async function orgRoute(request: Request, slug: string, user: SessionUser): Promise<Response | null> {
+  if (slug === "orgs" && request.method === "GET") {
+    return json({ current: user.orgId, orgs: (await listMyOrgs(user.id)).filter((org) => org.status === "active") });
+  }
+  if (slug === "orgs" && request.method === "POST") {
+    if (!(await rateLimit(`org-create:${user.id}`, 5, 60 * 60))) return json({ error: "Too many organizations were created just now." }, 429);
+    const name = cleanOrgName(stringValue(await readBody(request), "name"));
+    if (name.length < 2) return json({ error: "Give the organization a name of at least 2 characters." }, 400);
+    const org = await createOrg(user.id, name);
+    const tokenHash = sessionTokenHash(request);
+    if (tokenHash) await switchOrg(user.id, tokenHash, org.id);
+    return json({ org }, 201);
+  }
+  if (slug === "orgs/switch" && request.method === "POST") {
+    const tokenHash = sessionTokenHash(request);
+    if (!tokenHash) return json({ error: "Sign in again to switch organization." }, 401);
+    const org = await switchOrg(user.id, tokenHash, stringValue(await readBody(request), "orgId"));
+    return org ? json({ org }) : json({ error: "You are not a member of that organization." }, 404);
+  }
+  const accept = slug.match(/^invites\/([A-Za-z0-9_-]{20,80})\/accept$/);
+  if (accept && request.method === "POST") {
+    if (!(await rateLimit(`invite-accept:${user.id}`, 20, 60 * 60))) return json({ error: "Too many attempts. Wait a while." }, 429);
+    const result = await acceptInvite(accept[1], user);
+    if (!result.ok) return json({ error: result.error }, 400);
+    const tokenHash = sessionTokenHash(request);
+    const org = tokenHash ? await switchOrg(user.id, tokenHash, result.orgId) : null;
+    return json({ org });
+  }
+
+  if (slug === "platform/orgs" || slug.startsWith("platform/orgs/")) {
+    if (!user.platformAdmin) return json({ error: "Only platform administrators can see every organization." }, 403);
+    if (slug === "platform/orgs" && request.method === "GET") return json({ orgs: await listAllOrgs(param(request, "q")) });
+    const target = slug.match(/^platform\/orgs\/(org-[a-z0-9-]{3,40})$/);
+    if (target && request.method === "PATCH") {
+      const status = stringValue(await readBody(request), "status");
+      if (status !== "active" && status !== "suspended") return json({ error: "Choose active or suspended." }, 400);
+      if (status === "suspended" && target[1] === user.orgId) return json({ error: "Switch to another organization before suspending this one." }, 400);
+      return (await setOrgStatus(target[1], status)) ? json({ ok: true }) : json({ error: "Organization not found." }, 404);
+    }
+    return json({ error: "Not found." }, 404);
+  }
+
+  if (slug !== "org" && !slug.startsWith("org/")) return null;
+  if (!user.orgId || !user.orgRole) return json({ error: "Join or create an organization to continue.", code: "no_org" }, 403);
+  const orgId = user.orgId;
+  const admin = isOrgAdminRole(user.orgRole);
+  if (slug === "org" && request.method === "GET") {
+    return json({
+      org: { id: orgId, name: user.orgName, slug: user.orgSlug, role: user.orgRole },
+      me: user.id,
+      members: await listMembers(orgId),
+      invites: admin ? await listInvites(orgId) : [],
+      canManage: admin,
+    });
+  }
+  if (slug === "org/leave" && request.method === "POST") {
+    const result = await leaveOrg(orgId, user.id);
+    return result.ok ? json({ ok: true }) : json({ error: result.error }, 400);
+  }
+  if (!admin) return json({ error: "Only organization owners and admins can do that." }, 403);
+  if (slug === "org" && request.method === "PATCH") {
+    const result = await renameOrg(orgId, stringValue(await readBody(request), "name"));
+    return result.ok ? json({ ok: true }) : json({ error: result.error }, 400);
+  }
+  if (slug === "org/invites" && request.method === "POST") {
+    if (!(await rateLimit(`org-invite:${user.id}`, 50, 60 * 60))) return json({ error: "Too many invites just now. Wait a while." }, 429);
+    const body = await readBody(request);
+    const result = await createInvite(orgId, user.id, stringValue(body, "role"), stringValue(body, "email"));
+    if (!result.ok) return json({ error: result.error }, 400);
+    const path = `/join/${result.token}`;
+    const email = stringValue(body, "email").toLowerCase();
+    let emailed = false;
+    const origin = publicOrigin(request);
+    if (email && origin && smtpConfigured()) {
+      const sent = await sendSummary({
+        to: [email],
+        subject: `Join ${user.orgName} on Meridian`,
+        text: [
+          `${user.displayName || user.username} invited you to join ${user.orgName} on Meridian, the Azure pricing studio.`,
+          "Accept the invite with this link. It works once and expires in 14 days:",
+          `${origin}${path}`,
+        ].join("\n"),
+      });
+      emailed = sent.sent;
+    }
+    return json({ path, expiresAt: result.expiresAt, emailed }, 201);
+  }
+  const invite = slug.match(/^org\/invites\/([a-f0-9]{16})$/);
+  if (invite && request.method === "DELETE") {
+    return (await revokeInvite(orgId, invite[1])) ? json({ ok: true }) : json({ error: "Invite not found." }, 404);
+  }
+  const member = slug.match(/^org\/members\/([^/]+)$/);
+  if (member && request.method === "PATCH") {
+    const role = stringValue(await readBody(request), "role") as OrgRole;
+    const result = await setMemberRole(orgId, user.orgRole, decodeURIComponent(member[1]), role);
+    return result.ok ? json({ ok: true }) : json({ error: result.error }, 400);
+  }
+  if (member && request.method === "DELETE") {
+    const result = await removeMember(orgId, { id: user.id, orgRole: user.orgRole }, decodeURIComponent(member[1]));
+    return result.ok ? json({ ok: true }) : json({ error: result.error }, 400);
+  }
+  return json({ error: "Not found." }, 404);
+}
+
 async function pricingContextCron(request: Request) {
   const secret = process.env.CRON_SECRET?.trim() ?? "";
   const given = request.headers.get("authorization") ?? "";
@@ -274,14 +420,14 @@ function safeEqual(a: string, b: string): boolean {
 }
 
 async function feedbackRoute(request: Request, user: SessionUser, slug: string) {
-  const canManage = await checkPermission(user.id, "feedback:manage", { resourceType: "workspace" });
+  const canManage = user.platformAdmin;
   if (slug === "feedback" && request.method === "GET") return json({ items: await listMyFeedback(user.id), canManage });
   if (slug === "feedback" && request.method === "POST") {
     if (!(await rateLimit(`feedback:${user.id}`, 30, 60 * 60))) return json({ error: "Too much feedback in the last hour. Try again later." }, 429);
     const result = await submitFeedback(user.id, await readBody(request));
     return result.ok ? json({ item: result.item }, 201) : json({ error: result.error }, 400);
   }
-  if (!canManage) return json({ error: "Only workspace administrators can review feedback." }, 403);
+  if (!user.platformAdmin) return json({ error: "Feedback is reviewed by the people who run Meridian." }, 403);
   if (slug === "feedback/inbox" && request.method === "GET") return json({ items: await listAllFeedback() });
   if (slug === "feedback/inbox.csv" && request.method === "GET") {
     return new Response(feedbackCsv(await listAllFeedback()), {
@@ -410,6 +556,14 @@ async function register(request: Request) {
   const body = await readBody(request);
   const password = rawString(body, "password");
   if (!passwordsMatch(password, rawString(body, "confirm"))) return json({ error: "Passwords don't match." }, 400);
+  // A new account either joins the organization that invited it or creates its own.
+  const inviteToken = rawString(body, "invite").trim();
+  const orgName = cleanOrgName(stringValue(body, "organization"));
+  if (inviteToken) {
+    if (!(await inviteDetails(inviteToken))) return json({ error: "This invite is no longer valid. Ask for a new one." }, 400);
+  } else if (orgName.length < 2) {
+    return json({ error: "Name your organization (at least 2 characters). You can rename it later." }, 400);
+  }
   const result = await registerUser({
     username: stringValue(body, "username"),
     password,
@@ -417,7 +571,14 @@ async function register(request: Request) {
     email: stringValue(body, "email"),
   });
   if (!result.ok) return json({ error: result.error }, 400);
-  const session = await openSession(result.user.id);
+  let orgId: string | null = null;
+  if (inviteToken) {
+    const joined = await acceptInvite(inviteToken, result.user);
+    orgId = joined.ok ? joined.orgId : null;
+  } else {
+    orgId = (await createOrg(result.user.id, orgName)).id;
+  }
+  const session = await openSession(result.user.id, orgId);
   return json(publicUser(result.user), 200, { "set-cookie": sessionCookie(session.token, request, session.maxAge) });
 }
 
@@ -492,7 +653,7 @@ async function createAccount(request: Request, actor: SessionUser) {
   const body = await readBody(request);
   const password = rawString(body, "password");
   if (!passwordsMatch(password, rawString(body, "confirm"))) return json({ error: "Passwords don't match." }, 400);
-  const result = await createUser(stringValue(body, "username"), password, stringValue(body, "displayName"), stringValue(body, "email"));
+  const result = await createUser(actor.orgId as string, stringValue(body, "username"), password, stringValue(body, "displayName"), stringValue(body, "email"));
   if (!result.ok) return json({ error: result.error }, 400);
   return json({ ok: true });
 }
@@ -502,6 +663,13 @@ async function adminResetLink(request: Request, actor: SessionUser, username: st
   if (!(await rateLimit(`reset-link:${actor.id}`, 20))) return json({ error: "Too many reset links. Wait a few minutes." }, 429);
   const target = await findUserByUsername(username);
   if (!target) return json({ error: "No account uses that username." }, 404);
+  // An organization admin may only reset people who belong to their organization and no other,
+  // so an admin of one organization cannot take over an account that also works in another.
+  if (!actor.platformAdmin) {
+    const orgs = await listMyOrgs(target.id);
+    if (!orgs.some((org) => org.id === actor.orgId)) return json({ error: "No account in this organization uses that username." }, 404);
+    if (orgs.length > 1) return json({ error: "This person also belongs to another organization. Ask them to use Forgot password, or ask a platform administrator." }, 403);
+  }
   const token = await issueResetToken(target.id);
   const path = `/reset-password?token=${encodeURIComponent(token)}`;
   let emailed = false;
@@ -529,7 +697,14 @@ async function publicVm(request: Request, sku: string) {
 }
 
 function publicUser(user: SessionUser) {
-  return { username: user.username, role: user.role, displayName: user.displayName, email: user.email };
+  return {
+    username: user.username,
+    role: user.role,
+    displayName: user.displayName,
+    email: user.email,
+    platformAdmin: user.platformAdmin,
+    org: user.orgId ? { id: user.orgId, name: user.orgName, slug: user.orgSlug, role: user.orgRole } : null,
+  };
 }
 
 async function quote(request: Request) {
