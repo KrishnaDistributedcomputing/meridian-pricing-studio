@@ -104,6 +104,41 @@ export type BomLine = {
   priceSource: PriceSource;
   pricedAt: string | null;
   draft: Record<string, unknown>;
+  /** FinOps tagging. Optional so sheets saved before these fields still load. */
+  environment?: Environment;
+  costCenter?: string;
+  owner?: string;
+};
+
+export const ENVIRONMENTS = ["production", "nonproduction", "shared"] as const;
+export type Environment = (typeof ENVIRONMENTS)[number];
+
+export const ENVIRONMENT_LABEL: Record<Environment, string> = {
+  production: "Production",
+  nonproduction: "Non-production",
+  shared: "Shared platform",
+};
+
+/** A workload group (the line's group tag) that moves to Azure in a given month. */
+export type MigrationWave = {
+  group: string;
+  /** Months after the plan start when the first resources go live (0 = first month). */
+  startOffset: number;
+  /** Months to reach full run rate once the wave starts (1 = all at once). */
+  rampMonths: number;
+};
+
+export type FinopsPlan = {
+  /** Monthly budget in the sheet currency. 0 means no budget is set. */
+  monthlyBudget: number;
+  /** Percentage of budget that raises an alert, like an Azure budget action group. */
+  alertPct: number;
+  /** First month of the plan, YYYY-MM. */
+  startMonth: string;
+  horizonMonths: number;
+  /** Expected organic growth in consumption per year, percent. */
+  growthPctPerYear: number;
+  waves: MigrationWave[];
 };
 
 export type EstimateDocument = {
@@ -122,6 +157,7 @@ export type EstimateDocument = {
   unitsPerUsd: number;
   fxSource: FxSource;
   items: BomLine[];
+  finops?: FinopsPlan;
 };
 
 export type LineCost = {

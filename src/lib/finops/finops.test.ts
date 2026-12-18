@@ -1,0 +1,190 @@
+import { describe, expect, it } from "vitest";
+import { costSheet } from "../pricing/engine";
+import { blankDocument, type BomLine, type EstimateDocument } from "../pricing/types";
+import { forecast, rampShare } from "./forecast";
+import { applyRecommendation, commitmentCoverage, recommendations, SCHEDULED_HOURS } from "./optimize";
+import { addMonths, environmentOf, sanitizePlan } from "./plan";
+import { readiness } from "./readiness";
+import { showback, showbackCsv } from "./showback";
+
+function vm(overrides: Partial<BomLine> = {}): BomLine {
+  return {
+    id: overrides.id ?? "vm",
+    kind: "vm",
+    serviceName: "Virtual Machines",
+    serviceFamily: "Compute",
+    role: "App tier",
+    group: "Web",
+    notes: "",
+    region: "canadacentral",
+    quantity: 1,
+    hoursPerMonth: 730,
+    model: "payg",
+    riBilling: "monthly",
+    hybridBenefit: null,
+    spec: "",
+    sku: "Standard_D4s_v5",
+    prices: {
+      standard: { unit: "hour", payg: 0.4, sp1: 0.3, sp3: 0.2, ri1: 2400, ri3: 6000, spot: 0.08 },
+      ahb: { unit: "hour", payg: 0.2, sp1: 0.15, sp3: 0.1, ri1: 1200, ri3: 2190 },
+      devtest: { unit: "hour", payg: 0.2 },
+    },
+    components: [],
+    pricedCurrency: "USD",
+    priceSource: "live",
+    pricedAt: new Date().toISOString(),
+    draft: {},
+    ...overrides,
+  };
+}
+
+function sheet(items: BomLine[], extra: Partial<EstimateDocument> = {}): EstimateDocument {
+  return { ...blankDocument({ items }), ...extra };
+}
+
+describe("environment", () => {
+  it("prefers the explicit value, then reads the tag and name", () => {
+    expect(environmentOf(vm({ environment: "production", group: "dev" })).environment).toBe("production");
+    expect(environmentOf(vm({ group: "UAT" })).environment).toBe("nonproduction");
+    expect(environmentOf(vm({ role: "Prod API" })).environment).toBe("production");
+    expect(environmentOf(vm({ group: "Hub network" })).environment).toBe("shared");
+    expect(environmentOf(vm({ group: "Web", role: "App tier" })).environment).toBeNull();
+    expect(environmentOf(vm({ role: "Product catalog" })).environment).toBeNull();
+  });
+});
+
+describe("plan", () => {
+  it("drops bad values and duplicate waves", () => {
+    const plan = sanitizePlan({ monthlyBudget: -5, alertPct: 0, startMonth: "2027-13", horizonMonths: 7, growthPctPerYear: "x", waves: [{ group: "A", startOffset: 99, rampMonths: 0 }, { group: "A" }, { nope: 1 }] });
+    expect(plan.monthlyBudget).toBe(0);
+    expect(plan.alertPct).toBe(1);
+    expect(plan.startMonth).toMatch(/^\d{4}-\d{2}$/);
+    expect(plan.horizonMonths).toBe(36);
+    expect(plan.growthPctPerYear).toBe(0);
+    expect(plan.waves).toEqual([{ group: "A", startOffset: 35, rampMonths: 1 }]);
+  });
+
+  it("labels months across a year boundary", () => {
+    expect(addMonths("2026-11", 2).key).toBe("2027-01");
+  });
+});
+
+describe("recommendations", () => {
+  it("suggests a commitment for steady compute and applies it", () => {
+    const doc = sheet([vm({ hybridBenefit: false })]);
+    const recs = recommendations(doc);
+    const commit = recs.find((rec) => rec.kind === "commitment");
+    expect(commit?.patches[0].patch.model).toBe("sp-3");
+    expect(commit?.monthlySavings).toBeCloseTo((0.4 - 0.2) * 730, 5);
+    const applied = applyRecommendation(doc, commit!);
+    expect(applied.items[0].model).toBe("sp-3");
+    expect(costSheet(applied).monthly).toBeCloseTo(0.2 * 730, 5);
+  });
+
+  it("schedules always-on non-production compute instead of committing it", () => {
+    const recs = recommendations(sheet([vm({ group: "Dev", hybridBenefit: false })]));
+    expect(recs.some((rec) => rec.kind === "commitment")).toBe(false);
+    const schedule = recs.find((rec) => rec.kind === "schedule");
+    expect(schedule?.patches[0].patch.hoursPerMonth).toBe(SCHEDULED_HOURS);
+    expect(schedule?.monthlySavings).toBeCloseTo(0.4 * (730 - SCHEDULED_HOURS), 5);
+    expect(recs.find((rec) => rec.kind === "dev-test")?.patches).toEqual([]);
+  });
+
+  it("offers Hybrid Benefit only where it is not already on", () => {
+    expect(recommendations(sheet([vm()])).some((rec) => rec.kind === "hybrid-benefit")).toBe(true);
+    expect(recommendations(sheet([vm()], { hybridBenefit: true })).some((rec) => rec.kind === "hybrid-benefit")).toBe(false);
+    expect(recommendations(sheet([vm({ hybridBenefit: true })])).some((rec) => rec.kind === "hybrid-benefit")).toBe(false);
+  });
+
+  it("suggests Spot for batch work and does not also suggest a commitment", () => {
+    const recs = recommendations(sheet([vm({ role: "Batch workers", hybridBenefit: false })]));
+    expect(recs.map((rec) => rec.kind)).toContain("spot");
+    expect(recs.map((rec) => rec.kind)).not.toContain("commitment");
+  });
+
+  it("skips savings-plan rates where 1 and 3 years match, a sign of a mismatched meter", () => {
+    const line = vm({ hybridBenefit: false, prices: { standard: { unit: "hour", payg: 0.365, sp1: 0.073, sp3: 0.073 } } });
+    expect(recommendations(sheet([line])).some((rec) => rec.kind === "commitment")).toBe(false);
+  });
+
+  it("ignores lines that are already committed or unpriced", () => {
+    const recs = recommendations(sheet([vm({ model: "ri-3", hybridBenefit: true }), vm({ id: "x", prices: { standard: { unit: "hour" } } })]));
+    expect(recs).toEqual([]);
+  });
+
+  it("measures commitment coverage of always-on compute", () => {
+    const doc = sheet([vm({ model: "sp-3" }), vm({ id: "b" }), vm({ id: "c", group: "Test" })]);
+    const coverage = commitmentCoverage(doc);
+    expect(coverage.ratio).toBeGreaterThan(0);
+    expect(coverage.ratio).toBeLessThan(1);
+  });
+});
+
+describe("forecast", () => {
+  it("ramps waves, adds growth and flags the budget", () => {
+    expect(rampShare(0, 2, 2)).toBe(0);
+    expect(rampShare(2, 2, 2)).toBe(0.5);
+    expect(rampShare(5, 2, 2)).toBe(1);
+    const doc = sheet([vm({ group: "Web" }), vm({ id: "b", group: "Data" })], {
+      finops: { monthlyBudget: 400, alertPct: 80, startMonth: "2027-01", horizonMonths: 12, growthPctPerYear: 0, waves: [{ group: "Data", startOffset: 3, rampMonths: 2 }] },
+    });
+    const fc = forecast(doc);
+    expect(fc.months).toHaveLength(12);
+    expect(fc.months[0].total).toBeCloseTo(292, 5);
+    expect(fc.months[3].total).toBeCloseTo(292 * 1.5, 5);
+    expect(fc.months[4].total).toBeCloseTo(584, 5);
+    expect(fc.firstAlert?.label).toBe("Apr 2027");
+    expect(fc.firstOverrun?.key).toBe("2027-04");
+    expect(fc.years[0].total).toBeCloseTo(fc.total, 5);
+  });
+
+  it("charges upfront reservations once per term", () => {
+    const doc = sheet([vm({ model: "ri-1", riBilling: "upfront" })], { finops: { ...sanitizePlan({}), horizonMonths: 24 } });
+    const fc = forecast(doc);
+    expect(fc.months[0].upfront).toBeCloseTo(2400, 5);
+    expect(fc.months[1].total).toBe(0);
+    expect(fc.months[12].upfront).toBeCloseTo(2400, 5);
+  });
+});
+
+describe("showback", () => {
+  it("allocates by cost centre and spreads shared costs", () => {
+    const doc = sheet([
+      vm({ id: "a", costCenter: "CC-100" }),
+      vm({ id: "b", costCenter: "CC-200", quantity: 3 }),
+      vm({ id: "c", environment: "shared", role: "Firewall" }),
+    ]);
+    const plain = showback(doc, "costCenter", false);
+    expect(plain.rows.map((row) => row.key)).toEqual(["CC-200", "CC-100", "Unallocated"]);
+    expect(plain.allocatedRatio).toBeCloseTo(0.8, 5);
+    const spread = showback(doc, "costCenter", true);
+    expect(spread.rows.map((row) => row.key)).toEqual(["CC-200", "CC-100"]);
+    expect(spread.rows[0].shared).toBeCloseTo(292 * 0.75, 5);
+    expect(spread.total).toBeCloseTo(plain.total, 5);
+    expect(showbackCsv(doc, spread, "costCenter")).toContain("CC-200,1,876.00,219.00,1095.00");
+  });
+
+  it("neutralises spreadsheet formulas in CSV", () => {
+    const doc = sheet([vm({ costCenter: "=HYPERLINK(1)" })]);
+    expect(showbackCsv(doc, showback(doc, "costCenter", false), "costCenter")).toContain("'=HYPERLINK(1)");
+  });
+});
+
+describe("readiness", () => {
+  it("scores an untagged sheet low and a well-run one higher", () => {
+    const weak = readiness(sheet([vm()]));
+    const strong = readiness(
+      sheet(
+        [
+          vm({ environment: "production", costCenter: "CC-1", model: "sp-3" }),
+          vm({ id: "m", serviceName: "Log Analytics", environment: "shared", costCenter: "CC-1", prices: { standard: { unit: "month", payg: 10 } } }),
+        ],
+        { clientName: "Contoso", projectName: "Move", supportPlan: "standard", finops: { ...sanitizePlan({}), monthlyBudget: 1000 } },
+      ),
+    );
+    expect(weak.score).toBeLessThan(strong.score);
+    expect(weak.checks.find((check) => check.id === "budget")?.status).toBe("fail");
+    expect(strong.checks.find((check) => check.id === "budget")?.status).toBe("pass");
+    expect(strong.checks.find((check) => check.id === "baseline")?.finding).toMatch(/threat protection/);
+  });
+});

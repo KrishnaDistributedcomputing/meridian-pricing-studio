@@ -16,6 +16,7 @@ import {
 } from "./pricing/types";
 import type { SessionUser } from "./auth";
 import { checkPermission, sheetRbacPredicates } from "./rbac";
+import { sanitizeEnvironment, sanitizePlan } from "./finops/plan";
 
 export type SheetAccess = "owner" | "edit" | "view";
 
@@ -53,6 +54,7 @@ export function sanitizeDocument(input: unknown, fallback?: EstimateDocument): E
     unitsPerUsd: Number.isFinite(source.unitsPerUsd) && (source.unitsPerUsd as number) > 0 ? (source.unitsPerUsd as number) : base.unitsPerUsd,
     fxSource: source.fxSource === "live" || source.fxSource === "unavailable" ? source.fxSource : base.fxSource,
     items,
+    ...(source.finops ? { finops: sanitizePlan(source.finops) } : base.finops ? { finops: base.finops } : {}),
   };
 }
 
@@ -391,7 +393,19 @@ function sanitizeLine(input: unknown): BomLine | null {
     priceSource: line.priceSource === "live" || line.priceSource === "reference" || line.priceSource === "snapshot" || line.priceSource === "unpriced" ? line.priceSource : "snapshot",
     pricedAt: typeof line.pricedAt === "string" ? line.pricedAt.slice(0, 40) : null,
     draft: line.draft && typeof line.draft === "object" ? (line.draft as BomLine["draft"]) : {},
+    ...finopsTags(line),
   };
+}
+
+function finopsTags(line: Partial<BomLine>): Pick<BomLine, "environment" | "costCenter" | "owner"> {
+  const tags: Pick<BomLine, "environment" | "costCenter" | "owner"> = {};
+  const environment = sanitizeEnvironment(line.environment);
+  if (environment) tags.environment = environment;
+  const costCenter = clip(line.costCenter, 80);
+  if (costCenter) tags.costCenter = costCenter;
+  const owner = clip(line.owner, 120);
+  if (owner) tags.owner = owner;
+  return tags;
 }
 
 function clip(value: unknown, max: number): string {

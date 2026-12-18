@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { costSheet } from "@/lib/pricing/engine";
-import { CURRENCIES, MODEL_SHORT, SUPPORT_LABEL, type BomLine, type EstimateDocument, type PricingModel, type SupportPlan } from "@/lib/pricing/types";
+import { CURRENCIES, ENVIRONMENTS, ENVIRONMENT_LABEL, MODEL_SHORT, SUPPORT_LABEL, type BomLine, type Environment, type EstimateDocument, type PricingModel, type SupportPlan } from "@/lib/pricing/types";
 import { formatMoney, formatPercent } from "@/lib/format";
 import { regionLabel, REGIONS } from "@/lib/azure/regions";
 import type { WorkDraft } from "@/lib/azure/resolve";
@@ -14,6 +14,8 @@ import { AddPanel } from "./configurators";
 import { Donut } from "./charts";
 import { Dialog, Field, Money, Percent, Tip } from "./ui";
 import { SheetTeams } from "./sheet-teams";
+import { environmentOf } from "@/lib/finops/plan";
+import { FinopsSummary, FinopsTabs, ForecastPanel, OptimizePanel, ReadinessPanel, ShowbackPanel, useFinops, type FinopsView } from "./finops-panels";
 
 const MODELS: PricingModel[] = ["payg", "ri-1", "ri-3", "sp-1", "sp-3", "spot", "low"];
 
@@ -33,6 +35,7 @@ export function Editor({ id }: { id: string }) {
   const [cloneOpen, setCloneOpen] = useState(false);
   const { confirm, dialog } = useConfirm();
   const [adding, setAdding] = useState(false);
+  const [view, setView] = useState<FinopsView>("bom");
   const saveTimer = useRef<number | null>(null);
   const latest = useRef<EstimateDocument | null>(null);
 
@@ -69,6 +72,7 @@ export function Editor({ id }: { id: string }) {
   }
 
   const cost = useMemo(() => (doc ? costSheet(doc) : null), [doc]);
+  const finops = useFinops(doc ?? EMPTY_DOC, cost ?? EMPTY_COST);
   if (!doc || !cost) return <div className="page">{error || "Loading the pricing sheet…"}</div>;
   const sheet = doc;
   const readOnly = permission === "view";
@@ -227,6 +231,12 @@ export function Editor({ id }: { id: string }) {
       </section>
 
       <section>
+        <FinopsTabs value={view} onChange={setView} recs={finops.recs.length} score={finops.readiness.score} />
+        {view === "optimize" ? <OptimizePanel doc={doc} cost={cost} readOnly={readOnly} update={update} finops={finops} /> : null}
+        {view === "forecast" ? <ForecastPanel doc={doc} cost={cost} readOnly={readOnly} update={update} finops={finops} /> : null}
+        {view === "showback" ? <ShowbackPanel doc={doc} cost={cost} readOnly={readOnly} update={update} /> : null}
+        {view === "readiness" ? <ReadinessPanel finops={finops} /> : null}
+        {view === "bom" ? (<>
         <div className="bom-tools">
           {readOnly ? null : <button type="button" className="btn primary" onClick={() => setAdding(true)}>Add a service</button>}
           <input className="text-input bom-filter" placeholder="Filter this BOM" value={query} onChange={(event) => { setQuery(event.target.value); setShown(80); }} />
@@ -301,6 +311,7 @@ export function Editor({ id }: { id: string }) {
           {doc.items.length === 0 ? <p className="pad muted">This sheet is empty. Add a service on the left, or start from a template on the home page.</p> : null}
         </div>
         {shown < filtered.length ? <button type="button" className="btn quiet" style={{ marginTop: 10 }} onClick={() => setShown((count) => count + 80)}>Show {Math.min(80, filtered.length - shown)} more</button> : null}
+        </>) : null}
       </section>
 
       <aside className="rail">
@@ -317,6 +328,7 @@ export function Editor({ id }: { id: string }) {
           {doc.fxSource === "unavailable" && doc.currency !== "USD" ? <p className="warn">Currency conversion is unavailable, so support is shown as if it were USD.</p> : null}
           {cost.unpricedCount ? <p className="warn">{cost.unpricedCount} lines are unpriced and are not treated as free.</p> : null}
         </div>
+        <FinopsSummary doc={doc} finops={finops} onOpen={setView} />
         {cost.byFamily.length ? (
           <div className="card pad">
             <Donut slices={cost.byFamily.map((family) => ({ label: family.family, value: family.monthly + family.upfront / 12 }))} />
@@ -416,7 +428,24 @@ function BomRow({
                 {MODELS.map((model) => <option key={model} value={model}>{MODEL_SHORT[model]}</option>)}
               </select>
             </Field>
-            <Field label="Group tag"><input className="text-input" disabled={readOnly} value={line.group} onChange={(event) => onChange({ group: event.target.value })} /></Field>
+            <Field label="Group tag" hint="The workload this line belongs to. Budget & forecast plans migration waves by this tag."><input className="text-input" disabled={readOnly} value={line.group} onChange={(event) => onChange({ group: event.target.value })} /></Field>
+            <Field label="Environment" hint="Drives scheduling and Dev/Test advice and the environment showback. Left blank, it is read from the group tag and name.">
+              <select className="text-input" disabled={readOnly} value={line.environment ?? ""} onChange={(event) => onChange({ environment: (event.target.value || undefined) as Environment | undefined })}>
+                <option value="">{guessLabel(line)}</option>
+                {ENVIRONMENTS.map((env) => <option key={env} value={env}>{ENVIRONMENT_LABEL[env]}</option>)}
+              </select>
+            </Field>
+            <Field label="Cost centre" hint="Use the value of your Azure costCenter tag so showback matches the invoice."><input className="text-input" disabled={readOnly} value={line.costCenter ?? ""} maxLength={80} onChange={(event) => onChange({ costCenter: event.target.value })} /></Field>
+            <Field label="Owner" hint="The team or person accountable for this spend."><input className="text-input" disabled={readOnly} value={line.owner ?? ""} maxLength={120} onChange={(event) => onChange({ owner: event.target.value })} /></Field>
+            {line.prices?.ahb ? (
+              <Field label="Hybrid Benefit" hint="Bring your own Windows Server or SQL Server licences with Software Assurance.">
+                <select className="text-input" disabled={readOnly} value={line.hybridBenefit == null ? "" : line.hybridBenefit ? "on" : "off"} onChange={(event) => onChange({ hybridBenefit: event.target.value === "" ? null : event.target.value === "on" })}>
+                  <option value="">Sheet default</option>
+                  <option value="on">On</option>
+                  <option value="off">Off</option>
+                </select>
+              </Field>
+            ) : null}
             <Field label="Notes"><textarea className="text-input" disabled={readOnly} value={line.notes} onChange={(event) => onChange({ notes: event.target.value })} /></Field>
             <p className="muted">{regionLabel(line.region)} · {line.pricedCurrency} · {line.priceSource}</p>
           </div>
@@ -443,6 +472,17 @@ function Figure({ label, value, currency, extra }: { label: string; value: numbe
     </div>
   );
 }
+
+function guessLabel(line: BomLine): string {
+  const guess = environmentOf({ ...line, environment: undefined });
+  return guess.environment ? `Auto: ${ENVIRONMENT_LABEL[guess.environment]}` : "Not set";
+}
+
+const EMPTY_DOC: EstimateDocument = {
+  version: 1, name: "", clientName: "", projectName: "", notes: "", currency: "USD", defaultRegion: "eastus",
+  eaDiscountPct: 0, devTest: false, hybridBenefit: false, supportPlan: "basic", unitsPerUsd: 1, fxSource: "identity", items: [],
+};
+const EMPTY_COST = costSheet(EMPTY_DOC);
 
 function groupKey(line: BomLine, groupBy: "service" | "tag"): string {
   return groupBy === "service" ? line.serviceFamily || "Other" : line.group || "Untagged";

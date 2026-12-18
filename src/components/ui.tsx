@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { cloneElement, isValidElement, useEffect, useId, useState } from "react";
 import { formatMoney, formatPercent } from "@/lib/format";
 
 export function Tip({ label }: { label: string }) {
@@ -50,14 +50,29 @@ export function Segmented<T extends string>({
 }
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  const generated = useId();
+  // Without a hint the label can wrap the control. With one, the tip is a button, and a label
+  // wrapping a button labels the button, so the control is tied to the label by id instead.
+  if (!hint || !isValidElement<{ id?: string }>(children)) {
+    return (
+      <label className="field">
+        <span className="field-label">
+          {label}
+          {hint ? <Tip label={hint} /> : null}
+        </span>
+        {children}
+      </label>
+    );
+  }
+  const id = children.props.id ?? generated;
   return (
-    <label className="field">
+    <div className="field">
       <span className="field-label">
-        {label}
-        {hint ? <Tip label={hint} /> : null}
+        <label htmlFor={id}>{label}</label>
+        <Tip label={hint} />
       </span>
-      {children}
-    </label>
+      {cloneElement(children, { id })}
+    </div>
   );
 }
 
