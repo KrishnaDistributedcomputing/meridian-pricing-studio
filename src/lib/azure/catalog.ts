@@ -1,6 +1,7 @@
 import "server-only";
 
 import { sql } from "../db";
+import { aliasMatches } from "../pricing-context/guides";
 import { fetchPage } from "./client";
 import { buildRetailUrl } from "./url";
 
@@ -24,13 +25,14 @@ export async function listServices(query = ""): Promise<{ services: CatalogServi
          from catalog_services s
          where s.service_name ilike $1
             or s.service_family ilike $1
+            or lower(s.service_name) = any($2::text[])
             or exists (
               select 1 from catalog_products p
               where p.service_name = s.service_name and p.product_name ilike $1
             )
          order by s.service_family, s.service_name
          limit 400`,
-        [needle],
+        [needle, aliasMatches(query)],
       )
     : await sql<CatalogService>(
         `select service_family as "serviceFamily", service_name as "serviceName", seen_count as "seenCount"
@@ -80,41 +82,57 @@ export async function catalogProgress(): Promise<CatalogProgress> {
   };
 }
 
-/** Walk a few pages of the unfiltered retail catalog and store every service and product name. */
-export async function crawlCatalog(maxPages = 3): Promise<CatalogProgress> {
+/**
+ * Every service in the Retail Prices API has meters in East US, non-regional or Global
+ * (checked against West Europe and US Gov Virginia, which add none). Sweeping those three
+ * lists, about 35 pages, finds every service and product; the unfiltered list is hundreds of
+ * pages of the same services repeated per region.
+ */
+export const CATALOG_SWEEP = ["armRegionName eq 'eastus'", "armRegionName eq ''", "armRegionName eq 'Global'"];
+const REFRESH_DAYS = 7;
+
+/** Scan up to maxPages of the sweep, resuming where the last call stopped. */
+export async function crawlCatalog(maxPages = 3, budgetMs = 40_000): Promise<CatalogProgress> {
   if (crawling) return catalogProgress();
   crawling = true;
+  const started = Date.now();
   try {
     const state = await ensureState();
     if (state.complete) return catalogProgress();
-    let url = state.next_link || buildRetailUrl(undefined, "USD");
+    let sweep = Number(state.sweep) || 0;
+    let url = state.next_link || buildRetailUrl(CATALOG_SWEEP[sweep], "USD");
     let pages = 0;
     let itemsSeen = Number(state.items_seen) || 0;
     let pagesDone = Number(state.pages_done) || 0;
-    while (url && pages < maxPages) {
+    while (pages < maxPages && Date.now() - started < budgetMs) {
       const page = await fetchPage(url);
       await rememberPage(page.items);
       itemsSeen += page.items.length;
       pagesDone += 1;
       pages += 1;
-      url = page.next ?? "";
-      if (!page.next) {
+      if (page.next) {
+        url = page.next;
+        continue;
+      }
+      sweep += 1;
+      if (sweep >= CATALOG_SWEEP.length) {
         await sql(
           `update catalog_state
-           set next_link = null, pages_done = $1, items_seen = $2, service_count = (select count(*) from catalog_services),
+           set next_link = null, sweep = $3, pages_done = $1, items_seen = $2, service_count = (select count(*) from catalog_services),
                complete = true, updated_at = now(), error = null
            where id = 1`,
-          [pagesDone, itemsSeen],
+          [pagesDone, itemsSeen, sweep],
         );
         return catalogProgress();
       }
+      url = buildRetailUrl(CATALOG_SWEEP[sweep], "USD");
     }
     await sql(
       `update catalog_state
-       set next_link = $1, pages_done = $2, items_seen = $3, service_count = (select count(*) from catalog_services),
+       set next_link = $1, sweep = $4, pages_done = $2, items_seen = $3, service_count = (select count(*) from catalog_services),
            complete = false, updated_at = now(), error = null
        where id = 1`,
-      [url, pagesDone, itemsSeen],
+      [url, pagesDone, itemsSeen, sweep],
     );
     return catalogProgress();
   } catch (error) {
@@ -126,14 +144,28 @@ export async function crawlCatalog(maxPages = 3): Promise<CatalogProgress> {
   }
 }
 
-async function ensureState(): Promise<{ next_link: string | null; items_seen: number; pages_done: number; complete: boolean }> {
+/** For the daily job: start a fresh scan once the last complete one is a week old, then advance it. */
+export async function refreshCatalog(maxPages: number, budgetMs: number): Promise<CatalogProgress> {
+  const state = await ensureState();
+  const updated = await sql<{ stale: boolean | string }>(
+    `select (updated_at < now() - ($1 || ' days')::interval) as stale from catalog_state where id = 1`,
+    [String(REFRESH_DAYS)],
+  );
+  const stale = updated[0]?.stale === true || updated[0]?.stale === "t" || updated[0]?.stale === "true";
+  if (state.complete && stale) {
+    await sql("update catalog_state set next_link = null, sweep = 0, pages_done = 0, items_seen = 0, complete = false, error = null where id = 1");
+  }
+  return crawlCatalog(maxPages, budgetMs);
+}
+
+async function ensureState(): Promise<{ next_link: string | null; items_seen: number; pages_done: number; complete: boolean; sweep: number }> {
   await sql(
     `insert into catalog_state (id, next_link, pages_done, items_seen, service_count, complete)
      values (1, null, 0, 0, 0, false)
      on conflict (id) do nothing`,
   );
-  const rows = await sql<{ next_link: string | null; items_seen: number; pages_done: number; complete: boolean }>(
-    "select next_link, items_seen, pages_done, complete from catalog_state where id = 1",
+  const rows = await sql<{ next_link: string | null; items_seen: number; pages_done: number; complete: boolean; sweep: number }>(
+    "select next_link, items_seen, pages_done, complete, sweep from catalog_state where id = 1",
   );
   return rows[0];
 }

@@ -13,7 +13,7 @@ import { api } from "./api";
 import { SharedSizeLinks } from "./shared-sizes";
 
 type Service = { serviceFamily: string; serviceName: string; seenCount: number };
-type Progress = { pagesDone: number; itemsSeen: number; serviceCount: number; complete: boolean; error: string | null };
+type Progress = { pagesDone: number; itemsSeen: number; serviceCount: number; complete: boolean; error: string | null; updatedAt?: string | null };
 type Rate = {
   productName: string;
   skuName: string;
@@ -264,7 +264,11 @@ export function Catalog() {
 
       <p className="catalog-status">
         {progress
-          ? `${progress.serviceCount.toLocaleString("en-US")} services synced from the Retail Prices API${progress.complete ? "" : " · sync still running"}`
+          ? `${Math.max(progress.serviceCount, services.length).toLocaleString("en-US")} Azure services from Microsoft's Retail Prices API${
+              progress.complete && progress.updatedAt
+                ? ` · updated ${new Date(progress.updatedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
+                : " · product details updating"
+            }`
           : "Loading the catalog…"}
         {` · ${regionName} · ${currency}`}
       </p>

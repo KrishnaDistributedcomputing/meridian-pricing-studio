@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
-import { crawlCatalog, listProducts, listServices } from "@/lib/azure/catalog";
+import { catalogProgress, crawlCatalog, listProducts, listServices, refreshCatalog } from "@/lib/azure/catalog";
 import { buildStatus, buildStep, listServiceContexts, serviceDetail } from "@/lib/pricing-context/store";
 import { retailFailureMessage } from "@/lib/azure/client";
 import { getAzureNews } from "@/lib/azure-news";
@@ -234,8 +234,11 @@ async function inOrganization(request: Request, slug: string, user: SessionUser)
     }
     if (slug === "regions") return json({ regions: REGIONS });
     if (slug === "catalog/crawl" && request.method === "POST") {
+      const current = await catalogProgress();
+      if (current.complete) return json(current);
       await guardRetail(user.id, "crawl");
-      return json(await crawlCatalog(3));
+      // About 35 pages make a full sweep; 12 a step finishes it in three steps, inside maxDuration.
+      return json(await crawlCatalog(12, 45_000));
     }
     if (slug === "prices/quote" && request.method === "POST") {
       await guardRetail(user.id, "quote");
@@ -407,10 +410,13 @@ async function pricingContextCron(request: Request) {
   const secret = process.env.CRON_SECRET?.trim() ?? "";
   const given = request.headers.get("authorization") ?? "";
   if (!secret || !safeEqual(given, `Bearer ${secret}`)) return json({ error: "Not allowed." }, 401);
+  // The daily job keeps both reference lists fresh: the catalog of services and products,
+  // then the pricing context. Each gets part of the 60-second budget and resumes tomorrow.
+  const catalog = await refreshCatalog(15, 20_000);
   const status = await buildStatus();
   const stale = !status.current || Date.now() - Date.parse(status.current.finishedAt) > 7 * 24 * 60 * 60 * 1000;
-  if (!status.building && !stale) return json({ ok: true, skipped: "current" });
-  return json(await buildStep(10, 50_000));
+  const pricing = status.building || stale ? await buildStep(8, 28_000) : { skipped: "current" };
+  return json({ ok: true, catalog, pricing });
 }
 
 function safeEqual(a: string, b: string): boolean {
