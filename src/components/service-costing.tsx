@@ -6,60 +6,83 @@ import { unitLabel } from "@/lib/pricing-context/model";
 import type { ServiceDetail } from "@/lib/pricing-context/store";
 import { api } from "./api";
 
-const OPTION_LABEL: [keyof NonNullable<ServiceDetail["service"]>["pricing"], string][] = [
-  ["payAsYouGo", "Pay as you go"],
-  ["savingsPlan", "Savings plan"],
-  ["devTest", "Dev/Test rates"],
-  ["spot", "Spot"],
-  ["lowPriority", "Low priority"],
-  ["tiered", "Tiered prices"],
-  ["freeAllowance", "Free allowance"],
-];
+const cache = new Map<string, Promise<ServiceDetail>>();
+function loadDetail(name: string): Promise<ServiceDetail> {
+  const key = name.toLowerCase();
+  let pending = cache.get(key);
+  if (!pending) {
+    pending = api<ServiceDetail>(`/api/pricing-context/service?name=${encodeURIComponent(name)}`);
+    pending.catch(() => cache.delete(key));
+    cache.set(key, pending);
+  }
+  return pending;
+}
 
-/** "How it's costed" for one Azure service: the model from Microsoft's price list plus the written guide. */
-export function ServiceCosting({ name }: { name: string }) {
+/**
+ * How one Azure service is costed, in two parts: "levers" lists the commitments and discounts that
+ * lower the bill; "guide" folds away the full explanation and the meters behind it.
+ */
+export function ServiceCosting({ name, part }: { name: string; part: "levers" | "guide" }) {
   const [detail, setDetail] = useState<ServiceDetail | null>(null);
-  const [error, setError] = useState("");
+  const [failed, setFailed] = useState(false);
   const [showMeters, setShowMeters] = useState(false);
 
   useEffect(() => {
     let alive = true;
     setDetail(null);
-    setError("");
+    setFailed(false);
     setShowMeters(false);
-    void api<ServiceDetail>(`/api/pricing-context/service?name=${encodeURIComponent(name)}`)
+    loadDetail(name)
       .then((data) => { if (alive) setDetail(data); })
-      .catch((reason: Error) => { if (alive) setError(reason.message); });
+      .catch(() => { if (alive) setFailed(true); });
     return () => { alive = false; };
   }, [name]);
 
-  if (error) return null;
-  if (!detail) return <p className="muted">Loading how {name} is costed…</p>;
+  if (failed || !detail) return null;
   const { service, guide } = detail;
   if (!service && !guide) return null;
 
+  if (part === "levers") {
+    const levers = new Set<string>();
+    for (const discount of guide?.discounts ?? []) levers.add(DISCOUNT_LABEL[discount]);
+    if (service) {
+      if (service.pricing.savingsPlan) levers.add(DISCOUNT_LABEL["savings-plan"]);
+      for (const term of service.pricing.reservationTerms) levers.add(`Reservation, ${term.toLowerCase()}`);
+      if (service.pricing.devTest) levers.add(DISCOUNT_LABEL["dev-test"]);
+      if (service.pricing.spot) levers.add(DISCOUNT_LABEL.spot);
+      if (service.pricing.freeAllowance) levers.add(DISCOUNT_LABEL["free-tier"]);
+    }
+    if (service?.pricing.reservationTerms.length) levers.delete(DISCOUNT_LABEL.reservation);
+    // Only say "pay as you go only" when the price list confirms it.
+    if (!levers.size && !service) return null;
+    return (
+      <section className="catalog-levers" aria-label="Ways to pay less">
+        <h3>Ways to pay less</h3>
+        {levers.size ? (
+          <ul className="costing-options">{[...levers].map((label) => <li key={label}>{label}</li>)}</ul>
+        ) : <p className="muted">Pay as you go only: no reservation, savings plan or discount is sold for this service.</p>}
+      </section>
+    );
+  }
+
   return (
-    <section className="costing" aria-labelledby="costing-title">
-      <h3 id="costing-title">How {guide?.title ?? name} is costed</h3>
+    <details className="costing">
+      <summary>How {guide?.title ?? name} is billed</summary>
       {service ? (
         <>
           <ul className="costing-facts">
             {service.summary.map((line) => <li key={line}>{line}</li>)}
           </ul>
-          <ul className="costing-options" aria-label="Purchase options in the price list">
-            {OPTION_LABEL.filter(([key]) => service.pricing[key]).map(([key, label]) => <li key={key}>{label}</li>)}
-            {service.pricing.reservationTerms.map((term) => <li key={term}>Reservation {term.toLowerCase()}</li>)}
-          </ul>
           <p className="muted costing-source">
             From Microsoft&apos;s price list: {service.meterCount.toLocaleString()} meters across {service.productCount.toLocaleString()} products, in East US and global meters.
           </p>
         </>
-      ) : <p className="muted">This service is not in the latest price-list build yet.</p>}
+      ) : null}
       {guide ? <Guide guide={guide} /> : null}
       {detail.meters.length ? (
         <div className="costing-meters">
           <button type="button" className="text-btn" aria-expanded={showMeters} onClick={() => setShowMeters((open) => !open)}>
-            {showMeters ? "Hide meters" : `Show ${detail.meters.length}${detail.truncated ? "+" : ""} meters (USD, East US)`}
+            {showMeters ? "Hide meters" : `Show all ${detail.meters.length}${detail.truncated ? "+" : ""} meters (USD, East US)`}
           </button>
           {showMeters ? (
             <div className="estimate-table-wrap">
@@ -78,12 +101,12 @@ export function ServiceCosting({ name }: { name: string }) {
                   ))}
                 </tbody>
               </table>
-              {detail.truncated ? <p className="muted">Showing the first {detail.meters.length}. Use the rates table for a specific region and product.</p> : null}
+              {detail.truncated ? <p className="muted">Showing the first {detail.meters.length}.</p> : null}
             </div>
           ) : null}
         </div>
       ) : null}
-    </section>
+    </details>
   );
 }
 

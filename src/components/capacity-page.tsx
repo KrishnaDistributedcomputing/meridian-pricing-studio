@@ -1,5 +1,6 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { REGIONS } from "@/lib/azure/regions";
 import {
@@ -110,6 +111,20 @@ export function CapacityPage() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const params = useSearchParams();
+  // The catalog links here with ?new=1&sku=…&region=… to start a request for that size.
+  const [prefill, setPrefill] = useState<Draft>(EMPTY);
+  useEffect(() => {
+    if (params.get("new") !== "1") return;
+    const sku = params.get("sku") ?? "";
+    const region = params.get("region") ?? "";
+    setPrefill({
+      ...EMPTY,
+      sku: /^Standard_[A-Za-z0-9_-]{2,60}$/.test(sku) ? sku : EMPTY.sku,
+      region: REGIONS.some((item) => item.id === region) ? region : EMPTY.region,
+    });
+    setEditing("new");
+  }, [params]);
 
   const reload = useCallback(async () => {
     setData(await api<Overview>("/api/capacity"));
@@ -142,7 +157,7 @@ export function CapacityPage() {
           <p>Ask for VM capacity against a specific size and region, see what it costs under each way of buying it, and route it for approval. Approved asks roll up into one capacity register for the organization, checked against the vCPU quota you hold in each region.</p>
         </div>
         <div className="btn-row">
-          <button className="btn primary" type="button" onClick={() => { setEditing("new"); setNotice(""); setError(""); }}>New capacity request</button>
+          <button className="btn primary" type="button" onClick={() => { setPrefill(EMPTY); setEditing("new"); setNotice(""); setError(""); }}>New capacity request</button>
         </div>
       </header>
       {error ? <p className="warn" role="alert">{error}</p> : null}
@@ -157,8 +172,8 @@ export function CapacityPage() {
 
       {editing ? (
         <RequestForm
-          key={editing}
-          initial={editingRequest ? draftOf(editingRequest) : EMPTY}
+          key={`${editing}|${prefill.sku}|${prefill.region}`}
+          initial={editingRequest ? draftOf(editingRequest) : prefill}
           requestId={editingRequest?.id}
           onCancel={() => setEditing(null)}
           onSaved={async (message) => {

@@ -1007,7 +1007,7 @@ async function catalogRates(request: Request) {
         armRegionName: item.armRegionName,
         serviceName: item.serviceName,
       });
-      if (rows.length >= 24) break;
+      if (rows.length >= 60) break;
     }
     if (rows.length || !region || !service) return json({ items: rows });
     // Nothing in this region: say where the service is sold, so the page can offer those regions.
