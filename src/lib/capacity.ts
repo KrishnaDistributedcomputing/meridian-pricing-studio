@@ -4,6 +4,8 @@ import { randomBytes } from "node:crypto";
 import { queryPrices, selectCurrent, type RetailItem } from "./azure/client";
 import { escapeOData } from "./azure/url";
 import { sql } from "./db";
+import { getReference } from "./reference";
+import { zonesIn } from "./reference-core";
 import { orgId } from "./tenant";
 import { getVmSpec } from "./vm/specs";
 import {
@@ -202,7 +204,8 @@ function sizing(sku: string): { family: string; vcpus: number } {
 }
 
 export async function createCapacityRequest(userId: string, input: unknown, submit: boolean): Promise<{ ok: true; request: CapacityRequest } | { ok: false; error: string }> {
-  const parsed = sanitizeCapacityInput(input);
+  const reference = await getReference();
+  const parsed = sanitizeCapacityInput(input, (region) => zonesIn(reference, region).zones);
   if (!parsed.ok) return parsed;
   const value = parsed.value;
   const { family, vcpus } = sizing(value.sku);
@@ -228,7 +231,8 @@ export async function updateCapacityRequest(id: string, userId: string, canAppro
   if (!current) return { ok: false, error: "Capacity request not found.", status: 404 };
   if (current.request.requestedBy?.id !== userId && !canApprove) return { ok: false, error: "Only the requester or a capacity approver can edit this request.", status: 403 };
   if (current.request.status !== "draft") return { ok: false, error: "Only a draft can be edited. Reopen the request first.", status: 409 };
-  const parsed = sanitizeCapacityInput(input);
+  const reference = await getReference();
+  const parsed = sanitizeCapacityInput(input, (region) => zonesIn(reference, region).zones);
   if (!parsed.ok) return parsed;
   const value = parsed.value;
   const { family, vcpus } = sizing(value.sku);

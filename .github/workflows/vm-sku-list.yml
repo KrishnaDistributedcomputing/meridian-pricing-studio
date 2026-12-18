@@ -1,7 +1,7 @@
 name: Refresh the VM size list
 
 # Rebuilds src/lib/vm/azure-vm-skus.json from Microsoft's public Retail Prices API (no sign-in)
-# and opens a pull request when sizes were added or retired.
+# With a DATABASE_URL secret it writes the live database; without it, it opens a pull request when sizes change.
 on:
   schedule:
     - cron: "41 5 * * 2"
@@ -19,7 +19,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: npm ci --omit=dev --ignore-scripts
       - run: node scripts/sync-vm-sku-list.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
       - name: Open a pull request if the list changed
         env:
           GH_TOKEN: ${{ github.token }}

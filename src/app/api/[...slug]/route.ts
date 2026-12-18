@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { getReference } from "@/lib/reference";
 import { cookies } from "next/headers";
 import { catalogProgress, crawlCatalog, listProducts, listServices, refreshCatalog } from "@/lib/azure/catalog";
 import { buildStatus, buildStep, listServiceContexts, serviceDetail } from "@/lib/pricing-context/store";
@@ -127,6 +128,9 @@ async function dispatch(request: Request, ctx: Ctx) {
   try {
     if (request.method !== "GET" && request.method !== "HEAD") assertSameOrigin(request);
     if (slug === "health") return json({ ok: true });
+    if (slug === "reference" && request.method === "GET") {
+      return Response.json(await getReference(), { headers: { "cache-control": "public, max-age=300, stale-while-revalidate=3600" } });
+    }
     if (slug === "auth/providers" && request.method === "GET") return json(providerStatus());
     if (slug === "auth/google" && request.method === "GET") return beginOAuth("google", request);
     if (slug === "auth/microsoft" && request.method === "GET") return beginOAuth("microsoft", request);

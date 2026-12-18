@@ -2,7 +2,11 @@
 
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { REGIONS, regionZones, ZONES_GENERATED_AT } from "@/lib/azure/regions";
+import { zonesIn } from "@/lib/reference-core";
+import { liveReference, useReference } from "@/lib/reference-client";
+
+const liveRegions = () => liveReference().regions;
+const regionZones = (regionId: string) => zonesIn(liveReference(), regionId);
 import {
   ACTION_LABEL,
   CAPACITY_STATUS_LABEL,
@@ -106,7 +110,7 @@ const FILTERS: { id: "open" | "all" | CapacityStatus; label: string }[] = [
 const OPEN: CapacityStatus[] = ["draft", "submitted", "approved"];
 
 const usd = (value: number | null | undefined) => (value == null ? "—" : formatMoney(value, "USD", 0));
-const regionName = (id: string) => REGIONS.find((region) => region.id === id)?.name ?? id;
+const regionName = (id: string) => liveRegions().find((region) => region.id === id)?.name ?? id;
 const shortSku = (sku: string) => sku.replace(/^Standard_/, "");
 const when = (iso: string) => new Date(iso).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
 
@@ -144,6 +148,7 @@ function StatusPill({ status }: { status: CapacityStatus }) {
 }
 
 export function CapacityPage() {
+  useReference();
   const [data, setData] = useState<Overview | null>(null);
   const [tab, setTab] = useState<"requests" | "register">("requests");
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("open");
@@ -161,7 +166,7 @@ export function CapacityPage() {
     setPrefill({
       ...EMPTY,
       sku: /^Standard_[A-Za-z0-9_-]{2,60}$/.test(sku) ? sku : EMPTY.sku,
-      region: REGIONS.some((item) => item.id === region) ? region : EMPTY.region,
+      region: liveRegions().some((item) => item.id === region) ? region : EMPTY.region,
     });
     setEditing("new");
   }, [params]);
@@ -318,6 +323,7 @@ function draftOf(request: CapacityRequest): Draft {
 }
 
 function RequestForm({ initial, requestId, onCancel, onSaved }: { initial: Draft; requestId?: string; onCancel: () => void; onSaved: (message: string) => Promise<void> }) {
+  useReference();
   const [draft, setDraft] = useState<Draft>(initial);
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [estimateError, setEstimateError] = useState("");
@@ -384,7 +390,7 @@ function RequestForm({ initial, requestId, onCancel, onSaved }: { initial: Draft
               const zonal = regionHasZones(next);
               setDraft((current) => ({ ...current, region: next, ...(zonal ? {} : { placement: "regional" as const, zone: null }) }));
             }}>
-              {REGIONS.map((region) => <option key={region.id} value={region.id}>{region.name}{regionHasZones(region.id) ? " · zones" : ""}</option>)}
+              {liveRegions().map((region) => <option key={region.id} value={region.id}>{region.name}{regionHasZones(region.id) ? " · zones" : ""}</option>)}
             </select>
             <ZoneNote region={draft.region} />
           </Field>
@@ -678,7 +684,7 @@ function Register({ register, canApprove, onChanged, onError }: { register: Regi
           <div className="customer-grid terms">
             <Field label="Region">
               <select className="text-input" value={region} onChange={(event) => setRegion(event.target.value)}>
-                {REGIONS.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                {liveRegions().map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
             </Field>
             <Field label="Quota family" hint="The VM family, such as Ds_v5 or NCads_A100_v4."><input className="text-input" required value={family} onChange={(event) => setFamily(event.target.value)} /></Field>
@@ -692,14 +698,14 @@ function Register({ register, canApprove, onChanged, onError }: { register: Regi
 }
 
 function zoneText(regionId: string): string {
-  const region = REGIONS.find((item) => item.id === regionId);
+  const region = liveRegions().find((item) => item.id === regionId);
   if (!region) return regionId;
   return regionHasZones(regionId) ? `${region.name} has availability zones` : `${region.name} has no availability zones`;
 }
 
 /** Whether the chosen region has availability zones, and what that means for the ask. */
 function ZoneNote({ region }: { region: string }) {
-  const found = REGIONS.find((item) => item.id === region);
+  const found = liveRegions().find((item) => item.id === region);
   if (!found) return null;
   return regionHasZones(region) ? (
     <p className="field-note"><span className="pill good">Availability zones</span> Spread the VMs across zones, and reserve capacity per zone if you use capacity reservations.</p>
@@ -719,7 +725,7 @@ function ZoneMapNote({ region, zone }: { region: string; zone: number }) {
     return (
       <p className="field-note">
         Logical zone {zone} in {regionName(region)} is physical zone <b>{physical}</b> in the subscription Meridian reads zones from
-        {ZONES_GENERATED_AT ? ` (pulled ${new Date(ZONES_GENERATED_AT).toLocaleDateString()})` : ""}. Other subscriptions can map zone {zone} to a different datacenter.
+        {liveReference().syncedAt.zones ? ` (pulled ${new Date(liveReference().syncedAt.zones.ranAt).toLocaleDateString()})` : ""}. Other subscriptions can map zone {zone} to a different datacenter.
       </p>
     );
   }

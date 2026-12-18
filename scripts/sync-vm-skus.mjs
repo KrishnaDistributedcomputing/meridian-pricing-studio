@@ -15,6 +15,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { databaseConfigured, saveVmSkuDetails } from "./reference-db.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SPECS_FILE = path.join(ROOT, "src/lib/vm/azure-sku-specs.json");
@@ -136,6 +137,11 @@ async function main() {
   if (count < 100) throw new Error(`Only ${count} VM sizes came back; not overwriting the snapshot.`);
   const generatedAt = new Date().toISOString();
   const source = "Microsoft Resource SKUs API (Microsoft.Compute/skus)";
+  if (databaseConfigured()) {
+    const saved = await saveVmSkuDetails(result.specs, SPEC_FIELDS, result.offered, result.regions, source);
+    console.log(`Saved details for ${saved.saved} VM sizes to the database.`);
+    return;
+  }
   await writeFile(SPECS_FILE, JSON.stringify({ generatedAt, source, fields: SPEC_FIELDS, skus: result.specs }) + "\n");
   await writeFile(REGIONS_FILE, JSON.stringify({ generatedAt, source, regions: result.regions, offered: result.offered }) + "\n");
   console.log(`Wrote ${count} VM sizes across ${result.regions.length} regions.`);

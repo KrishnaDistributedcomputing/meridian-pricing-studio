@@ -2,11 +2,13 @@
 /**
  * Builds the list of every Azure VM size (armSkuName) from Microsoft's public Retail Prices API,
  * across all regions Meridian lists, and writes src/lib/vm/azure-vm-skus.json.
+ * With DATABASE_URL set, it saves to the ref_vm_skus table instead.
  * No sign-in needed. Usage: node scripts/sync-vm-sku-list.mjs
  */
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { databaseConfigured, saveVmSkuList } from "./reference-db.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(ROOT, "src/lib/vm/azure-vm-skus.json");
@@ -39,8 +41,8 @@ async function region(name) {
 }
 
 async function main() {
-  const source = await readFile(path.join(ROOT, "src/lib/azure/regions.ts"), "utf8");
-  const regions = [...source.matchAll(/id: "([a-z0-9]+)"/g)].map((match) => match[1]).filter((id) => id !== "global");
+  const regionFile = await readFile(path.join(ROOT, "src/lib/azure/regions.ts"), "utf8");
+  const regions = [...regionFile.matchAll(/id: "([a-z0-9]+)"/g)].map((match) => match[1]).filter((id) => id !== "global");
   const all = new Set();
   for (const name of regions) {
     const names = await region(name);
@@ -49,8 +51,14 @@ async function main() {
   }
   const skus = [...all].sort();
   if (skus.length < 500) throw new Error(`Only ${skus.length} VM sizes came back; not overwriting the list.`);
-  await writeFile(OUT, JSON.stringify({ generatedAt: new Date().toISOString(), source: "Azure Retail Prices API (Virtual Machines, all regions)", skus }) + "\n");
-  console.log(`Wrote ${skus.length} VM sizes.`);
+  const source = "Azure Retail Prices API (Virtual Machines, all regions)";
+  if (databaseConfigured()) {
+    const result = await saveVmSkuList(skus, source);
+    console.log(`Saved ${result.saved} VM sizes to the database; ${result.retired} no longer listed.`);
+  } else {
+    await writeFile(OUT, JSON.stringify({ generatedAt: new Date().toISOString(), source, skus }) + "\n");
+    console.log(`Wrote ${skus.length} VM sizes to ${path.relative(ROOT, OUT)} (set DATABASE_URL to save to the database).`);
+  }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

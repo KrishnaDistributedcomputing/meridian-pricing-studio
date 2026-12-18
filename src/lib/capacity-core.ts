@@ -75,7 +75,10 @@ function block(value: unknown, max: number): string {
   return typeof value === "string" ? value.replace(/\r\n?/g, "\n").trim().slice(0, max) : "";
 }
 
-export function sanitizeCapacityInput(input: unknown): { ok: true; value: CapacityInput } | { ok: false; error: string } {
+export function sanitizeCapacityInput(
+  input: unknown,
+  zonesFor: (region: string) => number[] = (region) => regionZones(region).zones,
+): { ok: true; value: CapacityInput } | { ok: false; error: string } {
   const raw = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
   const title = line(raw.title, 120);
   if (title.length < 3) return { ok: false, error: "Give the request a title of at least 3 characters." };
@@ -92,7 +95,7 @@ export function sanitizeCapacityInput(input: unknown): { ok: true; value: Capaci
   const neededBy = typeof raw.neededBy === "string" && DATE.test(raw.neededBy) ? raw.neededBy : null;
   const environment = (ENVIRONMENTS as readonly string[]).includes(String(raw.environment)) ? (raw.environment as CapacityEnvironment) : "production";
   const commitment = (COMMITMENTS as readonly string[]).includes(String(raw.commitment)) ? (raw.commitment as CapacityCommitment) : "payg";
-  const zonesHere = regionZones(region).zones;
+  const zonesHere = zonesFor(region);
   const zonalRegion = zonesHere.length > 0;
   const placement = raw.placement === "zonal" && zonalRegion ? "zonal" : "regional";
   const zone = placement === "zonal" ? Math.floor(Number(raw.zone)) : null;
