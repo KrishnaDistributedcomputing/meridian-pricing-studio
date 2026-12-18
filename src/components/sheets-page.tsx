@@ -53,6 +53,8 @@ export function SheetsPage() {
   }
 
   useEffect(() => {
+    const preset = new URLSearchParams(window.location.search).get("q");
+    if (preset) setQuery(preset.slice(0, 140));
     void reload().catch((reason: Error) => setError(reason.message));
   }, []);
 
@@ -140,7 +142,7 @@ export function SheetsPage() {
       {error ? <p className="warn">{error}</p> : null}
       {notice ? <p className="good">{notice}</p> : null}
       <div className="sheet-filters">
-        <input className="text-input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name, environment, tag, or team" aria-label="Search sheets" />
+        <input className="text-input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name, customer, environment, tag, or team" aria-label="Search sheets" />
         <select className="text-input" value={currency} onChange={(event) => setCurrency(event.target.value)} aria-label="Filter by currency">
           <option value="all">All currencies</option>
           {currencies.map((code) => <option key={code} value={code}>{code}</option>)}

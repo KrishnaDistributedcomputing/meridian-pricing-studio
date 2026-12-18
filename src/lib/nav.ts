@@ -8,6 +8,7 @@ export function appNav(_role: AppRole): NavItem[] {
     { href: "/overview", label: "Overview" },
     { href: "/sheets", label: "Your Sheets" },
     { href: "/estimates", label: "Saved Estimates" },
+    { href: "/customers", label: "Customers" },
     { href: "/studio", label: "Studio" },
     { href: "/catalog", label: "Catalog" },
     { href: "/guide", label: "Pricing Guide" },

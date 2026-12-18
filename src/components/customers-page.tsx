@@ -1,0 +1,286 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import { REGIONS } from "@/lib/azure/regions";
+import { AGREEMENT_LABEL, type Agreement, type Customer } from "@/lib/customer-terms";
+import { CURRENCIES, SUPPORT_LABEL, type SupportPlan } from "@/lib/pricing/types";
+import { api } from "./api";
+import { useConfirm } from "./confirm-dialog";
+import { Field } from "./ui";
+
+type Draft = {
+  name: string;
+  legalName: string;
+  agreement: Agreement;
+  discountPct: number;
+  currency: string;
+  region: string;
+  supportPlan: SupportPlan;
+  devTestEligible: boolean;
+  contactName: string;
+  contactEmail: string;
+  billingAddress: string;
+  notes: string;
+};
+
+const EMPTY: Draft = {
+  name: "",
+  legalName: "",
+  agreement: "ea",
+  discountPct: 0,
+  currency: "USD",
+  region: "eastus",
+  supportPlan: "basic",
+  devTestEligible: false,
+  contactName: "",
+  contactEmail: "",
+  billingAddress: "",
+  notes: "",
+};
+
+const AGREEMENT_SHORT: Record<Agreement, string> = { payg: "PAYG", ea: "EA", mca: "MCA", csp: "CSP" };
+
+function regionLabel(id: string): string {
+  return REGIONS.find((region) => region.id === id)?.name ?? id;
+}
+
+export function CustomersPage() {
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [canManage, setCanManage] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [query, setQuery] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
+  const [editing, setEditing] = useState<string | "new" | null>(null);
+  const [draft, setDraft] = useState<Draft>(EMPTY);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const { confirm, dialog } = useConfirm();
+
+  async function reload() {
+    const data = await api<{ customers: Customer[]; canManage: boolean }>("/api/customers");
+    setCustomers(data.customers);
+    setCanManage(data.canManage);
+    setLoaded(true);
+  }
+
+  useEffect(() => {
+    void reload().catch((reason: Error) => setError(reason.message));
+  }, []);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return customers.filter((customer) =>
+      (showArchived || customer.status === "active") &&
+      (!q || [customer.name, customer.legalName, customer.contactName, customer.contactEmail].some((value) => value.toLowerCase().includes(q))),
+    );
+  }, [customers, query, showArchived]);
+  const archivedCount = customers.filter((customer) => customer.status === "archived").length;
+
+  function startNew() {
+    setDraft(EMPTY);
+    setEditing("new");
+    setError("");
+    setNotice("");
+  }
+
+  function startEdit(customer: Customer) {
+    const { id: _id, status: _status, sheetCount: _count, updatedAt: _updated, ...rest } = customer;
+    void _id; void _status; void _count; void _updated;
+    setDraft(rest);
+    setEditing(customer.id);
+    setError("");
+    setNotice("");
+  }
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      if (editing === "new") {
+        await api("/api/customers", { method: "POST", body: JSON.stringify(draft) });
+        setNotice(`${draft.name} was added. Pick it in the Customer field of any pricing sheet.`);
+      } else if (editing) {
+        const result = await api<{ sheetsUpdated: number }>(`/api/customers/${encodeURIComponent(editing)}`, { method: "PATCH", body: JSON.stringify(draft) });
+        setNotice(result.sheetsUpdated ? `${draft.name} was saved and ${result.sheetsUpdated} linked ${result.sheetsUpdated === 1 ? "sheet was" : "sheets were"} updated with the new terms.` : `${draft.name} was saved.`);
+      }
+      setEditing(null);
+      await reload();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not save the customer.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function setStatus(customer: Customer, status: "active" | "archived") {
+    setError("");
+    try {
+      await api(`/api/customers/${encodeURIComponent(customer.id)}`, { method: "PATCH", body: JSON.stringify({ status }) });
+      setNotice(status === "archived" ? `${customer.name} was archived. Its sheets keep their terms; it is no longer offered for new sheets.` : `${customer.name} was restored.`);
+      await reload();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not change the customer.");
+    }
+  }
+
+  const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((current) => ({ ...current, [key]: value }));
+  const editingCustomer = editing && editing !== "new" ? customers.find((customer) => customer.id === editing) : undefined;
+
+  return (
+    <div className="page">
+      <header className="page-head">
+        <div>
+          <div className="kicker">Workspace</div>
+          <h1>Customers</h1>
+          <p>Customer details and commercial terms live here, once. A pricing sheet picks its customer and takes the name, agreement discount, support plan and Dev/Test eligibility from this record, so every estimate for a customer uses the same terms.</p>
+        </div>
+        {canManage ? <div className="btn-row"><button className="btn primary" type="button" onClick={startNew}>New customer</button></div> : null}
+      </header>
+      {dialog}
+      {error ? <p className="warn" role="alert">{error}</p> : null}
+      {notice ? <p className="good" role="status">{notice}</p> : null}
+
+      {editing ? (
+        <form className="card pad customer-form" onSubmit={(event) => void save(event)}>
+          <h2>{editing === "new" ? "New customer" : `Edit ${editingCustomer?.name ?? "customer"}`}</h2>
+          {editingCustomer && editingCustomer.sheetCount > 0 ? (
+            <p className="muted">Changes to the agreement, discount, support plan or Dev/Test eligibility apply to its {editingCustomer.sheetCount} linked {editingCustomer.sheetCount === 1 ? "sheet" : "sheets"} when you save.</p>
+          ) : null}
+          <fieldset>
+            <legend>Customer</legend>
+            <div className="customer-grid">
+              <Field label="Name"><input className="text-input" required minLength={2} maxLength={140} value={draft.name} onChange={(event) => set("name", event.target.value)} /></Field>
+              <Field label="Legal entity" hint="The registered company name printed on quotes. Leave blank to use the name."><input className="text-input" maxLength={200} value={draft.legalName} onChange={(event) => set("legalName", event.target.value)} /></Field>
+              <Field label="Contact name"><input className="text-input" maxLength={140} value={draft.contactName} onChange={(event) => set("contactName", event.target.value)} /></Field>
+              <Field label="Contact email"><input className="text-input" type="email" maxLength={254} value={draft.contactEmail} onChange={(event) => set("contactEmail", event.target.value)} /></Field>
+              <Field label="Billing address"><textarea className="text-input" rows={3} maxLength={500} value={draft.billingAddress} onChange={(event) => set("billingAddress", event.target.value)} /></Field>
+              <Field label="Notes"><textarea className="text-input" rows={3} maxLength={2000} value={draft.notes} onChange={(event) => set("notes", event.target.value)} /></Field>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Commercial terms</legend>
+            <div className="customer-grid terms">
+              <Field label="Agreement">
+                <select className="text-input" value={draft.agreement} onChange={(event) => set("agreement", event.target.value as Agreement)}>
+                  {Object.entries(AGREEMENT_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </Field>
+              <Field label="Agreement discount %" hint="Negotiated discount on Azure usage, reservations and savings plans. It does not apply to support. Pay as you go has no discount.">
+                <input className="text-input" type="number" min={0} max={50} step={0.01} disabled={draft.agreement === "payg"} value={draft.agreement === "payg" ? 0 : draft.discountPct} onChange={(event) => set("discountPct", Number(event.target.value))} />
+              </Field>
+              <Field label="Support plan">
+                <select className="text-input" value={draft.supportPlan} onChange={(event) => set("supportPlan", event.target.value as SupportPlan)}>
+                  {Object.entries(SUPPORT_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </Field>
+              <Field label="Default currency" hint="Used when a sheet is first linked to this customer. A sheet can still be priced in another currency.">
+                <select className="text-input" value={draft.currency} onChange={(event) => set("currency", event.target.value)}>
+                  {CURRENCIES.map((code) => <option key={code}>{code}</option>)}
+                </select>
+              </Field>
+              <Field label="Default region" hint="Used when a sheet is first linked to this customer.">
+                <select className="text-input" value={draft.region} onChange={(event) => set("region", event.target.value)}>
+                  {REGIONS.map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}
+                </select>
+              </Field>
+              <label className="check-line customer-devtest">
+                <input type="checkbox" checked={draft.devTestEligible} onChange={(event) => set("devTestEligible", event.target.checked)} />
+                <span>Eligible for Dev/Test pricing <span className="muted">(Visual Studio subscribers, Enterprise Dev/Test or Pay-As-You-Go Dev/Test offers)</span></span>
+              </label>
+            </div>
+          </fieldset>
+          <div className="btn-row">
+            <button className="btn primary" type="submit" disabled={busy}>{busy ? "Saving…" : editing === "new" ? "Add customer" : "Save customer"}</button>
+            <button className="btn quiet" type="button" onClick={() => setEditing(null)}>Cancel</button>
+          </div>
+        </form>
+      ) : null}
+
+      <div className="sheet-filters">
+        <input className="text-input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name or contact" aria-label="Search customers" />
+        {archivedCount ? (
+          <label className="check-line"><input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} /> Show {archivedCount} archived</label>
+        ) : null}
+        <span className="muted">{visible.length} {visible.length === 1 ? "customer" : "customers"}</span>
+      </div>
+
+      {!loaded ? <p className="muted">Loading customers…</p> : customers.length === 0 ? (editing ? null : 
+        <div className="card pad empty-state">
+          <h2>No customers yet</h2>
+          <p className="muted">{canManage ? "Add your first customer with its agreement discount and support plan. Sheets then pick it from a list instead of typing the name." : "An administrator has not added any customers yet. Ask one to add yours so sheets can use its agreement terms."}</p>
+          {canManage ? <button className="btn primary" type="button" onClick={startNew}>New customer</button> : null}
+        </div>
+      )) : visible.length === 0 ? <p className="muted">No customers match that search.</p> : (
+        <div className="table-wrap">
+          <table className="sheet-table">
+            <thead>
+              <tr>
+                <th>Customer</th>
+                <th>Agreement</th>
+                <th className="right">Discount</th>
+                <th>Support</th>
+                <th>Defaults</th>
+                <th>Dev/Test</th>
+                <th>Contact</th>
+                <th className="right">Sheets</th>
+                {canManage ? <th>Actions</th> : null}
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((customer) => (
+                <tr key={customer.id} className={customer.status === "archived" ? "is-archived" : ""}>
+                  <td>
+                    <b>{customer.name}</b>
+                    {customer.status === "archived" ? <> <span className="pill">Archived</span></> : null}
+                    {customer.legalName && customer.legalName !== customer.name ? <div className="muted">{customer.legalName}</div> : null}
+                  </td>
+                  <td>{AGREEMENT_SHORT[customer.agreement]}</td>
+                  <td className="right num">{customer.discountPct ? `${customer.discountPct}%` : "—"}</td>
+                  <td>{SUPPORT_LABEL[customer.supportPlan]}</td>
+                  <td>{customer.currency} · {regionLabel(customer.region)}</td>
+                  <td>{customer.devTestEligible ? "Eligible" : "No"}</td>
+                  <td>
+                    <div>{customer.contactName || "—"}</div>
+                    {customer.contactEmail ? <div className="muted">{customer.contactEmail}</div> : null}
+                  </td>
+                  <td className="right num">{customer.sheetCount ? <Link href={`/sheets?q=${encodeURIComponent(customer.name)}`}>{customer.sheetCount}</Link> : 0}</td>
+                  {canManage ? (
+                    <td>
+                      <div className="sheet-actions">
+                        <button className="btn quiet" type="button" onClick={() => startEdit(customer)}>Edit</button>
+                        {customer.status === "active" ? (
+                          <button className="text-btn" type="button" onClick={() => void setStatus(customer, "archived")}>Archive</button>
+                        ) : (
+                          <button className="text-btn" type="button" onClick={() => void setStatus(customer, "active")}>Restore</button>
+                        )}
+                        {customer.sheetCount === 0 ? (
+                          <button
+                            className="text-btn danger"
+                            type="button"
+                            onClick={() => confirm({
+                              title: "Delete customer",
+                              item: customer.name,
+                              detail: "No sheets use this customer. Its details are removed. This cannot be undone.",
+                              onConfirm: async () => {
+                                await api(`/api/customers/${encodeURIComponent(customer.id)}`, { method: "DELETE" });
+                                setNotice(`${customer.name} was deleted.`);
+                                await reload();
+                              },
+                            })}
+                          >Delete</button>
+                        ) : null}
+                      </div>
+                    </td>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}

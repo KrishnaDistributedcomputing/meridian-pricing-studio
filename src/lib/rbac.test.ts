@@ -65,7 +65,7 @@ describe("rbac decisions", () => {
 describe("rbac migration", () => {
   it("seeds the built-in roles and blocks nothing in the catalog", async () => {
     const db = new PGlite();
-    for (const name of ["001_init.sql", "002_accounts.sql", "004_teams.sql", "005_saved_estimates.sql", "006_rbac.sql"]) {
+    for (const name of ["001_init.sql", "002_accounts.sql", "004_teams.sql", "005_saved_estimates.sql", "006_rbac.sql", "007_email_verified.sql", "008_customers.sql"]) {
       const path = name.startsWith("00") && name < "004" ? `migrations/${name}` : `db/migrations/${name}`;
       const sql = name === "001_init.sql" || name === "002_accounts.sql"
         ? await readFile(`migrations/${name}`, "utf8")
