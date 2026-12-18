@@ -30,7 +30,7 @@ export function ResetPassword() {
       });
       const data = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(data.error || "This reset link is no longer valid.");
-      router.replace("/studio");
+      router.replace("/overview");
       router.refresh();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "This reset link is no longer valid.");

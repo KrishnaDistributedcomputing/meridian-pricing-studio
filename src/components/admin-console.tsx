@@ -1,4 +1,5 @@
 "use client";
+import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { providerSetupNote } from "./auth-panel";
 
 import { PricingContextAdmin } from "./pricing-context-admin";
@@ -7,6 +8,7 @@ import { PlatformOrgs } from "./platform-orgs";
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PERMISSION_LABELS, PERMISSIONS, type Permission } from "@/lib/rbac-catalog";
+import { loadSession } from "@/lib/session-client";
 import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
 import { WorkspaceUsers } from "./settings";
@@ -62,10 +64,7 @@ export function AdminConsole() {
   const [platformAdmin, setPlatformAdmin] = useState(false);
   const permissions = usePermissions();
   useEffect(() => {
-    void fetch("/api/auth/session")
-      .then((response) => (response.ok ? response.json() : null))
-      .then((data: { user?: { platformAdmin?: boolean } | null } | null) => setPlatformAdmin(Boolean(data?.user?.platformAdmin)))
-      .catch(() => setPlatformAdmin(false));
+    void loadSession().then((user) => setPlatformAdmin(Boolean(user?.platformAdmin)));
   }, []);
   // Organizations and the shared pricing context belong to the whole service, not one organization.
   // Tabs a person can't use are hidden until their permissions are known; the API refuses them regardless.
@@ -374,9 +373,18 @@ function UsersTab({ showProviders }: { showProviders: boolean }) {
   );
 }
 
+const AUDIT_SORTERS: Sorters<AuditEvent> = {
+  at: (event) => event.at,
+  source: (event) => event.source,
+  event: (event) => event.event,
+  outcome: (event) => event.outcome,
+  resource: (event) => `${event.resourceType} ${event.resourceId ?? ""}`,
+};
+
 function AuditTab() {
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [error, setError] = useState("");
+  const auditTable = useTable(events, AUDIT_SORTERS, { initial: { key: "at", dir: "desc" } });
 
   useEffect(() => {
     void api<{ events: AuditEvent[] }>("/api/admin/audit")
@@ -387,16 +395,23 @@ function AuditTab() {
   return (
     <section className="card pad stack">
       <h2>Recent access events</h2>
-      <p className="muted">Role changes, team changes, and saved-estimate access. Costing URLs and prices are left out.</p>
+      <p className="muted">Role changes, team changes, and calculator import access. Costing URLs and prices are left out.</p>
       {error ? <p className="warn">{error}</p> : null}
       {events.length === 0 && !error ? <p className="muted">No audit events yet.</p> : null}
       {events.length ? (
+        <>
         <table className="data">
           <thead>
-            <tr><th>When</th><th>Source</th><th>Event</th><th>Outcome</th><th>Resource</th></tr>
+            <tr>
+              <SortTh table={auditTable} sortKey="at">When</SortTh>
+              <SortTh table={auditTable} sortKey="source">Source</SortTh>
+              <SortTh table={auditTable} sortKey="event">Event</SortTh>
+              <SortTh table={auditTable} sortKey="outcome">Outcome</SortTh>
+              <SortTh table={auditTable} sortKey="resource">Resource</SortTh>
+            </tr>
           </thead>
           <tbody>
-            {events.map((event, index) => (
+            {auditTable.rows.map((event, index) => (
               <tr key={`${event.at}-${event.event}-${index}`}>
                 <td>{new Date(event.at).toLocaleString()}</td>
                 <td>{event.source}</td>
@@ -407,6 +422,8 @@ function AuditTab() {
             ))}
           </tbody>
         </table>
+        <Pager table={auditTable} label="events" />
+        </>
       ) : null}
     </section>
   );

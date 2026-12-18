@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { forgetSession } from "@/lib/session-client";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
@@ -64,10 +65,11 @@ export function OrgSwitcher({ org, onNavigate }: { org: ShellOrg; onNavigate?: (
         body: JSON.stringify({ orgId: id }),
       });
       if (!response.ok) throw new Error(((await response.json()) as { error?: string }).error || "Could not switch.");
+      forgetSession();
       setOpen(false);
       onNavigate?.();
       // Pages show the previous organization's records; start again from the overview.
-      router.replace("/studio");
+      router.replace("/overview");
       router.refresh();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not switch.");

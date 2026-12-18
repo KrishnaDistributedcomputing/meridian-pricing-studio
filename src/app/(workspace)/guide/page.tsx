@@ -6,6 +6,7 @@ import { formatMoney } from "@/lib/format";
 import { LEARN, LEARNING_PATH, type LearnLink } from "@/lib/learn-links";
 import { costLine, costSheet } from "@/lib/pricing/engine";
 import { blankDocument, type BomLine, type PricingModel } from "@/lib/pricing/types";
+import { SimpleTable } from "@/components/data-table";
 
 export const metadata: Metadata = pageMeta({
   path: "/guide",
@@ -183,20 +184,15 @@ export default function GuidePage() {
               </ul>
               <details className="guide-table-view">
                 <summary>Show as a table</summary>
-                <table className="data">
-                  <thead><tr><th>Model</th><th>Monthly</th><th>Versus pay as you go</th><th>Flexibility</th><th>When to pick it</th></tr></thead>
-                  <tbody>
-                    {rows.map((row) => (
-                      <tr key={row.model}>
-                        <td>{row.label}</td>
-                        <td>{usd(row.monthly)}</td>
-                        <td>{row.model === "payg" ? "Baseline" : pct((payg - row.monthly) / payg)}</td>
-                        <td>{row.flexible}</td>
-                        <td>{row.pick}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <SimpleTable
+                  label="options"
+                  columns={[{ label: "Model" }, { label: "Monthly", numeric: true }, { label: "Versus pay as you go", numeric: true }, { label: "Flexibility" }, { label: "When to pick it" }]}
+                  rows={rows.map((row) => ({
+                    key: row.model,
+                    cells: [row.label, usd(row.monthly), row.model === "payg" ? "Baseline" : pct((payg - row.monthly) / payg), row.flexible, row.pick],
+                    values: [row.label, row.monthly, row.model === "payg" ? 0 : (payg - row.monthly) / payg, row.flexible, row.pick],
+                  }))}
+                />
               </details>
             </figure>
 
@@ -258,12 +254,15 @@ export default function GuidePage() {
               </ul>
               <details className="guide-table-view">
                 <summary>Show as a table</summary>
-                <table className="data">
-                  <thead><tr><th>Option</th><th>Monthly</th><th>Break-even hours</th><th>Share of 730</th></tr></thead>
-                  <tbody>
-                    {breakEven.map((row) => <tr key={row.label}><td>{row.label}</td><td>{usd(row.monthly)}</td><td>{Math.round(row.hours)}</td><td>{pct(row.hours / 730)}</td></tr>)}
-                  </tbody>
-                </table>
+                <SimpleTable
+                  label="options"
+                  columns={[{ label: "Option" }, { label: "Monthly", numeric: true }, { label: "Break-even hours", numeric: true }, { label: "Share of 730", numeric: true }]}
+                  rows={breakEven.map((row) => ({
+                    key: row.label,
+                    cells: [row.label, usd(row.monthly), Math.round(row.hours), pct(row.hours / 730)],
+                    values: [row.label, row.monthly, row.hours, row.hours / 730],
+                  }))}
+                />
               </details>
             </figure>
             <p>The monthly cost of a commitment divided by the pay-as-you-go hourly rate gives the break-even. Below it, pay as you go is cheaper. The 217-hour dev box above costs {usd(SNAPSHOT.payg * 217)} a month on demand; a 1-year reservation for it would cost {usd(SNAPSHOT.ri1 / 12)}.</p>

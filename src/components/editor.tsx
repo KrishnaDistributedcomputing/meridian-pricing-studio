@@ -9,6 +9,7 @@ import { CURRENCIES, ENVIRONMENTS, ENVIRONMENT_LABEL, MODEL_SHORT, SUPPORT_LABEL
 import { formatMoney, formatPercent } from "@/lib/format";
 import { regionLabel, REGIONS } from "@/lib/azure/regions";
 import type { WorkDraft } from "@/lib/azure/resolve";
+import { PAGE_SIZES, pageCount, sortRows, type SortState, type Sorters } from "./data-table";
 import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
 import { MoreMenu } from "./more-menu";
@@ -39,7 +40,10 @@ export function Editor({ id }: { id: string }) {
   const [query, setQuery] = useState("");
   const [groupBy, setGroupBy] = useState<"none" | "service" | "tag">("none");
   const [open, setOpen] = useState<string | null>(null);
-  const [shown, setShown] = useState(80);
+  // The line list can be sorted and paged for reading; the sheet's own line order never changes.
+  const [lineSort, setLineSort] = useState<SortState>(null);
+  const [linePage, setLinePage] = useState(1);
+  const [linePageSize, setLinePageSize] = useState<number>(PAGE_SIZES[1]);
   const [shareOpen, setShareOpen] = useState(false);
   const [mailOpen, setMailOpen] = useState(false);
   const [cloneOpen, setCloneOpen] = useState(false);
@@ -107,7 +111,28 @@ export function Editor({ id }: { id: string }) {
   const filtered = doc.items
     .map((line, index) => ({ line, index }))
     .filter(({ line }) => !needle || `${line.role} ${line.serviceName} ${line.spec} ${line.group} ${line.sku ?? ""}`.toLowerCase().includes(needle));
-  const visible = filtered.slice(0, shown);
+  const lineSorters: Sorters<{ line: EstimateDocument["items"][number]; index: number }> = {
+    line: ({ line }) => line.role || line.serviceName,
+    upfront: ({ index }) => cost.lines[index]?.upfront ?? 0,
+    monthly: ({ index }) => cost.lines[index]?.monthly ?? 0,
+    annual: ({ index }) => cost.lines[index]?.annual ?? 0,
+  };
+  const ordered = sortRows(filtered, lineSorters, lineSort);
+  const linePages = pageCount(ordered.length, linePageSize);
+  const currentLinePage = Math.min(linePage, linePages);
+  const visible = ordered.slice((currentLinePage - 1) * linePageSize, currentLinePage * linePageSize);
+  const toggleLineSort = (key: string, numeric: boolean) => {
+    setLinePage(1);
+    setLineSort((previous) => (previous?.key === key ? (previous.dir === (numeric ? "desc" : "asc") ? { key, dir: numeric ? "asc" : "desc" } : null) : { key, dir: numeric ? "desc" : "asc" }));
+  };
+  const lineHead = (key: string, label: string, numeric: boolean) => {
+    const active = lineSort?.key === key ? lineSort.dir : null;
+    return (
+      <button type="button" className={`bom-sort${active ? " sorted" : ""}`} aria-label={`Sort lines by ${label.toLowerCase()}`} aria-pressed={Boolean(active)} onClick={() => toggleLineSort(key, numeric)}>
+        {label} <span className="sort-mark" aria-hidden="true">{active === "asc" ? "▲" : active === "desc" ? "▼" : "↕"}</span>
+      </button>
+    );
+  };
   const groups = groupRows(visible, groupBy);
 
   const add = async (drafts: WorkDraft[]) => {
@@ -308,7 +333,7 @@ export function Editor({ id }: { id: string }) {
         {view === "bom" ? (<>
         <div className="bom-tools">
           {readOnly ? null : <button type="button" className="btn primary" onClick={() => setAdding(true)}>Add a service</button>}
-          <input className="text-input bom-filter" placeholder="Filter this BOM" value={query} onChange={(event) => { setQuery(event.target.value); setShown(80); }} />
+          <input className="text-input bom-filter" placeholder="Filter this BOM" value={query} onChange={(event) => { setQuery(event.target.value); setLinePage(1); }} />
           <select className="text-input bom-group" value={groupBy} onChange={(event) => setGroupBy(event.target.value as typeof groupBy)}>
             <option value="none">No grouping</option>
             <option value="service">Group by service</option>
@@ -320,10 +345,10 @@ export function Editor({ id }: { id: string }) {
         <div className="bom card flat">
           <div className="bom-head">
             <span />
-            <span>Line</span>
-            <span>Upfront</span>
-            <span>Monthly</span>
-            <span>Annual</span>
+            <span>{lineHead("line", "Line", false)}</span>
+            <span>{lineHead("upfront", "Upfront", true)}</span>
+            <span>{lineHead("monthly", "Monthly", true)}</span>
+            <span>{lineHead("annual", "Annual", true)}</span>
           </div>
           {groups.map((group) => (
             <div key={group.label}>
@@ -363,7 +388,7 @@ export function Editor({ id }: { id: string }) {
                   currency={doc.currency}
                   expanded={open === line.id}
                   readOnly={readOnly}
-                  draggable={!needle && groupBy === "none" && !readOnly}
+                  draggable={!needle && !lineSort && groupBy === "none" && !readOnly}
                   onOpen={() => setOpen(open === line.id ? null : line.id)}
                   onChange={(patch) => patchLine(index, patch)}
                   onRequote={(patch) => void requoteLine(index, patch)}
@@ -379,9 +404,25 @@ export function Editor({ id }: { id: string }) {
               ))}
             </div>
           ))}
-          {doc.items.length === 0 ? <p className="pad muted">This sheet is empty. Use <b>Add a service</b> above, or start from a sample architecture on the <Link href="/overview">Overview</Link>.</p> : null}
+          {doc.items.length === 0 ? <p className="pad muted">This sheet is empty. Use <b>Add a service</b> above, or start from a sample architecture on <Link href="/studio">New estimate</Link>.</p> : null}
         </div>
-        {shown < filtered.length ? <button type="button" className="btn quiet" style={{ marginTop: 10 }} onClick={() => setShown((count) => count + 80)}>Show {Math.min(80, filtered.length - shown)} more</button> : null}
+        {lineSort ? <p className="muted small bom-sort-note">Sorted for reading only; the sheet keeps its own line order. <button type="button" className="text-btn" onClick={() => setLineSort(null)}>Back to sheet order</button></p> : null}
+        {ordered.length > PAGE_SIZES[0] ? (
+          <nav className="pager" aria-label="Pages of lines">
+            <span className="pager-count">{(currentLinePage - 1) * linePageSize + 1}–{Math.min(currentLinePage * linePageSize, ordered.length)} of {ordered.length} lines</span>
+            <label className="pager-size">
+              <span>Per page</span>
+              <select className="text-input" value={linePageSize} onChange={(event) => { setLinePageSize(Number(event.target.value)); setLinePage(1); }}>
+                {PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
+              </select>
+            </label>
+            <div className="pager-buttons">
+              <button type="button" className="btn quiet" disabled={currentLinePage <= 1} onClick={() => setLinePage(currentLinePage - 1)}>Previous</button>
+              <span className="pager-page">Page {currentLinePage} of {linePages}</span>
+              <button type="button" className="btn quiet" disabled={currentLinePage >= linePages} onClick={() => setLinePage(currentLinePage + 1)}>Next</button>
+            </div>
+          </nav>
+        ) : null}
         </>) : null}
       </section>
 

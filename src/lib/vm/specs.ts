@@ -90,9 +90,6 @@ export type MicrosoftSpec = {
 const MICROSOFT = microsoftSnapshot as { generatedAt: string | null; fields: string[]; skus: Record<string, MicrosoftValue[]> };
 const MICROSOFT_KEYS = new Map(Object.keys(MICROSOFT.skus).map((name) => [name.toLowerCase(), name]));
 
-/** When Microsoft's size data was last pulled into Meridian, or null if it never was. */
-export const MICROSOFT_SPECS_AS_OF = MICROSOFT.generatedAt;
-
 /** Published values for one size from Microsoft's Resource SKUs API, or null when the snapshot doesn't have it. */
 export function microsoftSpec(sku: string): MicrosoftSpec | null {
   const key = MICROSOFT_KEYS.get(sku.toLowerCase());
@@ -185,10 +182,6 @@ function derivedSpec(sku: string): VmSpec {
     constrainedVcpus: decoded.constrained,
     decode: decoded,
   };
-}
-
-export function popularSpecs(): VmSpec[] {
-  return POPULAR;
 }
 
 export function searchSpecs(query: string, limit = 40): VmSpec[] {

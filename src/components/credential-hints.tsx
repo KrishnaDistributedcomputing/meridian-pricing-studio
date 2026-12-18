@@ -64,10 +64,6 @@ export function PasswordFields({
   );
 }
 
-export function UsernameHints({ username }: { username: string }) {
-  return <RuleList rules={usernameRules(username)} />;
-}
-
 /**
  * One-line guidance for sign-up: the rule summary until the person types, then the first
  * thing to fix, then a check once it is valid. Replaces the full rule checklists there.

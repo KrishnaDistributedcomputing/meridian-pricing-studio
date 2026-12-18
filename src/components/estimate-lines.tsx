@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { catalogServiceHref } from "@/lib/azure/service-match";
+import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import {
   columnVisibility,
   displayTotal,
@@ -12,33 +13,47 @@ import {
   type DisplayLine,
 } from "@/lib/estimates/line-display";
 
+const amount = (raw: string | null) => (raw == null || raw.trim() === "" || !Number.isFinite(Number(raw)) ? null : Number(raw));
+
+const LINE_SORTERS: Sorters<DisplayLine> = {
+  service: (line) => line.service,
+  config: (line) => line.label,
+  region: (line) => line.region,
+  sku: (line) => line.sku,
+  quantity: (line) => amount(line.quantity),
+  term: (line) => line.term,
+  monthly: (line) => amount(line.monthlyCost),
+  upfront: (line) => amount(line.upfrontCost),
+};
+
 export function EstimateLineTable({ lines, currency, monthlyTotal, upfrontTotal }: {
   lines: DisplayLine[];
   currency: string;
   monthlyTotal: string | null;
   upfrontTotal: string | null;
 }) {
-  const rows = visibleServiceLines(lines);
+  const rows = useMemo(() => visibleServiceLines(lines), [lines]);
   const columns = columnVisibility(rows);
   const span = 3 + Number(columns.sku) + Number(columns.quantity) + Number(columns.term);
+  const lineTable = useTable(rows, LINE_SORTERS);
   if (rows.length === 0) return <p className="muted">No Azure service lines were in this export.</p>;
   return (
     <div className="estimate-table-wrap">
       <table className="estimate-table">
         <thead>
           <tr>
-            <th>Service</th>
-            <th className="config-col">Configuration</th>
-            <th>Region</th>
-            {columns.sku ? <th>SKU</th> : null}
-            {columns.quantity ? <th>Qty</th> : null}
-            {columns.term ? <th>Term</th> : null}
-            <th className="num">Monthly</th>
-            <th className="num">Upfront</th>
+            <SortTh table={lineTable} sortKey="service">Service</SortTh>
+            <SortTh table={lineTable} sortKey="config" className="config-col">Configuration</SortTh>
+            <SortTh table={lineTable} sortKey="region">Region</SortTh>
+            {columns.sku ? <SortTh table={lineTable} sortKey="sku">SKU</SortTh> : null}
+            {columns.quantity ? <SortTh table={lineTable} sortKey="quantity" numeric>Qty</SortTh> : null}
+            {columns.term ? <SortTh table={lineTable} sortKey="term">Term</SortTh> : null}
+            <SortTh table={lineTable} sortKey="monthly" numeric>Monthly</SortTh>
+            <SortTh table={lineTable} sortKey="upfront" numeric>Upfront</SortTh>
           </tr>
         </thead>
         <tbody>
-          {rows.map((line, index) => (
+          {lineTable.rows.map((line, index) => (
             <tr key={`${line.service}-${index}`}>
               <td>{line.service.trim() ? <Link className="service-link" href={catalogServiceHref(line.service, line.region)}>{line.service}</Link> : "—"}</td>
               <td className="config-col"><ConfigurationText text={line.label} /></td>
@@ -59,6 +74,7 @@ export function EstimateLineTable({ lines, currency, monthlyTotal, upfrontTotal 
           </tr>
         </tfoot>
       </table>
+      <Pager table={lineTable} label="lines" />
     </div>
   );
 }

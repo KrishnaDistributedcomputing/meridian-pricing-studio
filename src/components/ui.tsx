@@ -111,23 +111,3 @@ export function Dialog({
   );
 }
 
-export function useToasts() {
-  const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
-  function push(text: string) {
-    const id = Date.now() + Math.random();
-    setToasts((current) => [...current, { id, text }]);
-    setTimeout(() => setToasts((current) => current.filter((toast) => toast.id !== id)), 4200);
-  }
-  function node() {
-    return (
-      <div className="toasts" aria-live="polite">
-        {toasts.map((toast) => (
-          <div key={toast.id} className="toast">
-            {toast.text}
-          </div>
-        ))}
-      </div>
-    );
-  }
-  return { push, node };
-}

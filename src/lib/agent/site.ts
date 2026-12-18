@@ -174,7 +174,6 @@ export function sitemapEntries(now = new Date()): { url: string; lastModified: s
   const lastModified = now.toISOString();
   const paths = [
     "/",
-    "/overview",
     "/index.md",
     "/about",
     "/guide",

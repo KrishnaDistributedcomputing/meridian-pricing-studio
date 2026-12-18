@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
 
@@ -16,10 +17,21 @@ type PlatformOrg = {
   owners: string[];
 };
 
+const ORG_SORTERS: Sorters<PlatformOrg> = {
+  name: (org) => org.name,
+  owners: (org) => org.owners.join(", "),
+  members: (org) => org.members,
+  sheets: (org) => org.sheets,
+  estimates: (org) => org.estimates,
+  created: (org) => org.createdAt,
+  status: (org) => org.status,
+};
+
 /** Every organization on this Meridian service, for platform administrators. */
 export function PlatformOrgs() {
   const { confirm, dialog } = useConfirm();
   const [orgs, setOrgs] = useState<PlatformOrg[] | null>(null);
+  const orgTable = useTable(orgs ?? [], ORG_SORTERS, { initial: { key: "created", dir: "desc" } });
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
 
@@ -65,18 +77,18 @@ export function PlatformOrgs() {
           <table className="data org-table">
             <thead>
               <tr>
-                <th scope="col">Organization</th>
-                <th scope="col">Owners</th>
-                <th scope="col" className="num">Members</th>
-                <th scope="col" className="num">Sheets</th>
-                <th scope="col" className="num">Estimates</th>
-                <th scope="col">Created</th>
-                <th scope="col">Status</th>
+                <SortTh table={orgTable} sortKey="name">Organization</SortTh>
+                <SortTh table={orgTable} sortKey="owners">Owners</SortTh>
+                <SortTh table={orgTable} sortKey="members" numeric>Members</SortTh>
+                <SortTh table={orgTable} sortKey="sheets" numeric>Sheets</SortTh>
+                <SortTh table={orgTable} sortKey="estimates" numeric>Imports</SortTh>
+                <SortTh table={orgTable} sortKey="created">Created</SortTh>
+                <SortTh table={orgTable} sortKey="status">Status</SortTh>
                 <th scope="col"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
-              {orgs.map((org) => (
+              {orgTable.rows.map((org) => (
                 <tr key={org.id}>
                   <td><strong>{org.name}</strong><div className="muted">{org.slug}</div></td>
                   <td>{org.owners.join(", ") || "—"}</td>
@@ -108,6 +120,7 @@ export function PlatformOrgs() {
               ))}
             </tbody>
           </table>
+          <Pager table={orgTable} label="organizations" />
         </div>
       ) : null}
     </section>

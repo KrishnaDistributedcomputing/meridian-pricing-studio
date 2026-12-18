@@ -8,7 +8,7 @@ describe("landing", () => {
     expect(html).toContain("Azure pricing, structured.");
     expect(html).not.toContain("Standard_D4s_v5");
     expect(html).toContain('href="/studio"');
-    expect(html).toContain(">Open Studio<");
+    expect(html).toContain(">Start an estimate<");
     expect(html).toContain('href="/catalog"');
     expect(html).toContain(">Browse Catalog<");
     expect(html).toContain('href="/estimates"');

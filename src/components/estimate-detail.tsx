@@ -4,6 +4,7 @@ import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { auditActionLabel, auditOutcomeTone } from "@/lib/estimates/audit-labels";
 import { formatEstimateAmount, supportPlanFromLines } from "@/lib/estimates/line-display";
+import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
 import { EstimateLineTable } from "./estimate-lines";
@@ -82,6 +83,14 @@ type AuditEvent = {
   createdAt: string;
 };
 type Tab = "items" | "versions" | "access" | "audit";
+
+const EVENT_SORTERS: Sorters<AuditEvent> = {
+  action: (event) => auditActionLabel(event.event),
+  outcome: (event) => event.outcome,
+  person: (event) => event.actorName,
+  version: (event) => event.versionNumber,
+  when: (event) => event.createdAt,
+};
 
 export function EstimateDetail({ id, version }: { id: string; version: string }) {
   const [estimate, setEstimate] = useState<Estimate | null>(null);
@@ -270,6 +279,7 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
     if (!needle) return events;
     return events.filter((event) => `${auditActionLabel(event.event)} ${event.actorName} ${event.outcome}`.toLowerCase().includes(needle));
   }, [auditFilter, events]);
+  const eventTable = useTable(filteredEvents, EVENT_SORTERS, { initial: { key: "when", dir: "desc" }, resetKey: auditFilter });
 
   if (!estimate) {
     return <div className="page"><p className="warn">{error || "Loading estimate…"}</p></div>;
@@ -467,9 +477,17 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
           {filteredEvents.length === 0 ? <p className="muted">No audit events match this estimate.</p> : (
             <div className="estimate-table-wrap">
               <table className="estimate-table">
-                <thead><tr><th>Action</th><th>Outcome</th><th>Person</th><th>Version</th><th>When</th></tr></thead>
+                <thead>
+                  <tr>
+                    <SortTh table={eventTable} sortKey="action">Action</SortTh>
+                    <SortTh table={eventTable} sortKey="outcome">Outcome</SortTh>
+                    <SortTh table={eventTable} sortKey="person">Person</SortTh>
+                    <SortTh table={eventTable} sortKey="version" numeric>Version</SortTh>
+                    <SortTh table={eventTable} sortKey="when">When</SortTh>
+                  </tr>
+                </thead>
                 <tbody>
-                  {filteredEvents.map((event) => (
+                  {eventTable.rows.map((event) => (
                     <tr key={event.id}>
                       <td>{auditActionLabel(event.event)}</td>
                       <td><span className={`outcome outcome-${auditOutcomeTone(event.outcome)}`}>{event.outcome}</span></td>
@@ -480,6 +498,7 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
                   ))}
                 </tbody>
               </table>
+              <Pager table={eventTable} label="events" />
             </div>
           )}
         </section>

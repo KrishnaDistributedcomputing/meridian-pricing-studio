@@ -9,6 +9,7 @@ import { formatMoney } from "@/lib/format";
 import { SUPPORT_LABEL } from "@/lib/pricing/types";
 import { currentCustomer, setCurrentCustomer } from "@/lib/recent";
 import { api } from "./api";
+import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 
 type Sheet = {
   id: string;
@@ -35,6 +36,25 @@ type CalculatorImport = {
   monthlyTotal: string | null;
   currentVersion: number;
   updatedAt?: string;
+};
+
+const SHEET_SORTERS: Sorters<Sheet> = {
+  name: (sheet) => sheet.name,
+  lines: (sheet) => sheet.items,
+  monthly: (sheet) => sheet.monthly,
+  annual: (sheet) => sheet.annual,
+  tco3y: (sheet) => sheet.tco3y,
+  updated: (sheet) => sheet.updatedAt,
+};
+
+type PortfolioRow = { customer: Customer; count: number; totals: Map<string, Totals>; home: number; latest: string };
+
+const PORTFOLIO_SORTERS: Sorters<PortfolioRow> = {
+  name: (row) => row.customer.name,
+  agreement: (row) => row.customer.agreement,
+  sheets: (row) => row.count,
+  monthly: (row) => (row.count ? row.home : null),
+  latest: (row) => row.latest,
 };
 
 type Totals = { monthly: number; annual: number; upfront: number; tco3y: number; count: number };
@@ -198,6 +218,7 @@ function CustomerView({
   const others = [...totals.entries()].filter(([currency]) => currency !== customer.currency);
   const ranked = useMemo(() => [...sheets].sort((left, right) => right.monthly - left.monthly), [sheets]);
   const largest = ranked.length ? Math.max(...ranked.map((sheet) => sheet.monthly), 0) : 0;
+  const sheetTable = useTable(ranked, SHEET_SORTERS, { initial: { key: "monthly", dir: "desc" } });
   const terms = [
     `${AGREEMENT_SHORT[customer.agreement]}${customer.discountPct ? ` · ${customer.discountPct}% discount` : ""}`,
     `${customer.currency} · ${regionLabel(customer.region)}`,
@@ -246,10 +267,17 @@ function CustomerView({
           <div className="table-scroll">
             <table className="data overview-sheets">
               <thead>
-                <tr><th>Sheet</th><th className="num">Lines</th><th className="num">Monthly</th><th className="num">Annual</th><th className="num">3-year</th><th>Updated</th></tr>
+                <tr>
+                  <SortTh table={sheetTable} sortKey="name">Sheet</SortTh>
+                  <SortTh table={sheetTable} sortKey="lines" numeric>Lines</SortTh>
+                  <SortTh table={sheetTable} sortKey="monthly" numeric>Monthly</SortTh>
+                  <SortTh table={sheetTable} sortKey="annual" numeric>Annual</SortTh>
+                  <SortTh table={sheetTable} sortKey="tco3y" numeric>3-year</SortTh>
+                  <SortTh table={sheetTable} sortKey="updated">Updated</SortTh>
+                </tr>
               </thead>
               <tbody>
-                {ranked.map((sheet) => (
+                {sheetTable.rows.map((sheet) => (
                   <tr key={sheet.id}>
                     <td>
                       <Link href={`/s/${sheet.id}`}>{sheet.name}</Link>
@@ -268,6 +296,7 @@ function CustomerView({
                 ))}
               </tbody>
             </table>
+            <Pager table={sheetTable} label="sheets" />
           </div>
         ) : (
           <div className="overview-empty">
@@ -322,7 +351,7 @@ function PortfolioView({
   error: string;
   onChoose: (id: string) => void;
 }) {
-  const rows = useMemo(() => {
+  const rows = useMemo((): PortfolioRow[] => {
     return customers
       .map((customer) => {
         const own = sheetsForCustomer(sheets, customer);
@@ -332,6 +361,7 @@ function PortfolioView({
       })
       .sort((left, right) => right.home - left.home || left.customer.name.localeCompare(right.customer.name));
   }, [customers, sheets]);
+  const portfolio = useTable(rows, PORTFOLIO_SORTERS, { initial: { key: "monthly", dir: "desc" } });
   const claimed = new Set(rows.flatMap((row) => sheetsForCustomer(sheets, row.customer).map((sheet) => sheet.id)));
   const unlinked = sheets.filter((sheet) => !claimed.has(sheet.id));
   const all = totalsByCurrency(sheets.filter((sheet) => claimed.has(sheet.id)));
@@ -367,10 +397,17 @@ function PortfolioView({
             <div className="table-scroll">
               <table className="data overview-portfolio">
                 <thead>
-                  <tr><th>Customer</th><th>Agreement</th><th className="num">Sheets</th><th className="num">Monthly run rate</th><th>Last change</th><th><span className="sr-only">Open</span></th></tr>
+                  <tr>
+                    <SortTh table={portfolio} sortKey="name">Customer</SortTh>
+                    <SortTh table={portfolio} sortKey="agreement">Agreement</SortTh>
+                    <SortTh table={portfolio} sortKey="sheets" numeric>Sheets</SortTh>
+                    <SortTh table={portfolio} sortKey="monthly" numeric>Monthly run rate</SortTh>
+                    <SortTh table={portfolio} sortKey="latest">Last change</SortTh>
+                    <th><span className="sr-only">Open</span></th>
+                  </tr>
                 </thead>
                 <tbody>
-                  {rows.map((row) => (
+                  {portfolio.rows.map((row) => (
                     <tr key={row.customer.id}>
                       <td><button type="button" className="text-btn" onClick={() => onChoose(row.customer.id)}>{row.customer.name}</button></td>
                       <td>{AGREEMENT_SHORT[row.customer.agreement]}{row.customer.discountPct ? ` · ${row.customer.discountPct}%` : ""}</td>
@@ -382,6 +419,7 @@ function PortfolioView({
                   ))}
                 </tbody>
               </table>
+              <Pager table={portfolio} label="customers" />
             </div>
             {unlinked.length ? (
               <p className="muted overview-note">{unlinked.length} {unlinked.length === 1 ? "sheet is" : "sheets are"} not linked to any customer. Open them from <Link href="/sheets">Pricing sheets</Link> and choose a customer so they count here.</p>

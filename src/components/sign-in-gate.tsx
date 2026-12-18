@@ -1,0 +1,81 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+type Gate = { kicker: string; title: string; detail: string; points: string[] };
+
+const STUDIO: Gate = {
+  kicker: "New estimate",
+  title: "Sign in to start an Azure estimate",
+  detail: "Build an estimate for a customer from a sample architecture or a blank sheet, priced live from Microsoft's Retail Prices API.",
+  points: [
+    "Start from 20+ sample architectures, including AI, data and enterprise workloads",
+    "Prices in the customer's currency and region, with their agreement discount applied",
+    "Compare pay-as-you-go, reservations and savings plans line by line",
+  ],
+};
+
+/** What each signed-in page is for, so a signed-out visitor knows what they are signing in to. */
+export function gateFor(pathname: string): Gate {
+  if (pathname === "/studio" || pathname.startsWith("/studio/")) return STUDIO;
+  if (pathname === "/overview") {
+    return {
+      kicker: "Customer overview",
+      title: "Sign in to see your customers' Azure costs",
+      detail: "Each customer's monthly run rate, pricing sheets and calculator imports in one place.",
+      points: ["Monthly, annual and 3-year totals per customer", "One click to a new estimate with the customer's terms", "Every customer ranked by run rate"],
+    };
+  }
+  if (pathname === "/sheets" || pathname.startsWith("/s/")) {
+    return {
+      kicker: "Pricing sheets",
+      title: "Sign in to open your pricing sheets",
+      detail: "Pricing sheets are the estimates built in Meridian. They stay private to your organization unless you share them.",
+      points: ["Edit and reprice from Microsoft at any time", "Share with a team or a read-only link", "Export for your customer"],
+    };
+  }
+  if (pathname === "/estimates" || pathname.startsWith("/estimates/")) {
+    return {
+      kicker: "Calculator imports",
+      title: "Sign in to open your calculator imports",
+      detail: "Azure Pricing Calculator exports your organization uploaded, kept with their versions.",
+      points: [],
+    };
+  }
+  if (pathname === "/customers") return { kicker: "Customers", title: "Sign in to manage customers", detail: "Each customer's agreement, discount, currency and region, set once for every estimate.", points: [] };
+  if (pathname === "/capacity") return { kicker: "Capacity requests", title: "Sign in to request capacity", detail: "Ask for capacity on a VM size and region, and track approvals against your quota.", points: [] };
+  return { kicker: "Workspace", title: "Sign in to continue", detail: "This page holds your organization's private work.", points: [] };
+}
+
+export function SignInGate() {
+  const pathname = usePathname() || "/studio";
+  const gate = gateFor(pathname);
+  const next = encodeURIComponent(pathname);
+  return (
+    <div className="page sign-in-gate">
+      <section className="card pad gate-card">
+        <div className="kicker">{gate.kicker}</div>
+        <h1>{gate.title}</h1>
+        <p>{gate.detail}</p>
+        {gate.points.length ? (
+          <ul className="gate-points">
+            {gate.points.map((point) => <li key={point}>{point}</li>)}
+          </ul>
+        ) : null}
+        <div className="btn-row">
+          <Link className="btn primary" href={`/login?next=${next}`}>Sign in</Link>
+          <Link className="btn quiet" href={`/login?mode=create&next=${next}`}>Create a free account</Link>
+        </div>
+      </section>
+      <section className="gate-open" aria-labelledby="gate-open">
+        <h2 id="gate-open">Open without an account</h2>
+        <div className="gate-links">
+          <Link href="/catalog" className="card pad"><strong>Service catalog</strong><span>Every Azure service and its live retail meters.</span></Link>
+          <Link href="/guide" className="card pad"><strong>Pricing guide</strong><span>How Azure charges, reservations and savings plans.</span></Link>
+          <Link href="/compare/Standard_D4s_v5-vs-Standard_D8s_v5" className="card pad"><strong>Compare VM sizes</strong><span>Two sizes side by side, with every price option.</span></Link>
+        </div>
+      </section>
+    </div>
+  );
+}

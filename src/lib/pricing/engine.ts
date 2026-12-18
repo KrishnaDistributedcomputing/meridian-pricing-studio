@@ -324,20 +324,6 @@ export function costSheet(doc: EstimateDocument): SheetCost {
   };
 }
 
-export function reservationHourly(commitment: number, model: "ri-1m" | "ri-1" | "ri-3"): number {
-  return commitment / (model === "ri-1m" ? HOURS_PER_MONTH : model === "ri-1" ? HOURS_PER_YEAR : HOURS_PER_THREE_YEARS);
-}
-
-export function canUseModel(set: PriceSet, model: PricingModel, hybrid: boolean): boolean {
-  const book = hybrid && set.ahb ? set.ahb : set.standard;
-  if (bookHas(book, model)) return true;
-  return lineOrComponentsHave(set, model);
-}
-
-function lineOrComponentsHave(set: PriceSet, model: PricingModel): boolean {
-  return bookHas(set.standard, model) || bookHas(set.ahb, model);
-}
-
 export function lineSupportsModel(line: BomLine, model: PricingModel): boolean {
   if (bookHas(pickBook(line.prices, line.hybridBenefit === true, false, model), model)) return true;
   if (bookHas(line.prices.standard, model) || bookHas(line.prices.ahb, model)) return true;
@@ -364,14 +350,3 @@ export function sheetWithModel(doc: EstimateDocument, model: PricingModel, riBil
   };
 }
 
-export function hourlyEquivalent(book: PriceBook, model: PricingModel): number | null {
-  if (model === "ri-1m" && finite(book.rim)) return reservationHourly(book.rim, "ri-1m");
-  if (model === "ri-1" && finite(book.ri1)) return reservationHourly(book.ri1, "ri-1");
-  if (model === "ri-3" && finite(book.ri3)) return reservationHourly(book.ri3, "ri-3");
-  if (model === "sp-1" && finite(book.sp1)) return book.sp1;
-  if (model === "sp-3" && finite(book.sp3)) return book.sp3;
-  if (model === "spot" && finite(book.spot)) return book.spot;
-  if (model === "low" && finite(book.low)) return book.low;
-  if (finite(book.payg) && book.unit === "hour") return book.payg;
-  return null;
-}

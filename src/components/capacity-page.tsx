@@ -22,6 +22,7 @@ import {
 } from "@/lib/capacity-core";
 import { formatMoney } from "@/lib/format";
 import { searchSpecs } from "@/lib/vm/specs";
+import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { api } from "./api";
 import { Dialog, Field } from "./ui";
 
@@ -99,6 +100,36 @@ const regionName = (id: string) => REGIONS.find((region) => region.id === id)?.n
 const shortSku = (sku: string) => sku.replace(/^Standard_/, "");
 const when = (iso: string) => new Date(iso).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
 
+const REQUEST_SORTERS: Sorters<CapacityRequest> = {
+  title: (request) => request.title,
+  sku: (request) => `${request.sku} ${request.region}`,
+  quantity: (request) => request.quantity,
+  vcpus: (request) => request.totalVcpus,
+  commitment: (request) => COMMITMENT_LABEL[request.commitment],
+  monthly: (request) => request.monthlyEstimate,
+  neededBy: (request) => request.neededBy,
+  status: (request) => request.status,
+};
+
+const REGISTER_SORTERS: Sorters<RegisterRow> = {
+  region: (row) => regionName(row.region),
+  family: (row) => row.family,
+  skus: (row) => row.skus.join(", "),
+  committed: (row) => row.committedVcpus,
+  pending: (row) => row.pendingVcpus,
+  limit: (row) => row.limit,
+  headroom: (row) => row.headroom,
+  monthly: (row) => row.monthly,
+};
+
+const OPTION_SORTERS: Sorters<PriceOption> = {
+  label: (option) => COMMITMENTS.indexOf(option.commitment),
+  guaranteed: (option) => option.guaranteed,
+  monthly: (option) => option.monthly,
+  term: (option) => option.termTotal,
+  savings: (option) => option.savingsPct,
+};
+
 function StatusPill({ status }: { status: CapacityStatus }) {
   return <span className={`pill ${STATUS_TONE[status]}`}>{CAPACITY_STATUS_LABEL[status]}</span>;
 }
@@ -135,7 +166,8 @@ export function CapacityPage() {
   }, [reload]);
 
   const requests = useMemo(() => data?.requests ?? [], [data]);
-  const visible = requests.filter((request) => (filter === "all" ? true : filter === "open" ? OPEN.includes(request.status) : request.status === filter));
+  const visible = useMemo(() => requests.filter((request) => (filter === "all" ? true : filter === "open" ? OPEN.includes(request.status) : request.status === filter)), [requests, filter]);
+  const requestTable = useTable(visible, REQUEST_SORTERS, { resetKey: filter });
   const totals = useMemo(() => {
     const committed = requests.filter((request) => request.status === "approved" || request.status === "fulfilled");
     return {
@@ -210,18 +242,18 @@ export function CapacityPage() {
               <table className="sheet-table">
                 <thead>
                   <tr>
-                    <th>Request</th>
-                    <th>SKU and region</th>
-                    <th className="right">VMs</th>
-                    <th className="right">vCPUs</th>
-                    <th>Purchase option</th>
-                    <th className="right">Monthly</th>
-                    <th>Needed by</th>
-                    <th>Status</th>
+                    <SortTh table={requestTable} sortKey="title">Request</SortTh>
+                    <SortTh table={requestTable} sortKey="sku">SKU and region</SortTh>
+                    <SortTh table={requestTable} sortKey="quantity" numeric className="right">VMs</SortTh>
+                    <SortTh table={requestTable} sortKey="vcpus" numeric className="right">vCPUs</SortTh>
+                    <SortTh table={requestTable} sortKey="commitment">Purchase option</SortTh>
+                    <SortTh table={requestTable} sortKey="monthly" numeric className="right">Monthly</SortTh>
+                    <SortTh table={requestTable} sortKey="neededBy">Needed by</SortTh>
+                    <SortTh table={requestTable} sortKey="status">Status</SortTh>
                   </tr>
                 </thead>
                 <tbody>
-                  {visible.map((request) => (
+                  {requestTable.rows.map((request) => (
                     <tr key={request.id}>
                       <td>
                         <button className="text-btn" type="button" onClick={() => setOpenId(request.id)}><b>{request.title}</b></button>
@@ -238,6 +270,7 @@ export function CapacityPage() {
                   ))}
                 </tbody>
               </table>
+              <Pager table={requestTable} label="requests" />
             </div>
           )}
         </>
@@ -375,6 +408,8 @@ function RequestForm({ initial, requestId, onCancel, onSaved }: { initial: Draft
 }
 
 function PriceTable({ options, selected, onSelect, termMonths }: { options: PriceOption[] | null; selected: CapacityCommitment; onSelect?: (value: CapacityCommitment) => void; termMonths: number }) {
+  const priced = useMemo(() => (options ?? []).filter((option) => COMMITMENTS.includes(option.commitment)), [options]);
+  const optionTable = useTable(priced, OPTION_SORTERS, { initial: { key: "label", dir: "asc" } });
   if (!options) return <p className="muted">Pricing the request…</p>;
   return (
     <div className="table-wrap">
@@ -382,17 +417,16 @@ function PriceTable({ options, selected, onSelect, termMonths }: { options: Pric
         <thead>
           <tr>
             {onSelect ? <th><span className="sr-only">Choose</span></th> : null}
-            <th>Purchase option</th>
-            <th>Capacity guaranteed</th>
-            <th className="right">Monthly</th>
-            <th className="right">{termMonths}-month total</th>
-            <th className="right">Saving vs PAYG</th>
+            <SortTh table={optionTable} sortKey="label">Purchase option</SortTh>
+            <SortTh table={optionTable} sortKey="guaranteed">Capacity guaranteed</SortTh>
+            <SortTh table={optionTable} sortKey="monthly" numeric className="right">Monthly</SortTh>
+            <SortTh table={optionTable} sortKey="term" numeric className="right">{termMonths}-month total</SortTh>
+            <SortTh table={optionTable} sortKey="savings" numeric className="right">Saving vs PAYG</SortTh>
           </tr>
         </thead>
         <tbody>
-          {COMMITMENTS.map((commitment) => {
-            const option = options.find((item) => item.commitment === commitment);
-            if (!option) return null;
+          {optionTable.rows.map((option) => {
+            const commitment = option.commitment;
             const id = `capacity-option-${commitment}`;
             return (
               <tr key={commitment} className={selected === commitment ? "is-selected" : ""}>
@@ -545,6 +579,7 @@ function Register({ register, canApprove, onChanged, onError }: { register: Regi
   const [family, setFamily] = useState("");
   const [limit, setLimit] = useState("");
   const [busy, setBusy] = useState(false);
+  const registerTable = useTable(register, REGISTER_SORTERS);
 
   async function saveQuota(input: { region: string; family: string; vcpuLimit: number | null }) {
     setBusy(true);
@@ -567,19 +602,19 @@ function Register({ register, canApprove, onChanged, onError }: { register: Regi
           <table className="sheet-table">
             <thead>
               <tr>
-                <th>Region</th>
-                <th>Quota family</th>
-                <th>Sizes</th>
-                <th className="right">Committed vCPUs</th>
-                <th className="right">Pending vCPUs</th>
-                <th className="right">vCPU quota</th>
-                <th className="right">Headroom</th>
-                <th className="right">Run rate</th>
+                <SortTh table={registerTable} sortKey="region">Region</SortTh>
+                <SortTh table={registerTable} sortKey="family">Quota family</SortTh>
+                <SortTh table={registerTable} sortKey="skus">Sizes</SortTh>
+                <SortTh table={registerTable} sortKey="committed" numeric className="right">Committed vCPUs</SortTh>
+                <SortTh table={registerTable} sortKey="pending" numeric className="right">Pending vCPUs</SortTh>
+                <SortTh table={registerTable} sortKey="limit" numeric className="right">vCPU quota</SortTh>
+                <SortTh table={registerTable} sortKey="headroom" numeric className="right">Headroom</SortTh>
+                <SortTh table={registerTable} sortKey="monthly" numeric className="right">Run rate</SortTh>
                 {canApprove ? <th><span className="sr-only">Actions</span></th> : null}
               </tr>
             </thead>
             <tbody>
-              {register.map((row) => (
+              {registerTable.rows.map((row) => (
                 <tr key={`${row.region}|${row.family}`}>
                   <td>{regionName(row.region)}</td>
                   <td>{row.family}</td>
@@ -598,6 +633,7 @@ function Register({ register, canApprove, onChanged, onError }: { register: Regi
               ))}
             </tbody>
           </table>
+          <Pager table={registerTable} label="rows" />
         </div>
       )}
       {canApprove ? (

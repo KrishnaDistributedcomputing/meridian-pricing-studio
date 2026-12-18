@@ -6,9 +6,10 @@ import { applyRecommendation, commitmentCoverage, PHASES, phaseOf, recommendatio
 import { governanceBicep } from "@/lib/finops/governance-kit";
 import { HORIZONS, planOf } from "@/lib/finops/plan";
 import { LIFECYCLE, readiness, type CheckStatus } from "@/lib/finops/readiness";
-import { DIMENSION_LABEL, showback, showbackCsv, type ShowbackDimension } from "@/lib/finops/showback";
+import { DIMENSION_LABEL, showback, showbackCsv, type ShowbackDimension, type ShowbackRow } from "@/lib/finops/showback";
 import { formatMoney, formatPercent } from "@/lib/format";
 import type { EstimateDocument, FinopsPlan, MigrationWave, SheetCost } from "@/lib/pricing/types";
+import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { Field, Segmented } from "./ui";
 
 export type FinopsView = "bom" | "optimize" | "forecast" | "showback" | "readiness";
@@ -21,6 +22,23 @@ type PanelProps = {
 };
 
 /** Everything the tab labels and the summary card need, computed once per sheet change. */
+type WorkloadGroup = ReturnType<typeof workloadGroups>[number];
+
+const WAVE_SORTERS: Sorters<WorkloadGroup> = {
+  group: (group) => group.group,
+  monthly: (group) => group.monthly,
+};
+
+const SHOWBACK_SORTERS: Sorters<ShowbackRow> = {
+  key: (row) => row.key,
+  lines: (row) => row.lines,
+  direct: (row) => row.direct,
+  shared: (row) => row.shared,
+  total: (row) => row.total,
+  annual: (row) => row.total,
+  share: (row) => row.share,
+};
+
 export function useFinops(doc: EstimateDocument, cost: SheetCost) {
   return useMemo(() => {
     const recs = recommendations(doc, cost.lines);
@@ -164,6 +182,7 @@ export function ForecastPanel({ doc, cost, readOnly, update, finops }: PanelProp
   const plan = planOf(doc);
   const fc = finops.forecast;
   const groups = useMemo(() => workloadGroups(doc, cost), [doc, cost]);
+  const waveTable = useTable(groups, WAVE_SORTERS);
   const setPlan = (patch: Partial<FinopsPlan>) => update({ ...doc, finops: { ...plan, ...patch } });
   const waveFor = (group: string): MigrationWave => plan.waves.find((wave) => wave.group === group) ?? { group, startOffset: 0, rampMonths: 1 };
   const setWave = (group: string, patch: Partial<MigrationWave>) => {
@@ -233,9 +252,9 @@ export function ForecastPanel({ doc, cost, readOnly, update, finops }: PanelProp
         <h3>Migration waves</h3>
         <p className="muted small">Each workload group (the line&apos;s group tag) starts in a month and ramps to full use. Groups left at month 1 with a 1-month ramp run from the start.</p>
         <table className="table wave-table">
-          <thead><tr><th>Workload</th><th className="num">Run rate</th><th>Starts</th><th>Ramp</th></tr></thead>
+          <thead><tr><SortTh table={waveTable} sortKey="group">Workload</SortTh><SortTh table={waveTable} sortKey="monthly" numeric>Run rate</SortTh><th>Starts</th><th>Ramp</th></tr></thead>
           <tbody>
-            {groups.map((group) => {
+            {waveTable.rows.map((group) => {
               const wave = waveFor(group.group);
               return (
                 <tr key={group.group}>
@@ -256,6 +275,7 @@ export function ForecastPanel({ doc, cost, readOnly, update, finops }: PanelProp
             })}
           </tbody>
         </table>
+        <Pager table={waveTable} label="workloads" />
       </div>
     </div>
   );
@@ -311,6 +331,7 @@ export function ShowbackPanel({ doc, cost }: PanelProps) {
   const [dimension, setDimension] = useState<ShowbackDimension>("costCenter");
   const [spread, setSpread] = useState(true);
   const data = useMemo(() => showback(doc, dimension, spread, cost), [doc, dimension, spread, cost]);
+  const showbackTable = useTable(data.rows, SHOWBACK_SORTERS, { resetKey: dimension });
   return (
     <div className="finops-panel">
       <div className="card pad">
@@ -324,10 +345,18 @@ export function ShowbackPanel({ doc, cost }: PanelProps) {
         ) : null}
         <table className="table showback-table">
           <thead>
-            <tr><th>{DIMENSION_LABEL[dimension]}</th><th className="num">Lines</th><th className="num">Direct</th>{spread ? <th className="num">Shared</th> : null}<th className="num">Monthly</th><th className="num">Annual</th><th>Share</th></tr>
+            <tr>
+              <SortTh table={showbackTable} sortKey="key">{DIMENSION_LABEL[dimension]}</SortTh>
+              <SortTh table={showbackTable} sortKey="lines" numeric>Lines</SortTh>
+              <SortTh table={showbackTable} sortKey="direct" numeric>Direct</SortTh>
+              {spread ? <SortTh table={showbackTable} sortKey="shared" numeric>Shared</SortTh> : null}
+              <SortTh table={showbackTable} sortKey="total" numeric>Monthly</SortTh>
+              <SortTh table={showbackTable} sortKey="annual" numeric>Annual</SortTh>
+              <SortTh table={showbackTable} sortKey="share" numeric>Share</SortTh>
+            </tr>
           </thead>
           <tbody>
-            {data.rows.map((row) => (
+            {showbackTable.rows.map((row) => (
               <tr key={row.key}>
                 <td>{row.key}</td>
                 <td className="num">{row.lines}</td>
@@ -343,6 +372,7 @@ export function ShowbackPanel({ doc, cost }: PanelProps) {
             <tr><td>Total</td><td /><td />{spread ? <td /> : null}<td className="num"><b>{formatMoney(data.total, doc.currency)}</b></td><td className="num">{formatMoney(data.total * 12, doc.currency)}</td><td /></tr>
           </tfoot>
         </table>
+        <Pager table={showbackTable} label="rows" />
         <p className="muted small">Monthly figures spread upfront reservations over their term, the way Azure Cost Management shows amortized cost.</p>
       </div>
     </div>
