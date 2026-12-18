@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { diskSizes, DISK_SERIES_LABEL, type DiskSeries } from "@/lib/disks";
 import { REGIONS } from "@/lib/azure/regions";
-import { searchSpecs } from "@/lib/vm/specs";
+import { VmSkuSelect } from "./vm-sku-select";
 import type { WorkDraft } from "@/lib/azure/resolve";
 import { Field, Segmented, Tip } from "./ui";
 
@@ -58,7 +58,6 @@ function Configurator({ kind, region, currency, busy, onAdd }: { kind: string; r
 }
 
 function VmForm({ region, busy, onAdd }: { region: string; busy: boolean; onAdd: (drafts: WorkDraft[]) => void }) {
-  const [query, setQuery] = useState("D4s_v5");
   const [sku, setSku] = useState("Standard_D4s_v5");
   const [role, setRole] = useState("Application servers");
   const [os, setOs] = useState("linux");
@@ -70,7 +69,6 @@ function VmForm({ region, busy, onAdd }: { region: string; busy: boolean; onAdd:
   const [diskCount, setDiskCount] = useState(0);
   const [egress, setEgress] = useState(0);
   const [recoveryRegion, setRecoveryRegion] = useState("");
-  const matches = searchSpecs(query, 6);
   return (
     <form className="stack" onSubmit={(event) => { event.preventDefault(); onAdd([{
       kind: "vm", role, region, sku, os, model, riBilling: billing, quantity, hoursPerMonth: hours,
@@ -79,18 +77,9 @@ function VmForm({ region, busy, onAdd }: { region: string; busy: boolean; onAdd:
       siteRecovery: recoveryRegion ? { targetRegion: recoveryRegion } : undefined,
     }]); }}>
       <Field label="Workload role"><input className="text-input" value={role} onChange={(event) => setRole(event.target.value)} /></Field>
-      <Field label="SKU" hint="B-series, Bsv2, Basv2, Bpsv2, Av2, and constrained sizes such as E4-2s v5 are in this list. Any other published armSkuName still prices from the live Retail Prices API.">
-        <input className="text-input" value={query} onChange={(event) => { setQuery(event.target.value); }} />
+      <Field label="VM size" hint="Every Azure VM size in Microsoft's price list, grouped by series. Type in the filter to narrow it, e.g. D4s, A100 or 8 vcpu.">
+        <VmSkuSelect value={sku} onChange={setSku} />
       </Field>
-      <div className="service-list">
-        {matches.map((spec) => (
-          <button type="button" key={spec.sku} className={spec.sku === sku ? "on" : ""} onClick={() => setSku(spec.sku)}>
-            {spec.sku}
-            <small>{spec.vcpus} vCPU · {spec.memoryGiB} GiB · {spec.computeNote}</small>
-          </button>
-        ))}
-      </div>
-      <p className="muted">Selected <b>{sku}</b></p>
       <Field label="Operating system" hint="Windows with Hybrid Benefit uses the Linux compute rate. Dev/Test does the same removal once, not twice.">
         <select className="text-input" value={os} onChange={(event) => setOs(event.target.value)}>
           <option value="linux">Linux</option>

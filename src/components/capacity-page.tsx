@@ -21,7 +21,8 @@ import {
   type RegisterRow,
 } from "@/lib/capacity-core";
 import { formatMoney } from "@/lib/format";
-import { searchSpecs } from "@/lib/vm/specs";
+import { getVmSpec } from "@/lib/vm/specs";
+import { VmSkuSelect } from "./vm-sku-select";
 import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { api } from "./api";
 import { Dialog, Field } from "./ui";
@@ -318,14 +319,15 @@ function draftOf(request: CapacityRequest): Draft {
 
 function RequestForm({ initial, requestId, onCancel, onSaved }: { initial: Draft; requestId?: string; onCancel: () => void; onSaved: (message: string) => Promise<void> }) {
   const [draft, setDraft] = useState<Draft>(initial);
-  const [skuQuery, setSkuQuery] = useState(shortSku(initial.sku));
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [estimateError, setEstimateError] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((current) => ({ ...current, [key]: value }));
-  const matches = useMemo(() => searchSpecs(skuQuery, 8), [skuQuery]);
-  const spec = matches.find((item) => item.sku === draft.sku);
+  const spec = useMemo(() => {
+    const found = getVmSpec(draft.sku);
+    return found.vcpus > 0 ? found : undefined;
+  }, [draft.sku]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -373,14 +375,8 @@ function RequestForm({ initial, requestId, onCancel, onSaved }: { initial: Draft
         <div className="customer-grid">
           <Field label="Title"><input className="text-input" required minLength={3} maxLength={140} value={draft.title} placeholder="e.g. Fraud model training cluster" onChange={(event) => set("title", event.target.value)} /></Field>
           <Field label="Workload" hint="The application or platform this capacity is for."><input className="text-input" maxLength={140} value={draft.workload} onChange={(event) => set("workload", event.target.value)} /></Field>
-          <Field label="VM size" hint="Search by name, family, or a need such as 'A100' or '8 vCPU'.">
-            <div className="capacity-sku">
-              <input className="text-input" value={skuQuery} onChange={(event) => setSkuQuery(event.target.value)} aria-label="Search VM sizes" />
-              <select className="text-input" value={draft.sku} onChange={(event) => set("sku", event.target.value)} aria-label="VM size">
-                {matches.some((item) => item.sku === draft.sku) ? null : <option value={draft.sku}>{shortSku(draft.sku)}</option>}
-                {matches.map((item) => <option key={item.sku} value={item.sku}>{shortSku(item.sku)} · {item.vcpus} vCPU · {item.memoryGiB} GiB{item.gpus ? ` · ${item.gpus}× ${item.gpuName}` : ""}</option>)}
-              </select>
-            </div>
+          <Field label="VM size" hint="Every Azure VM size in Microsoft's price list, grouped by series. Type in the filter to narrow it, e.g. D4s, A100 or 8 vcpu.">
+            <VmSkuSelect value={draft.sku} onChange={(sku) => set("sku", sku)} />
           </Field>
           <Field label="Region">
             <select className="text-input" value={draft.region} onChange={(event) => {

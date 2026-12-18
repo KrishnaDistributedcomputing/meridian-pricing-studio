@@ -1,0 +1,37 @@
+name: Refresh the VM size list
+
+# Rebuilds src/lib/vm/azure-vm-skus.json from Microsoft's public Retail Prices API (no sign-in)
+# and opens a pull request when sizes were added or retired.
+on:
+  schedule:
+    - cron: "41 5 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/sync-vm-sku-list.mjs
+      - name: Open a pull request if the list changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -I '"generatedAt"' -- src/lib/vm/azure-vm-skus.json; then
+            echo "No change."; exit 0
+          fi
+          branch="chore/vm-sku-list-$(date +%Y%m%d)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add src/lib/vm/azure-vm-skus.json
+          git commit -m "Refresh the VM size list from the Retail Prices API"
+          git push -u origin "$branch"
+          gh pr create --title "Refresh the VM size list" --body "Weekly rebuild of every Azure VM size from Microsoft's Retail Prices API." --base main --head "$branch"
