@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ServiceCosting } from "./service-costing";
 import { REGIONS, regionsByGeography } from "@/lib/azure/regions";
-import { catalogLinkTarget, serviceCandidates, serviceOverview } from "@/lib/azure/service-match";
+import { catalogLinkTarget, serviceCandidates, serviceOverview, serviceRetirement } from "@/lib/azure/service-match";
 import { formatMoney } from "@/lib/format";
 import { CURRENCIES } from "@/lib/pricing/types";
 import { searchSpecs } from "@/lib/vm/specs";
@@ -54,12 +54,18 @@ export function Catalog() {
   const [selected, setSelected] = useState("");
   const [linkedFamily, setLinkedFamily] = useState<string | null>(null);
   const [synced, setSynced] = useState(true);
-  const [products, setProducts] = useState<string[]>([]);
+  const [loadedProducts, setProducts] = useState<string[]>([]);
   const [product, setProduct] = useState("");
-  const [rates, setRates] = useState<Rate[]>([]);
-  const [rateName, setRateName] = useState("");
+  const [loadedRates, setRates] = useState<Rate[]>([]);
+  const [loadedName, setRateName] = useState("");
+  // The service the loaded rates belong to, so nothing from the previous service is ever shown.
+  const [loadedFor, setLoadedFor] = useState("");
   const [aliasIndex, setAliasIndex] = useState(0);
   const [loadingRates, setLoadingRates] = useState(false);
+  const [slowRates, setSlowRates] = useState(false);
+  const [ratesError, setRatesError] = useState("");
+  const [retryKey, setRetryKey] = useState(0);
+  const [elsewhere, setElsewhere] = useState<{ regions: string[]; global: boolean } | null>(null);
   const detailRef = useRef<HTMLElement | null>(null);
   const appliedLink = useRef("");
   const [running, setRunning] = useState(false);
@@ -134,32 +140,53 @@ export function Catalog() {
   useEffect(() => {
     if (!selected) return;
     let cancel = false;
+    const controller = new AbortController();
     const name = rateNames[aliasIndex] ?? selected;
     setLoadingRates(true);
-    setError("");
+    setSlowRates(false);
+    setRatesError("");
+    setElsewhere(null);
+    // Cold lookups go to Microsoft's price list and can take a while; say so, then give up cleanly.
+    const slow = setTimeout(() => setSlowRates(true), 5000);
+    const limit = setTimeout(() => controller.abort(), 45000);
     const ratesUrl = `/api/catalog/rates?service=${encodeURIComponent(name)}&region=${encodeURIComponent(region)}&currency=${encodeURIComponent(currency)}${product ? `&product=${encodeURIComponent(product)}` : ""}`;
     void Promise.all([
-      api<{ products: string[] }>(`/api/catalog/products?service=${encodeURIComponent(name)}`),
-      api<{ items: Rate[] }>(ratesUrl),
+      api<{ products: string[] }>(`/api/catalog/products?service=${encodeURIComponent(name)}`, { signal: controller.signal }),
+      api<{ items: Rate[]; regions?: string[]; global?: boolean }>(ratesUrl, { signal: controller.signal }),
     ])
       .then(([productData, rateData]) => {
         if (cancel) return;
-        if (rateData.items.length === 0 && aliasIndex + 1 < rateNames.length) {
+        if (rateData.items.length === 0 && aliasIndex + 1 < rateNames.length && !rateData.regions?.length) {
           setAliasIndex(aliasIndex + 1);
           return;
         }
         setProducts(productData.products);
         setRates(rateData.items);
         setRateName(name);
+        setLoadedFor(selected);
+        setElsewhere(rateData.items.length ? null : { regions: rateData.regions ?? [], global: Boolean(rateData.global) });
+        setLoadingRates(false);
       })
       .catch((reason: Error) => {
-        if (!cancel) setError(reason.message);
+        if (cancel) return;
+        setRates([]);
+        setLoadedFor(selected);
+        setRatesError(controller.signal.aborted
+          ? "Microsoft's Retail Prices API did not answer in time. It is often slow on a first lookup; try again."
+          : reason.message);
+        setLoadingRates(false);
       })
       .finally(() => {
-        if (!cancel) setLoadingRates(false);
+        clearTimeout(slow);
+        clearTimeout(limit);
       });
-    return () => { cancel = true; };
-  }, [aliasIndex, currency, product, rateNames, region, selected]);
+    return () => {
+      cancel = true;
+      clearTimeout(slow);
+      clearTimeout(limit);
+      controller.abort();
+    };
+  }, [aliasIndex, currency, product, rateNames, region, selected, retryKey]);
 
   async function syncCatalog() {
     setRunning(true);
@@ -193,7 +220,15 @@ export function Catalog() {
 
   const visible = family === "All" ? services : services.filter((service) => service.serviceFamily === family);
   const selectedMeta = services.find((service) => service.serviceName === selected);
+  const current = Boolean(selected) && loadedFor === selected;
+  const rates = current ? loadedRates : [];
+  const products = current ? loadedProducts : [];
+  const rateName = current ? loadedName : "";
+  const busy = Boolean(selected) && (loadingRates || !current);
   const overview = selected ? serviceOverview(rateName || selected) : null;
+  const retirement = selected ? serviceRetirement(rateName || selected) ?? serviceRetirement(selected) : null;
+  // The synced catalog has no products for some services; fall back to the products in the rates.
+  const productList = products.length ? products : [...new Set(rates.map((rate) => rate.productName))].sort();
   const familyName = selectedMeta?.serviceFamily ?? linkedFamily;
   const needle = query.trim().toLowerCase();
   const shownRates = needle
@@ -312,6 +347,11 @@ export function Catalog() {
                 <h2>{selected}</h2>
                 {familyName ? <em>{familyName}</em> : <em>{synced ? "Service" : "Live rates"}</em>}
               </div>
+              {retirement ? (
+                <p className="warn" role="note">
+                  {retirement.status === "retired" ? `Retired on ${retirement.date}.` : `Retiring on ${retirement.date}.`} Microsoft {retirement.status === "retired" ? "no longer offers" : "is retiring"} this service; plan on {retirement.replacement} instead. Any meters below are left over in the price list.
+                </p>
+              ) : null}
               <p>{overview.summary}</p>
               <a href={overview.docsUrl} target="_blank" rel="noopener noreferrer">Microsoft pricing</a>
               {!synced ? <p className="muted">This service is not in the local catalog yet. Rates below come from the Retail Prices API{rateName && rateName !== selected ? ` as ${rateName}` : ""}.</p> : null}
@@ -340,17 +380,41 @@ export function Catalog() {
               </label>
             </div>
           ) : null}
-          {products.length ? (
+          {productList.length > 1 || product ? (
             <div className="catalog-pills catalog-products" aria-label="Products">
               <button type="button" className={product ? "" : "on"} onClick={() => setProduct("")}>All products</button>
-              {products.slice(0, 24).map((name) => (
+              {productList.slice(0, 24).map((name) => (
                 <button type="button" key={name} className={product === name ? "on" : ""} onClick={() => setProduct(name)}>{name}</button>
               ))}
             </div>
           ) : null}
-          {loadingRates ? <p className="muted">Loading rates…</p> : null}
-          {selected && !loadingRates && shownRates.length === 0 ? (
-            <p className="muted">No retail meters came back for {rateName || selected} in {regionName}. Try another region.</p>
+          {busy ? (
+            <p className="muted" role="status">
+              {slowRates ? `Still waiting on Microsoft's Retail Prices API for ${selected} in ${regionName}. A first lookup can take up to half a minute.` : "Loading rates…"}
+            </p>
+          ) : null}
+          {ratesError && !busy ? (
+            <p className="warn" role="alert">
+              {ratesError} <button type="button" className="text-btn" onClick={() => setRetryKey((key) => key + 1)}>Try again</button>
+            </p>
+          ) : null}
+          {selected && !busy && !ratesError && rates.length === 0 ? (
+            <div className="catalog-elsewhere">
+              <p className="muted">
+                {`No retail meters came back for ${rateName || selected} in ${regionName}.`}
+                {elsewhere?.regions.length ? " It is priced in these regions:" : elsewhere?.global ? " Its meters are not tied to a region; choose any region or check the Microsoft pricing page." : " Try another region."}
+              </p>
+              {elsewhere?.regions.length ? (
+                <div className="catalog-pills">
+                  {elsewhere.regions.map((id) => (
+                    <button type="button" key={id} onClick={() => setRegion(id)}>{REGIONS.find((item) => item.id === id)?.name ?? id}</button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {selected && !busy && rates.length > 0 && shownRates.length === 0 ? (
+            <p className="muted">No rates match the search “{query}”.</p>
           ) : null}
           {shownRates.length ? (
             <div className="estimate-table-wrap">

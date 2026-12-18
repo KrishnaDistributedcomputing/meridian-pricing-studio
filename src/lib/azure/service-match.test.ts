@@ -31,3 +31,15 @@ describe("catalog service links", () => {
     expect(catalogLinkTarget("Azure DNS", "eastus", [])).toMatchObject({ serviceName: "Azure DNS", synced: false, regionId: "eastus" });
   });
 });
+
+describe("service retirements", () => {
+  it("flags retired catalog services and leaves live ones alone", async () => {
+    const { serviceRetirement } = await import("./service-match");
+    expect(serviceRetirement("Service Fabric Mesh")).toMatchObject({ status: "retired", date: "28 April 2021" });
+    expect(serviceRetirement("Time Series Insights")?.replacement).toMatch(/Data Explorer/);
+    expect(serviceRetirement("Azure Spring Cloud")?.status).toBe("retiring");
+    expect(serviceRetirement("Service Fabric")).toBeNull();
+    expect(serviceRetirement("Specialized Compute")).toBeNull();
+    expect(serviceRetirement("Azure Machine Learning")).toBeNull();
+  });
+});

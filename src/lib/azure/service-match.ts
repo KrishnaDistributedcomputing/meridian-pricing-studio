@@ -126,6 +126,29 @@ export function catalogLinkTarget(service: string | null, region: string | null,
   };
 }
 
+export type ServiceRetirement = { status: "retired" | "retiring"; date: string; replacement: string };
+
+/**
+ * Services Microsoft has retired or scheduled for retirement. The Retail Prices API keeps
+ * listing some of them, so the catalog flags them instead of offering their stale meters.
+ */
+const RETIREMENTS: Record<string, ServiceRetirement> = {
+  "service fabric mesh": { status: "retired", date: "28 April 2021", replacement: "Azure Container Apps or Azure Kubernetes Service" },
+  "azure blockchain": { status: "retired", date: "10 September 2021", replacement: "a partner ledger such as ConsenSys Quorum Blockchain Service" },
+  "visual studio codespaces": { status: "retired", date: "17 February 2021", replacement: "GitHub Codespaces" },
+  "storsimple": { status: "retired", date: "31 December 2022", replacement: "Azure File Sync or Azure Data Box" },
+  "scheduler": { status: "retired", date: "31 January 2022", replacement: "Azure Logic Apps" },
+  "time series insights": { status: "retired", date: "7 July 2024", replacement: "Azure Data Explorer or Microsoft Fabric Real-Time Intelligence" },
+  "machine learning studio": { status: "retired", date: "31 August 2024", replacement: "Azure Machine Learning" },
+  "azure database for mariadb": { status: "retired", date: "19 September 2025", replacement: "Azure Database for MySQL flexible server" },
+  "azure remote rendering": { status: "retired", date: "30 September 2025", replacement: "a partner rendering service" },
+  "azure spring cloud": { status: "retiring", date: "31 March 2028", replacement: "Azure Container Apps" },
+};
+
+export function serviceRetirement(name: string): ServiceRetirement | null {
+  return RETIREMENTS[serviceMatchKey(stripServiceDecorations(name))] ?? null;
+}
+
 export function serviceOverview(name: string): { summary: string; docsUrl: string } {
   const known = OVERVIEWS[serviceMatchKey(name)];
   if (known) return known;
