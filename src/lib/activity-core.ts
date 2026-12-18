@@ -138,6 +138,8 @@ function estimateChange(verb: string, path: string[]): ChangeInfo | null {
   if (head === "bulk" && path.length === 1 && verb === "POST") return change("estimates", "imported estimates", "estimate");
   if (head === "preview" || head === "template" || !head) return null;
   const id = decoded(head);
+  if (action === "comments" && verb === "POST") return change("estimates", "commented on", "estimate", id);
+  if (action === "comments" && verb === "DELETE") return change("estimates", "removed a comment on", "estimate", id);
   if (action === "versions" && verb === "POST") return change("estimates", "uploaded a new version of", "estimate", id);
   if (action === "copy" && verb === "POST") return change("estimates", "copied estimate", "estimate", id);
   if (action === "archive" && verb === "POST") return change("estimates", "archived estimate", "estimate", id);

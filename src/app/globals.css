@@ -446,11 +446,11 @@ textarea.text-input { min-height: 84px; resize: vertical; }
   background: transparent; color: var(--muted); font-size: 11px; padding: 0; line-height: 1;
 }
 .tip-pop {
-  position: absolute; right: 0; left: auto; top: 22px; z-index: 20; width: min(260px, 70vw);
+  position: fixed; left: 0; top: 0; z-index: 60; width: min(260px, 70vw);
   background: var(--ink); color: var(--bg); padding: 10px 12px; border-radius: 10px;
   font-size: 12.5px; line-height: 1.45; opacity: 0; pointer-events: none; transform: translateY(4px);
 }
-.tip:hover .tip-pop, .tip:focus-within .tip-pop { opacity: 1; pointer-events: auto; }
+.tip-pop.on { opacity: 1; pointer-events: auto; transform: none; }
 
 .dialog-back { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.4); display: grid; place-items: center; z-index: 40; padding: 24px; }
 .dialog { width: min(560px, 100%); background: var(--bg-elev); border-radius: 4px; padding: 16px; border: 1px solid var(--line-strong); box-shadow: var(--shadow); max-height: min(86vh, 820px); overflow: auto; }
@@ -1950,3 +1950,7 @@ th.sorted .sort-mark { color: var(--accent); opacity: 1; }
   .lc-sources { grid-template-columns: 1fr; }
 }
 .overview-start-title { margin: 20px 0 10px; font-size: 16px; } .lifecycle { margin-bottom: 4px; }
+.comment-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.comment-list li { border-top: 1px solid var(--line); padding-top: 10px; }
+.comment-meta { display: flex; gap: 10px; align-items: baseline; margin: 0; font-size: 13px; }
+.comment-body { margin: 4px 0 0; white-space: pre-wrap; }
