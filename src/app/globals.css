@@ -1441,3 +1441,17 @@ body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; 
   .finops-tabs .segmented::-webkit-scrollbar { display: none; }
   .finops-tabs .segmented button { flex: 0 0 auto; white-space: nowrap; }
 }
+
+/* Customers */
+.customer-form { display: grid; gap: 14px; margin-bottom: 18px; }
+.customer-form h2 { margin: 0; font-size: 18px; }
+.customer-form fieldset { border: 0; padding: 0; margin: 0; }
+.customer-form legend { font-weight: 600; margin-bottom: 8px; }
+.customer-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px 14px; align-items: start; }
+.customer-devtest { grid-column: 1 / -1; }
+.sheet-table tr.is-archived td { color: var(--muted); }
+.text-btn.danger { color: var(--danger); }
+.empty-state { display: grid; gap: 8px; justify-items: start; }
+.empty-state h2 { margin: 0; font-size: 18px; }
+.quote-customer { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px 24px; margin: 18px 0 0; padding: 14px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.quote-address { white-space: pre-line; }

@@ -17,6 +17,7 @@ import {
 import type { SessionUser } from "./auth";
 import { checkPermission, sheetRbacPredicates } from "./rbac";
 import { sanitizeEnvironment, sanitizePlan } from "./finops/plan";
+import { withCustomerTerms } from "./customers";
 
 export type SheetAccess = "owner" | "edit" | "view";
 
@@ -42,6 +43,7 @@ export function sanitizeDocument(input: unknown, fallback?: EstimateDocument): E
   return {
     version: 1,
     name: clip(source.name, 140) || base.name,
+    ...(typeof source.clientId === "string" && /^cus_[a-f0-9]{24}$/.test(source.clientId) ? { clientId: source.clientId } : {}),
     clientName: clip(source.clientName, 140),
     projectName: clip(source.projectName, 140),
     notes: clip(source.notes, 4000),
@@ -193,7 +195,7 @@ export async function getSheet(id: string, userId: string): Promise<SheetRecord 
 }
 
 export async function createSheet(user: SessionUser, document: EstimateDocument): Promise<SheetRecord> {
-  const clean = sanitizeDocument(document);
+  const clean = await withCustomerTerms(sanitizeDocument(document));
   const id = randomUUID();
   await sql("insert into sheets (id, owner_id, name, document) values ($1, $2, $3, $4)", [id, user.id, clean.name, JSON.stringify(clean)]);
   return (await getSheet(id, user.id)) as SheetRecord;
@@ -202,7 +204,7 @@ export async function createSheet(user: SessionUser, document: EstimateDocument)
 export async function saveSheet(id: string, userId: string, input: unknown): Promise<SheetRecord | null> {
   const current = await getSheet(id, userId);
   if (!current || current.permission === "view") return null;
-  const document = sanitizeDocument(input, current.document);
+  const document = await withCustomerTerms(sanitizeDocument(input, current.document));
   await sql("update sheets set name = $1, document = $2, updated_at = now() where id = $3", [document.name, JSON.stringify(document), id]);
   return getSheet(id, userId);
 }

@@ -8,6 +8,7 @@ export const PERMISSIONS = [
   "sheets:view_costing_url",
   "sheets:view_negotiated_pricing",
   "teams:manage",
+  "customers:manage",
   "admin:manage_rbac",
   "admin:view_audit",
 ] as const;
@@ -24,6 +25,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "sheets:view_costing_url": "View Azure costing URLs",
   "sheets:view_negotiated_pricing": "View negotiated pricing",
   "teams:manage": "Manage teams",
+  "customers:manage": "Manage customers and their commercial terms",
   "admin:manage_rbac": "Manage roles and assignments",
   "admin:view_audit": "View the audit log",
 };

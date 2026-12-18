@@ -4,13 +4,17 @@ import { MODEL_SHORT, SUPPORT_LABEL, type EstimateDocument } from "@/lib/pricing
 import { formatMoney, formatPercent } from "@/lib/format";
 import { regionLabel } from "@/lib/azure/regions";
 import { Donut } from "./charts";
+import { AGREEMENT_LABEL, type Customer } from "@/lib/customer-terms";
 
 export function QuoteView({
   document,
   shareNote,
+  customer,
 }: {
   document: EstimateDocument;
   shareNote?: string;
+  /** Only passed on the signed-in print page: public share links do not show customer contacts. */
+  customer?: Customer | null;
 }) {
   const cost = costSheet(document);
   return (
@@ -28,12 +32,32 @@ export function QuoteView({
           <div className="display num" style={{ fontSize: 32 }}>{formatMoney(cost.monthly, document.currency)}</div>
         </div>
       </header>
+      {customer ? (
+        <section className="quote-customer">
+          <div>
+            <div className="muted">Prepared for</div>
+            <b>{customer.legalName || customer.name}</b>
+            {customer.billingAddress ? <div className="quote-address">{customer.billingAddress}</div> : null}
+          </div>
+          {customer.contactName || customer.contactEmail ? (
+            <div>
+              <div className="muted">Contact</div>
+              <div>{customer.contactName}</div>
+              {customer.contactEmail ? <div>{customer.contactEmail}</div> : null}
+            </div>
+          ) : null}
+          <div>
+            <div className="muted">Agreement</div>
+            <div>{AGREEMENT_LABEL[customer.agreement]}</div>
+          </div>
+        </section>
+      ) : null}
       {shareNote ? <p className="muted">{shareNote}</p> : null}
       <div className="stat-grid" style={{ margin: "18px 0" }}>
         <div><span>Upfront</span><b className="num">{formatMoney(cost.upfront, document.currency)}</b></div>
         <div><span>Annual</span><b className="num">{formatMoney(cost.annual, document.currency)}</b></div>
         <div><span>3-year total</span><b className="num">{formatMoney(cost.tco3y, document.currency)}</b></div>
-        <div><span>Enterprise discount</span><b className="num">{document.eaDiscountPct}%</b></div>
+        <div><span>{customer && customer.agreement !== "payg" ? `${customer.agreement.toUpperCase()} discount` : "Enterprise discount"}</span><b className="num">{document.eaDiscountPct}%</b></div>
       </div>
       <p className="muted">
         {document.currency}

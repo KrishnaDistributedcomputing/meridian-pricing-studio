@@ -16,6 +16,7 @@ const TITLES: Record<string, string> = {
   "/admin": "Admin",
   "/settings": "Settings",
   "/teams": "Teams",
+  "/customers": "Customers",
 };
 
 function pageTitle(pathname: string): string {
@@ -43,6 +44,14 @@ function NavIcon({ href }: { href: string }) {
       <svg viewBox="0 0 20 20" aria-hidden="true">
         <path d="M5 3.5h7l3 3V16.5H5z" {...common} />
         <path d="M12 3.5V7h3M7.5 10h5M7.5 13h5" {...common} />
+      </svg>
+    );
+  }
+  if (href === "/customers") {
+    return (
+      <svg viewBox="0 0 20 20" aria-hidden="true">
+        <path d="M3.5 16.5V5.5h7v11M10.5 8.5h6v8" {...common} />
+        <path d="M6 8h2M6 11h2M6 14h2M13 11h1.5M13 14h1.5M2.5 16.5h15" {...common} />
       </svg>
     );
   }

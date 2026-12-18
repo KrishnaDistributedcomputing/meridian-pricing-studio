@@ -15,6 +15,7 @@ import { Donut } from "./charts";
 import { Dialog, Field, Money, Percent, Tip } from "./ui";
 import { SheetTeams } from "./sheet-teams";
 import { environmentOf } from "@/lib/finops/plan";
+import { AGREEMENT_LABEL, applyCustomerTerms, type Customer } from "@/lib/customer-terms";
 import { FinopsSummary, FinopsTabs, ForecastPanel, OptimizePanel, ReadinessPanel, ShowbackPanel, useFinops, type FinopsView } from "./finops-panels";
 
 const MODELS: PricingModel[] = ["payg", "ri-1", "ri-3", "sp-1", "sp-3", "spot", "low"];
@@ -36,6 +37,7 @@ export function Editor({ id }: { id: string }) {
   const { confirm, dialog } = useConfirm();
   const [adding, setAdding] = useState(false);
   const [view, setView] = useState<FinopsView>("bom");
+  const [customers, setCustomers] = useState<Customer[] | null>(null);
   const saveTimer = useRef<number | null>(null);
   const latest = useRef<EstimateDocument | null>(null);
 
@@ -50,6 +52,9 @@ export function Editor({ id }: { id: string }) {
         setStatus("Saved");
       })
       .catch((reason: Error) => setError(reason.message));
+    void api<{ customers: Customer[] }>("/api/customers")
+      .then((data) => { if (alive) setCustomers(data.customers); })
+      .catch(() => { if (alive) setCustomers([]); });
     return () => {
       alive = false;
     };
@@ -76,6 +81,18 @@ export function Editor({ id }: { id: string }) {
   if (!doc || !cost) return <div className="page">{error || "Loading the pricing sheet…"}</div>;
   const sheet = doc;
   const readOnly = permission === "view";
+  const linked = doc.clientId ? customers?.find((customer) => customer.id === doc.clientId) : undefined;
+  const chooseCustomer = (value: string) => {
+    if (value === "__unlinked") return;
+    const customer = customers?.find((item) => item.id === value) ?? null;
+    if (!customer) {
+      update({ ...applyCustomerTerms(sheet, null), clientName: "" });
+      return;
+    }
+    const next = { ...applyCustomerTerms(sheet, customer), defaultRegion: customer.region };
+    if (customer.currency !== sheet.currency) void reprice({ ...next, currency: customer.currency });
+    else update(next);
+  };
   const needle = query.trim().toLowerCase();
   const filtered = doc.items
     .map((line, index) => ({ line, index }))
@@ -118,7 +135,7 @@ export function Editor({ id }: { id: string }) {
     update({ ...sheet, items });
   };
 
-  const reprice = async (patch: Partial<Pick<EstimateDocument, "currency">>) => {
+  const reprice = async (patch: Partial<EstimateDocument>) => {
     const next = { ...sheet, ...patch };
     if (!sheet.items.length) {
       update(next);
@@ -211,7 +228,15 @@ export function Editor({ id }: { id: string }) {
         </div>
         </div>
         <div className="sheet-fields">
-        <Field label="Client"><input className="text-input" disabled={readOnly} value={doc.clientName} onChange={(event) => update({ ...doc, clientName: event.target.value })} /></Field>
+        <Field label="Customer" hint="Customers and their agreement terms are set up once on the Customers page. The sheet takes its name, discount, support plan and Dev/Test eligibility from there.">
+          <select className="text-input" disabled={readOnly || busy || customers === null} value={doc.clientId ?? (doc.clientName ? "__unlinked" : "")} onChange={(event) => chooseCustomer(event.target.value)}>
+            <option value="">No customer</option>
+            {!doc.clientId && doc.clientName ? <option value="__unlinked">{doc.clientName} (not in Customers)</option> : null}
+            {(customers ?? []).filter((customer) => customer.status === "active" || customer.id === doc.clientId).map((customer) => (
+              <option key={customer.id} value={customer.id}>{customer.name}{customer.status === "archived" ? " (archived)" : ""}</option>
+            ))}
+          </select>
+        </Field>
         <Field label="Project"><input className="text-input" disabled={readOnly} value={doc.projectName} onChange={(event) => update({ ...doc, projectName: event.target.value })} /></Field>
         <Field label="Currency" hint="USD is Microsoft’s authoritative retail currency. Other currencies are estimated from a live USD comparison. Changing currency reprices the sheet.">
           <select className="text-input" disabled={readOnly || busy} value={doc.currency} onChange={(event) => void reprice({ currency: event.target.value as EstimateDocument["currency"] })}>
@@ -224,14 +249,14 @@ export function Editor({ id }: { id: string }) {
           </select>
         </Field>
         <Field label="EA / MCA %" hint="Applied to Azure usage, reservations, and savings plans. It does not discount support.">
-          <input className="text-input" type="number" min={0} max={50} disabled={readOnly} value={doc.eaDiscountPct} onChange={(event) => update({ ...doc, eaDiscountPct: Number(event.target.value) })} />
+          <input className="text-input" type="number" min={0} max={50} disabled={readOnly || Boolean(linked)} title={linked ? `Set by ${linked.name}: ${AGREEMENT_LABEL[linked.agreement]}` : undefined} value={doc.eaDiscountPct} onChange={(event) => update({ ...doc, eaDiscountPct: Number(event.target.value) })} />
         </Field>
         <Field label="Support" hint="Published entry fees, converted with the sheet currency. Enterprise agreements sometimes differ.">
-          <select className="text-input" disabled={readOnly} value={doc.supportPlan} onChange={(event) => update({ ...doc, supportPlan: event.target.value as SupportPlan })}>
+          <select className="text-input" disabled={readOnly || Boolean(linked)} title={linked ? `Set by ${linked.name}` : undefined} value={doc.supportPlan} onChange={(event) => update({ ...doc, supportPlan: event.target.value as SupportPlan })}>
             {Object.entries(SUPPORT_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </Field>
-        <label className="field devtest-field"><span className="field-label">Dev/Test <Tip label="Removes Windows and SQL license once, the same way Hybrid Benefit does. The two do not stack." /></span><input type="checkbox" disabled={readOnly} checked={doc.devTest} onChange={(event) => update({ ...doc, devTest: event.target.checked })} /></label>
+        <label className="field devtest-field"><span className="field-label">Dev/Test <Tip label="Removes Windows and SQL license once, the same way Hybrid Benefit does. The two do not stack." /></span><input type="checkbox" disabled={readOnly || (Boolean(linked) && !linked?.devTestEligible)} title={linked && !linked.devTestEligible ? `${linked.name} is not eligible for Dev/Test pricing` : undefined} checked={doc.devTest} onChange={(event) => update({ ...doc, devTest: event.target.checked })} /></label>
         </div>
         <SheetTeams sheetId={id} canAttach={permission === "owner"} />
       </section>

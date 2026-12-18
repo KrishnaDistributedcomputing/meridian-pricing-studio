@@ -53,6 +53,7 @@ import {
 } from "@/lib/sheets";
 import { templateDrafts, templateList } from "@/lib/templates";
 import { assignmentGrants, checkPermission, recordAudit } from "@/lib/rbac";
+import { createCustomer, deleteCustomer, getCustomer, listCustomers, setCustomerStatus, updateCustomer } from "@/lib/customers";
 import { addTeamMember, attachTeamEstimate, attachTeamSheet, createTeam, deleteTeam, detachTeamEstimate, detachTeamSheet, listTeams, removeTeamMember } from "@/lib/teams";
 import { CURRENCIES, blankDocument, type CurrencyCode } from "@/lib/pricing/types";
 import { beginOAuth, completeOAuth, providerStatus } from "@/lib/oauth";
@@ -118,6 +119,7 @@ async function dispatch(request: Request, ctx: Ctx) {
     if (resetLink && request.method === "POST") return adminResetLink(request, user, decodeURIComponent(resetLink[1]));
     const userAccount = slug.match(/^users\/([^/]+)$/);
     if (userAccount && request.method === "DELETE") return removeAccount(user, decodeURIComponent(userAccount[1]));
+    if (slug === "customers" || slug.startsWith("customers/")) return customersRoute(request, user, slug);
     if (slug === "teams" && request.method === "GET") return json({ teams: await listTeams(user.id) });
     if (slug === "teams" && request.method === "POST") {
       if (!(await checkPermission(user.id, "teams:manage", { resourceType: "workspace" }))) return json({ error: "You do not have permission to manage teams." }, 403);
@@ -226,6 +228,44 @@ async function dispatch(request: Request, ctx: Ctx) {
     if (status >= 500) console.error(message);
     return json({ error: status >= 500 ? "Something went wrong." : message }, status >= 400 && status < 600 ? status : 500);
   }
+}
+
+async function customersRoute(request: Request, user: SessionUser, slug: string) {
+  const canManage = await checkPermission(user.id, "customers:manage", { resourceType: "workspace" });
+  if (slug === "customers" && request.method === "GET") return json({ customers: await listCustomers(), canManage });
+  if (request.method !== "GET" && !canManage) return json({ error: "Only workspace administrators can change customers." }, 403);
+  if (slug === "customers" && request.method === "POST") {
+    if (!(await rateLimit(`customers:${user.id}`, 60, 60 * 60))) return json({ error: "Too many customers were created just now." }, 429);
+    const result = await createCustomer(user.id, await readBody(request));
+    if (result.ok) await recordAudit(user.id, "customer_created", "success", "customer", result.customer.id);
+    return result.ok ? json({ customer: result.customer }, 201) : json({ error: result.error }, 400);
+  }
+  const one = slug.match(/^customers\/([^/]+)$/);
+  if (!one) return json({ error: "Not found." }, 404);
+  const id = decodeURIComponent(one[1]);
+  if (request.method === "GET") {
+    const customer = await getCustomer(id);
+    return customer ? json({ customer, canManage }) : json({ error: "Customer not found." }, 404);
+  }
+  if (request.method === "PATCH") {
+    const body = await readBody(request);
+    const status = body && typeof body === "object" ? (body as { status?: unknown }).status : undefined;
+    const statusOnly = body && typeof body === "object" && Object.keys(body).length === 1;
+    if (statusOnly && (status === "active" || status === "archived")) {
+      if (!(await setCustomerStatus(id, status))) return json({ error: "Customer not found." }, 404);
+      await recordAudit(user.id, status === "archived" ? "customer_archived" : "customer_restored", "success", "customer", id);
+      return json({ customer: await getCustomer(id) });
+    }
+    const result = await updateCustomer(id, body);
+    if (result.ok) await recordAudit(user.id, "customer_updated", "success", "customer", id);
+    return result.ok ? json({ customer: result.customer, sheetsUpdated: result.sheetsUpdated }) : json({ error: result.error }, result.status ?? 400);
+  }
+  if (request.method === "DELETE") {
+    const result = await deleteCustomer(id);
+    if (result.ok) await recordAudit(user.id, "customer_deleted", "success", "customer", id);
+    return result.ok ? json({ ok: true }) : json({ error: result.error }, result.status ?? 400);
+  }
+  return json({ error: "Method not allowed." }, 405);
 }
 
 async function createTeamRoute(request: Request, user: SessionUser) {

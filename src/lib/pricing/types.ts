@@ -148,6 +148,8 @@ export type FinopsPlan = {
 export type EstimateDocument = {
   version: 1;
   name: string;
+  /** Links the sheet to a centrally configured customer; its name and terms come from that record. */
+  clientId?: string;
   clientName: string;
   projectName: string;
   notes: string;
