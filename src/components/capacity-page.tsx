@@ -38,6 +38,7 @@ type CapacityRequest = {
   totalVcpus: number;
   environment: CapacityEnvironment;
   workload: string;
+  supportTicket: string;
   justification: string;
   neededBy: string | null;
   termMonths: number;
@@ -66,6 +67,7 @@ type Draft = {
   quantity: number;
   environment: CapacityEnvironment;
   workload: string;
+  supportTicket: string;
   justification: string;
   neededBy: string;
   termMonths: number;
@@ -79,6 +81,7 @@ const EMPTY: Draft = {
   quantity: 4,
   environment: "production",
   workload: "",
+  supportTicket: "",
   justification: "",
   neededBy: "",
   termMonths: 12,
@@ -124,7 +127,6 @@ const REGISTER_SORTERS: Sorters<RegisterRow> = {
 
 const OPTION_SORTERS: Sorters<PriceOption> = {
   label: (option) => COMMITMENTS.indexOf(option.commitment),
-  guaranteed: (option) => option.guaranteed,
   monthly: (option) => option.monthly,
   term: (option) => option.termTotal,
   savings: (option) => option.savingsPct,
@@ -234,7 +236,7 @@ export function CapacityPage() {
           {requests.length === 0 ? (
             <div className="card pad empty-state">
               <h2>No capacity requests yet</h2>
-              <p className="muted">Raise one when a workload needs guaranteed VMs of a specific size in a region: a GPU cluster, a launch, or DR failover capacity. It is priced as you fill it in.</p>
+              <p className="muted">Raise one when a workload needs VMs of a specific size in a region: a GPU cluster, a launch, or DR failover capacity. It is priced as you fill it in.</p>
               <button className="btn primary" type="button" onClick={() => setEditing("new")}>New capacity request</button>
             </div>
           ) : visible.length === 0 ? <p className="muted">No requests in this view.</p> : (
@@ -298,6 +300,7 @@ function draftOf(request: CapacityRequest): Draft {
     quantity: request.quantity,
     environment: request.environment,
     workload: request.workload,
+    supportTicket: request.supportTicket ?? "",
     justification: request.justification,
     neededBy: request.neededBy ?? "",
     termMonths: request.termMonths,
@@ -373,9 +376,11 @@ function RequestForm({ initial, requestId, onCancel, onSaved }: { initial: Draft
           </Field>
           <Field label="Region">
             <select className="text-input" value={draft.region} onChange={(event) => set("region", event.target.value)}>
-              {REGIONS.map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}
+              {REGIONS.map((region) => <option key={region.id} value={region.id}>{region.name}{region.zones ? " · zones" : ""}</option>)}
             </select>
+            <ZoneNote region={draft.region} />
           </Field>
+          <Field label="Support ticket" hint="The Azure support request number raised for the quota or capacity increase, if one is open."><input className="text-input" maxLength={60} value={draft.supportTicket} placeholder="e.g. 2412180010001234" onChange={(event) => set("supportTicket", event.target.value)} /></Field>
           <Field label="Number of VMs"><input className="text-input" type="number" min={1} max={10000} required value={draft.quantity} onChange={(event) => set("quantity", Math.max(1, Math.floor(Number(event.target.value) || 1)))} /></Field>
           <Field label="Environment">
             <select className="text-input" value={draft.environment} onChange={(event) => set("environment", event.target.value as CapacityEnvironment)}>
@@ -418,7 +423,6 @@ function PriceTable({ options, selected, onSelect, termMonths }: { options: Pric
           <tr>
             {onSelect ? <th><span className="sr-only">Choose</span></th> : null}
             <SortTh table={optionTable} sortKey="label">Purchase option</SortTh>
-            <SortTh table={optionTable} sortKey="guaranteed">Capacity guaranteed</SortTh>
             <SortTh table={optionTable} sortKey="monthly" numeric className="right">Monthly</SortTh>
             <SortTh table={optionTable} sortKey="term" numeric className="right">{termMonths}-month total</SortTh>
             <SortTh table={optionTable} sortKey="savings" numeric className="right">Saving vs PAYG</SortTh>
@@ -437,7 +441,6 @@ function PriceTable({ options, selected, onSelect, termMonths }: { options: Pric
                   <label htmlFor={onSelect ? id : undefined}><b>{option.label}</b></label>
                   <div className="muted">{option.monthly == null ? "Not sold for this size and region." : option.note}</div>
                 </td>
-                <td>{option.guaranteed ? <span className="pill good">Guaranteed</span> : <span className="pill quiet">Not guaranteed</span>}</td>
                 <td className="right num">{usd(option.monthly)}</td>
                 <td className="right num">{usd(option.termTotal)}</td>
                 <td className="right num">{option.savingsPct ? `${Math.round(option.savingsPct * 100)}%` : "—"}</td>
@@ -518,6 +521,8 @@ function RequestDialog({ id, userId, canApprove, onClose, onEdit, onChanged }: {
               <div><dt>Ask</dt><dd>{request.quantity} × {shortSku(request.sku)} in {regionName(request.region)}</dd></div>
               <div><dt>vCPUs</dt><dd>{request.totalVcpus.toLocaleString("en-US")} in {request.family}</dd></div>
               <div><dt>Environment</dt><dd>{ENVIRONMENT_LABEL[request.environment]}{request.workload ? ` · ${request.workload}` : ""}</dd></div>
+              <div><dt>Region</dt><dd>{zoneText(request.region)}</dd></div>
+              {request.supportTicket ? <div><dt>Support ticket</dt><dd>{request.supportTicket}</dd></div> : null}
               <div><dt>Needed by</dt><dd>{request.neededBy ?? "Not set"}</dd></div>
               <div><dt>Chosen option</dt><dd>{COMMITMENT_LABEL[request.commitment]}</dd></div>
               <div><dt>Monthly estimate</dt><dd>{usd(request.monthlyEstimate)}{request.pricedAt ? <span className="muted"> · priced {when(request.pricedAt)}</span> : null}</dd></div>
@@ -653,5 +658,22 @@ function Register({ register, canApprove, onChanged, onError }: { register: Regi
         </form>
       ) : null}
     </section>
+  );
+}
+
+function zoneText(regionId: string): string {
+  const region = REGIONS.find((item) => item.id === regionId);
+  if (!region) return regionId;
+  return region.zones ? `${region.name} has availability zones` : `${region.name} has no availability zones`;
+}
+
+/** Whether the chosen region has availability zones, and what that means for the ask. */
+function ZoneNote({ region }: { region: string }) {
+  const found = REGIONS.find((item) => item.id === region);
+  if (!found) return null;
+  return found.zones ? (
+    <p className="field-note"><span className="pill good">Availability zones</span> Spread the VMs across zones, and reserve capacity per zone if you use capacity reservations.</p>
+  ) : (
+    <p className="field-note"><span className="pill quiet">No availability zones</span> Use availability sets for resilience, or pick a zonal region.</p>
   );
 }

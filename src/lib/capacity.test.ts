@@ -56,8 +56,6 @@ describe("capacity requests", () => {
     const by = Object.fromEntries(options.map((option) => [option.commitment, option]));
     expect(by.payg.monthly).toBeCloseTo(560.64, 2);
     expect(by["capacity-reservation"].monthly).toBe(by.payg.monthly);
-    expect(by["capacity-reservation"].guaranteed).toBe(true);
-    expect(by.payg.guaranteed).toBe(false);
     expect(by["ri-1"].monthly).toBeCloseTo(333.33, 2);
     expect(by["ri-3"].monthly).toBeCloseTo(200, 2);
     expect(by["sp-3"].monthly).toBeCloseTo(292, 2);

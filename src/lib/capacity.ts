@@ -56,6 +56,7 @@ type Row = {
   family: string;
   environment: CapacityEnvironment;
   workload: string;
+  support_ticket: string | null;
   justification: string;
   needed_by: string | Date | null;
   term_months: number | string;
@@ -108,6 +109,7 @@ function toRequest(row: Row): CapacityRequest {
     totalVcpus: quantity * vcpusPerUnit,
     environment: row.environment,
     workload: row.workload,
+    supportTicket: row.support_ticket ?? "",
     justification: row.justification,
     neededBy: dateOnly(row.needed_by),
     termMonths: Number(row.term_months),
@@ -205,11 +207,11 @@ export async function createCapacityRequest(userId: string, input: unknown, subm
   const status: CapacityStatus = submit ? "submitted" : "draft";
   await sql(
     `insert into capacity_requests (id, org_id, title, sku, region, quantity, vcpus_per_unit, family, environment, workload, justification, needed_by, term_months,
-       commitment, rates, monthly_estimate, priced_at, status, requested_by, submitted_at)
+       commitment, rates, monthly_estimate, priced_at, status, requested_by, submitted_at, support_ticket)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::jsonb, $16, case when $15::jsonb is null then null else now() end, $17, $18,
-       case when $17 = 'submitted' then now() else null end)`,
+       case when $17 = 'submitted' then now() else null end, $19)`,
     [id, orgId(), value.title, value.sku, value.region, value.quantity, vcpus, family, value.environment, value.workload, value.justification, value.neededBy, value.termMonths,
-      value.commitment, rates ? JSON.stringify(rates) : null, monthlyFor(rates, value.quantity, value.commitment), status, userId],
+      value.commitment, rates ? JSON.stringify(rates) : null, monthlyFor(rates, value.quantity, value.commitment), status, userId, value.supportTicket],
   );
   await logEvent(id, userId, "created", null, "draft");
   if (submit) await logEvent(id, userId, "submit", "draft", "submitted");
@@ -229,10 +231,10 @@ export async function updateCapacityRequest(id: string, userId: string, canAppro
   const rates = await capacityRates(value.sku, value.region);
   await sql(
     `update capacity_requests set title = $3, sku = $4, region = $5, quantity = $6, vcpus_per_unit = $7, family = $8, environment = $9, workload = $10, justification = $11,
-       needed_by = $12, term_months = $13, commitment = $14, rates = $15::jsonb, monthly_estimate = $16, priced_at = case when $15::jsonb is null then priced_at else now() end, updated_at = now()
+       needed_by = $12, term_months = $13, commitment = $14, rates = $15::jsonb, monthly_estimate = $16, priced_at = case when $15::jsonb is null then priced_at else now() end, support_ticket = $17, updated_at = now()
      where id = $1 and org_id = $2`,
     [id, orgId(), value.title, value.sku, value.region, value.quantity, vcpus, family, value.environment, value.workload, value.justification, value.neededBy, value.termMonths,
-      value.commitment, rates ? JSON.stringify(rates) : null, monthlyFor(rates, value.quantity, value.commitment)],
+      value.commitment, rates ? JSON.stringify(rates) : null, monthlyFor(rates, value.quantity, value.commitment), value.supportTicket],
   );
   await logEvent(id, userId, "edited", "draft", "draft");
   const updated = await getCapacityRequest(id);
