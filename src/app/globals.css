@@ -1611,7 +1611,9 @@ body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; 
 .org-menu-foot a { padding: 9px 8px; border-radius: 7px; color: var(--ink); text-decoration: none; font-size: 13.5px; }
 .org-menu-foot a:hover, .org-menu-foot a:focus-visible { background: var(--bg); }
 
-.org-page { display: grid; gap: 18px; max-width: 980px; }
+.org-page { display: grid; gap: 18px; }
+/* Keep the header full width like other pages; only the content column is narrowed. */
+.org-page > :not(.page-head) { max-width: 980px; width: 100%; }
 .org-title { display: flex; gap: 16px; align-items: flex-start; }
 .org-title h1 { margin: 2px 0 6px; }
 .org-section { display: grid; gap: 14px; }
