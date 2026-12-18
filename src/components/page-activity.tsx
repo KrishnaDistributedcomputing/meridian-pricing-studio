@@ -2,88 +2,90 @@
 
 import "./page-activity.css";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { usePathname } from "next/navigation";
 import { api, CHANGED_EVENT } from "./api";
-import { scopeForPath, scopeToQuery, timeAgo } from "@/lib/activity-core";
+import { timeAgo } from "@/lib/activity-core";
 
 type Item = { id: string; at: string; actor: string; self: boolean; action: string; subject: string; href: string | null };
 
-/** The short audit trail at the foot of every studio page: who changed what here, and when. */
-export function PageActivity() {
-  const pathname = usePathname() ?? "/";
-  const scope = scopeForPath(pathname);
-  const query = scope ? scopeToQuery(scope) : "";
+const AREAS: [string, string][] = [
+  ["all", "Everything"],
+  ["sheets", "Pricing sheets"],
+  ["estimates", "Azure calculator imports"],
+  ["customers", "Customers"],
+  ["capacity", "Capacity requests"],
+  ["teams", "Teams"],
+  ["organization", "Organization"],
+  ["feedback", "Feedback"],
+  ["admin", "Admin"],
+  ["account", "Your account"],
+];
+
+/** The organization's audit trail on its own page: who changed what, and when. */
+export function ActivityPage() {
+  const [area, setArea] = useState("all");
   const [items, setItems] = useState<Item[] | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  const latest = useRef(query);
+  const latest = useRef(area);
 
   const load = useCallback(async () => {
-    if (!query) return;
-    latest.current = query;
+    latest.current = area;
     try {
-      const data = await api<{ items: Item[] }>(`/api/activity?${query}`);
-      if (latest.current === query) {
+      const data = await api<{ items: Item[] }>(`/api/activity?scope=${encodeURIComponent(area)}&limit=100`);
+      if (latest.current === area) {
         setItems(data.items);
         setNow(Date.now());
       }
     } catch {
-      if (latest.current === query) setItems([]);
+      if (latest.current === area) setItems([]);
     }
-  }, [query]);
+  }, [area]);
 
   useEffect(() => {
     setItems(null);
     void load();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    // Changes arrive in bursts (autosave), so wait for a quiet moment before reloading.
-    const changed = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => void load(), 1500);
-    };
-    const visible = () => {
-      if (document.visibilityState === "visible") void load();
-    };
+    const changed = () => void load();
     window.addEventListener(CHANGED_EVENT, changed);
-    document.addEventListener("visibilitychange", visible);
     const tick = setInterval(() => {
       if (document.visibilityState === "visible") void load();
     }, 60_000);
     return () => {
-      clearTimeout(timer);
       clearInterval(tick);
       window.removeEventListener(CHANGED_EVENT, changed);
-      document.removeEventListener("visibilitychange", visible);
     };
   }, [load]);
 
-  if (!scope || items === null) return null;
-  const heading = scope.kind === "resource" ? `Changes to this ${scope.resourceType}` : scope.kind === "all" ? "Recent changes" : "Recent changes here";
-
   return (
-    <section className="page-activity" aria-label="Audit trail">
-      <h2 className="page-activity-title">{heading}</h2>
-      {items.length === 0 ? (
-        <p className="page-activity-empty">No changes yet. Edits made here will show up in this list.</p>
-      ) : (
-        <ol className="page-activity-list">
-          {items.map((item) => (
-            <li key={item.id} className="page-activity-item">
-              <span className="page-activity-text">
-                <strong>{item.actor}</strong> {item.action}
-                {item.subject ? (
-                  <>
-                    {" "}
-                    {item.href ? <a href={item.href}>{item.subject}</a> : <em>{item.subject}</em>}
-                  </>
-                ) : null}
-              </span>
-              <time className="page-activity-time" dateTime={item.at} title={new Date(item.at).toLocaleString()}>
-                {timeAgo(item.at, now)}
-              </time>
-            </li>
-          ))}
-        </ol>
-      )}
-    </section>
+    <div className="page">
+      <header className="page-head">
+        <div>
+          <div className="kicker">Organization</div>
+          <h1>Audit trail</h1>
+          <p>Who changed what in this organization, and when. Repeated edits by one person fold into one line, and changes to things you cannot open are left out.</p>
+        </div>
+      </header>
+      <div className="sheet-filters">
+        <select className="text-input" style={{ maxWidth: 280 }} aria-label="Show changes to" value={area} onChange={(event) => setArea(event.target.value)}>
+          {AREAS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+        {items ? <span className="muted">{items.length} {items.length === 1 ? "change" : "changes"}</span> : null}
+      </div>
+      <section className="card pad page-activity" aria-label="Audit trail">
+        {items === null ? <p className="muted">Loading…</p> : items.length === 0 ? (
+          <p className="page-activity-empty">No changes yet. Edits will show up in this list.</p>
+        ) : (
+          <ol className="page-activity-list">
+            {items.map((item) => (
+              <li key={item.id} className="page-activity-item">
+                <span className="page-activity-text">
+                  <strong>{item.actor}</strong> {item.action}
+                  {item.subject ? <> {item.href ? <a href={item.href}>{item.subject}</a> : <em>{item.subject}</em>}</> : null}
+                </span>
+                <time className="page-activity-time" dateTime={item.at} title={new Date(item.at).toLocaleString()}>{timeAgo(item.at, now)}</time>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+    </div>
   );
 }

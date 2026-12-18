@@ -10,8 +10,8 @@ describe("app navigation", () => {
     expect(appNav("admin").map((item) => item.href)).toEqual(hrefs);
     expect(appNav("admin").every((item) => item.hint)).toBe(true);
     expect(NEW_ESTIMATE.href).toBe("/studio");
-    expect(accountNav("member").map((item) => item.label)).toEqual(["Feedback", "Organization", "Admin", "Settings"]);
-    expect(accountNav("admin").map((item) => item.href)).toEqual(["/feedback", "/organization", "/admin", "/settings"]);
+    expect(accountNav("member").map((item) => item.label)).toEqual(["Audit trail", "Feedback", "Organization", "Admin", "Settings"]);
+    expect(accountNav("admin").map((item) => item.href)).toEqual(["/audit", "/feedback", "/organization", "/admin", "/settings"]);
   });
 
   it("highlights the section a nested page belongs to", () => {

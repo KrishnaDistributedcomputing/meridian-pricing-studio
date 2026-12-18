@@ -23,6 +23,7 @@ const TITLES: Record<string, string> = {
   "/teams": "Teams",
   "/customers": "Customers",
   "/feedback": "Feedback",
+  "/audit": "Audit trail",
   "/organization": "Organization",
 };
 
@@ -59,6 +60,14 @@ function NavIcon({ href }: { href: string }) {
       <svg viewBox="0 0 20 20" aria-hidden="true">
         <path d="M4 4.5h12v8.5H9l-3.5 3v-3H4z" {...common} />
         <path d="M7 8h6M7 10.5h4" {...common} />
+      </svg>
+    );
+  }
+  if (href === "/audit") {
+    return (
+      <svg viewBox="0 0 20 20" aria-hidden="true">
+        <circle cx="10" cy="10" r="6.5" {...common} />
+        <path d="M10 6.5V10l2.5 1.5" {...common} />
       </svg>
     );
   }

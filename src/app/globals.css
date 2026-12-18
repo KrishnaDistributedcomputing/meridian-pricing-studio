@@ -1952,3 +1952,4 @@ th.sorted .sort-mark { color: var(--accent); opacity: 1; }
   .lc-stage:not(:last-child)::after { top: auto; bottom: -14px; right: 50%; transform: rotate(135deg); }
   .lc-sources { grid-template-columns: 1fr; }
 }
+.overview-start-title { margin: 20px 0 10px; font-size: 16px; } .lifecycle { margin-bottom: 4px; }
