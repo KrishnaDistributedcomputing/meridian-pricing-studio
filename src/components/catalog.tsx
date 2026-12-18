@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ServiceCosting } from "./service-costing";
 import { REGIONS, regionsByGeography } from "@/lib/azure/regions";
 import { catalogLinkTarget, serviceCandidates, serviceOverview } from "@/lib/azure/service-match";
 import { formatMoney } from "@/lib/format";
@@ -314,6 +315,7 @@ export function Catalog() {
               {rateName && rateName !== selected ? <p className="muted">Retail service name: {rateName}</p> : null}
             </div>
           ) : <h2>Products and rates</h2>}
+          {selected ? <ServiceCosting name={rateName || selected} /> : null}
           {selected ? null : <p className="muted">Select a service to see its products, SKUs, and live retail rates.</p>}
           {selected ? (
             <div className="catalog-detail-filters">
