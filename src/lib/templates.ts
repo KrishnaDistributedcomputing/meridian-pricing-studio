@@ -1,4 +1,7 @@
 import type { WorkDraft } from "./azure/resolve";
+import type { TemplateCategory } from "./template-categories";
+
+export { TEMPLATE_CATEGORIES, type TemplateCategory } from "./template-categories";
 
 export type TemplateInfo = {
   id: string;
@@ -6,6 +9,7 @@ export type TemplateInfo = {
   summary: string;
   lines: number;
   region: string;
+  category: TemplateCategory;
 };
 
 const TEMPLATES: Record<string, { info: TemplateInfo; drafts: (region: string) => WorkDraft[] }> = {
@@ -16,6 +20,7 @@ const TEMPLATES: Record<string, { info: TemplateInfo; drafts: (region: string) =
       summary: "A full production BOM: VM groups, four AKS pools, managed disks, Cassandra, and Redis.",
       lines: 27,
       region: "canadacentral",
+      category: "apps",
     },
     drafts: (region) => enterprise(region),
   },
@@ -26,13 +31,14 @@ const TEMPLATES: Record<string, { info: TemplateInfo; drafts: (region: string) =
       summary: "Web tier, application tier, zone-redundant SQL, Premium disks, and a WAF gateway.",
       lines: 6,
       region: "canadacentral",
+      category: "apps",
     },
     drafts: (region) => [
       vm(region, "Web tier", "Web", "Standard_D2s_v5", 2, "payg", []),
       vm(region, "Application tier", "App", "Standard_D4s_v5", 2, "sp-1", [{ series: "premium", size: "P20", redundancy: "LRS", count: 2 }]),
       { kind: "meter", role: "SQL Database HA", group: "Data", region, serviceName: "SQL Database", productIncludes: "General Purpose - Compute Gen5", skuEquals: "4 vCore Zone Redundancy", serviceFamily: "Databases", hoursPerMonth: 730, quantity: 1 },
       disk(region, "Data disks", "Data", "premium", "P30", 2),
-      meter(region, "Application Gateway WAF", "Edge", "Application Gateway", "", "WAF v2", "Networking", "WAF"),
+      ...wafGateway(region),
       meter(region, "Standard public IP", "Edge", "Virtual Network", "IP Addresses", "Standard IPv4 Static Public IP", "Networking"),
     ],
   },
@@ -43,25 +49,27 @@ const TEMPLATES: Record<string, { info: TemplateInfo; drafts: (region: string) =
       summary: "Standard AKS with system, application, and data node pools plus a load balancer.",
       lines: 4,
       region: "canadacentral",
+      category: "apps",
     },
     drafts: (region) => [
       aks(region, "AKS: System pool", "Platform", "Standard_D4s_v5", 3, "standard"),
       aks(region, "AKS: Shared application workers", "Platform", "Standard_D8s_v5", 6, "standard", false),
       aks(region, "AKS: Elasticsearch data", "Data", "Standard_E8s_v5", 3, "standard", false),
-      meter(region, "Standard load balancer", "Edge", "Load Balancer", "", "Standard", "Networking"),
+      loadBalancer(),
     ],
   },
   ai: {
     info: {
       id: "ai",
-      name: "Enterprise AI / RAG stack",
-      summary: "GPT-4o token estimate, a small app tier, and hot storage. OpenAI meters often price in East US.",
+      name: "GPT-4o chat app (starter)",
+      summary: "GPT-4o tokens, a small app tier, and hot storage. Azure OpenAI tokens are billed under Foundry Models, priced here in East US.",
       lines: 4,
       region: "eastus",
+      category: "ai",
     },
     drafts: (region) => [
-      { kind: "meter", role: "GPT-4o input tokens", group: "AI", region, serviceName: "Azure OpenAI", meterIncludes: "gpt-4o", skuIncludes: "Inp", usage: 5000, quantity: 1, hoursPerMonth: 730, serviceFamily: "AI + Machine Learning" },
-      { kind: "meter", role: "GPT-4o output tokens", group: "AI", region, serviceName: "Azure OpenAI", meterIncludes: "gpt-4o", skuIncludes: "Outp", usage: 1500, quantity: 1, hoursPerMonth: 730, serviceFamily: "AI + Machine Learning" },
+      tokens(region, "GPT-4o input tokens (5M)", "AI", "gpt 4o 1120 Inp glbl Tokens", 5000),
+      tokens(region, "GPT-4o output tokens (1.5M)", "AI", "gpt 4o 1120 Outp glbl Tokens", 1500),
       vm(region, "RAG application", "App", "Standard_D4s_v5", 2, "payg", []),
       { kind: "storage", role: "Document corpus", group: "Data", region, access: "Hot", redundancy: "LRS", gb: 500 },
     ],
@@ -73,6 +81,7 @@ const TEMPLATES: Record<string, { info: TemplateInfo; drafts: (region: string) =
       summary: "Canada Central primary and a smaller Canada East passive copy, with inter-region transfer.",
       lines: 5,
       region: "canadacentral",
+      category: "infrastructure",
     },
     drafts: () => [
       { ...vm("canadacentral", "Primary app", "Primary", "Standard_D8s_v5", 2, "ri-1", [{ series: "premium", size: "P30", redundancy: "LRS", count: 2 }]), lockRegion: true },
@@ -89,6 +98,7 @@ const TEMPLATES: Record<string, { info: TemplateInfo; drafts: (region: string) =
       summary: "Twenty Windows session hosts with Hybrid Benefit, sized for about five users each, plus profile storage.",
       lines: 4,
       region: "canadacentral",
+      category: "infrastructure",
     },
     drafts: (region) => [
       vm(region, "AVD session hosts", "Desktop", "Standard_D4s_v5", 20, "ri-1", [], "windows-ahb"),
@@ -104,11 +114,12 @@ const TEMPLATES: Record<string, { info: TemplateInfo; drafts: (region: string) =
       summary: "Canada Central D4s v5, Premium SSD v2, PostgreSQL Flexible Server, a load balancer, and egress.",
       lines: 4,
       region: "canadacentral",
+      category: "apps",
     },
     drafts: (region) => [
       vm(region, "App tier", "App", "Standard_D4s_v5", 2, "payg", [{ series: "premium-v2", size: "256", redundancy: "LRS", count: 2 }]),
       { kind: "meter", role: "PostgreSQL Flexible Server", group: "Data", region, serviceName: "Azure Database for PostgreSQL", productName: "Azure Database for PostgreSQL Flexible Server General Purpose Ddsv5 Series Compute", skuEquals: "vCore", serviceFamily: "Databases", hoursPerMonth: 730, quantity: 4 },
-      { kind: "meter", role: "Standard load balancer", group: "Edge", region: "Global", serviceName: "Load Balancer", skuEquals: "Standard", meterName: "Standard Included LB Rules and Outbound Rules", serviceFamily: "Networking", hoursPerMonth: 730, quantity: 1 },
+      loadBalancer(),
       { kind: "bandwidth", role: "Internet egress", group: "Network", region, mode: "internet", gb: 500 },
     ],
   },
@@ -119,6 +130,7 @@ const TEMPLATES: Record<string, { info: TemplateInfo; drafts: (region: string) =
       summary: "System and user pools, Managed Redis, Premium SSD volumes, and egress.",
       lines: 5,
       region: "canadacentral",
+      category: "apps",
     },
     drafts: (region) => [
       { kind: "aks", role: "AKS system pool", group: "Platform", region, sku: "Standard_D4s_v5", nodes: 3, clusters: 1, tier: "standard", includeClusterFee: true, os: "linux", model: "payg", riBilling: "monthly", hoursPerMonth: 730, osDisk: { series: "premium", size: "P20", redundancy: "LRS" } },
@@ -135,12 +147,13 @@ const TEMPLATES: Record<string, { info: TemplateInfo; drafts: (region: string) =
       summary: "D4s v5 orchestration, an NC4as T4 v3 GPU, storage, a private endpoint, and egress.",
       lines: 5,
       region: "canadacentral",
+      category: "ai",
     },
     drafts: () => [
       { ...vm("canadacentral", "Orchestration", "App", "Standard_D4s_v5", 2, "payg", []), lockRegion: true },
       { ...vm("eastus", "GPU inference", "AI", "Standard_NC4as_T4_v3", 1, "payg", []), lockRegion: true },
       { kind: "storage", role: "Document corpus", group: "Data", region: "canadacentral", access: "Hot", redundancy: "LRS", gb: 2000, lockRegion: true },
-      { kind: "meter", role: "Private endpoint", group: "Network", region: "canadacentral", lockRegion: true, serviceName: "Virtual Network", productIncludes: "Private Link", meterIncludes: "Private Endpoint", serviceFamily: "Networking", hoursPerMonth: 730, quantity: 2 },
+      { ...exact("Global", "Private endpoints", "Network", "Virtual Network", "Standard Private Endpoint", "Networking", { quantity: 2, productName: "Virtual Network Private Link", skuEquals: "Standard" }), lockRegion: true },
       { kind: "bandwidth", role: "Internet egress", group: "Network", region: "canadacentral", mode: "internet", gb: 200, lockRegion: true },
     ],
   },
@@ -151,6 +164,7 @@ const TEMPLATES: Record<string, { info: TemplateInfo; drafts: (region: string) =
       summary: "Managed Cassandra on E8s v5, Premium disks, hot storage, and cross-region backup transfer.",
       lines: 4,
       region: "canadacentral",
+      category: "data",
     },
     drafts: (region) => [
       { kind: "cassandra", role: "Cassandra E8s v5 workers", group: "Data", region, sku: "Apache_Cassandra_Standard_E8s_v5", quantity: 3, hoursPerMonth: 730, disksPerNode: 0, diskGb: 0 },
@@ -159,10 +173,265 @@ const TEMPLATES: Record<string, { info: TemplateInfo; drafts: (region: string) =
       { kind: "bandwidth", role: "Cross-region backup", group: "Network", region, mode: "inter-region", gb: 1000, destination: "Canada East" },
     ],
   },
+  "ai-copilot": {
+    info: {
+      id: "ai-copilot",
+      name: "Enterprise copilot on GPT-5 (RAG)",
+      summary: "An internal assistant for about 5,000 staff: GPT-5 answers, GPT-5 mini routing, embeddings, AI Search with semantic ranking, App Service, and Cosmos DB chat history.",
+      lines: 12,
+      region: "eastus",
+      category: "ai",
+    },
+    drafts: (region) => [
+      tokens(region, "GPT-5 input tokens (600M)", "Models", "GPT 5 Inpt Glbl 1M Tokens", 600),
+      tokens(region, "GPT-5 output tokens (60M)", "Models", "GPT 5 outpt Glbl 1M Tokens", 60),
+      tokens(region, "GPT-5 mini routing input (300M)", "Models", "GPT 5 Mini Inpt Glbl 1M Tokens", 300),
+      tokens(region, "GPT-5 mini routing output (30M)", "Models", "GPT 5 Mini outpt Glbl 1M Tokens", 30),
+      tokens(region, "Embeddings, text-embedding-3-large (100M)", "Models", "text-embedding-3-large-glbl Tokens", 100000),
+      exact(region, "AI Search Standard S1 (3 search units)", "Retrieval", "Azure Cognitive Search", "Standard S1 Unit", "Web", { quantity: 3 }),
+      exact(region, "Semantic ranker queries (250K)", "Retrieval", "Azure Cognitive Search", "Semantic Ranker queries", "Web", { usage: 250 }),
+      exact(region, "App Service P1v3 Linux", "App", "Azure App Service", "P1 v3 App", "Compute", { quantity: 2, productName: "Azure App Service Premium v3 Plan - Linux" }),
+      ...cosmos(region, "Chat history", 10, 100),
+      exact(region, "Key Vault operations", "Security", "Key Vault", "Operations", "Security", { usage: 100, productIncludes: "Key Vault", skuEquals: "Standard" }),
+      logs(region, 100),
+    ],
+  },
+  "ai-agents": {
+    info: {
+      id: "ai-agents",
+      name: "Multi-agent platform on Foundry Agent Service",
+      summary: "Hosted agents that plan with GPT-5 and act with GPT-5 mini, an AI gateway on API Management, AI Search for grounding, and Cosmos DB thread storage.",
+      lines: 12,
+      region: "eastus",
+      category: "ai",
+    },
+    drafts: (region) => [
+      tokens(region, "GPT-5 planner input (300M)", "Models", "GPT 5 Inpt Glbl 1M Tokens", 300),
+      tokens(region, "GPT-5 planner output (40M)", "Models", "GPT 5 outpt Glbl 1M Tokens", 40),
+      tokens(region, "GPT-5 mini worker input (800M)", "Models", "GPT 5 Mini Inpt Glbl 1M Tokens", 800),
+      tokens(region, "GPT-5 mini worker output (100M)", "Models", "GPT 5 Mini outpt Glbl 1M Tokens", 100),
+      exact(region, "Hosted agent vCPU (8 vCPU)", "Agents", "Foundry Tools", "Hosted vCPU Usage", "AI + Machine Learning", { quantity: 8, productName: "Foundry Agents" }),
+      exact(region, "Hosted agent memory (16 GiB)", "Agents", "Foundry Tools", "Hosted Memory Usage", "AI + Machine Learning", { quantity: 16, productName: "Foundry Agents" }),
+      exact(region, "AI gateway, API Management Standard v2", "Gateway", "API Management", "Standard v2 Unit", "Developer Tools"),
+      exact(region, "AI Search Standard S1", "Retrieval", "Azure Cognitive Search", "Standard S1 Unit", "Web"),
+      ...cosmos(region, "Agent threads", 20, 200),
+      logs(region, 150),
+    ],
+  },
+  "ai-ptu": {
+    info: {
+      id: "ai-ptu",
+      name: "High-volume GPT on provisioned throughput (PTU)",
+      summary: "50 global provisioned throughput units for predictable latency, pay-as-you-go GPT-4.1 for spillover, and API Management Premium v2 as the load-balancing AI gateway.",
+      lines: 5,
+      region: "eastus",
+      category: "ai",
+    },
+    drafts: (region) => [
+      exact(region, "Provisioned throughput, global (50 PTU)", "Models", "Foundry Models", "Provisioned Managed Global Unit", "AI + Machine Learning", { quantity: 50, productName: "Azure OpenAI" }),
+      tokens(region, "Spillover GPT-4.1 input (500M)", "Models", "gpt 4.1 Inp glbl Tokens", 500000),
+      tokens(region, "Spillover GPT-4.1 output (80M)", "Models", "gpt 4.1 Outp glbl Tokens", 80000),
+      exact(region, "AI gateway, API Management Premium v2", "Gateway", "API Management", "Premium v2 Unit", "Developer Tools"),
+      logs(region, 300),
+    ],
+  },
+  "ai-docs": {
+    info: {
+      id: "ai-docs",
+      name: "Intelligent document processing",
+      summary: "500K pages a month through Document Intelligence (read and prebuilt models), GPT-4.1 mini extraction, Functions orchestration, Blob storage, and Cosmos DB results.",
+      lines: 9,
+      region: "eastus",
+      category: "ai",
+    },
+    drafts: (region) => [
+      exact(region, "Document Intelligence read (500K pages)", "Extraction", "Foundry Tools", "S0 Read Pages", "AI + Machine Learning", { usage: 500, productName: "Azure Document Intelligence" }),
+      exact(region, "Document Intelligence prebuilt (100K pages)", "Extraction", "Foundry Tools", "S0 Pre-built Pages", "AI + Machine Learning", { usage: 100, productName: "Azure Document Intelligence" }),
+      tokens(region, "GPT-4.1 mini extraction input (400M)", "Models", "gpt 4.1 mini Inp glbl Tokens", 400000),
+      tokens(region, "GPT-4.1 mini extraction output (50M)", "Models", "gpt 4.1 mini Outp glbl Tokens", 50000),
+      exact(region, "Functions execution time (4M GB-s)", "Orchestration", "Functions", "Standard Execution Time", "Compute", { usage: 4_000_000, productName: "Functions" }),
+      exact(region, "Functions executions (10M)", "Orchestration", "Functions", "Standard Total Executions", "Compute", { usage: 1_000_000, productName: "Functions" }),
+      { kind: "storage", role: "Document store, Hot LRS 5 TB", group: "Data", region, access: "Hot", redundancy: "LRS", gb: 5000 },
+      ...cosmos(region, "Extracted results", 10, 200),
+    ],
+  },
+  "ai-contact-center": {
+    info: {
+      id: "ai-contact-center",
+      name: "Voice AI contact center",
+      summary: "8,000 hours of real-time transcription, neural text to speech, GPT-4.1 mini agent assist, call summaries, content safety, and Direct Routing voice minutes.",
+      lines: 9,
+      region: "eastus",
+      category: "ai",
+    },
+    drafts: (region) => [
+      exact(region, "Speech to text, real time (8,000 audio hours)", "Speech", "Foundry Tools", "S1 Speech To Text", "AI + Machine Learning", { productName: "Azure Speech", hoursPerMonth: 8000 }),
+      exact(region, "Neural text to speech (200M characters)", "Speech", "Foundry Tools", "S1 Neural Text To Speech Characters", "AI + Machine Learning", { usage: 200, productName: "Azure Speech" }),
+      tokens(region, "GPT-4.1 mini agent assist input (300M)", "Models", "gpt 4.1 mini Inp glbl Tokens", 300000),
+      tokens(region, "GPT-4.1 mini agent assist output (60M)", "Models", "gpt 4.1 mini Outp glbl Tokens", 60000),
+      exact(region, "Call summaries, Language (200K records)", "Language", "Foundry Tools", "Standard Summarization Text Records", "AI + Machine Learning", { usage: 200, productName: "Azure Language" }),
+      exact(region, "Content Safety text checks (1M records)", "Safety", "Foundry Tools", "Standard Text Records", "AI + Machine Learning", { usage: 1000, productName: "Content Safety" }),
+      exact(region, "Direct Routing inbound (480K minutes)", "Telephony", "Voice", "Standard Inbound", "Azure Communication Services", { usage: 480_000, productName: "Direct Routing" }),
+      ...cosmos(region, "Call records", 10, 100),
+    ],
+  },
+  "ai-gpu-aks": {
+    info: {
+      id: "ai-gpu-aks",
+      name: "Self-hosted open models on AKS GPUs",
+      summary: "Run open-weight models (Llama, Phi, Mistral) on an AKS A100 GPU pool, with a CPU system pool, Premium Container Registry, model-weight storage, and an API gateway.",
+      lines: 7,
+      region: "eastus",
+      category: "ai",
+    },
+    drafts: (region) => [
+      aks(region, "AKS system pool", "Platform", "Standard_D4s_v5", 3, "standard"),
+      { ...aks(region, "AKS GPU pool, NC24ads A100 v4", "Inference", "Standard_NC24ads_A100_v4", 2, "standard", false), model: "payg" },
+      exact(region, "Container Registry Premium", "Platform", "Container Registry", "Premium Registry Unit", "Containers", { skuEquals: "Premium" }),
+      { kind: "storage", role: "Model weights, Hot LRS 2 TB", group: "Data", region, access: "Hot", redundancy: "LRS", gb: 2000 },
+      exact(region, "API gateway, API Management Basic v2", "Gateway", "API Management", "Basic v2 Unit", "Developer Tools"),
+      loadBalancer(),
+      logs(region, 100),
+    ],
+  },
+  "ai-training": {
+    info: {
+      id: "ai-training",
+      name: "GPU training cluster for fine-tuning",
+      summary: "Two ND H100 v5 nodes for 300 hours of fine-tuning a month, a CPU head node, 20 TB of training data, a container registry, and monitoring.",
+      lines: 5,
+      region: "eastus",
+      category: "ai",
+    },
+    drafts: (region) => [
+      { ...vm(region, "Training nodes, ND96isr H100 v5 (300 h)", "Training", "Standard_ND96isr_H100_v5", 2, "payg", []), hoursPerMonth: 300 },
+      vm(region, "Head node and scheduler", "Training", "Standard_D8s_v5", 1, "payg", [{ series: "premium", size: "P30", redundancy: "LRS", count: 1 }]),
+      { kind: "storage", role: "Training data, Hot LRS 20 TB", group: "Data", region, access: "Hot", redundancy: "LRS", gb: 20000 },
+      exact(region, "Container Registry Premium", "Platform", "Container Registry", "Premium Registry Unit", "Containers", { skuEquals: "Premium" }),
+      logs(region, 50),
+    ],
+  },
+  "ai-mlops": {
+    info: {
+      id: "ai-mlops",
+      name: "MLOps on Azure Machine Learning",
+      summary: "Classic ML at scale: CPU and T4 GPU training clusters that scale to zero, a managed online endpoint, the workspace's storage, registry, Key Vault, and logs.",
+      lines: 7,
+      region: "eastus",
+      category: "ai",
+    },
+    drafts: (region) => [
+      { ...vm(region, "CPU training cluster, D16s v5 (250 h)", "Training", "Standard_D16s_v5", 4, "payg", []), hoursPerMonth: 250 },
+      { ...vm(region, "GPU training cluster, NC4as T4 v3 (200 h)", "Training", "Standard_NC4as_T4_v3", 2, "payg", []), hoursPerMonth: 200 },
+      vm(region, "Online endpoint, D4s v5", "Serving", "Standard_D4s_v5", 3, "sp-1", []),
+      { kind: "storage", role: "Workspace data, Hot LRS 5 TB", group: "Data", region, access: "Hot", redundancy: "LRS", gb: 5000 },
+      exact(region, "Container Registry Premium", "Platform", "Container Registry", "Premium Registry Unit", "Containers", { skuEquals: "Premium" }),
+      exact(region, "Key Vault operations", "Security", "Key Vault", "Operations", "Security", { usage: 50, productIncludes: "Key Vault", skuEquals: "Standard" }),
+      logs(region, 80),
+    ],
+  },
+  "ai-content": {
+    info: {
+      id: "ai-content",
+      name: "Multilingual content and safety",
+      summary: "Translate 500M characters a month, translate documents, screen text and images with Content Safety, and draft with GPT-4.1 nano behind an App Service API.",
+      lines: 8,
+      region: "eastus",
+      category: "ai",
+    },
+    drafts: (region) => [
+      exact(region, "Translator text (500M characters)", "Language", "Foundry Tools", "S1 Characters", "AI + Machine Learning", { usage: 500, productName: "Translator Text" }),
+      exact(region, "Translator documents (50M characters)", "Language", "Foundry Tools", "S1 Document Characters", "AI + Machine Learning", { usage: 50, productName: "Translator Text" }),
+      exact(region, "Content Safety text (3M records)", "Safety", "Foundry Tools", "Standard Text Records", "AI + Machine Learning", { usage: 3000, productName: "Content Safety" }),
+      exact(region, "Content Safety images (500K)", "Safety", "Foundry Tools", "Standard Images", "AI + Machine Learning", { usage: 500, productName: "Content Safety" }),
+      tokens(region, "GPT-4.1 nano drafting input (500M)", "Models", "gpt 4.1 nano Inp glbl Tokens", 500000),
+      tokens(region, "GPT-4.1 nano drafting output (100M)", "Models", "gpt 4.1 nano Outp glbl Tokens", 100000),
+      exact(region, "App Service P1v3 Linux", "App", "Azure App Service", "P1 v3 App", "Compute", { quantity: 2, productName: "Azure App Service Premium v3 Plan - Linux" }),
+      logs(region, 50),
+    ],
+  },
+  "ai-search": {
+    info: {
+      id: "ai-search",
+      name: "AI product search for e-commerce",
+      summary: "Vector and hybrid search over a large catalog: AI Search S2, small embeddings, semantic ranking, a WAF gateway, App Service, and Cosmos DB for the catalog.",
+      lines: 8,
+      region: "eastus",
+      category: "ai",
+    },
+    drafts: (region) => [
+      exact(region, "AI Search Standard S2 (2 search units)", "Retrieval", "Azure Cognitive Search", "Standard S2 Unit", "Web", { quantity: 2 }),
+      tokens(region, "Embeddings, text-embedding-3-small (2B)", "Models", "text-embedding-3-small-glbl Tokens", 2_000_000),
+      exact(region, "Semantic ranker queries (1M)", "Retrieval", "Azure Cognitive Search", "Semantic Ranker queries", "Web", { usage: 1000 }),
+      exact(region, "Storefront API, App Service P2v3 Linux", "App", "Azure App Service", "P2 v3 App", "Compute", { quantity: 3, productName: "Azure App Service Premium v3 Plan - Linux" }),
+      ...wafGateway(region),
+      ...cosmos(region, "Product catalog", 40, 500),
+      { kind: "bandwidth", role: "Internet egress", group: "Network", region, mode: "internet", gb: 2000 },
+    ],
+  },
+  "serverless-api": {
+    info: {
+      id: "serverless-api",
+      name: "Serverless event-driven API",
+      summary: "50M API calls a month through API Management Consumption, Functions, Event Hubs, and Cosmos DB, paying mostly for what runs.",
+      lines: 8,
+      region: "eastus",
+      category: "apps",
+    },
+    drafts: (region) => [
+      exact(region, "API Management Consumption (50M calls)", "Gateway", "API Management", "Consumption Calls", "Developer Tools", { usage: 5000 }),
+      exact(region, "Functions execution time (6M GB-s)", "Compute", "Functions", "Standard Execution Time", "Compute", { usage: 6_000_000, productName: "Functions" }),
+      exact(region, "Functions executions (50M)", "Compute", "Functions", "Standard Total Executions", "Compute", { usage: 5_000_000, productName: "Functions" }),
+      exact(region, "Event Hubs Standard (2 throughput units)", "Events", "Event Hubs", "Standard Throughput Unit", "Internet of Things", { quantity: 2 }),
+      exact(region, "Event Hubs ingress (500M events)", "Events", "Event Hubs", "Standard Ingress Events", "Internet of Things", { usage: 500 }),
+      ...cosmos(region, "Operational data", 20, 100),
+      logs(region, 50),
+    ],
+  },
+  "iot-streaming": {
+    info: {
+      id: "iot-streaming",
+      name: "IoT telemetry and real-time analytics",
+      summary: "Devices into IoT Hub, Event Hubs fan-out, Stream Analytics jobs, a hot telemetry lake, and Cosmos DB for device state.",
+      lines: 8,
+      region: "eastus",
+      category: "data",
+    },
+    drafts: (region) => [
+      exact(region, "IoT Hub S1 (4 units)", "Ingest", "IoT Hub", "S1 Unit", "Internet of Things", { quantity: 4, productName: "IoT Hub" }),
+      exact(region, "Event Hubs Standard (4 throughput units)", "Ingest", "Event Hubs", "Standard Throughput Unit", "Internet of Things", { quantity: 4 }),
+      exact(region, "Event Hubs ingress (2B events)", "Ingest", "Event Hubs", "Standard Ingress Events", "Internet of Things", { usage: 2000 }),
+      exact(region, "Stream Analytics (6 streaming units)", "Processing", "Stream Analytics", "Standard Streaming Unit", "Analytics", { quantity: 6 }),
+      { kind: "storage", role: "Telemetry lake, Hot LRS 10 TB", group: "Data", region, access: "Hot", redundancy: "LRS", gb: 10000 },
+      ...cosmos(region, "Device state", 20, 100),
+      logs(region, 50),
+    ],
+  },
+  "landing-zone": {
+    info: {
+      id: "landing-zone",
+      name: "Hub-and-spoke landing zone",
+      summary: "The shared hub most enterprises start with: Azure Firewall, a VPN gateway with two site links, DDoS Network Protection, Bastion, Defender for Servers, and central logs.",
+      lines: 9,
+      region: "eastus",
+      category: "infrastructure",
+    },
+    drafts: (region) => [
+      exact(region, "Azure Firewall Standard", "Hub", "Azure Firewall", "Standard Deployment", "Networking"),
+      exact(region, "Firewall data processed (5 TB)", "Hub", "Azure Firewall", "Standard Data Processed", "Networking", { usage: 5000 }),
+      exact(region, "VPN Gateway VpnGw2", "Hub", "VPN Gateway", "VpnGw2", "Networking", { skuEquals: "VpnGw2" }),
+      exact(region, "Site-to-site connections", "Hub", "VPN Gateway", "S2S Connection", "Networking", { quantity: 2, skuEquals: "VpnGw2" }),
+      exact(region, "DDoS Network Protection plan", "Hub", "Azure DDOS Protection", "Network Protection Plan", "Networking"),
+      meter(region, "Azure Bastion Standard", "Access", "Azure Bastion", "", "Standard Gateway", "Networking"),
+      { ...meter(region, "Defender for Servers P2 (20 servers)", "Security", "Microsoft Defender for Cloud", "Microsoft Defender for Servers", "Standard P2", "Security"), quantity: 20 },
+      exact(region, "Key Vault operations", "Security", "Key Vault", "Operations", "Security", { usage: 100, productIncludes: "Key Vault", skuEquals: "Standard" }),
+      logs(region, 300),
+    ],
+  },
 };
 
 export function templateList(): TemplateInfo[] {
-  return Object.values(TEMPLATES).map((template) => template.info);
+  return Object.values(TEMPLATES).map((template) => ({ ...template.info, lines: template.drafts(template.info.region).length }));
 }
 
 export function templateDrafts(id: string, region: string): { info: TemplateInfo; drafts: WorkDraft[] } | null {
@@ -274,4 +543,65 @@ function meter(
     quantity: 1,
     hoursPerMonth: 730,
   };
+}
+
+type ExactOptions = {
+  quantity?: number;
+  usage?: number;
+  hoursPerMonth?: number;
+  productName?: string;
+  productIncludes?: string;
+  skuEquals?: string;
+};
+
+/** A meter matched by its exact price-list meter name, so the template always prices the same line. */
+function exact(region: string, role: string, group: string, serviceName: string, meterName: string, serviceFamily: string, options: ExactOptions = {}): WorkDraft {
+  return {
+    kind: "meter",
+    role,
+    group,
+    region,
+    serviceName,
+    meterName,
+    serviceFamily,
+    ...(options.productName ? { productName: options.productName } : {}),
+    ...(options.productIncludes ? { productIncludes: options.productIncludes } : {}),
+    ...(options.skuEquals ? { skuEquals: options.skuEquals } : {}),
+    usage: options.usage ?? 1,
+    quantity: options.quantity ?? 1,
+    hoursPerMonth: options.hoursPerMonth ?? 730,
+  };
+}
+
+/** Model tokens. Azure OpenAI and partner models are billed under Foundry Models; usage is in the meter's unit (1K or 1M tokens). */
+function tokens(region: string, role: string, group: string, meterName: string, usage: number): WorkDraft {
+  return exact(region, role, group, "Foundry Models", meterName, "AI + Machine Learning", { usage });
+}
+
+/** Cosmos DB provisioned throughput (in 100 RU/s blocks) and the data it stores. */
+function cosmos(region: string, label: string, hundredsOfRu: number, gb: number): WorkDraft[] {
+  const options = { productName: "Azure Cosmos DB", skuEquals: "RUs" };
+  return [
+    exact(region, `${label}, Cosmos DB ${hundredsOfRu * 100} RU/s`, "Data", "Azure Cosmos DB", "100 RU/s", "Databases", { ...options, quantity: hundredsOfRu }),
+    exact(region, `${label}, Cosmos DB storage ${gb} GB`, "Data", "Azure Cosmos DB", "Data Stored", "Databases", { ...options, usage: gb }),
+  ];
+}
+
+/** Log Analytics ingestion in GB a month; the first 5 GB are free. */
+function logs(region: string, gb: number): WorkDraft {
+  return exact(region, `Log Analytics ingestion (${gb} GB)`, "Operations", "Log Analytics", "Analytics Logs Data Ingestion", "Management and Governance", { usage: gb });
+}
+
+/** Standard Load Balancer rules are priced in the Global region. */
+function loadBalancer(): WorkDraft {
+  return exact("Global", "Standard load balancer", "Edge", "Load Balancer", "Standard Included LB Rules and Outbound Rules", "Networking", { skuEquals: "Standard" });
+}
+
+/** Application Gateway WAF v2: a fixed hourly charge plus capacity units. */
+function wafGateway(region: string, capacityUnits = 10): WorkDraft[] {
+  const options = { productName: "Application Gateway WAF v2", skuEquals: "Standard" };
+  return [
+    exact(region, "Application Gateway WAF v2", "Edge", "Application Gateway", "Standard Fixed Cost", "Networking", options),
+    exact(region, `WAF v2 capacity units (${capacityUnits})`, "Edge", "Application Gateway", "Standard Capacity Units", "Networking", { ...options, quantity: capacityUnits }),
+  ];
 }

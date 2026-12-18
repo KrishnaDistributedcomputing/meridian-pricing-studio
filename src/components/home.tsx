@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { REGIONS } from "@/lib/azure/regions";
 import { formatMoney } from "@/lib/format";
+import { TEMPLATE_CATEGORIES, type TemplateCategory } from "@/lib/template-categories";
 import { api } from "./api";
 import { UploadCostingButton } from "./upload-costing";
 
@@ -37,7 +38,7 @@ type EstimateCard = {
   costingUrl: string | null;
 };
 
-type Template = { id: string; name: string; summary: string; lines: number };
+type Template = { id: string; name: string; summary: string; lines: number; region: string; category: TemplateCategory };
 
 function regionLabel(id: string): string {
   return REGIONS.find((region) => region.id === id)?.name ?? id;
@@ -63,6 +64,7 @@ export function Home() {
   const [sheets, setSheets] = useState<SheetCard[]>([]);
   const [estimates, setEstimates] = useState<EstimateCard[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
+  const [category, setCategory] = useState<TemplateCategory>("ai");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -96,7 +98,7 @@ export function Home() {
     try {
       const data = await api<{ sheet: { id: string } }>("/api/sheets/template", {
         method: "POST",
-        body: JSON.stringify({ templateId: id, currency: "USD", region: id === "ai" ? "eastus" : "canadacentral" }),
+        body: JSON.stringify({ templateId: id, currency: "USD" }),
       });
       router.push(`/s/${data.sheet.id}`);
     } catch (reason) {
@@ -128,6 +130,7 @@ export function Home() {
 
   const featured = templates.find((template) => template.id === "enterprise-bom");
   const rest = templates.filter((template) => template.id !== "enterprise-bom");
+  const shown = rest.filter((template) => template.category === category);
   const latest = sheets[0];
   const recentSheets = sheets.slice(1, 5);
   const recentEstimates = estimates.slice(0, 4);
@@ -214,10 +217,20 @@ export function Home() {
         </section>
         <section className="card studio-templates" aria-label="Workload templates">
           <h2>Workloads</h2>
+          <div className="step-pills compact" role="group" aria-label="Workload category">
+            {TEMPLATE_CATEGORIES.map((item) => {
+              const count = rest.filter((template) => template.category === item.id).length;
+              return (
+                <button key={item.id} type="button" className={category === item.id ? "on" : ""} aria-pressed={category === item.id} onClick={() => setCategory(item.id)}>
+                  {item.label} <span className="muted">{count}</span>
+                </button>
+              );
+            })}
+          </div>
           <div className="studio-template-grid">
-            {rest.map((template) => (
+            {shown.map((template) => (
               <button key={template.id} type="button" disabled={Boolean(busy)} onClick={() => void openTemplate(template.id)}>
-                <strong>{template.name}</strong>
+                <strong>{busy === template.id ? "Pricing from Microsoft…" : template.name}</strong>
                 <span>{template.summary}</span>
               </button>
             ))}

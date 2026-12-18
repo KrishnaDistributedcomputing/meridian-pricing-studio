@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { ARCHITECTURES } from "@/lib/demo/architectures";
+import { regionLabel } from "@/lib/azure/regions";
+import { TEMPLATE_CATEGORIES, templateList } from "@/lib/templates";
 
 const LAUNCH = [
   { href: "/studio", title: "Open Studio", detail: "Start a new estimate or return to a saved bill of materials." },
@@ -30,16 +31,25 @@ export function OverviewDashboard() {
       </section>
 
       <h2>Sample architectures</h2>
-      <section className="launch-grid">
-        {ARCHITECTURES.map((item) => (
-          <article key={item.id} className="card pad">
-            <div className="kicker">{item.region}</div>
-            <h3>{item.title}</h3>
-            <p>{item.summary}</p>
-            <Link className="btn quiet" href={`/studio?template=${item.templateId}`}>Open in Studio</Link>
-          </article>
-        ))}
-      </section>
+      {TEMPLATE_CATEGORIES.map((category) => {
+        const items = templateList().filter((item) => item.category === category.id);
+        if (!items.length) return null;
+        return (
+          <section key={category.id} aria-labelledby={`samples-${category.id}`}>
+            <h3 id={`samples-${category.id}`} className="kicker">{category.label} · {items.length}</h3>
+            <div className="launch-grid">
+              {items.map((item) => (
+                <article key={item.id} className="card pad">
+                  <div className="kicker">{regionLabel(item.region)} · {item.lines} lines</div>
+                  <h3>{item.name}</h3>
+                  <p>{item.summary}</p>
+                  <Link className="btn quiet" href={`/studio?template=${item.id}`}>Open in Studio</Link>
+                </article>
+              ))}
+            </div>
+          </section>
+        );
+      })}
     </div>
   );
 }
