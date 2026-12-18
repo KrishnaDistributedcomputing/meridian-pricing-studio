@@ -343,9 +343,9 @@ export function Shell({
         <div className="side-foot">
           <nav className="nav nav-account" aria-label="Account">
             {accountLinks.map((link) => (
-              <Link key={link.href} href={link.href} aria-current={isNavActive(pathname, link.href) ? "page" : undefined} onClick={() => setNavOpen(false)}>
+              <Link key={link.href} href={link.href} title={link.hint} aria-current={isNavActive(pathname, link.href) ? "page" : undefined} onClick={() => setNavOpen(false)}>
                 <NavIcon href={link.href} />
-                {link.label}
+                {link.href === "/customers" ? terms.records : link.label}
               </Link>
             ))}
           </nav>
