@@ -14,9 +14,9 @@ import { Field } from "./ui";
 
 const TABS = [
   { id: "teams", label: "Teams" },
-  { id: "roles", label: "Roles & RBAC" },
+  { id: "roles", label: "Roles & RBAC", needs: "admin:manage_rbac" },
   { id: "users", label: "Users & SSO" },
-  { id: "audit", label: "Audit Log" },
+  { id: "audit", label: "Audit Log", needs: "admin:view_audit" },
   { id: "organizations", label: "Organizations", platform: true },
   { id: "pricing", label: "Pricing context", platform: true },
 ] as const;
@@ -59,6 +59,7 @@ export function AdminConsole() {
   const router = useRouter();
   const requested = params.get("tab");
   const [platformAdmin, setPlatformAdmin] = useState(false);
+  const permissions = usePermissions();
   useEffect(() => {
     void fetch("/api/auth/session")
       .then((response) => (response.ok ? response.json() : null))
@@ -66,8 +67,14 @@ export function AdminConsole() {
       .catch(() => setPlatformAdmin(false));
   }, []);
   // Organizations and the shared pricing context belong to the whole service, not one organization.
-  const tabs = TABS.filter((item) => !("platform" in item) || platformAdmin);
+  // Tabs a person can't use are hidden until their permissions are known; the API refuses them regardless.
+  const tabs = TABS.filter((item) => {
+    if ("platform" in item) return platformAdmin;
+    if ("needs" in item) return Boolean(permissions?.includes(item.needs as Permission));
+    return true;
+  });
   const tab: Tab = tabs.some((item) => item.id === requested) ? (requested as Tab) : "teams";
+  const manager = Boolean(permissions?.includes("admin:manage_rbac"));
 
   function choose(next: Tab) {
     router.replace(`/admin?tab=${next}`);
@@ -79,7 +86,11 @@ export function AdminConsole() {
         <div>
           <div className="kicker">Workspace</div>
           <h1>Admin</h1>
-          <p>Teams, roles, accounts and the audit log for this organization. People and invites are under Organization.</p>
+          <p>
+            {permissions && !manager
+              ? "Your teams, and a lookup for teammates' usernames. An administrator manages roles, sign-in and the audit log."
+              : "Teams, roles, accounts and the audit log for this organization. People and invites are under Organization."}
+          </p>
         </div>
       </header>
       <div className="admin-tabs" role="tablist" aria-label="Admin">
@@ -89,14 +100,25 @@ export function AdminConsole() {
           </button>
         ))}
       </div>
-      {tab === "teams" ? <TeamsPage embedded /> : null}
+      {tab === "teams" ? <TeamsPage embedded canCreate={permissions ? permissions.includes("teams:manage") : false} /> : null}
       {tab === "roles" ? <RolesTab /> : null}
-      {tab === "users" ? <UsersTab /> : null}
+      {tab === "users" ? <UsersTab showProviders={manager} /> : null}
       {tab === "audit" ? <AuditTab /> : null}
       {tab === "organizations" ? <PlatformOrgs /> : null}
       {tab === "pricing" ? <PricingContextAdmin /> : null}
     </div>
   );
+}
+
+/** The signed-in person's workspace permissions; null until loaded. */
+function usePermissions(): Permission[] | null {
+  const [permissions, setPermissions] = useState<Permission[] | null>(null);
+  useEffect(() => {
+    void api<{ permissions: Permission[] }>("/api/auth/permissions")
+      .then((data) => setPermissions(data.permissions))
+      .catch(() => setPermissions([]));
+  }, []);
+  return permissions;
 }
 
 function RolesTab() {
@@ -318,19 +340,21 @@ function AssignmentForm({ roles, assignments, onChange }: { roles: Role[]; assig
   );
 }
 
-function UsersTab() {
+function UsersTab({ showProviders }: { showProviders: boolean }) {
   const [providers, setProviders] = useState<{ google: boolean; microsoft: boolean } | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if (!showProviders) return;
     void fetch("/api/auth/providers")
       .then((response) => response.json())
       .then((data: { google?: boolean; microsoft?: boolean }) => setProviders({ google: Boolean(data.google), microsoft: Boolean(data.microsoft) }))
       .catch(() => setError("Sign-in provider status is unavailable."));
-  }, []);
+  }, [showProviders]);
 
   return (
     <div className="stack">
+      {showProviders ? (
       <section className="card pad stack">
         <h2>Google and Microsoft Entra ID</h2>
         <p className="muted">This shows whether each provider is configured for this workspace. Secrets stay on the server.</p>
@@ -343,6 +367,7 @@ function UsersTab() {
         {providers && !providers.microsoft ? <p className="muted"><strong>Microsoft Entra ID setup:</strong> {providerSetupNote("microsoft")}</p> : null}
         {providers && !providers.google ? <p className="muted"><strong>Google setup:</strong> {providerSetupNote("google")}</p> : null}
       </section>
+      ) : null}
       <WorkspaceUsers />
     </div>
   );

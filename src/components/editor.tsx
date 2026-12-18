@@ -376,7 +376,7 @@ export function Editor({ id }: { id: string }) {
               ))}
             </div>
           ))}
-          {doc.items.length === 0 ? <p className="pad muted">This sheet is empty. Add a service on the left, or start from a template on the home page.</p> : null}
+          {doc.items.length === 0 ? <p className="pad muted">This sheet is empty. Use <b>Add a service</b> above, or start from a sample architecture on the <Link href="/overview">Overview</Link>.</p> : null}
         </div>
         {shown < filtered.length ? <button type="button" className="btn quiet" style={{ marginTop: 10 }} onClick={() => setShown((count) => count + 80)}>Show {Math.min(80, filtered.length - shown)} more</button> : null}
         </>) : null}
