@@ -18,7 +18,7 @@ export const COMMITMENTS = ["payg", "capacity-reservation", "ri-1", "ri-3", "sp-
 export type CapacityCommitment = (typeof COMMITMENTS)[number];
 
 export const COMMITMENT_LABEL: Record<CapacityCommitment, string> = {
-  payg: "Pay as you go (no guarantee)",
+  payg: "Pay as you go",
   "capacity-reservation": "On-demand capacity reservation",
   "ri-1": "Capacity reservation + 1-year reserved instance",
   "ri-3": "Capacity reservation + 3-year reserved instance",
@@ -51,6 +51,7 @@ export type CapacityInput = {
   quantity: number;
   environment: CapacityEnvironment;
   workload: string;
+  supportTicket: string;
   justification: string;
   neededBy: string | null;
   termMonths: number;
@@ -88,7 +89,7 @@ export function sanitizeCapacityInput(input: unknown): { ok: true; value: Capaci
   const commitment = (COMMITMENTS as readonly string[]).includes(String(raw.commitment)) ? (raw.commitment as CapacityCommitment) : "payg";
   return {
     ok: true,
-    value: { title, sku, region, quantity, environment, workload: line(raw.workload, 80), justification: block(raw.justification, 2000), neededBy, termMonths, commitment },
+    value: { title, sku, region, quantity, environment, workload: line(raw.workload, 80), supportTicket: line(raw.supportTicket, 60), justification: block(raw.justification, 2000), neededBy, termMonths, commitment },
   };
 }
 
@@ -141,7 +142,6 @@ export type PriceOption = {
   /** Cost over the requested term. */
   termTotal: number | null;
   savingsPct: number | null;
-  guaranteed: boolean;
   note: string;
 };
 
@@ -156,12 +156,12 @@ export function priceOptions(rates: CapacityRates, quantity: number, termMonths:
   const hourly = (rate?: number) => (rate != null ? rate * HOURS_PER_MONTH * qty : null);
   const term = (commitment: number | undefined, months: number) => (commitment != null ? (commitment * qty) / months : null);
   const rows: Omit<PriceOption, "termTotal" | "savingsPct" | "label">[] = [
-    { commitment: "payg", monthly: payg, guaranteed: false, note: "Pay only while VMs run. Capacity is not guaranteed, so large or GPU asks can fail to allocate." },
-    { commitment: "capacity-reservation", monthly: payg, guaranteed: true, note: "Capacity is held for you in the region and billed at the pay-as-you-go rate whether the VMs run or not. No term; release it any time." },
-    { commitment: "ri-1", monthly: term(rates.ri1, 12), guaranteed: true, note: "A 1-year reservation on the same size and region discounts the capacity reservation. Commit to the base you will use." },
-    { commitment: "ri-3", monthly: term(rates.ri3, 36), guaranteed: true, note: "The deepest discount for capacity you will hold for three years." },
-    { commitment: "sp-1", monthly: hourly(rates.sp1), guaranteed: false, note: "An hourly spend commitment that moves across sizes and regions. Add a capacity reservation if allocation must be guaranteed." },
-    { commitment: "sp-3", monthly: hourly(rates.sp3), guaranteed: false, note: "A 3-year spend commitment; flexible across compute, no capacity guarantee on its own." },
+    { commitment: "payg", monthly: payg, note: "Pay only while VMs run. Large or GPU asks can fail to allocate." },
+    { commitment: "capacity-reservation", monthly: payg, note: "Reserves the size in a region or zone, billed at the pay-as-you-go rate whether the VMs run or not. Creation can fail if Azure has no capacity. No term; release it any time." },
+    { commitment: "ri-1", monthly: term(rates.ri1, 12), note: "A 1-year reservation on the same size and region discounts the capacity reservation. Commit to the base you will use." },
+    { commitment: "ri-3", monthly: term(rates.ri3, 36), note: "The deepest discount for capacity you will hold for three years." },
+    { commitment: "sp-1", monthly: hourly(rates.sp1), note: "An hourly spend commitment that moves across sizes and regions. Pair it with a capacity reservation to hold the VMs." },
+    { commitment: "sp-3", monthly: hourly(rates.sp3), note: "A 3-year spend commitment; flexible across compute; it does not reserve VMs." },
   ];
   return rows.map((row) => ({
     ...row,
