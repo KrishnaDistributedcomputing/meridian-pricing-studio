@@ -124,9 +124,10 @@ export function Shell({
 
   useEffect(() => {
     if (username) return;
-    void fetch("/api/auth/me")
+    void fetch("/api/auth/session")
       .then((response) => (response.ok ? response.json() : null))
-      .then((data: { username?: string; role?: string } | null) => {
+      .then((body: { user?: { username?: string; role?: string } | null } | null) => {
+        const data = body?.user;
         if (!data?.username) return;
         setViewer({ username: data.username, role: data.role === "admin" ? "admin" : "member" });
       })

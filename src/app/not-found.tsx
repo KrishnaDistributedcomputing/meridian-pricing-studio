@@ -17,8 +17,9 @@ export default function NotFound() {
       <div className="link-row">
         <Link className="btn primary" href="/">Home</Link>
         <Link className="btn quiet" href="/about">About</Link>
-        <Link className="btn quiet" href="/llms.txt">llms.txt</Link>
-        <Link className="btn quiet" href="/sitemap.xml">Sitemap</Link>
+        {/* Plain links: these are files, not pages, so Next must not prefetch them as routes. */}
+        <a className="btn quiet" href="/llms.txt">llms.txt</a>
+        <a className="btn quiet" href="/sitemap.xml">Sitemap</a>
         <Link className="btn quiet" href="/contact">Contact</Link>
       </div>
     </main>
