@@ -10,7 +10,6 @@ import { formatMoney } from "@/lib/format";
 import { CURRENCIES } from "@/lib/pricing/types";
 import { searchSpecs } from "@/lib/vm/specs";
 import { api } from "./api";
-import { SharedSizeLinks } from "./shared-sizes";
 
 type Service = { serviceFamily: string; serviceName: string; seenCount: number };
 type Progress = { pagesDone: number; itemsSeen: number; serviceCount: number; complete: boolean; error: string | null; updatedAt?: string | null };
@@ -302,7 +301,7 @@ export function Catalog() {
               ))}
             </div>
           ) : (
-            <p className="muted">{selected && !synced ? `${selected} is not in the synced catalog yet. Live rates are loaded beside this list.` : "No services match this search. Try another family, or open a VM size below."}</p>
+            <p className="muted">{selected && !synced ? `${selected} is not in the synced catalog yet. Live rates are loaded beside this list.` : "No services match this search. Try another name or family."}</p>
           )}
         </section>
 
@@ -376,12 +375,6 @@ export function Catalog() {
           ) : null}
         </aside>
       </div>
-
-      <section className="catalog-vms">
-        <h2>Popular VM sizes</h2>
-        <p>Open a size for hourly rates, reservations, and hardware.</p>
-        <SharedSizeLinks />
-      </section>
     </div>
   );
 }
