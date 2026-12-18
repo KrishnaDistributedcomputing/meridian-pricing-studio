@@ -29,6 +29,7 @@ describe("about page", () => {
   it("stays public, while the studio still requires a session", () => {
     expect(isPublicPath("/about")).toBe(true);
     expect(isPublicPath("/studio")).toBe(false);
+    expect(isPublicPath("/overview")).toBe(false);
     expect(isPublicPath("/sheets")).toBe(false);
     expect(isPublicPath("/estimates")).toBe(false);
     expect(isPublicPath("/admin")).toBe(false);

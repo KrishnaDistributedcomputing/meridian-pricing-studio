@@ -86,7 +86,7 @@ export function gate(pathname: string, accept: string | null, _hasSession: boole
 }
 
 export function isPublicDocument(pathname: string): boolean {
-  return pathname === "/" || pathname === "/overview" || pathname === "/about" || pathname === "/guide" || pathname === "/contact" || pathname === "/privacy" || pathname === "/login" || pathname === "/reset-password";
+  return pathname === "/" || pathname === "/about" || pathname === "/guide" || pathname === "/contact" || pathname === "/privacy" || pathname === "/login" || pathname === "/reset-password";
 }
 
 function mdLink(title: string, path: string): string {
@@ -209,10 +209,10 @@ function overviewMarkdown(): string {
   return [
     "# Workspace overview",
     "",
-    "The workspace overview stays inside the Meridian app navigation. Quick launch opens Studio, the catalog, a size comparison, and the pricing guide. Sample architectures load a starting bill of materials.",
+    "After sign-in, the overview shows the chosen customer's Azure costs: monthly, annual and 3-year totals, their pricing sheets and calculator imports, and one-click new estimates with the customer's terms.",
     "",
-    `- [Your sheets](${SITE_URL}/sheets)`,
-    `- [Studio](${SITE_URL}/studio)`,
+    `- [Pricing sheets](${SITE_URL}/sheets)`,
+    `- [New estimate](${SITE_URL}/studio)`,
     `- [Catalog](${SITE_URL}/catalog)`,
     `- [Admin](${SITE_URL}/admin)`,
     `- [Pricing guide](${SITE_URL}/guide)`,

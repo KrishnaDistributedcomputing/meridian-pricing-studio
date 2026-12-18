@@ -1877,3 +1877,16 @@ table.data.guide-compare td { white-space: normal; vertical-align: top; overflow
 }
 .studio-head p.studio-intro { -webkit-line-clamp: unset; display: block; max-width: 880px; }
 .btn.nav-new { height: auto; min-height: 36px; padding: 7px 10px; line-height: 1.25; }
+
+/* Signed-out gate on private pages */
+.sign-in-gate { display: flex; flex-direction: column; gap: 20px; max-width: 980px; }
+.gate-card { display: flex; flex-direction: column; gap: 10px; padding: 24px; }
+.gate-card h1 { margin: 0; }
+.gate-card p { margin: 0; max-width: 640px; color: var(--muted); }
+.gate-points { margin: 4px 0 6px; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.gate-open h2 { font-size: 16px; margin: 0 0 8px; }
+.gate-links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.gate-links a { display: flex; flex-direction: column; gap: 4px; text-decoration: none; color: var(--ink); }
+.gate-links a span { color: var(--muted); font-size: 13px; }
+.gate-links a:hover { border-color: var(--accent); }
+@media (max-width: 720px) { .gate-links { grid-template-columns: 1fr; } }

@@ -1,7 +1,7 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { Shell } from "@/components/shell";
+import { SignInGate } from "@/components/sign-in-gate";
 import { userFromToken } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -12,12 +12,7 @@ export default async function StudioLayout({ children }: { children: React.React
   if (!user) {
     return (
       <Shell>
-        <div className="page">
-          <div className="kicker">Workspace</div>
-          <h1>Sign in to open this view.</h1>
-          <p>Overview, the catalog, the pricing guide, and size comparisons stay open. Studio, your sheets, saved estimates, and admin keep each account’s work private.</p>
-          <Link className="btn primary" href="/login">Sign in</Link>
-        </div>
+        <SignInGate />
       </Shell>
     );
   }

@@ -31,7 +31,7 @@ export function Landing() {
             <h1>Azure pricing, structured.</h1>
             <p className="hero-lead">Model multi-resource Azure bills of material, compare regions and reservations, and archive Azure Pricing Calculator exports.</p>
             <div className="hero-auth">
-              <Link className="btn primary home-cta" href="/studio">Open Studio</Link>
+              <Link className="btn primary home-cta" href="/studio">Start an estimate</Link>
               <Link className="btn home-outline" href="/catalog">Browse Catalog</Link>
             </div>
           </div>

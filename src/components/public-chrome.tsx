@@ -66,8 +66,7 @@ export function PublicChrome({
             </svg>
           </button>
           <nav className={`top-links${navOpen ? " open" : ""}`} aria-label="Primary">
-            <Link href="/overview" onClick={() => setNavOpen(false)}>Overview</Link>
-            <Link href="/studio" onClick={() => setNavOpen(false)}>Studio</Link>
+            <Link href="/studio" onClick={() => setNavOpen(false)}>New estimate</Link>
             <Link href="/catalog" onClick={() => setNavOpen(false)}>Catalog</Link>
             <Link href="/guide" onClick={() => setNavOpen(false)}>Pricing Guide</Link>
           </nav>
@@ -89,7 +88,7 @@ export function PublicChrome({
             ) : (
               <Link className="text-btn" href="/login" onClick={(event) => { event.preventDefault(); onAuth("sign-in"); }}>Sign in</Link>
             )}
-            <Link className="btn primary home-cta" href="/studio">Open Studio</Link>
+            <Link className="btn primary home-cta" href="/studio">Start an estimate</Link>
           </div>
         </div>
       </header>

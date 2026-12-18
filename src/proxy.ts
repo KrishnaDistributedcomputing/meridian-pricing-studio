@@ -6,7 +6,6 @@ export function isPublicPath(pathname: string): boolean {
     pathname.startsWith("/api") ||
     pathname.startsWith("/_next") ||
     pathname === "/" ||
-    pathname === "/overview" ||
     pathname === "/about" ||
     pathname === "/contact" ||
     pathname === "/privacy" ||
