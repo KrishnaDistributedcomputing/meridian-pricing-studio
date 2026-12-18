@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import { costSheet } from "../pricing/engine";
 import { blankDocument, type BomLine, type EstimateDocument } from "../pricing/types";
 import { forecast, rampShare } from "./forecast";
-import { applyRecommendation, commitmentCoverage, recommendations, SCHEDULED_HOURS } from "./optimize";
+import { applyRecommendation, chooseCommitment, commitmentCoverage, phaseOf, recommendations, SCHEDULED_HOURS } from "./optimize";
+import { governanceBicep } from "./governance-kit";
 import { addMonths, environmentOf, sanitizePlan } from "./plan";
-import { readiness } from "./readiness";
+import { maturityOf, readiness } from "./readiness";
 import { showback, showbackCsv } from "./showback";
 
 function vm(overrides: Partial<BomLine> = {}): BomLine {
@@ -126,7 +127,7 @@ describe("forecast", () => {
     expect(rampShare(2, 2, 2)).toBe(0.5);
     expect(rampShare(5, 2, 2)).toBe(1);
     const doc = sheet([vm({ group: "Web" }), vm({ id: "b", group: "Data" })], {
-      finops: { monthlyBudget: 400, alertPct: 80, startMonth: "2027-01", horizonMonths: 12, growthPctPerYear: 0, waves: [{ group: "Data", startOffset: 3, rampMonths: 2 }] },
+      finops: { monthlyBudget: 400, alertPct: 80, startMonth: "2027-01", horizonMonths: 12, growthPctPerYear: 0, waves: [{ group: "Data", startOffset: 3, rampMonths: 2 }], unitName: "", unitsPerMonth: 0 },
     });
     const fc = forecast(doc);
     expect(fc.months).toHaveLength(12);
@@ -186,5 +187,60 @@ describe("readiness", () => {
     expect(weak.checks.find((check) => check.id === "budget")?.status).toBe("fail");
     expect(strong.checks.find((check) => check.id === "budget")?.status).toBe("pass");
     expect(strong.checks.find((check) => check.id === "baseline")?.finding).toMatch(/threat protection/);
+  });
+});
+
+describe("Microsoft guidance", () => {
+  it("picks a reservation for stable production and a savings plan otherwise", () => {
+    const options = [
+      { model: "ri-3" as const, monthly: 100 },
+      { model: "sp-3" as const, monthly: 130 },
+      { model: "sp-1" as const, monthly: 170 },
+    ];
+    expect(chooseCommitment(options, true)?.pick.model).toBe("ri-3");
+    expect(chooseCommitment(options, true)?.alternative?.model).toBe("sp-3");
+    expect(chooseCommitment(options, false)?.pick.model).toBe("sp-3");
+    expect(chooseCommitment(options.filter((o) => o.model === "ri-3"), false)?.pick.model).toBe("ri-3");
+    expect(chooseCommitment([], true)).toBeNull();
+  });
+
+  it("orders advice as waste, then pricing, then commitments", () => {
+    const recs = recommendations(sheet([
+      vm({ id: "prod", environment: "production", hybridBenefit: false, prices: { standard: { unit: "hour", payg: 0.4, sp1: 0.3, sp3: 0.2, ri1: 2400, ri3: 4000 } } }),
+      vm({ id: "dev", group: "Dev", hybridBenefit: false }),
+      vm({ id: "lic" }),
+    ]));
+    const phases = recs.map((rec) => phaseOf(rec.kind));
+    expect(phases).toEqual([...phases].sort((a, b) => ["waste", "pricing", "commit"].indexOf(a) - ["waste", "pricing", "commit"].indexOf(b)));
+    expect(phases[0]).toBe("waste");
+    expect(recs.find((rec) => rec.id === "commit:prod")?.patches[0].patch.model).toBe("ri-3");
+  });
+
+  it("maps checks to the FinOps lifecycle, scores maturity and checks tags and unit economics", () => {
+    const result = readiness(sheet([vm()]));
+    expect(result.checks.every((check) => ["Inform", "Optimize", "Operate"].includes(check.phase))).toBe(true);
+    expect(result.checks.find((check) => check.id === "budget")?.refs).toContain("CO:04 Set spending guardrails");
+    expect(result.checks.find((check) => check.id === "tags")?.status).toBe("fail");
+    expect(result.checks.find((check) => check.id === "unit")?.status).toBe("warn");
+    expect(maturityOf(30)).toBe("Crawl");
+    expect(maturityOf(60)).toBe("Walk");
+    expect(maturityOf(90)).toBe("Run");
+    const tagged = readiness(sheet([vm({ costCenter: "CC1", owner: "team-a", environment: "production" })], { finops: { ...sanitizePlan({}), unitName: "orders", unitsPerMonth: 1000 } }));
+    expect(tagged.checks.find((check) => check.id === "tags")?.status).toBe("pass");
+    expect(tagged.checks.find((check) => check.id === "unit")?.finding).toMatch(/USD per orders/);
+  });
+
+  it("writes a Bicep budget with the sheet's alert and tag policies", () => {
+    const doc = sheet([vm({ costCenter: "CC-9" })], { name: "Contoso */ move", finops: { ...sanitizePlan({}), monthlyBudget: 1500.4, alertPct: 75, startMonth: "2027-02" } });
+    const bicep = governanceBicep(doc);
+    expect(bicep).toContain("targetScope = 'subscription'");
+    expect(bicep).toContain("param budgetAmount int = 1500");
+    expect(bicep).toContain("threshold: 75");
+    expect(bicep).toContain("thresholdType: 'Forecasted'");
+    expect(bicep).toContain("param startDate string = '2027-02-01'");
+    expect(bicep).toContain("871b6d14-10aa-478d-b590-94f262ecfa99");
+    expect(bicep).toContain("'costCenter', 'owner', 'environment'");
+    expect(bicep).toContain("name: 'meridian-contoso-move'");
+    expect(bicep).not.toContain("*/ move");
   });
 });

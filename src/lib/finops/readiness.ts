@@ -8,19 +8,51 @@ import { showback } from "./showback";
 export type CheckStatus = "pass" | "warn" | "fail";
 export type CheckArea = "Accountability" | "Cost control" | "Optimization" | "Platform baseline" | "Estimate quality";
 
+/** The FinOps Framework lifecycle Microsoft uses: Inform, Optimize, Operate. */
+export type LifecyclePhase = "Inform" | "Optimize" | "Operate";
+
+export const LIFECYCLE: { id: LifecyclePhase; summary: string }[] = [
+  { id: "Inform", summary: "Cost visibility and shared accountability: allocation, budgeting and forecasting." },
+  { id: "Optimize", summary: "Less waste and better rates: usage, rate and licence optimization." },
+  { id: "Operate", summary: "Guardrails and standards that keep cost decisions aligned with the business." },
+];
+
 export type ReadinessCheck = {
   id: string;
   area: CheckArea;
+  phase: LifecyclePhase;
+  /** The Microsoft guidance the check comes from: Well-Architected cost checklist items and FinOps capabilities. */
+  refs: string[];
   title: string;
   status: CheckStatus;
   finding: string;
   action: string;
 };
 
+/** FinOps maturity, as the FinOps Framework describes it: crawl, walk, run. */
+export type Maturity = "Crawl" | "Walk" | "Run";
+
 export type Readiness = {
   checks: ReadinessCheck[];
   score: number;
   passed: number;
+  maturity: Maturity;
+};
+
+const META: Record<string, { phase: LifecyclePhase; refs: string[] }> = {
+  owner: { phase: "Inform", refs: ["CO:01 Financial responsibility", "FinOps: Allocation"] },
+  "cost-centre": { phase: "Inform", refs: ["CO:03 Collect and review cost data", "FinOps: Allocation"] },
+  tags: { phase: "Operate", refs: ["Tag shared resources", "Enforce with Azure Policy"] },
+  environment: { phase: "Inform", refs: ["CO:08 Optimize environment costs", "FinOps: Allocation"] },
+  budget: { phase: "Inform", refs: ["CO:04 Set spending guardrails", "FinOps: Budgeting"] },
+  waves: { phase: "Inform", refs: ["CO:02 Cost model", "FinOps: Forecasting"] },
+  unit: { phase: "Inform", refs: ["FinOps: Unit economics", "Business value drives technology decisions"] },
+  commitment: { phase: "Optimize", refs: ["CO:05 Get the best rates", "FinOps: Rate optimization"] },
+  schedule: { phase: "Optimize", refs: ["CO:08 Optimize environment costs", "FinOps: Usage optimization"] },
+  support: { phase: "Operate", refs: ["CO:13 Optimize personnel time"] },
+  baseline: { phase: "Operate", refs: ["CO:02 Cost model", "FinOps: Planning and estimating"] },
+  priced: { phase: "Inform", refs: ["CO:02 Cost model", "FinOps: Planning and estimating"] },
+  fresh: { phase: "Inform", refs: ["Data should be accessible, timely and accurate"] },
 };
 
 /** Services an enterprise landing zone usually needs, and that estimates often leave out. */
@@ -37,8 +69,9 @@ export function readiness(doc: EstimateDocument, cost?: SheetCost): Readiness {
   const plan = planOf(doc);
   const checks: ReadinessCheck[] = [];
   const empty = doc.items.length === 0;
+  const push = (check: Omit<ReadinessCheck, "phase" | "refs">) => checks.push({ ...check, ...(META[check.id] ?? { phase: "Operate", refs: [] }) });
 
-  checks.push({
+  push({
     id: "owner",
     area: "Accountability",
     title: "Business owner and project are named",
@@ -49,7 +82,7 @@ export function readiness(doc: EstimateDocument, cost?: SheetCost): Readiness {
 
   const centres = showback(doc, "costCenter", false, sheet);
   const centreRatio = centres.allocatedRatio;
-  checks.push({
+  push({
     id: "cost-centre",
     area: "Accountability",
     title: "Spend is allocated to cost centres",
@@ -58,8 +91,18 @@ export function readiness(doc: EstimateDocument, cost?: SheetCost): Readiness {
     action: "Set a cost centre on each line. Use the same value as your Azure tag policy (for example costCenter) so showback matches the invoice.",
   });
 
+  const untagged = doc.items.filter((line) => !line.costCenter?.trim() || !line.owner?.trim() || !line.environment).length;
+  push({
+    id: "tags",
+    area: "Accountability",
+    title: "Lines carry the tags your Azure Policy will require",
+    status: empty ? "warn" : untagged === 0 ? "pass" : untagged <= doc.items.length / 4 ? "warn" : "fail",
+    finding: untagged === 0 ? "Every line has a cost centre, owner and environment." : `${untagged} of ${doc.items.length} lines are missing a cost centre, owner or environment.`,
+    action: "Set the three tags on every line, then assign the built-in Azure Policy \"Require a tag on resources\" (or inherit tags from the resource group) so the deployed estate matches. Budget & forecast exports a starter template.",
+  });
+
   const unclassified = doc.items.filter((line) => !environmentOf(line).environment).length;
-  checks.push({
+  push({
     id: "environment",
     area: "Accountability",
     title: "Every line has an environment",
@@ -69,7 +112,7 @@ export function readiness(doc: EstimateDocument, cost?: SheetCost): Readiness {
   });
 
   const fc = forecast(doc, sheet, plan);
-  checks.push({
+  push({
     id: "budget",
     area: "Cost control",
     title: "A monthly budget is set and the forecast fits it",
@@ -84,7 +127,7 @@ export function readiness(doc: EstimateDocument, cost?: SheetCost): Readiness {
   });
 
   const groups = new Set(doc.items.map((line) => line.group || "Untagged"));
-  checks.push({
+  push({
     id: "waves",
     area: "Cost control",
     title: "Adoption is planned in migration waves",
@@ -93,8 +136,18 @@ export function readiness(doc: EstimateDocument, cost?: SheetCost): Readiness {
     action: "Give each workload group a start month and ramp in Budget & forecast, so the forecast follows the migration plan instead of assuming day-one spend.",
   });
 
+  const perUnit = plan.unitsPerMonth > 0 && plan.unitName ? fc.steadyState / plan.unitsPerMonth : null;
+  push({
+    id: "unit",
+    area: "Cost control",
+    title: "Cost is tied to a business measure",
+    status: perUnit != null ? "pass" : "warn",
+    finding: perUnit != null ? `Full run rate works out to ${perUnit < 1 ? perUnit.toFixed(4) : perUnit.toFixed(2)} ${doc.currency} per ${plan.unitName}.` : "No unit of business value is set, so growth in cost cannot be compared with growth in the business.",
+    action: "In Budget & forecast, name the unit the workload serves (users, orders, transactions) and how many a month. Cost per unit is how FinOps shows that spend is buying value.",
+  });
+
   const coverage = commitmentCoverage(doc, sheet.lines);
-  checks.push({
+  push({
     id: "commitment",
     area: "Optimization",
     title: "Steady compute is covered by commitments",
@@ -104,7 +157,7 @@ export function readiness(doc: EstimateDocument, cost?: SheetCost): Readiness {
   });
 
   const nonprodAlwaysOn = doc.items.filter((line) => environmentOf(line).environment === "nonproduction" && isHourly(line) && line.hoursPerMonth > SCHEDULED_HOURS + 40 && line.model === "payg");
-  checks.push({
+  push({
     id: "schedule",
     area: "Optimization",
     title: "Non-production compute is scheduled",
@@ -115,7 +168,7 @@ export function readiness(doc: EstimateDocument, cost?: SheetCost): Readiness {
 
   const prodLines = doc.items.some((line) => environmentOf(line).environment === "production");
   const weakSupport = doc.supportPlan === "basic" || doc.supportPlan === "developer";
-  checks.push({
+  push({
     id: "support",
     area: "Platform baseline",
     title: "Support plan matches production use",
@@ -126,7 +179,7 @@ export function readiness(doc: EstimateDocument, cost?: SheetCost): Readiness {
 
   const services = doc.items.map((line) => `${line.serviceName} ${line.role} ${line.spec}`).join(" \n ");
   const missing = BASELINE.filter((item) => !item.pattern.test(services));
-  checks.push({
+  push({
     id: "baseline",
     area: "Platform baseline",
     title: "Landing zone services are costed",
@@ -136,7 +189,7 @@ export function readiness(doc: EstimateDocument, cost?: SheetCost): Readiness {
   });
 
   const unpriced = sheet.unpricedCount;
-  checks.push({
+  push({
     id: "priced",
     area: "Estimate quality",
     title: "Every line has a price",
@@ -147,7 +200,7 @@ export function readiness(doc: EstimateDocument, cost?: SheetCost): Readiness {
 
   const staleCutoff = Date.now() - 90 * 24 * 3600 * 1000;
   const stale = doc.items.filter((line) => line.pricedAt && Date.parse(line.pricedAt) < staleCutoff).length;
-  checks.push({
+  push({
     id: "fresh",
     area: "Estimate quality",
     title: "Prices are less than 90 days old",
@@ -157,9 +210,16 @@ export function readiness(doc: EstimateDocument, cost?: SheetCost): Readiness {
   });
 
   const points = checks.reduce((sum, check) => sum + (check.status === "pass" ? 1 : check.status === "warn" ? 0.5 : 0), 0);
+  const score = checks.length ? Math.round((points / checks.length) * 100) : 0;
   return {
     checks,
-    score: checks.length ? Math.round((points / checks.length) * 100) : 0,
+    score,
     passed: checks.filter((check) => check.status === "pass").length,
+    maturity: maturityOf(score),
   };
+}
+
+/** Crawl below 50%, walk from 50%, run from 85%. */
+export function maturityOf(score: number): Maturity {
+  return score >= 85 ? "Run" : score >= 50 ? "Walk" : "Crawl";
 }

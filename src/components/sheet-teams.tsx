@@ -59,7 +59,7 @@ export function SheetTeams({ sheetId, canAttach }: { sheetId: string; canAttach:
       {dialog}
       <span className="field-label">Teams</span>
       {attached.length ? (
-        <ul className="check-list">
+        <ul className="team-chips">
           {attached.map((team) => (
             <li key={team.id}>
               <Link href="/admin?tab=teams">{team.name}</Link>
@@ -76,7 +76,7 @@ export function SheetTeams({ sheetId, canAttach }: { sheetId: string; canAttach:
           ))}
         </ul>
       ) : (
-        <p className="muted">This sheet is not on a team yet.</p>
+        <span className="muted">Not on a team yet.</span>
       )}
       {canAttach && available.length ? (
         <div className="team-actions">

@@ -176,10 +176,41 @@ export function Editor({ id }: { id: string }) {
   return (
     <div className="workspace">
       <section className="controls">
+        <div className="sheet-head-row">
         <label className="field sheet-title">
           <span className="field-label">Pricing sheet</span>
           <input className="name-input" value={doc.name} disabled={readOnly} onChange={(event) => update({ ...doc, name: event.target.value })} />
         </label>
+        <div className="btn-row sheet-actions">
+          <button type="button" className="btn quiet" onClick={() => setShareOpen(true)}>Share</button>
+          <SheetMenu
+            items={[
+              { label: "Clone…", onSelect: () => setCloneOpen(true) },
+              ...(readOnly ? [] : [{ label: "Email summary…", onSelect: () => setMailOpen(true) }]),
+              { label: "Print quote", href: `/s/${id}/quote` },
+              { label: "Download CSV", href: `/api/sheets/${id}/csv` },
+              { label: "Download JSON", onSelect: () => downloadJson(doc) },
+              ...(permission === "owner"
+                ? [{
+                    label: "Delete sheet…",
+                    danger: true,
+                    onSelect: () => confirm({
+                      title: "Delete pricing sheet",
+                      item: doc.name,
+                      detail: "The sheet, its lines, and its share links are removed. This cannot be undone.",
+                      onConfirm: async () => {
+                        await api(`/api/sheets/${encodeURIComponent(id)}`, { method: "DELETE" });
+                        router.push("/sheets");
+                      },
+                    }),
+                  }]
+                : []),
+            ]}
+          />
+          <span className="muted">{status}{readOnly ? " · view only" : ""}</span>
+        </div>
+        </div>
+        <div className="sheet-fields">
         <Field label="Client"><input className="text-input" disabled={readOnly} value={doc.clientName} onChange={(event) => update({ ...doc, clientName: event.target.value })} /></Field>
         <Field label="Project"><input className="text-input" disabled={readOnly} value={doc.projectName} onChange={(event) => update({ ...doc, projectName: event.target.value })} /></Field>
         <Field label="Currency" hint="USD is Microsoft’s authoritative retail currency. Other currencies are estimated from a live USD comparison. Changing currency reprices the sheet.">
@@ -200,32 +231,7 @@ export function Editor({ id }: { id: string }) {
             {Object.entries(SUPPORT_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </Field>
-        <label className="field"><span className="field-label">Dev/Test <Tip label="Removes Windows and SQL license once, the same way Hybrid Benefit does. The two do not stack." /></span><input type="checkbox" disabled={readOnly} checked={doc.devTest} onChange={(event) => update({ ...doc, devTest: event.target.checked })} /></label>
-        <div className="btn-row">
-          <button type="button" className="btn quiet" onClick={() => setShareOpen(true)}>Share</button>
-          <button type="button" className="btn quiet" onClick={() => setMailOpen(true)} disabled={readOnly}>Email</button>
-          <button type="button" className="btn quiet" onClick={() => setCloneOpen(true)}>Clone</button>
-          <a className="btn quiet" href={`/api/sheets/${id}/csv`}>CSV</a>
-          <Link className="btn quiet" href={`/s/${id}/quote`}>Print</Link>
-          <button type="button" className="btn quiet" onClick={() => downloadJson(doc)}>JSON</button>
-          {permission === "owner" ? (
-            <button
-              type="button"
-              className="btn quiet"
-              onClick={() => confirm({
-                title: "Delete pricing sheet",
-                item: doc.name,
-                detail: "The sheet, its lines, and its share links are removed. This cannot be undone.",
-                onConfirm: async () => {
-                  await api(`/api/sheets/${encodeURIComponent(id)}`, { method: "DELETE" });
-                  router.push("/sheets");
-                },
-              })}
-            >
-              Delete
-            </button>
-          ) : null}
-          <span className="muted">{status}{readOnly ? " · view only" : ""}</span>
+        <label className="field devtest-field"><span className="field-label">Dev/Test <Tip label="Removes Windows and SQL license once, the same way Hybrid Benefit does. The two do not stack." /></span><input type="checkbox" disabled={readOnly} checked={doc.devTest} onChange={(event) => update({ ...doc, devTest: event.target.checked })} /></label>
         </div>
         <SheetTeams sheetId={id} canAttach={permission === "owner"} />
       </section>
@@ -470,6 +476,43 @@ function Figure({ label, value, currency, extra }: { label: string; value: numbe
       <b>{value == null ? "—" : <Money value={value} currency={currency} />}</b>
       {extra != null && extra > 0.004 ? <span className="good"><Percent value={extra} /></span> : null}
     </div>
+  );
+}
+
+type MenuItem = { label: string; onSelect?: () => void; href?: string; danger?: boolean };
+
+/** Secondary sheet actions, kept out of sight until asked for. A native details element gives keyboard and screen reader support. */
+function SheetMenu({ items }: { items: MenuItem[] }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (event: MouseEvent | KeyboardEvent) => {
+      const menu = ref.current;
+      if (!menu?.open) return;
+      if (event instanceof KeyboardEvent ? event.key === "Escape" : !(event.target instanceof Node && menu.contains(event.target))) menu.open = false;
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, []);
+  const done = () => {
+    if (ref.current) ref.current.open = false;
+  };
+  return (
+    <details className="more-menu" ref={ref}>
+      <summary className="btn quiet">More<span aria-hidden="true"> ▾</span></summary>
+      <div className="menu-pop" role="menu">
+        {items.map((item) =>
+          item.href ? (
+            <a key={item.label} role="menuitem" href={item.href} onClick={done}>{item.label}</a>
+          ) : (
+            <button key={item.label} type="button" role="menuitem" className={item.danger ? "danger" : ""} onClick={() => { done(); item.onSelect?.(); }}>{item.label}</button>
+          ),
+        )}
+      </div>
+    </details>
   );
 }
 

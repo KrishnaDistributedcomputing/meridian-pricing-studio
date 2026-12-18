@@ -139,6 +139,10 @@ export type FinopsPlan = {
   /** Expected organic growth in consumption per year, percent. */
   growthPctPerYear: number;
   waves: MigrationWave[];
+  /** Unit economics: the business measure cost is divided by, such as "active users" or "orders". */
+  unitName: string;
+  /** How many of that unit the workload serves in a month at full run rate. 0 means not set. */
+  unitsPerMonth: number;
 };
 
 export type EstimateDocument = {
