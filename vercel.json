@@ -1,3 +1,6 @@
 {
-  "crons": [{ "path": "/api/pricing-context/cron", "schedule": "23 4 * * *" }]
+  "crons": [
+    { "path": "/api/pricing-context/cron", "schedule": "23 4 * * *" },
+    { "path": "/api/prices/refresh/cron", "schedule": "47 9 * * *" }
+  ]
 }

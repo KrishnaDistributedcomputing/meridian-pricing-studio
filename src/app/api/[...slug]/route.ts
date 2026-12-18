@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { catalogProgress, crawlCatalog, listProducts, listServices, refreshCatalog } from "@/lib/azure/catalog";
 import { buildStatus, buildStep, listServiceContexts, serviceDetail } from "@/lib/pricing-context/store";
-import { retailFailureMessage } from "@/lib/azure/client";
+import { priceCacheStats, priceRefreshRuns, refreshPriceCache, retailFailureMessage } from "@/lib/azure/client";
 import { getAzureNews } from "@/lib/azure-news";
 import { REGIONS } from "@/lib/azure/regions";
 import { quoteDrafts, searchMeters, searchMetersWithAge, unitsPerUsd, type WorkDraft } from "@/lib/azure/resolve";
@@ -143,6 +143,7 @@ async function dispatch(request: Request, ctx: Ctx) {
       if (slug.startsWith("catalog/")) return json({ error: "Not found." }, 404);
     }
     if (slug === "pricing-context/cron" && request.method === "GET") return pricingContextCron(request);
+    if (slug === "prices/refresh/cron" && request.method === "GET") return priceRefreshCron(request);
     if (request.method === "GET" || request.method === "HEAD") {
       // The Azure pricing context is public reference data, read from its own database.
       if (slug === "pricing-context") {
@@ -242,6 +243,18 @@ async function inOrganization(request: Request, slug: string, user: SessionUser)
       const result = await deleteTeam(user.id, teamId, true);
       if (result.ok) await recordAudit(user.id, "team_deleted", "success", "team", teamId);
       return result.ok ? json({ ok: true }) : json({ error: result.error }, 400);
+    }
+    if (slug === "prices/refresh") {
+      // Saved retail prices are shared by every organization, so only platform administrators manage them.
+      if (!user.platformAdmin) return json({ error: "Only platform administrators can refresh saved prices." }, 403);
+      if (request.method === "GET") {
+        const [stats, runs] = await Promise.all([priceCacheStats(), priceRefreshRuns(5)]);
+        return json({ stats, runs });
+      }
+      if (request.method === "POST") {
+        if (!(await rateLimit(`price-refresh:${user.id}`, 6, 60 * 60))) return json({ error: "Prices were refreshed several times just now. Wait a while." }, 429);
+        return json({ run: await refreshPriceCache({ budgetMs: 40_000, trigger: "manual" }) });
+      }
     }
     if (slug === "pricing-context/status" || slug === "pricing-context/build") {
       // The pricing context is shared by every organization, so only platform administrators rebuild it.
@@ -437,6 +450,14 @@ async function pricingContextCron(request: Request) {
   const stale = !status.current || Date.now() - Date.parse(status.current.finishedAt) > 7 * 24 * 60 * 60 * 1000;
   const pricing = status.building || stale ? await buildStep(8, 28_000) : { skipped: "current" };
   return json({ ok: true, catalog, pricing });
+}
+
+/** Vercel Cron: re-fetches saved retail prices that are expiring, so people rarely wait on Microsoft. */
+async function priceRefreshCron(request: Request) {
+  const secret = process.env.CRON_SECRET?.trim() ?? "";
+  const given = request.headers.get("authorization") ?? "";
+  if (!secret || !safeEqual(given, `Bearer ${secret}`)) return json({ error: "Not allowed." }, 401);
+  return json({ ok: true, run: await refreshPriceCache({ budgetMs: 50_000, trigger: "cron" }) });
 }
 
 function safeEqual(a: string, b: string): boolean {

@@ -2,6 +2,7 @@
 import { providerSetupNote } from "./auth-panel";
 
 import { PricingContextAdmin } from "./pricing-context-admin";
+import { SavedPricesAdmin } from "./saved-prices-admin";
 import { PlatformOrgs } from "./platform-orgs";
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -105,7 +106,7 @@ export function AdminConsole() {
       {tab === "users" ? <UsersTab showProviders={manager} /> : null}
       {tab === "audit" ? <AuditTab /> : null}
       {tab === "organizations" ? <PlatformOrgs /> : null}
-      {tab === "pricing" ? <PricingContextAdmin /> : null}
+      {tab === "pricing" ? <div className="stack"><PricingContextAdmin /><SavedPricesAdmin /></div> : null}
     </div>
   );
 }
