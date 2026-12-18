@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { auditActionLabel, auditOutcomeTone } from "@/lib/estimates/audit-labels";
-import { formatEstimateAmount, supportPlanFromLines } from "@/lib/estimates/line-display";
+import { createdFromLines, formatEstimateAmount, supportPlanFromLines, visibleServiceLines } from "@/lib/estimates/line-display";
 import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
@@ -310,7 +310,14 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
   const support = supportPlanFromLines(estimate.lines, estimate.version.supportPlan);
   const recovery = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" });
   const meta = [estimate.customer, estimate.businessUnit, estimate.department, estimate.project, estimate.scenarioLabel, estimate.priceLevel, estimate.version.agreement].filter(Boolean).join(" · ");
-  const pricingDate = estimate.version.originalPricingDate ? new Date(estimate.version.originalPricingDate).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "—";
+  // Headline figures: fall back to what the lines and the monthly total imply when the export left them out.
+  const serviceLines = visibleServiceLines(estimate.lines);
+  const monthlyValue = estimate.version.monthlyTotal;
+  const annualValue = estimate.version.annualTotal ?? (monthlyValue != null && monthlyValue !== "" ? (Number(monthlyValue) * 12).toFixed(2) : null);
+  const lineUpfront = serviceLines.map((line) => Number(line.upfrontCost ?? 0)).filter((value) => Number.isFinite(value));
+  const upfrontValue = estimate.version.upfrontTotal ?? (monthlyValue != null ? lineUpfront.reduce((sum, value) => sum + value, 0).toFixed(2) : null);
+  const pricingStamp = estimate.version.originalPricingDate ?? createdFromLines(estimate.lines);
+  const pricingDate = pricingStamp ? new Date(pricingStamp).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "—";
 
   return (
     <div className="page estimate-detail">
@@ -343,8 +350,8 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
       {estimate.pricingHidden ? <p className="warn">Negotiated prices are hidden for this share.</p> : null}
       <dl className="estimate-kpis">
         <div><dt>Monthly</dt><dd>{money(estimate.version.monthlyTotal)}</dd></div>
-        <div><dt>Annual</dt><dd>{money(estimate.version.annualTotal)}</dd></div>
-        <div><dt>Upfront</dt><dd>{money(estimate.version.upfrontTotal)}</dd></div>
+        <div><dt>Annual</dt><dd>{money(annualValue)}</dd></div>
+        <div><dt>Upfront</dt><dd>{money(upfrontValue)}</dd></div>
         <div><dt>Version</dt><dd>v{estimate.version.versionNumber} of {estimate.currentVersion}</dd></div>
         <div><dt>Pricing date</dt><dd>{pricingDate}</dd></div>
       </dl>
@@ -365,7 +372,7 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
           <p className="muted">Imported from the Azure Pricing Calculator. These figures are read-only.</p>
           {estimate.version.summaryOnly ? <p className="muted">Summary only</p> : null}
           {typeof estimate.version.assumptions?.notes === "string" && estimate.version.assumptions.notes ? <p>{estimate.version.assumptions.notes}</p> : null}
-          <EstimateLineTable lines={estimate.lines} currency={currency} monthlyTotal={estimate.pricingHidden ? null : estimate.version.monthlyTotal} upfrontTotal={estimate.pricingHidden ? null : estimate.version.upfrontTotal} />
+          <EstimateLineTable lines={estimate.lines} currency={currency} monthlyTotal={estimate.pricingHidden ? null : estimate.version.monthlyTotal} upfrontTotal={estimate.pricingHidden ? null : upfrontValue} />
           <div className="costing-bar">
             <div className="btn-row">
               {estimate.urlState === "missing" ? <span className="pill warn">URL missing</span> : null}

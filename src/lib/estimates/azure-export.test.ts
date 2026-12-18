@@ -82,6 +82,30 @@ describe("Azure Pricing Calculator exports", () => {
     expect(parsed.estimate.supportPlan).toBe("Support");
   });
 
+  it("drops footer rows with no service and fills the headline figures", async () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Estimate");
+    [
+      ["Service category", "Service type", "Custom name", "Region", "Description", "Estimated monthly cost", "Estimated upfront cost"],
+      ["Networking", "Application Gateway", "", "North Central US", "WAF v2", "$325.87", "$0.00"],
+      ["Security", "Azure Firewall", "", "North Central US", "Premium", "$1,277.50", "$10.00"],
+      ["", "", "", "", "Microsoft Customer Agreement (MCA)", "", ""],
+      ["", "", "", "", "", "", ""],
+      ["", "", "", "", " ", "", ""],
+      ["", "", "", "", "1603.37", "", "$0.00"],
+      ["", "This estimate was created at 8/12/2026 4:06:49 PM UTC.", "", "", "", "", ""],
+    ].forEach((row) => sheet.addRow(row));
+    const parsed = await parseUpload("ExportedEstimate.xlsx", new Uint8Array(await workbook.xlsx.writeBuffer()));
+    expect(parsed.ok && parsed.kind).toBe("single");
+    if (!parsed.ok || parsed.kind !== "single") return;
+    expect(parsed.estimate.lines.map((line) => line.service)).toEqual(["Application Gateway", "Azure Firewall"]);
+    expect(parsed.estimate.monthlyTotal).toBe("1603.37");
+    expect(parsed.estimate.annualTotal).toBe("19240.44");
+    expect(parsed.estimate.upfrontTotal).toBe("10.00");
+    expect(parsed.estimate.agreement).toContain("Microsoft Customer Agreement");
+    expect(parsed.estimate.createdUtc).toBe("2026-08-12T16:06:49.000Z");
+  });
+
   it("parses currency symbols and European amounts", () => {
     expect(parseAmount("$1,234.56")).toMatchObject({ ok: true, value: "1234.56", symbol: "$" });
     expect(parseAmount("CA$1,234.56")).toMatchObject({ ok: true, value: "1234.56", symbol: "CA$" });

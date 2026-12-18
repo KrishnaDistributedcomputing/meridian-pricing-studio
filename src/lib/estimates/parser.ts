@@ -380,8 +380,9 @@ function parseCalculatorWorkbook(fileName: string, sheets: WorkbookSheet[], colu
   if (/^[A-Za-z]{3}$/.test(inferred)) currency = inferred.toUpperCase();
   else if (inferred) currencyFlag = `Currency "${inferred}" is not a 3-letter code.`;
   else currencyFlag = "Currency is missing.";
-  const annual = parseAmount(meta.annual || "");
-  const upfront = parseAmount(meta.upfront || built.totalUpfront || "");
+  const annual = parseAmount(meta.annual || annualFromMonthly(monthlyTotal));
+  const lineUpfront = built.lines.map((line) => line.upfrontCost).filter((value): value is string => Boolean(value));
+  const upfront = parseAmount(meta.upfront || built.totalUpfront || (lineUpfront.length ? decimalAdd(lineUpfront) : "0"));
   const urlCheck = validateCostingUrl(meta.url || "");
   return {
     ok: true,
@@ -396,7 +397,7 @@ function parseCalculatorWorkbook(fileName: string, sheets: WorkbookSheet[], colu
       monthlyTotal,
       annualTotal: "blank" in annual || !annual.ok ? null : annual.value,
       upfrontTotal: "blank" in upfront || !upfront.ok ? null : upfront.value,
-      createdUtc: meta.created || null,
+      createdUtc: meta.created || built.created || null,
       priceLevel: meta.priceLevel || "",
       scenario: meta.scenario || "",
       costingUrl: urlCheck.ok && !urlCheck.blank ? urlCheck.url : null,
@@ -486,6 +487,7 @@ function collectLines(header: string[], body: string[][], fields: Record<string,
   totalUpfront: string;
   disclaimer: string;
   moneyText: string[];
+  created: string;
 } {
   const at = {
     service: fields.service ?? fields.category ?? -1,
@@ -506,9 +508,15 @@ function collectLines(header: string[], body: string[][], fields: Record<string,
   let totalMonthly = "";
   let totalUpfront = "";
   let disclaimer = "";
+  let created = "";
   const moneyText: string[] = [];
   body.forEach((row) => {
     if (row.every((value) => !value.trim())) return;
+    const stamp = createdStamp(row.join(" "));
+    if (stamp) {
+      created = created || stamp;
+      return;
+    }
     const kind = footerKind(row, at);
     const monthlyText = cell(row, at.monthly);
     const upfrontText = cell(row, at.upfront);
@@ -530,6 +538,14 @@ function collectLines(header: string[], body: string[][], fields: Record<string,
     }
     if (kind === "skip") {
       if (!disclaimer) disclaimer = row.map((value) => value.trim()).filter(Boolean).join(" ").slice(0, 240);
+      return;
+    }
+    // The calculator's footer has rows with no service: the agreement, blank spacers
+    // and a bare total. They are not line items.
+    if (at.service >= 0 && !cell(row, at.service)) {
+      const text = row.map((value) => value.trim()).filter(Boolean).join(" ");
+      if (/agreement|\(MCA\)|\(EA\)|CSP|pay-as-you-go/i.test(text)) agreement = agreement || text;
+      else if (!totalMonthly && monthlyOrNumber(row)) totalMonthly = monthlyOrNumber(row);
       return;
     }
     const monthly = parseAmount(monthlyText);
@@ -563,7 +579,27 @@ function collectLines(header: string[], body: string[][], fields: Record<string,
       originalSettings: original,
     });
   });
-  return { lines, support, agreement, totalMonthly, totalUpfront, disclaimer, moneyText };
+  return { lines, support, agreement, totalMonthly, totalUpfront, disclaimer, moneyText, created };
+}
+
+function monthlyOrNumber(row: string[]): string {
+  const values = row.map((value) => value.trim()).filter(Boolean);
+  if (values.length !== 1) return "";
+  const amount = parseAmount(values[0]);
+  return !("blank" in amount) && amount.ok ? values[0] : "";
+}
+
+/** "This estimate was created at 8/12/2026 4:06:49 PM UTC." -> ISO time. */
+export function createdStamp(text: string): string {
+  const match = text.match(/created (?:at|on)\s+(.+?)\s*\.?\s*$/i);
+  if (!match) return "";
+  const when = new Date(match[1].replace(/\.$/, ""));
+  return Number.isNaN(when.getTime()) ? "" : when.toISOString();
+}
+
+/** Twelve months of the monthly total, kept as an exact decimal string. */
+export function annualFromMonthly(monthly: string): string {
+  return decimalAdd(Array.from({ length: 12 }, () => monthly));
 }
 
 function footerKind(row: string[], at: { service: number; name: number; description: number }): "support" | "license" | "total" | "skip" | null {
