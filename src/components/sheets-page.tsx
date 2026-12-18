@@ -7,6 +7,7 @@ import { REGIONS } from "@/lib/azure/regions";
 import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
 import { Money } from "./ui";
+import { MoreMenu } from "./more-menu";
 import { UploadCostingButton } from "./upload-costing";
 
 type SheetCard = {
@@ -34,8 +35,12 @@ function regionLabel(id: string): string {
 function stamp(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  return date.toLocaleDateString(undefined, sameYear ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
 }
+
+type SortKey = "updated" | "name" | "monthly";
+const SORT_LABEL: Record<SortKey, string> = { updated: "Recently updated", name: "Name", monthly: "Monthly cost" };
 
 export function SheetsPage() {
   const router = useRouter();
@@ -43,6 +48,7 @@ export function SheetsPage() {
   const [query, setQuery] = useState("");
   const [currency, setCurrency] = useState("all");
   const [team, setTeam] = useState("all");
+  const [sort, setSort] = useState<SortKey>("updated");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const { confirm, dialog } = useConfirm();
@@ -78,8 +84,15 @@ export function SheetsPage() {
         ...sheet.teamNames,
       ].join(" ").toLowerCase();
       return haystack.includes(needle);
+    }).sort((a, b) => {
+      if (sort === "name") return a.name.localeCompare(b.name);
+      if (sort === "monthly") return b.monthly - a.monthly;
+      return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
     });
-  }, [sheets, query, currency, team]);
+  }, [sheets, query, currency, team, sort]);
+  // Columns that would only show dashes or zeros for every sheet are left out.
+  const showTeams = sheets.some((sheet) => sheet.teamNames.length > 0);
+  const showUpfront = sheets.some((sheet) => sheet.upfront > 0);
 
   async function blank() {
     setError("");
@@ -131,73 +144,79 @@ export function SheetsPage() {
         </div>
         <div className="btn-row">
           <button className="btn primary" type="button" onClick={() => void blank()}>New sheet</button>
+          <UploadCostingButton emphasis="quiet" />
           <label className="btn quiet">
             Import JSON
             <input type="file" accept="application/json" hidden onChange={(event) => void importJson(event.target.files?.[0])} />
           </label>
-          <UploadCostingButton emphasis="primary" />
         </div>
       </header>
       {dialog}
       {error ? <p className="warn">{error}</p> : null}
       {notice ? <p className="good">{notice}</p> : null}
       <div className="sheet-filters">
-        <input className="text-input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name, customer, environment, tag, or team" aria-label="Search sheets" />
-        <select className="text-input" value={currency} onChange={(event) => setCurrency(event.target.value)} aria-label="Filter by currency">
-          <option value="all">All currencies</option>
-          {currencies.map((code) => <option key={code} value={code}>{code}</option>)}
-        </select>
-        <select className="text-input" value={team} onChange={(event) => setTeam(event.target.value)} aria-label="Filter by team">
-          <option value="all">All teams</option>
-          <option value="none">No team</option>
-          {teams.map((name) => <option key={name} value={name}>{name}</option>)}
+        <input className="text-input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search sheets, customers, tags or teams" aria-label="Search sheets" />
+        {currencies.length > 1 ? (
+          <select className="text-input" value={currency} onChange={(event) => setCurrency(event.target.value)} aria-label="Filter by currency">
+            <option value="all">All currencies</option>
+            {currencies.map((code) => <option key={code} value={code}>{code}</option>)}
+          </select>
+        ) : null}
+        {showTeams ? (
+          <select className="text-input" value={team} onChange={(event) => setTeam(event.target.value)} aria-label="Filter by team">
+            <option value="all">All teams</option>
+            <option value="none">No team</option>
+            {teams.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+        ) : null}
+        <select className="text-input" value={sort} onChange={(event) => setSort(event.target.value as SortKey)} aria-label="Sort sheets">
+          {(Object.keys(SORT_LABEL) as SortKey[]).map((key) => <option key={key} value={key}>Sort: {SORT_LABEL[key]}</option>)}
         </select>
         <span className="muted">{visible.length} {visible.length === 1 ? "sheet" : "sheets"}</span>
       </div>
       {sheets.length === 0 ? <p className="muted">Nothing saved yet. A blank sheet or a Studio template is the fastest way to start a bill of materials.</p> : visible.length === 0 ? <p className="muted">No sheets match that search.</p> : (
         <div className="table-wrap">
-          <table className="sheet-table">
+          <table className="sheet-table sheets-list">
             <thead>
               <tr>
-                <th>Name</th>
-                <th>Environment / tags</th>
-                <th>Team</th>
-                <th>Lines</th>
-                <th>Currency</th>
-                <th className="right">Upfront</th>
+                <th>Sheet</th>
+                {showTeams ? <th>Team</th> : null}
+                <th className="right">Lines</th>
+                {showUpfront ? <th className="right">Upfront</th> : null}
                 <th className="right">Monthly</th>
                 <th className="right">Annual</th>
                 <th>Updated</th>
-                <th>Actions</th>
+                <th><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
               {visible.map((sheet) => (
                 <tr key={sheet.id}>
-                  <td>
+                  <td className="sheet-cell">
                     <Link href={`/s/${sheet.id}`}>{sheet.name}</Link>
-                    {sheet.permission === "owner" ? null : <div className="muted">{sheet.permission}</div>}
+                    {sheet.permission === "owner" ? null : <span className="pill quiet">Shared · {sheet.permission}</span>}
+                    <div className="sheet-meta">
+                      {[sheet.clientName, regionLabel(sheet.region), sheet.devTest ? "Dev/Test" : "", ...sheet.tags].filter(Boolean).join(" · ")}
+                    </div>
                   </td>
-                  <td>
-                    <div>{regionLabel(sheet.region)}{sheet.devTest ? " · Dev/test" : ""}</div>
-                    <div className="sheet-tags">{sheet.tags.length ? sheet.tags.join(" · ") : "—"}</div>
-                  </td>
-                  <td>{sheet.teamNames.length ? sheet.teamNames.join(", ") : "—"}</td>
-                  <td className="num">{sheet.items}</td>
-                  <td className="num">{sheet.currency}</td>
-                  <td className="right"><Money value={sheet.upfront} currency={sheet.currency} /></td>
-                  <td className="right"><Money value={sheet.monthly} currency={sheet.currency} /></td>
-                  <td className="right"><Money value={sheet.annual} currency={sheet.currency} /></td>
-                  <td className="num">{stamp(sheet.updatedAt)}</td>
-                  <td>
-                    <div className="sheet-actions">
-                      <Link className="btn quiet" href={`/s/${sheet.id}`}>Open</Link>
-                      <button className="btn quiet" type="button" onClick={() => void duplicate(sheet)}>Duplicate</button>
-                      {sheet.permission === "owner" ? (
-                        <button
-                          type="button"
-                          className="text-btn"
-                          onClick={() => confirm({
+                  {showTeams ? <td data-label="Team">{sheet.teamNames.length ? sheet.teamNames.join(", ") : "—"}</td> : null}
+                  <td className="right num" data-label="Lines">{sheet.items}</td>
+                  {showUpfront ? <td className="right" data-label="Upfront">{sheet.upfront ? <Money value={sheet.upfront} currency={sheet.currency} /> : "—"}</td> : null}
+                  <td className="right" data-label="Monthly"><b><Money value={sheet.monthly} currency={sheet.currency} /></b></td>
+                  <td className="right" data-label="Annual"><Money value={sheet.annual} currency={sheet.currency} /></td>
+                  <td className="num" data-label="Updated" title={new Date(sheet.updatedAt).toLocaleString()}>{stamp(sheet.updatedAt)}</td>
+                  <td className="sheet-row-actions">
+                    <MoreMenu
+                      label="⋯"
+                      ariaLabel={`Actions for ${sheet.name}`}
+                      align="right"
+                      items={[
+                        { label: "Open", href: `/s/${sheet.id}` },
+                        { label: "Duplicate", onSelect: () => void duplicate(sheet) },
+                        ...(sheet.permission === "owner" ? [{
+                          label: "Delete",
+                          danger: true,
+                          onSelect: () => confirm({
                             title: "Delete pricing sheet",
                             item: sheet.name,
                             detail: "The sheet, its lines, and its share links are removed. This cannot be undone.",
@@ -205,12 +224,10 @@ export function SheetsPage() {
                               await api(`/api/sheets/${encodeURIComponent(sheet.id)}`, { method: "DELETE" });
                               await reload();
                             },
-                          })}
-                        >
-                          Delete
-                        </button>
-                      ) : null}
-                    </div>
+                          }),
+                        }] : []),
+                      ]}
+                    />
                   </td>
                 </tr>
               ))}
