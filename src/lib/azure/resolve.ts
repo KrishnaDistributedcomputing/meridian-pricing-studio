@@ -816,6 +816,14 @@ async function siteRecoveryParts(input: {
 }
 
 export async function searchMeters(input: { query?: string; serviceName?: string; region?: string; currency: string }): Promise<RetailItem[]> {
+  return (await searchMetersWithAge(input)).items;
+}
+
+/**
+ * Same lookup, plus when Microsoft's answer was fetched. List prices change at most a few times a month,
+ * so a lookup is served from the cache for a day before Meridian asks Microsoft again.
+ */
+export async function searchMetersWithAge(input: { query?: string; serviceName?: string; region?: string; currency: string }): Promise<{ items: RetailItem[]; fetchedAt: string | null; source: "live" | "cache" | "stale" | "none" }> {
   const query = (input.query ?? "").trim();
   const serviceName = (input.serviceName ?? "").trim();
   const region = (input.region ?? "").trim();
@@ -824,9 +832,9 @@ export async function searchMeters(input: { query?: string; serviceName?: string
     region ? `armRegionName eq '${escapeOData(region)}'` : "",
     query ? `(contains(meterName, '${escapeOData(query)}') or contains(productName, '${escapeOData(query)}') or contains(skuName, '${escapeOData(query)}') or contains(armSkuName, '${escapeOData(query)}') or contains(serviceName, '${escapeOData(query)}'))` : "",
   ].filter(Boolean);
-  if (!parts.length) return [];
-  const result = await queryPrices({ filter: parts.join(" and "), currency: input.currency, maxPages: 2, ttlMs: 60 * 60 * 1000 });
-  return result.items.slice(0, 80);
+  if (!parts.length) return { items: [], fetchedAt: null, source: "none" };
+  const result = await queryPrices({ filter: parts.join(" and "), currency: input.currency, maxPages: 2, ttlMs: 24 * 60 * 60 * 1000 });
+  return { items: result.items.slice(0, 80), fetchedAt: result.fetchedAt, source: result.source };
 }
 
 export async function vmPriceCube(sku: string, currency: string): Promise<{ items: RetailItem[]; fetchedAt: string; source: string }> {
