@@ -110,7 +110,9 @@ export function OptimizePanel({ doc, cost, readOnly, update, finops }: PanelProp
     <div className="finops-panel">
       <div className="finops-kpis">
         <Kpi label="Monthly today" value={formatMoney(current, doc.currency)} />
-        <Kpi label="Potential savings" value={`${formatMoney(savings, doc.currency)} / mo`} tone={savings > 0 ? "good" : undefined} note={current > 0 && savings > 0 ? `Up to ${formatPercent(savings / current, 0)} of the bill · ${formatMoney(savings * 12, doc.currency)} a year` : undefined} />
+        <Kpi label="Potential savings" value={`${formatMoney(savings, doc.currency)} / mo`} tone={savings > 0 ? "good" : undefined} note={current > 0 && savings > 0 ? `Up to ${formatPercent(savings / current, 0)} of the bill · ${formatMoney(savings * 12, doc.currency)} a year` : undefined}>
+          {!readOnly && applyable.length > 1 ? <button type="button" className="text-btn" onClick={applyAll}>Apply all {applyable.length}</button> : null}
+        </Kpi>
         <Kpi label="Commitment coverage" value={coverage.ratio == null ? "—" : formatPercent(coverage.ratio, 0)} note="Always-on compute on a reservation or savings plan. Target 60–80%." />
       </div>
       {recs.length === 0 ? (
@@ -119,12 +121,6 @@ export function OptimizePanel({ doc, cost, readOnly, update, finops }: PanelProp
         </p>
       ) : (
         <>
-          {!readOnly && applyable.length > 1 ? (
-            <div className="btn-row">
-              <button type="button" className="btn primary" onClick={applyAll}>Apply all {applyable.length} changes</button>
-              <span className="muted">Each change can be undone by editing the line.</span>
-            </div>
-          ) : null}
           <ol className="rec-list">
             {recs.map((rec) => (
               <li key={rec.id} className="card pad rec">
@@ -132,17 +128,17 @@ export function OptimizePanel({ doc, cost, readOnly, update, finops }: PanelProp
                   <span className="pill">{KIND_LABEL[rec.kind]}</span>
                   <span className="pill quiet">{rec.effort === "low" ? "Low effort" : "Needs a decision"}</span>
                   <b className="num good rec-save">{formatMoney(rec.monthlySavings, doc.currency)} / mo</b>
+                  {!readOnly && rec.patches.length ? (
+                    <button type="button" className="text-btn rec-apply" onClick={() => update(applyRecommendation(doc, rec))} aria-label={`Apply: ${rec.title}`}>Apply</button>
+                  ) : null}
                 </div>
                 <h3>{rec.title}</h3>
                 <p>{rec.detail}</p>
                 <p className="muted small">{rec.caveat}</p>
-                {!readOnly && rec.patches.length ? (
-                  <button type="button" className="btn quiet" onClick={() => update(applyRecommendation(doc, rec))}>Apply to sheet</button>
-                ) : null}
               </li>
             ))}
           </ol>
-          <p className="muted small">Each saving is measured on its own against today&apos;s sheet. Hybrid Benefit stacks with a commitment or schedule, so applying several can save slightly less than the sum.</p>
+          <p className="muted small">Each saving is measured on its own against today&apos;s sheet. Hybrid Benefit stacks with a commitment or schedule, so applying several can save slightly less than the sum. An applied change can be undone by editing the line.</p>
         </>
       )}
     </div>
@@ -369,12 +365,13 @@ export function ReadinessPanel({ finops }: { finops: ReturnType<typeof useFinops
 
 /* ------------------------------- shared ------------------------------ */
 
-function Kpi({ label, value, note, tone }: { label: string; value: string; note?: string; tone?: "good" | "warn" | "bad" }) {
+function Kpi({ label, value, note, tone, children }: { label: string; value: string; note?: string; tone?: "good" | "warn" | "bad"; children?: React.ReactNode }) {
   return (
     <div className="card pad kpi">
       <span className="muted">{label}</span>
       <b className={`num ${tone === "good" ? "good" : tone === "warn" ? "warn-text" : tone === "bad" ? "bad" : ""}`}>{value}</b>
       {note ? <span className="muted small">{note}</span> : null}
+      {children}
     </div>
   );
 }

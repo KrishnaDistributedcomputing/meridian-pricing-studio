@@ -1363,3 +1363,13 @@ h3, .guide h3 { font-size: 0.95rem; font-weight: 600; }
   .wave-table, .showback-table { display: block; overflow-x: auto; }
   .readiness-head { align-items: start; }
 }
+
+/* Sheet actions: Share stays visible, everything else lives under More. */
+.sheet-actions { align-items: center; }
+.more-menu { position: relative; }
+.more-menu > summary { list-style: none; cursor: pointer; }
+.more-menu > summary::-webkit-details-marker { display: none; }
+.more-menu .menu-pop { left: 0; right: auto; z-index: 30; }
+.menu-pop button.danger { color: var(--danger); border-top: 1px solid var(--line); border-radius: 0 0 2px 2px; margin-top: 4px; }
+.kpi .text-btn { justify-self: start; margin-top: 2px; }
+.rec-apply { margin-left: 8px; }
