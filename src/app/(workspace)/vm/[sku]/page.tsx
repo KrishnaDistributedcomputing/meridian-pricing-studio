@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { VmPage } from "@/components/vm-page";
 import { pageMeta } from "@/lib/agent/site";
 import { getVmSpec } from "@/lib/vm/specs";
+import { regionsForSku, SKU_REGIONS_AS_OF } from "@/lib/vm/sku-regions";
 
 export async function generateMetadata({ params }: { params: Promise<{ sku: string }> }): Promise<Metadata> {
   const sku = decodeURIComponent((await params).sku);
@@ -22,5 +23,6 @@ export default async function VmRoute({
 }) {
   const { sku } = await params;
   const { region } = await searchParams;
-  return <VmPage sku={decodeURIComponent(sku)} focusRegion={region ?? ""} />;
+  const name = decodeURIComponent(sku);
+  return <VmPage sku={name} focusRegion={region ?? ""} offered={regionsForSku(getVmSpec(name).sku)} offeredAsOf={SKU_REGIONS_AS_OF} />;
 }

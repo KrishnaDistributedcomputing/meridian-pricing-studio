@@ -1,4 +1,5 @@
 import { decodeSku, ioBand, memoryRatio, type SkuDecode } from "./decode";
+import microsoftSnapshot from "./azure-sku-specs.json";
 
 export type SpecSource = "catalog" | "derived";
 export type ComputeClass = "burstable" | "shared" | "constrained" | "dedicated";
@@ -79,9 +80,70 @@ const GPU: Record<string, { count: number; name: string }> = {
   Standard_NC64as_T4_v3: { count: 4, name: "NVIDIA T4" },
 };
 
+type MicrosoftValue = number | boolean | string | null;
+export type MicrosoftSpec = {
+  vcpus: number | null; vcpusAvailable: number | null; memoryGiB: number | null; acus: number | null; gpus: number | null;
+  maxDataDisks: number | null; maxNics: number | null; premiumIO: boolean | null; acceleratedNetworking: boolean | null;
+  rdma: boolean | null; architecture: string | null; hyperVGenerations: string | null; tempDiskGiB: number | null;
+  uncachedIops: number | null; uncachedMBps: number | null; lowPriority: boolean | null; capacityReservation: boolean | null; family: string | null;
+};
+const MICROSOFT = microsoftSnapshot as { generatedAt: string | null; fields: string[]; skus: Record<string, MicrosoftValue[]> };
+const MICROSOFT_KEYS = new Map(Object.keys(MICROSOFT.skus).map((name) => [name.toLowerCase(), name]));
+
+/** When Microsoft's size data was last pulled into Meridian, or null if it never was. */
+export const MICROSOFT_SPECS_AS_OF = MICROSOFT.generatedAt;
+
+/** Published values for one size from Microsoft's Resource SKUs API, or null when the snapshot doesn't have it. */
+export function microsoftSpec(sku: string): MicrosoftSpec | null {
+  const key = MICROSOFT_KEYS.get(sku.toLowerCase());
+  const row = key ? MICROSOFT.skus[key] : undefined;
+  if (!row) return null;
+  return Object.fromEntries(MICROSOFT.fields.map((field, index) => [field, row[index] ?? null])) as MicrosoftSpec;
+}
+
 const POPULAR = buildPopular();
+/** Every size Meridian can search: the curated list first, then everything Microsoft publishes. */
+const ALL_SPECS = buildAll();
 
 export function getVmSpec(sku: string): VmSpec {
+  const derived = derivedSpec(sku);
+  const ms = microsoftSpec(derived.sku);
+  return ms ? withMicrosoft(derived, ms) : derived;
+}
+
+/** Overlay Microsoft's published figures on the name-derived estimate; anything missing stays derived. */
+export function withMicrosoft(spec: VmSpec, ms: MicrosoftSpec): VmSpec {
+  const vcpus = ms.vcpusAvailable ?? ms.vcpus;
+  const io = ms.maxDataDisks != null || ms.uncachedIops != null;
+  return {
+    ...spec,
+    vcpus: vcpus ?? spec.vcpus,
+    memoryGiB: ms.memoryGiB ?? spec.memoryGiB,
+    memorySource: ms.memoryGiB != null ? "catalog" : spec.memorySource,
+    // Microsoft says only x64 or Arm64; the name tells Intel from AMD, so keep it unless the two disagree.
+    architecture: ms.architecture === "Arm64" ? "Arm64" : ms.architecture === "x64" && spec.architecture === "Arm64" ? "Intel x64" : spec.architecture,
+    generation: ms.hyperVGenerations ? ms.hyperVGenerations.split(",").map((g) => g.trim()).join(" and ") : spec.generation,
+    generationSource: ms.hyperVGenerations ? "catalog" : spec.generationSource,
+    acus: ms.acus ?? spec.acus,
+    gpus: ms.gpus ?? spec.gpus,
+    gpuSource: ms.gpus != null ? "catalog" : spec.gpuSource,
+    maxNics: ms.maxNics ?? spec.maxNics,
+    rdma: ms.rdma ?? spec.rdma,
+    acceleratedNetworking: ms.acceleratedNetworking ?? spec.acceleratedNetworking,
+    networkSource: ms.acceleratedNetworking != null || ms.maxNics != null ? "catalog" : spec.networkSource,
+    tempDiskGiB: ms.tempDiskGiB ?? spec.tempDiskGiB,
+    tempSource: ms.tempDiskGiB != null ? "catalog" : spec.tempSource,
+    maxDataDisks: ms.maxDataDisks ?? spec.maxDataDisks,
+    premiumStorage: ms.premiumIO ?? spec.premiumStorage,
+    iops: ms.uncachedIops ?? spec.iops,
+    throughputMiBps: ms.uncachedMBps ?? spec.throughputMiBps,
+    ioSource: io ? "catalog" : spec.ioSource,
+    advertisedVcpus: ms.vcpus ?? spec.advertisedVcpus,
+    constrainedVcpus: ms.vcpus != null && vcpus != null && vcpus < ms.vcpus ? vcpus : spec.constrainedVcpus,
+  };
+}
+
+function derivedSpec(sku: string): VmSpec {
   const decoded = decodeSku(sku) ?? fallbackDecode(sku);
   const sizing = decoded.constrained != null ? { ...decoded, vcpus: decoded.advertisedVcpus } : decoded;
   const catalogMemory = CATALOG_MEMORY[decoded.sku];
@@ -146,10 +208,10 @@ function rankSpecs(query: string, limit: number): VmSpec[] {
   const compactNeedle = needle.replace(/[^a-z0-9]/g, "");
   const predicate = classMatches(compactNeedle);
   const direct = canonicalSpec(query);
-  const ranked = POPULAR.map((spec) => ({ spec, score: scoreSku(spec.sku, compactNeedle) }))
+  const ranked = ALL_SPECS.map((spec) => ({ spec, score: scoreSku(spec.sku, compactNeedle) }))
     .filter((row) => row.score < 9 || (predicate ? predicate(row.spec) : false) || noteHit(row.spec, needle))
     .sort((a, b) => a.score - b.score || a.spec.sku.localeCompare(b.spec.sku));
-  const classHits = predicate ? POPULAR.filter(predicate) : [];
+  const classHits = predicate ? ALL_SPECS.filter(predicate) : [];
   const merged = [...(direct ? [direct] : []), ...classHits, ...ranked.map((row) => row.spec)];
   const seen = new Set<string>();
   const unique: VmSpec[] = [];
@@ -372,4 +434,10 @@ function buildPopular(): VmSpec[] {
   ["Standard_M8ms", "Standard_M16ms", "Standard_M32ms", "Standard_M64ms", "Standard_M128ms"].forEach(add);
   ["Standard_NC4as_T4_v3", "Standard_NC8as_T4_v3", "Standard_NC16as_T4_v3", "Standard_NC64as_T4_v3"].forEach(add);
   return [...names].map((name) => getVmSpec(name)).filter((spec) => spec.vcpus > 0);
+}
+
+function buildAll(): VmSpec[] {
+  const curated = new Set(POPULAR.map((spec) => spec.sku));
+  const extra = Object.keys(MICROSOFT.skus).filter((name) => !curated.has(name)).map((name) => getVmSpec(name)).filter((spec) => spec.vcpus > 0);
+  return [...POPULAR, ...extra];
 }

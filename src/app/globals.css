@@ -1788,6 +1788,8 @@ body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; 
   .guide-bars .guide-bar-track { grid-column: 1 / -1; grid-row: 2; }
   .guide-hub { grid-template-columns: 1fr; }
   .guide-hub-core { width: 140px; margin: 0 auto; }
+}
+
 /* Sheets list: fits the page, one row per sheet, actions in a menu */
 .sheet-table.sheets-list { min-width: 0; table-layout: auto; }
 .sheets-list th, .sheets-list td { padding-top: 10px; padding-bottom: 10px; }
@@ -1806,3 +1808,10 @@ body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; 
   .sheets-list td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 11px; }
   .sheets-list .sheet-row-actions { position: absolute; top: 8px; right: 8px; width: auto; }
 }
+
+/* VM page: where Microsoft offers a size */
+.offered-regions { display: grid; gap: 12px; }
+.offered-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px 20px; }
+.offered-groups h3 { font-size: 13px; margin: 0 0 6px; color: var(--muted); font-weight: 600; }
+.offered-groups ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.offered-groups small { color: var(--muted); }

@@ -52,7 +52,9 @@ type View = {
   alternatives: { sku: string; vcpus: number; memoryGiB: number; architecture: string; why: string; linuxHourly: number | null; windowsHourly: number | null; diffPct: number | null }[];
 };
 
-export function VmPage({ sku, focusRegion = "" }: { sku: string; focusRegion?: string }) {
+type Offered = { region: string; zones: string[] }[] | null;
+
+export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = null }: { sku: string; focusRegion?: string; offered?: Offered; offeredAsOf?: string | null }) {
   const router = useRouter();
   const focusGeo = REGIONS.find((region) => region.id === focusRegion)?.geography ?? "all";
   const [currency, setCurrency] = useState("USD");
@@ -138,6 +140,7 @@ export function VmPage({ sku, focusRegion = "" }: { sku: string; focusRegion?: s
         <p>{spec.computeDetail || spec.computeNote}</p>
         <KeyFacts view={view} currency={currency} sku={spec.sku} />
       </section>
+      {offered ? <OfferedRegions offered={offered} asOf={offeredAsOf} /> : null}
       <div className="split">
         <section className="card pad">
           <div className="section-label">Compute and network</div>
@@ -153,8 +156,8 @@ export function VmPage({ sku, focusRegion = "" }: { sku: string; focusRegion?: s
           <div className="section-label">Storage and IOPS · {spec.ioSource}</div>
           <div className="kpi-grid">
             <Gauge label="Data disks" value={`${spec.maxDataDisks}`} width={Math.min(100, spec.maxDataDisks * 3)} note={spec.premiumStorage ? "premium capable" : "standard"} />
-            <Gauge label="IOPS" value={spec.iops.toLocaleString("en-US")} width={Math.min(100, spec.iops / 800)} note="derived band" />
-            <Gauge label="Throughput" value={`${spec.throughputMiBps}`} unit="MiB/s" width={Math.min(100, spec.throughputMiBps / 4)} note="derived band" />
+            <Gauge label="IOPS" value={spec.iops.toLocaleString("en-US")} width={Math.min(100, spec.iops / 800)} note={spec.ioSource === "catalog" ? "Microsoft, uncached" : "derived band"} />
+            <Gauge label="Throughput" value={`${spec.throughputMiBps}`} unit="MiB/s" width={Math.min(100, spec.throughputMiBps / 4)} note={spec.ioSource === "catalog" ? "Microsoft, uncached" : "derived band"} />
             <Gauge label="GPU" value={spec.gpus ? `${spec.gpus}× ${spec.gpuName}` : "None"} width={spec.gpus ? 70 : 4} note={spec.gpus ? "catalog" : "none"} />
           </div>
         </section>
@@ -375,4 +378,38 @@ function modelRows(rates: Rates): { label: string; hourly: number; tone?: "good"
   if (rates.spot != null) rows.push({ label: "Spot", hourly: rates.spot, tone: "warn" });
   if (rates.low != null) rows.push({ label: "Low priority", hourly: rates.low, tone: "warn" });
   return rows;
+}
+
+/** Where Microsoft offers this size, from the Resource SKUs snapshot; zones show where a size can be zonal. */
+function OfferedRegions({ offered, asOf }: { offered: NonNullable<Offered>; asOf: string | null }) {
+  const names = new Map(REGIONS.map((region) => [region.id, region]));
+  const zonal = offered.filter((row) => row.zones.length > 0).length;
+  const groups = new Map<string, { region: string; name: string; zones: string[] }[]>();
+  for (const row of offered) {
+    const known = names.get(row.region);
+    const geography = known?.geography ?? "Other";
+    groups.set(geography, [...(groups.get(geography) ?? []), { ...row, name: known?.name ?? row.region }]);
+  }
+  return (
+    <section className="card pad offered-regions" aria-labelledby="offered-title">
+      <div className="section-label" id="offered-title">Offered in {offered.length} regions · {zonal} with availability zones</div>
+      {offered.length === 0 ? <p className="muted">Microsoft lists no region where this size can be deployed.</p> : (
+        <div className="offered-groups">
+          {[...groups].map(([geography, rows]) => (
+            <div key={geography}>
+              <h3>{geography}</h3>
+              <ul>
+                {rows.map((row) => (
+                  <li key={row.region} title={row.zones.length ? `Zones ${row.zones.join(", ")}` : "No availability zones"}>
+                    {row.name}{row.zones.length ? <small> · {row.zones.length} zones</small> : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="muted">From Microsoft&apos;s Resource SKUs API{asOf ? `, ${new Date(asOf).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}` : ""}. A size listed here can still be short of capacity; request it on the <Link href="/capacity">Capacity</Link> page.</p>
+    </section>
+  );
 }

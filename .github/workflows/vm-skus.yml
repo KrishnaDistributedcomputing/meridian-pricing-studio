@@ -1,0 +1,44 @@
+name: Refresh VM sizes from Microsoft
+
+# Pulls every VM size from Microsoft's Resource SKUs API and opens a pull request when anything changed.
+# Needs repository secrets for a service principal with the Reader role on one subscription:
+#   AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET, AZURE_SUBSCRIPTION_ID
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Pull VM sizes
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        run: node scripts/sync-vm-skus.mjs
+      - name: Open a pull request if sizes changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- src/lib/vm/azure-sku-specs.json src/lib/vm/azure-sku-regions.json; then
+            echo "No change."; exit 0
+          fi
+          branch="chore/vm-skus-$(date +%Y%m%d)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add src/lib/vm/azure-sku-specs.json src/lib/vm/azure-sku-regions.json
+          git commit -m "Refresh VM sizes from Microsoft's Resource SKUs API"
+          git push -u origin "$branch"
+          gh pr create --title "Refresh VM sizes from Microsoft" --body "Weekly pull from Microsoft's Resource SKUs API (vCPU, memory, disks, IOPS, network and offered regions)." --base main --head "$branch"
