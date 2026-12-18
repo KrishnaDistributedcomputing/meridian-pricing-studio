@@ -1349,7 +1349,7 @@ h3, .guide h3 { font-size: 0.95rem; font-weight: 600; }
 .score-ring.warn { --tone: #ca5010; }
 .score-ring.bad { --tone: var(--danger); }
 .check-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
-.check-item { display: grid; grid-template-columns: 12px 1fr; gap: 10px; }
+.check-list li.check-item { display: grid; grid-template-columns: 12px 1fr; gap: 10px; justify-content: stretch; align-items: start; }
 .check-title { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .status-dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; }
 .status-dot.pass { background: var(--good); }
@@ -1373,3 +1373,71 @@ h3, .guide h3 { font-size: 0.95rem; font-weight: 600; }
 .menu-pop button.danger { color: var(--danger); border-top: 1px solid var(--line); border-radius: 0 0 2px 2px; margin-top: 4px; }
 .kpi .text-btn { justify-self: start; margin-top: 2px; }
 .rec-apply { margin-left: 8px; }
+.rec-phase { display: grid; gap: 8px; }
+.rec-phase + .rec-phase { margin-top: 6px; }
+.rec-phase-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.rec-phase-head h3 { margin: 0; }
+.rec h4 { margin: 8px 0 4px; font-size: 15px; }
+.year-actions { margin-left: auto; display: inline-flex; flex-wrap: wrap; gap: 14px; }
+.refs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.ref { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
+
+/* Sheet header: title and actions, fields grid, compact teams line */
+.controls { display: grid; gap: 14px; align-items: stretch; padding: 16px 18px; }
+.sheet-head-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; }
+.sheet-head-row .sheet-title { flex: 1 1 320px; }
+.sheet-head-row .sheet-actions { align-items: center; }
+.sheet-fields { display: grid; grid-template-columns: minmax(160px, 1.4fr) minmax(160px, 1.4fr) minmax(90px, .6fr) minmax(150px, 1.2fr) minmax(112px, .7fr) minmax(130px, 1fr) auto; gap: 10px 12px; align-items: end; }
+.devtest-field { align-items: flex-start; }
+.devtest-field input { width: 18px; height: 18px; margin: 7px 0; accent-color: var(--accent); }
+.sheet-teams { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0; padding-top: 12px; border-top: 1px solid var(--line); }
+.sheet-teams .field-label { margin: 0; }
+.team-chips { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; }
+.team-chips li { display: inline-flex; gap: 6px; align-items: center; padding: 2px 4px 2px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; }
+.sheet-teams .team-actions { display: flex; gap: 6px; align-items: center; margin-left: auto; }
+.sheet-teams .team-actions .text-input { width: auto; min-width: 160px; }
+@media (max-width: 1100px) { .sheet-fields { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } }
+
+/* ---------- Modern layer: softer surfaces, rounder controls, calmer nav ---------- */
+:root { --radius: 10px; --radius-sm: 6px; --bg: #f5f6f8; --line: #e3e6ea; --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 1px 3px rgba(16, 24, 40, .06); --shadow-lg: 0 8px 24px rgba(16, 24, 40, .12); }
+:root[data-theme="dark"] { --shadow-lg: 0 8px 24px rgba(0, 0, 0, .5); }
+body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+.card, .controls, .kpi.card { border-radius: var(--radius); border-color: var(--line); box-shadow: var(--shadow); }
+.btn, .icon-btn { border-radius: var(--radius-sm); border-color: var(--line-strong); transition: background 120ms, border-color 120ms, box-shadow 120ms, transform 80ms; }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn.quiet { border-color: var(--line-strong); }
+.btn.quiet:hover { background: var(--accent-soft); border-color: var(--accent); }
+:root[data-theme="dark"] .btn.quiet:hover { background: var(--accent-tint); }
+.btn:focus-visible, .icon-btn:focus-visible, .text-btn:focus-visible, .segmented button:focus-visible, .nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.text-input, select.text-input, textarea.text-input { border-radius: var(--radius-sm); transition: border-color 120ms, box-shadow 120ms; }
+.text-input:hover:not(:disabled) { border-color: #9aa3ad; }
+.name-input:focus, .text-input:focus, select.text-input:focus, textarea.text-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.name-input:focus { box-shadow: none; border-bottom: 2px solid var(--accent); }
+.pill { border-radius: 999px; padding: 2px 9px; font-weight: 500; }
+.segmented { border-radius: 999px; padding: 3px; gap: 2px; background: color-mix(in srgb, var(--line) 55%, var(--bg)); border-color: transparent; }
+.segmented button { border-radius: 999px; padding: 6px 14px; font-weight: 500; transition: background 120ms, color 120ms; }
+.segmented button:hover:not(.on) { color: var(--ink); }
+.segmented button.on { font-weight: 600; }
+.nav a, .nav button.nav-link { border-radius: var(--radius-sm); transition: background 120ms, color 120ms; }
+.nav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); }
+.nav a[aria-current="page"] svg { color: var(--accent); }
+:root[data-theme="dark"] .nav a[aria-current="page"] { background: var(--accent-tint); color: var(--accent); }
+.menu-pop { border-radius: var(--radius); box-shadow: var(--shadow-lg); }
+.rec, .check-item { transition: border-color 120ms; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+.workspace > * { min-width: 0; }
+@media (max-width: 720px) {
+  .controls { padding: 14px; }
+  .sheet-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sheet-teams .team-actions { margin-left: 0; width: 100%; }
+  .segmented { border-radius: var(--radius); }
+}
+:root[data-theme="dark"] .portal-bar { background: #10324a; border-bottom: 1px solid var(--line); }
+.bom-row > * { min-width: 0; }
+.bom-row header .role { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 720px) { .bom-row a, .bom-row .spec { overflow-wrap: anywhere; } .bom-row .btn-row, .bom-row .line-actions { flex-wrap: wrap; } }
+@media (max-width: 720px) {
+  .finops-tabs .segmented { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; border-radius: 999px; }
+  .finops-tabs .segmented::-webkit-scrollbar { display: none; }
+  .finops-tabs .segmented button { flex: 0 0 auto; white-space: nowrap; }
+}

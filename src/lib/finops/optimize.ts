@@ -4,6 +4,31 @@ import { effectiveMonthly, environmentOf, isHourly } from "./plan";
 
 export type RecommendationKind = "commitment" | "hybrid-benefit" | "schedule" | "dev-test" | "spot";
 
+/**
+ * Microsoft's order for savings: remove waste first, then get the pricing and licensing right,
+ * and only then commit, because "discounts reduce rates, not waste". Committing before
+ * cleaning up locks the waste in for one or three years.
+ */
+export type RecommendationPhase = "waste" | "pricing" | "commit";
+
+export const PHASES: { id: RecommendationPhase; title: string; summary: string }[] = [
+  { id: "waste", title: "1. Remove waste", summary: "Stop paying for capacity nobody uses. Do this before any commitment." },
+  { id: "pricing", title: "2. Use the right price and licence", summary: "Hybrid Benefit, Dev/Test and Spot lower the rate without a long-term commitment." },
+  { id: "commit", title: "3. Commit to the clean base load", summary: "Reservations for stable, always-on workloads. Savings plans for workloads that will change size, region or service." },
+];
+
+const PHASE_OF: Record<RecommendationKind, RecommendationPhase> = {
+  schedule: "waste",
+  "hybrid-benefit": "pricing",
+  "dev-test": "pricing",
+  spot: "pricing",
+  commitment: "commit",
+};
+
+export function phaseOf(kind: RecommendationKind): RecommendationPhase {
+  return PHASE_OF[kind];
+}
+
 export type Recommendation = {
   id: string;
   kind: RecommendationKind;
@@ -62,35 +87,29 @@ export function recommendations(doc: EstimateDocument, costs?: LineCost[]): Reco
 
     const spotCandidate = line.model === "payg" && hourly && env !== "production" && BURSTY.test(`${line.role} ${line.group} ${line.notes}`) && lineSupportsModel(line, "spot");
 
-    // 2. Steady pay-as-you-go compute: commit to a savings plan or reservation.
+    // 2. Steady pay-as-you-go compute: commit, following Microsoft's guidance on the instrument.
     if (line.model === "payg" && hourly && line.hoursPerMonth >= STEADY_HOURS && env !== "nonproduction" && !spotCandidate) {
-      let best: { model: PricingModel; monthly: number } | null = null;
-      let plan3: number | null = null;
-      for (const model of COMMITMENTS) {
-        if (!lineSupportsModel(line, model) || !credibleRate(line, model)) continue;
-        const monthly = priced({ ...line, model, riBilling: "monthly" }, doc);
-        if (!(monthly > 0)) continue;
-        if (model === "sp-3") plan3 = monthly;
-        if (!best || monthly < best.monthly) best = { model, monthly };
-      }
-      if (best && worth(current - best.monthly, current)) {
-        const saving = current - best.monthly;
-        const flexibleNote =
-          best.model.startsWith("ri-") && plan3 != null && plan3 < current
-            ? ` A 3-year savings plan saves ${Math.round(((current - plan3) / current) * 100)}% instead and can move between sizes and regions.`
-            : "";
+      const options = COMMITMENTS.filter((model) => lineSupportsModel(line, model) && credibleRate(line, model))
+        .map((model) => ({ model, monthly: priced({ ...line, model, riBilling: "monthly" }, doc) }))
+        .filter((option) => option.monthly > 0 && option.monthly < current);
+      const choice = chooseCommitment(options, env === "production");
+      if (choice && worth(current - choice.pick.monthly, current)) {
+        const saving = current - choice.pick.monthly;
+        const pct = (amount: number) => Math.round(((current - amount) / current) * 100);
+        const reservation = choice.pick.model.startsWith("ri-");
+        const other = choice.alternative ? ` A ${MODEL_SHORT[choice.alternative.model]} would save ${pct(choice.alternative.monthly)}%${choice.alternative.model.startsWith("sp-") ? " and can move between sizes, regions and services" : ""}.` : "";
         out.push({
           id: `commit:${line.id}`,
           kind: "commitment",
-          title: `Move ${name(line)} to a ${MODEL_SHORT[best.model]}`,
-          detail: `It runs ${Math.round(line.hoursPerMonth)} hours a month on pay as you go, which is steady enough to commit. Saves ${Math.round((saving / current) * 100)}%.${flexibleNote}`,
-          caveat: best.model.startsWith("ri-")
-            ? "A reservation is locked to the size family and region. Buy it once the workload is stable in production."
-            : "A savings plan is an hourly spend commitment. Size it to the base load, not the peak.",
+          title: `Move ${name(line)} to a ${MODEL_SHORT[choice.pick.model]}`,
+          detail: `${reservation
+            ? `It is production and runs ${Math.round(line.hoursPerMonth)} hours a month, so it counts as stable: Microsoft recommends a reservation, which saves the most when fully used.`
+            : `It runs ${Math.round(line.hoursPerMonth)} hours a month but is not marked as stable production, so Microsoft's guidance points to a savings plan, which follows the workload if it changes size or region.`} Saves ${pct(choice.pick.monthly)}%.${other}`,
+          caveat: "Right-size first: discounts reduce rates, not waste. Size the commitment to the base load you are sure of, not the peak.",
           lineIds: [line.id],
           monthlySavings: saving,
           effort: "low",
-          patches: [{ lineId: line.id, patch: { model: best.model, riBilling: "monthly" } }],
+          patches: [{ lineId: line.id, patch: { model: choice.pick.model, riBilling: "monthly" } }],
         });
       }
     }
@@ -154,7 +173,8 @@ export function recommendations(doc: EstimateDocument, costs?: LineCost[]): Reco
     });
   }
 
-  return dedupe(out).sort((a, b) => b.monthlySavings - a.monthlySavings);
+  const order = PHASES.map((phase) => phase.id);
+  return dedupe(out).sort((a, b) => order.indexOf(phaseOf(a.kind)) - order.indexOf(phaseOf(b.kind)) || b.monthlySavings - a.monthlySavings);
 }
 
 /**
@@ -186,6 +206,26 @@ export function commitmentCoverage(doc: EstimateDocument, costs?: LineCost[]): {
     if (line.model !== "payg") covered += amount;
   });
   return { covered, eligible, ratio: eligible > 0 ? covered / eligible : null };
+}
+
+type CommitOption = { model: PricingModel; monthly: number };
+
+/**
+ * Microsoft: choose a reservation for workloads that run continuously and are highly stable,
+ * and a savings plan for dynamic or evolving ones. Stable production takes the cheapest option
+ * (a fully used reservation usually is); anything else takes the cheapest savings plan, falling
+ * back to a reservation only when no savings plan rate exists. The other family is offered as
+ * the alternative.
+ */
+export function chooseCommitment(options: CommitOption[], stable: boolean): { pick: CommitOption; alternative: CommitOption | null } | null {
+  if (!options.length) return null;
+  const cheapest = (list: CommitOption[]) => list.reduce<CommitOption | null>((best, option) => (!best || option.monthly < best.monthly ? option : best), null);
+  const plans = options.filter((option) => option.model.startsWith("sp-"));
+  const reservations = options.filter((option) => option.model.startsWith("ri-"));
+  const pick = stable ? cheapest(options) : cheapest(plans) ?? cheapest(reservations);
+  if (!pick) return null;
+  const alternative = pick.model.startsWith("ri-") ? cheapest(plans) : cheapest(reservations);
+  return { pick, alternative };
 }
 
 /**

@@ -2,9 +2,10 @@
 
 import { useMemo, useState } from "react";
 import { forecast, workloadGroups, type Forecast } from "@/lib/finops/forecast";
-import { applyRecommendation, commitmentCoverage, recommendations, totalSavings, type Recommendation } from "@/lib/finops/optimize";
+import { applyRecommendation, commitmentCoverage, PHASES, phaseOf, recommendations, totalSavings, type Recommendation } from "@/lib/finops/optimize";
+import { governanceBicep } from "@/lib/finops/governance-kit";
 import { HORIZONS, planOf } from "@/lib/finops/plan";
-import { readiness, type CheckStatus } from "@/lib/finops/readiness";
+import { LIFECYCLE, readiness, type CheckStatus } from "@/lib/finops/readiness";
 import { DIMENSION_LABEL, showback, showbackCsv, type ShowbackDimension } from "@/lib/finops/showback";
 import { formatMoney, formatPercent } from "@/lib/format";
 import type { EstimateDocument, FinopsPlan, MigrationWave, SheetCost } from "@/lib/pricing/types";
@@ -121,23 +122,35 @@ export function OptimizePanel({ doc, cost, readOnly, update, finops }: PanelProp
         </p>
       ) : (
         <>
-          <ol className="rec-list">
-            {recs.map((rec) => (
-              <li key={rec.id} className="card pad rec">
-                <div className="rec-head">
-                  <span className="pill">{KIND_LABEL[rec.kind]}</span>
-                  <span className="pill quiet">{rec.effort === "low" ? "Low effort" : "Needs a decision"}</span>
-                  <b className="num good rec-save">{formatMoney(rec.monthlySavings, doc.currency)} / mo</b>
-                  {!readOnly && rec.patches.length ? (
-                    <button type="button" className="text-btn rec-apply" onClick={() => update(applyRecommendation(doc, rec))} aria-label={`Apply: ${rec.title}`}>Apply</button>
-                  ) : null}
-                </div>
-                <h3>{rec.title}</h3>
-                <p>{rec.detail}</p>
-                <p className="muted small">{rec.caveat}</p>
-              </li>
-            ))}
-          </ol>
+          {PHASES.map((phase) => {
+            const items = recs.filter((rec) => phaseOf(rec.kind) === phase.id);
+            if (!items.length) return null;
+            return (
+              <section key={phase.id} className="rec-phase" aria-label={phase.title}>
+                <header className="rec-phase-head">
+                  <h3>{phase.title}</h3>
+                  <span className="muted small">{phase.summary}</span>
+                </header>
+                <ol className="rec-list">
+                  {items.map((rec) => (
+                    <li key={rec.id} className="card pad rec">
+                      <div className="rec-head">
+                        <span className="pill">{KIND_LABEL[rec.kind]}</span>
+                        <span className="pill quiet">{rec.effort === "low" ? "Low effort" : "Needs a decision"}</span>
+                        <b className="num good rec-save">{formatMoney(rec.monthlySavings, doc.currency)} / mo</b>
+                        {!readOnly && rec.patches.length ? (
+                          <button type="button" className="text-btn rec-apply" onClick={() => update(applyRecommendation(doc, rec))} aria-label={`Apply: ${rec.title}`}>Apply</button>
+                        ) : null}
+                      </div>
+                      <h4>{rec.title}</h4>
+                      <p>{rec.detail}</p>
+                      <p className="muted small">{rec.caveat}</p>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            );
+          })}
           <p className="muted small">Each saving is measured on its own against today&apos;s sheet. Hybrid Benefit stacks with a commitment or schedule, so applying several can save slightly less than the sum. An applied change can be undone by editing the line.</p>
         </>
       )}
@@ -180,6 +193,12 @@ export function ForecastPanel({ doc, cost, readOnly, update, finops }: PanelProp
           <Field label="Growth % a year" hint="Organic growth in usage after migration, compounded monthly.">
             <input className="text-input" type="number" min={-50} max={300} disabled={readOnly} value={plan.growthPctPerYear} onChange={(event) => setPlan({ growthPctPerYear: Number(event.target.value) })} />
           </Field>
+          <Field label="Business unit" hint="Unit economics: what the workload serves, such as active users, orders or transactions.">
+            <input className="text-input" maxLength={40} disabled={readOnly} value={plan.unitName} placeholder="e.g. active users" onChange={(event) => setPlan({ unitName: event.target.value })} />
+          </Field>
+          <Field label="Units a month" hint="How many of that unit the workload serves in a month at full run rate.">
+            <input className="text-input" type="number" min={0} disabled={readOnly} value={plan.unitsPerMonth || ""} placeholder="Not set" onChange={(event) => setPlan({ unitsPerMonth: Number(event.target.value) })} />
+          </Field>
         </div>
       </div>
 
@@ -187,6 +206,9 @@ export function ForecastPanel({ doc, cost, readOnly, update, finops }: PanelProp
         <Kpi label="Full run rate" value={`${formatMoney(fc.steadyState, doc.currency)} / mo`} note="Every wave live, before growth" />
         <Kpi label={`${plan.horizonMonths}-month total`} value={formatMoney(fc.total, doc.currency)} />
         <Kpi label="Peak month" value={fc.peak ? formatMoney(fc.peak.total, doc.currency) : "—"} note={fc.peak?.label} />
+        {plan.unitName && plan.unitsPerMonth > 0 ? (
+          <Kpi label={`Cost per ${plan.unitName}`} value={formatMoney(fc.steadyState / plan.unitsPerMonth, doc.currency, fc.steadyState / plan.unitsPerMonth < 1 ? 4 : 2)} note="Full run rate ÷ units a month" />
+        ) : null}
         <Kpi
           label="Budget status"
           value={plan.monthlyBudget <= 0 ? "Not set" : fc.firstOverrun ? `Over in ${fc.firstOverrun.label}` : fc.firstAlert ? `Alert in ${fc.firstAlert.label}` : "Within budget"}
@@ -200,7 +222,10 @@ export function ForecastPanel({ doc, cost, readOnly, update, finops }: PanelProp
           {fc.years.map((year) => (
             <div key={year.label}><span className="muted">{year.label}</span><b className="num">{formatMoney(year.total, doc.currency)}</b></div>
           ))}
-          <button type="button" className="btn quiet" onClick={() => download(`${slug(doc.name)}-forecast.csv`, forecastCsv(doc, fc), "text/csv")}>Forecast CSV</button>
+          <span className="year-actions">
+            <button type="button" className="text-btn" onClick={() => download(`${slug(doc.name)}-forecast.csv`, forecastCsv(doc, fc), "text/csv")}>Forecast CSV</button>
+            <button type="button" className="text-btn" onClick={() => download("governance.bicep", governanceBicep(doc), "text/plain")} title="An Azure budget with these alerts, and Azure Policy that requires the costCenter, owner and environment tags">Azure budget &amp; tag policy (Bicep)</button>
+          </span>
         </div>
       </div>
 
@@ -329,8 +354,7 @@ export function ShowbackPanel({ doc, cost }: PanelProps) {
 const STATUS_LABEL: Record<CheckStatus, string> = { pass: "Ready", warn: "Needs attention", fail: "Missing" };
 
 export function ReadinessPanel({ finops }: { finops: ReturnType<typeof useFinops> }) {
-  const { checks, score, passed } = finops.readiness;
-  const areas = [...new Set(checks.map((check) => check.area))];
+  const { checks, score, passed, maturity } = finops.readiness;
   return (
     <div className="finops-panel">
       <div className="card pad readiness-head">
@@ -338,27 +362,32 @@ export function ReadinessPanel({ finops }: { finops: ReturnType<typeof useFinops
           <b className="num">{score}%</b>
         </div>
         <div>
-          <h3>Adoption readiness</h3>
-          <p className="muted">{passed} of {checks.length} checks pass. The checks follow the Cloud Adoption Framework and FinOps practice: name an owner, allocate every cost, set budgets, commit the base load and cost the landing zone before you migrate.</p>
+          <h3>Adoption readiness <span className={`pill ${maturity === "Run" ? "good" : maturity === "Walk" ? "" : "warn"}`}>FinOps maturity: {maturity}</span></h3>
+          <p className="muted">{passed} of {checks.length} checks pass. They follow Microsoft&apos;s FinOps guidance and the Well-Architected cost optimization checklist, grouped by the FinOps lifecycle: Inform, Optimize, Operate.</p>
         </div>
       </div>
-      {areas.map((area) => (
-        <section key={area} className="card pad">
-          <h3>{area}</h3>
-          <ul className="check-list">
-            {checks.filter((check) => check.area === area).map((check) => (
-              <li key={check.id} className={`check-item ${check.status}`}>
-                <span className={`status-dot ${check.status}`} aria-hidden="true" />
-                <div>
-                  <div className="check-title"><b>{check.title}</b> <span className={`pill ${check.status === "pass" ? "" : "warn"}`}>{STATUS_LABEL[check.status]}</span></div>
-                  <p>{check.finding}</p>
-                  {check.status !== "pass" ? <p className="muted small">{check.action}</p> : null}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
+      {LIFECYCLE.map((phase) => {
+        const items = checks.filter((check) => check.phase === phase.id);
+        if (!items.length) return null;
+        return (
+          <section key={phase.id} className="card pad">
+            <h3>{phase.id} <span className="muted small">· {phase.summary}</span></h3>
+            <ul className="check-list">
+              {items.map((check) => (
+                <li key={check.id} className={`check-item ${check.status}`}>
+                  <span className={`status-dot ${check.status}`} aria-hidden="true" />
+                  <div>
+                    <div className="check-title"><b>{check.title}</b> <span className={`pill ${check.status === "pass" ? "" : "warn"}`}>{STATUS_LABEL[check.status]}</span></div>
+                    <p>{check.finding}</p>
+                    {check.status !== "pass" ? <p className="muted small">{check.action}</p> : null}
+                    {check.refs.length ? <p className="refs">{check.refs.map((ref) => <span key={ref} className="ref">{ref}</span>)}</p> : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
     </div>
   );
 }

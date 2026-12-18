@@ -176,31 +176,11 @@ export function Editor({ id }: { id: string }) {
   return (
     <div className="workspace">
       <section className="controls">
+        <div className="sheet-head-row">
         <label className="field sheet-title">
           <span className="field-label">Pricing sheet</span>
           <input className="name-input" value={doc.name} disabled={readOnly} onChange={(event) => update({ ...doc, name: event.target.value })} />
         </label>
-        <Field label="Client"><input className="text-input" disabled={readOnly} value={doc.clientName} onChange={(event) => update({ ...doc, clientName: event.target.value })} /></Field>
-        <Field label="Project"><input className="text-input" disabled={readOnly} value={doc.projectName} onChange={(event) => update({ ...doc, projectName: event.target.value })} /></Field>
-        <Field label="Currency" hint="USD is Microsoft’s authoritative retail currency. Other currencies are estimated from a live USD comparison. Changing currency reprices the sheet.">
-          <select className="text-input" disabled={readOnly || busy} value={doc.currency} onChange={(event) => void reprice({ currency: event.target.value as EstimateDocument["currency"] })}>
-            {CURRENCIES.map((code) => <option key={code}>{code}</option>)}
-          </select>
-        </Field>
-        <Field label="Default region">
-          <select className="text-input" disabled={readOnly} value={doc.defaultRegion} onChange={(event) => update({ ...doc, defaultRegion: event.target.value })}>
-            {REGIONS.map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}
-          </select>
-        </Field>
-        <Field label="EA / MCA %" hint="Applied to Azure usage, reservations, and savings plans. It does not discount support.">
-          <input className="text-input" type="number" min={0} max={50} disabled={readOnly} value={doc.eaDiscountPct} onChange={(event) => update({ ...doc, eaDiscountPct: Number(event.target.value) })} />
-        </Field>
-        <Field label="Support" hint="Published entry fees, converted with the sheet currency. Enterprise agreements sometimes differ.">
-          <select className="text-input" disabled={readOnly} value={doc.supportPlan} onChange={(event) => update({ ...doc, supportPlan: event.target.value as SupportPlan })}>
-            {Object.entries(SUPPORT_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </Field>
-        <label className="field"><span className="field-label">Dev/Test <Tip label="Removes Windows and SQL license once, the same way Hybrid Benefit does. The two do not stack." /></span><input type="checkbox" disabled={readOnly} checked={doc.devTest} onChange={(event) => update({ ...doc, devTest: event.target.checked })} /></label>
         <div className="btn-row sheet-actions">
           <button type="button" className="btn quiet" onClick={() => setShareOpen(true)}>Share</button>
           <SheetMenu
@@ -228,6 +208,30 @@ export function Editor({ id }: { id: string }) {
             ]}
           />
           <span className="muted">{status}{readOnly ? " · view only" : ""}</span>
+        </div>
+        </div>
+        <div className="sheet-fields">
+        <Field label="Client"><input className="text-input" disabled={readOnly} value={doc.clientName} onChange={(event) => update({ ...doc, clientName: event.target.value })} /></Field>
+        <Field label="Project"><input className="text-input" disabled={readOnly} value={doc.projectName} onChange={(event) => update({ ...doc, projectName: event.target.value })} /></Field>
+        <Field label="Currency" hint="USD is Microsoft’s authoritative retail currency. Other currencies are estimated from a live USD comparison. Changing currency reprices the sheet.">
+          <select className="text-input" disabled={readOnly || busy} value={doc.currency} onChange={(event) => void reprice({ currency: event.target.value as EstimateDocument["currency"] })}>
+            {CURRENCIES.map((code) => <option key={code}>{code}</option>)}
+          </select>
+        </Field>
+        <Field label="Default region">
+          <select className="text-input" disabled={readOnly} value={doc.defaultRegion} onChange={(event) => update({ ...doc, defaultRegion: event.target.value })}>
+            {REGIONS.map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}
+          </select>
+        </Field>
+        <Field label="EA / MCA %" hint="Applied to Azure usage, reservations, and savings plans. It does not discount support.">
+          <input className="text-input" type="number" min={0} max={50} disabled={readOnly} value={doc.eaDiscountPct} onChange={(event) => update({ ...doc, eaDiscountPct: Number(event.target.value) })} />
+        </Field>
+        <Field label="Support" hint="Published entry fees, converted with the sheet currency. Enterprise agreements sometimes differ.">
+          <select className="text-input" disabled={readOnly} value={doc.supportPlan} onChange={(event) => update({ ...doc, supportPlan: event.target.value as SupportPlan })}>
+            {Object.entries(SUPPORT_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </Field>
+        <label className="field devtest-field"><span className="field-label">Dev/Test <Tip label="Removes Windows and SQL license once, the same way Hybrid Benefit does. The two do not stack." /></span><input type="checkbox" disabled={readOnly} checked={doc.devTest} onChange={(event) => update({ ...doc, devTest: event.target.checked })} /></label>
         </div>
         <SheetTeams sheetId={id} canAttach={permission === "owner"} />
       </section>

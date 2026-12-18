@@ -10,6 +10,8 @@ export function defaultPlan(today = new Date()): FinopsPlan {
     horizonMonths: 36,
     growthPctPerYear: 0,
     waves: [],
+    unitName: "",
+    unitsPerMonth: 0,
   };
 }
 
@@ -36,6 +38,8 @@ export function sanitizePlan(input: unknown): FinopsPlan {
     horizonMonths: HORIZONS.includes(source.horizonMonths as (typeof HORIZONS)[number]) ? (source.horizonMonths as number) : base.horizonMonths,
     growthPctPerYear: clamp(source.growthPctPerYear, -50, 300, 0),
     waves: waves.filter((wave) => (seen.has(wave.group) ? false : (seen.add(wave.group), true))),
+    unitName: typeof source.unitName === "string" ? source.unitName.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 40) : "",
+    unitsPerMonth: clamp(source.unitsPerMonth, 0, 1e12, 0),
   };
 }
 
