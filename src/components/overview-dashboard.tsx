@@ -75,6 +75,12 @@ function day(value?: string): string {
   return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
+function dayAndTime(value?: string): string {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
 function same(left: string, right: string): boolean {
   return left.trim().toLowerCase() === right.trim().toLowerCase();
 }
@@ -481,12 +487,23 @@ function RecentWork({ sheets, imports }: { sheets: Sheet[]; imports: CalculatorI
     ...imports.map((item) => ({ href: `/estimates/${item.id}`, name: item.name, kind: "Azure calculator import", at: item.updatedAt ?? "" })),
   ].sort((left, right) => right.at.localeCompare(left.at)).slice(0, 6);
   if (!items.length) return null;
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  for (const item of items) {
+    const key = item.name.trim().toLowerCase();
+    if (seen.has(key)) repeated.add(key);
+    seen.add(key);
+  }
   return (
     <section className="card pad">
       <div className="section-head"><h2>Recent work</h2><Link href="/sheets">All pricing sheets</Link></div>
       <ul className="recent-work">
         {items.map((item) => (
-          <li key={item.href}><Link href={item.href}>{item.name}</Link><span className="muted">{item.kind}{item.at ? ` · ${day(item.at)}` : ""}</span></li>
+          <li key={item.href}>
+            <Link href={item.href}>{item.name}</Link>
+            {/* Two items with the same name are told apart by the time they were last changed. */}
+            <span className="muted">{item.kind}{item.at ? ` · ${repeated.has(item.name.trim().toLowerCase()) ? dayAndTime(item.at) : day(item.at)}` : ""}</span>
+          </li>
         ))}
       </ul>
     </section>
