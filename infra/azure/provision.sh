@@ -64,7 +64,7 @@ if [ "$GITHUB" = 1 ]; then
   app_id=$(az ad app list --display-name "github-$NAME" --query "[0].appId" -o tsv)
   [ -n "$app_id" ] || app_id=$(az ad app create --display-name "github-$NAME" --query appId -o tsv)
   az ad sp show --id "$app_id" -o none 2>/dev/null || az ad sp create --id "$app_id" -o none
-  az ad app federated-credential create --id "$app_id" --parameters "{\"name\":\"main\",\"issuer\":\"https://token.actions.githubusercontent.com\",\"subject\":\"repo:$repo:ref:refs/heads/main\",\"audiences\":[\"api://AzureADTokenExchange\"]}" -o none 2>/dev/null || true
+  az ad app federated-credential create --id "$app_id" --parameters "{\"name\":\"main\",\"issuer\":\"https://token.actions.githubusercontent.com\",\"subject\":\"repo:$repo:environment:azure\",\"audiences\":[\"api://AzureADTokenExchange\"]}" -o none 2>/dev/null || true
   site_id=$(az webapp show -g "$RG" -n "$SITE" --query id -o tsv)
   az role assignment create --assignee "$app_id" --role "Website Contributor" --scope "$site_id" -o none 2>/dev/null || true
   gh secret set AZURE_DEPLOY_CLIENT_ID -b "$app_id"
