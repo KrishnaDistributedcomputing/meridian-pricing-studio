@@ -35,6 +35,19 @@ Without those, Email still builds the summary, copies it, and opens your mail ap
 
 Published deployments use Postgres (`cursor-app.json`). Local development uses an embedded Postgres in `.pglite`.
 
+## Deploy to Azure
+
+Meridian also runs on Azure App Service (Linux, Node 22) with Azure Database for PostgreSQL Flexible Server. The template is `infra/azure/main.bicep`.
+
+```bash
+az login
+infra/azure/provision.sh --location canadacentral --github
+```
+
+The script creates the resource group, App Service, and Postgres, generates `MERIDIAN_ACCESS_SECRET`, `CRON_SECRET`, and the database password, builds the package, deploys it, and prints the URL. Database migrations run each time the app starts. With `--github` (and `gh` signed in), it also sets the secrets that let `.github/workflows/azure-deploy.yml` redeploy every push to `main`, and `azure-cron.yml` calls the two daily jobs. Re-running it updates in place and keeps existing secrets.
+
+Default sizes are App Service B1 and Postgres Burstable B1ms.
+
 ## Checks
 
 ```bash

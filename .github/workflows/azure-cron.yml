@@ -1,0 +1,22 @@
+name: Azure daily jobs
+
+# The same daily jobs vercel.json schedules, called on the Azure deployment.
+on:
+  schedule:
+    - cron: "23 4 * * *"
+    - cron: "47 9 * * *"
+  workflow_dispatch:
+
+jobs:
+  call:
+    if: vars.AZURE_APP_URL != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call cron endpoint
+        env:
+          URL: ${{ vars.AZURE_APP_URL }}
+          SECRET: ${{ secrets.CRON_SECRET }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          if [ "$SCHEDULE" = "47 9 * * *" ]; then path=/api/prices/refresh/cron; else path=/api/pricing-context/cron; fi
+          curl -fsS -m 90 -H "Authorization: Bearer $SECRET" "$URL$path"
