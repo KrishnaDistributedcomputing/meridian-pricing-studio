@@ -67,9 +67,9 @@ if [ "$GITHUB" = 1 ]; then
   az ad app federated-credential create --id "$app_id" --parameters "{\"name\":\"main\",\"issuer\":\"https://token.actions.githubusercontent.com\",\"subject\":\"repo:$repo:ref:refs/heads/main\",\"audiences\":[\"api://AzureADTokenExchange\"]}" -o none 2>/dev/null || true
   site_id=$(az webapp show -g "$RG" -n "$SITE" --query id -o tsv)
   az role assignment create --assignee "$app_id" --role "Website Contributor" --scope "$site_id" -o none 2>/dev/null || true
-  gh secret set AZURE_CLIENT_ID -b "$app_id"
-  gh secret set AZURE_TENANT_ID -b "$tenant"
-  gh secret set AZURE_SUBSCRIPTION_ID -b "$sub"
+  gh secret set AZURE_DEPLOY_CLIENT_ID -b "$app_id"
+  gh secret set AZURE_DEPLOY_TENANT_ID -b "$tenant"
+  gh secret set AZURE_DEPLOY_SUBSCRIPTION_ID -b "$sub"
   gh secret set CRON_SECRET -b "$CRON_SECRET"
   gh variable set AZURE_WEBAPP_NAME -b "$SITE"
   gh variable set AZURE_APP_URL -b "$URL"
