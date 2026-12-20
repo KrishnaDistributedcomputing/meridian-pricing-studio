@@ -65,7 +65,7 @@ export function Landing() {
           <div className={s.intro}>
             <span className={s.eyebrow}>Azure pricing &amp; FinOps studio</span>
             <h1 id="home-title">What will your <em>Azure</em> design cost?</h1>
-            <p>Customize a workload with Azure retail prices and share an itemized quote. Explore <Link href="/architectures">{catalog.length} animated architectures</Link> or import your Azure Pricing Calculator workbook.</p>
+            <p>Customize a workload with Azure retail prices and share an itemized quote. Trace traffic across <Link href="/architectures">{catalog.length} animated architectures</Link> or import your Azure Pricing Calculator workbook.</p>
             <div className={s.actions}>
               <Link className={s.primary} href="/calculator">Open calculator <Arrow /></Link>
               <a className={s.secondary} href="#cost-models">{costModels.length} cost models</a>

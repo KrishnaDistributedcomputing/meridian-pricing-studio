@@ -59,6 +59,9 @@ function NavIcon({ href }: { href: string }) {
       </svg>
     );
   }
+  if (href === "/architectures") return <svg viewBox="0 0 20 20" aria-hidden="true">
+    <path d="M7 2h6v5H7zM2 13h6v5H2zM12 13h6v5h-6zM10 7v3m-5 3v-3h10v3" {...common} />
+  </svg>;
   if (href === "/fabric" || href === "/avd") return <svg viewBox="0 0 20 20" aria-hidden="true">
     <path d={href === "/fabric" ? "m2 6 8-4 8 4-8 4zM2 10l8 4 8-4M2 14l8 4 8-4" : "M2 3h16v11H2zM7 17h6m-3-3v3"} {...common} />
   </svg>;

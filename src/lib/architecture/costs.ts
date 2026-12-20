@@ -1,3 +1,4 @@
+import type { ModelQuote } from "../cost-models/types";
 import { toCsv } from "../format";
 import { currentRole } from "./roles";
 import type { designBudget } from "./catalog";
@@ -21,15 +22,17 @@ export function budgetAmount(value: string | undefined, fallback: number): numbe
 
 // Retain the workbook’s own labels and quantities. In particular, an older
 // budget has no host storage row and must never inherit the new sample cost.
-export function budgetRows(design: ReturnType<typeof designBudget>, edits: Budget, supplied?: Budget): Row[] {
+export function budgetRows(design: ReturnType<typeof designBudget>, edits: Budget, supplied?: Budget, reference?: ModelQuote): Row[] {
+  const retail = new Map(!supplied ? referenceQuote(design, reference)?.lines.map(line => [line.architectureRole, line]) : []);
   const roles = new Map(Object.keys(supplied ?? {}).map(role => [currentRole(design.id, role), role]));
   return design.lines.flatMap(line => {
     const original = roles.get(line.role);
     if (supplied && !original) return [];
     const id = original ?? line.role;
+    const live = retail.get(line.role);
     return [{
-      ...line, id, name: id, originalRole: original, detail: id === line.role ? line.basis : "Original workbook quantities",
-      monthly: budgetAmount(edits[id], Number(supplied?.[id] ?? line.monthly)),
+      ...line, id, name: id, originalRole: original, detail: live?.detail ?? (id === line.role ? line.basis : "Original workbook quantities"),
+      monthly: budgetAmount(edits[id], Number(supplied?.[id] ?? live?.monthly ?? line.monthly)),
     }];
   });
 }
@@ -93,4 +96,17 @@ export function costCsv(rows: Row[], id: string, design: Design, currency: strin
         row.monthly === null ? "" : Number((row.monthly * 12).toFixed(6)), row.id, design.source];
     }),
   ]);
+}
+
+// A partial batch response must never produce a hybrid of snapshot and current
+// charges. Qualify the entire starting quote before using any of its meters.
+export function referenceQuote(design: ReturnType<typeof designBudget>, quote?: ModelQuote) {
+  if (quote?.id !== design.id || quote.lines.length !== design.lines.length ||
+      !Number.isFinite(Date.parse(quote.pricedAt)) || !Number.isFinite(quote.monthly)) return;
+  const roles = new Set(quote.lines.map(item => item.architectureRole));
+  if (!design.lines.every(line => roles.has(line.role)) ||
+      quote.lines.some(line => !Number.isFinite(line.monthly) || line.monthly < 0)) return;
+  const total = quote.lines.reduce((sum, line) => sum + line.monthly, 0);
+  if (Math.abs(total - quote.monthly) > .000001) return;
+  return quote;
 }

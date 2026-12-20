@@ -2,24 +2,26 @@
 
 import { useEffect, useRef, useState } from "react";
 import { regionLabel } from "@/lib/azure/regions";
-import { calculateFabric, FABRIC_REGIONS, limits, pilot, PLANS, scenarios, SKUS, validFabricInput, type FabricInput, type FabricRates } from "@/lib/fabric/engine";
-import { formatMoney, toCsv } from "@/lib/format";
+import { calculateFabric, FABRIC_REGIONS, limits, pilot, PLANS, scenarios, SKUS, validFabricInput, type FabricInput, type FabricLine, type FabricRates } from "@/lib/fabric/engine";
+import { useDisplayFormat } from "@/lib/display-client";
+import { toCsv } from "@/lib/format";
+import type { BillingPart } from "@/lib/pricing/basis";
+import { QuoteFormula } from "./quote-display";
 import { api } from "./api";
 import { FabricDiagram } from "./fabric-diagram";
 import s from "./fabric.module.css";
 
 type Budget = ReturnType<typeof calculateFabric>;
 type Numeric = keyof typeof limits;
-const money = (value: number) => formatMoney(value, "USD");
 const returnKey = "meridian.fabric.quote";
 const hoursLabel = (hours: number) => hours === 730 ? "Always on · 730 h average" : hours === 176 ? "22 days × 8 hours" : hours === 0 ? "Paused all month" : hours + " active hours";
 const source = "https://azure.microsoft.com/en-us/pricing/details/microsoft-fabric/";
 const proSource = "https://www.microsoft.com/en-us/microsoft-fabric/features/power-bi/pricing";
-const asOf = (stamp: string) => new Date(stamp).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+const exportTime = (stamp: string) => new Date(stamp).toISOString().slice(0, 16).replace("T", " ") + " UTC";
 
 function exportBudget(input: FabricInput, rates: FabricRates, q: Budget) {
   const data = toCsv([
-    ["Microsoft Fabric",regionLabel(input.region),"F" + input.cu,PLANS[input.plan],"USD",asOf(rates.pricedAt)],
+    ["Microsoft Fabric",regionLabel(input.region),"F" + input.cu,PLANS[input.plan],"USD",exportTime(rates.pricedAt)],
     ["Component","Calculation","Quantity","Rate (USD)","Monthly (USD)","Annual run rate (USD)","Source"],
     ...q.lines.map(l => [l.label,l.formula,l.quantity,l.rate,l.monthly.toFixed(6),(l.monthly*12).toFixed(6),
       l.key === "extra" ? "Budget assumption" : l.key === "pro" ? "Seat assumption · " + proSource : "Azure retail · " + source]),
@@ -36,8 +38,23 @@ function exportBudget(input: FabricInput, rates: FabricRates, q: Budget) {
   setTimeout(() => URL.revokeObjectURL(href),1000);
 }
 
+// Keep the CSV formula unchanged. Render the same quantities and rates using profile formats.
+function formulaParts({ key, quantity, rate }: FabricLine, hours: number, term: number): BillingPart[] {
+  switch (key) {
+    case "payg": return [quantity, " CU × ", hours, " h × ", { rate }, "/CU-h"];
+    case "ri1":
+    case "ri3": return [quantity, " CU × ", { rate }, " ÷ ", term, " months"];
+    case "spark": return [quantity, " CU-h × ", { rate }];
+    case "pro": return [quantity, " new seats × ", { rate }, "/month"];
+    case "extra": return ["Monthly budget · ", { rate }];
+    default: return [quantity, " GB × ", { rate }, "/GB-month"];
+  }
+}
+
 type Reply = {rates?:FabricRates; error?:string; sheetId?:string};
 export function FabricCalculator() {
+  const { money: formatMoney, dateTime, settings } = useDisplayFormat();
+  const money = (value: number) => formatMoney(value, "USD");
   const [input, setInput] = useState<FabricInput>(pilot);
   const [name,setName] = useState("Microsoft Fabric analytics");
   const [rates,setRates] = useState<FabricRates>();
@@ -163,7 +180,7 @@ export function FabricCalculator() {
         <FabricDiagram sku={"F"+input.cu} region={regionLabel(region)} monthly={q?.monthly ?? null}
           capacity={q?.capacity ?? null} spark={q?.spark ?? null} storage={q?.storage ?? null} licenses={q?.licenses ?? null} dr={q?.dr ?? null} extra={q ? input.extra : null} />
         <div className={s.source}>
-          <span role="status">{loading ? "Looking up Microsoft Fabric rates…" : active ? "Azure retail · " + asOf(active.pricedAt) : valid ? "Prices unavailable" : "Check quantities"}</span>
+          <span role="status">{loading ? "Looking up Microsoft Fabric rates…" : active ? "Azure retail · " + dateTime(active.pricedAt) : valid ? "Prices unavailable" : "Check quantities"}</span>
           <button type="button" disabled={loading||busy} className="btn quiet" onClick={()=>{clear();setPrevious(active);setRequest(r=>r+1);}}>Refresh prices</button>
         </div>
         {error && !q && <p role="alert" className={s.error}>{error}</p>}
@@ -189,7 +206,7 @@ export function FabricCalculator() {
           <summary>Other storage and external services</summary>
           <div className={s.fields}>
             {number("cool","Cool storage (GB)")}{number("cold","Cold storage (GB)")}
-            {number("cache","KQL cache (GB)")}{number("extra","External budget ($/mo)")}
+            {number("cache","KQL cache (GB)")}{number("extra","External budget (USD/mo)")}
           </div>
           <p>Use average billed volumes across all layers. Cache stays outside BCDR. Include gateways, source systems and network charges in the external budget.</p>
         </details>
@@ -199,7 +216,7 @@ export function FabricCalculator() {
         <details ref={licenseDetails}>
           <summary>Existing licenses and Pro price</summary>
           <div className={s.fields}>
-            {number("coveredAuthors","Covered publishers")}{number("coveredViewers","Covered viewers")}{number("pro","Pro per seat ($/mo)")}
+            {number("coveredAuthors","Covered publishers")}{number("coveredViewers","Covered viewers")}{number("pro","Pro per seat (USD/mo)")}
           </div>
           <p>Count people once. Remove eligible Pro, PPU or E5 users from new purchases. The default is the <a href={proSource}>US Pro list price</a> paid yearly. Replace it with your own price.</p>
         </details>
@@ -213,14 +230,14 @@ export function FabricCalculator() {
           <div><span>Monthly estimate</span><b data-monthly={q.monthly}>{money(q.monthly)}</b></div>
           <div><span>Annual run rate</span><b>{money(q.annual)}</b></div>
           <div><span>{q.term ? "Full "+q.term+"-month CU commitment" : "Budgeted capacity"}</span>
-            <b>{q.term ? money(q.commitment) : (input.cu*input.hours).toLocaleString("en-US")+" CU-h"}</b></div>
+            <b>{q.term ? money(q.commitment) : (input.cu*input.hours).toLocaleString(settings.locale)+" CU-h"}</b></div>
         </div>
         {prior && <p role="status" className={s.change}>Before {money(prior.monthly)} · Now {money(q.monthly)} · Change {money(q.monthly-prior.monthly)} per month</p>}
         <div className={s.lines} role="list" aria-label="Monthly cost details">
-          {q.lines.map(line=><div key={line.key} role="listitem"><strong>{line.label}</strong><span>{line.formula}</span><b>{money(line.monthly)}</b></div>)}
+          {q.lines.map(line=><div key={line.key} role="listitem"><strong>{line.label}</strong><span><QuoteFormula parts={formulaParts(line, input.hours, q.term)} currency="USD" /></span><b>{money(line.monthly)}</b></div>)}
         </div>
         <p>Shared capacity covers Data Factory, Spark on the pool, Warehouse, Direct Lake and Power BI compute. Only enter separately billed autoscale CU-hours. BCDR replaces the primary storage rate for protected tiers. It adds {money(q.dr)} per month here.</p>
-        <p>New Pro seats include {q.publishers} publishers and {q.viewers} viewers. Seat prices and the external budget are assumptions. Azure rates may be cached for up to six hours. Totals use unrounded charges.</p>
+        <p>New Pro seats include {q.publishers.toLocaleString(settings.locale)} publishers and {q.viewers.toLocaleString(settings.locale)} viewers. Seat prices and the external budget are assumptions. Azure rates may be cached for up to six hours. Totals use unrounded charges.</p>
         <h3>Compare capacity costs</h3>
         <div className={s.plans}>
           {(Object.keys(PLANS) as (keyof typeof PLANS)[]).map(plan=>

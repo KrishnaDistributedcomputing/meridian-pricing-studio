@@ -127,3 +127,23 @@
   .feature .budget { min-width: 0; }
 }
 .special {display:inline-flex;margin:0 16px 18px 0;font-weight:600;color:var(--accent);text-underline-offset:3px}
+
+.libraryPage {
+  --link: color-mix(in srgb, var(--accent) 78%, var(--ink));
+  max-width: 1460px;
+  margin: auto;
+  padding: 20px clamp(16px, 3vw, 32px) 70px;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.libraryHeader { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.libraryHeader h1 { font-size: clamp(24px, 2.5vw, 31px); font-weight: 670; letter-spacing: -.03em; line-height: 1.25; }
+.libraryHeader p, .privacy, .prices > p { margin: 4px 0 0; font-size: 14px; color: var(--muted); }
+.libraryHeader .actions { margin: 0; gap: 12px 18px; font-size: 14px; }
+.privacy { margin: 15px 0 26px; }
+.prices { border-top: 1px solid var(--line); }
+.prices .subhead { margin: 24px 0 6px; }
+.prices .subhead h2 { font-size: 24px; font-weight: 650; letter-spacing: -.02em; }
+.prices, .libraryHeader { scroll-margin-top: 72px; }

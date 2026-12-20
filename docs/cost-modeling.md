@@ -65,7 +65,14 @@ Open [the calculator](/calculator) and select **Copy calculator link**. To share
 
 ## Link an architecture to its costs
 
-[Open the architecture library](/calculator/private-app) or choose **Architectures** under Cost modeling. Search by service, region or design. Arrows show logical dependencies, including monitoring and management. Select a component to see its billable roles.
+[Open the architecture library](/architectures) from the main navigation. Search by service, region or design. **Component dependencies** shows everything in the budget, including monitoring and management. **Traffic flow** follows a representative transaction from its source through the relevant services. Each step identifies the boundary and the work performed there. Select a service to inspect its charges. The monthly total still includes the whole design. Use **Pause flow** to stop the animation. Reduced motion is respected.
+
+- The public library starts with a dated retail snapshot. A complete Azure retail quote replaces it when available. Choose **Edit budget** to change a monthly amount. The first edit holds the other rates steady until you **Reset amounts**. Use **Done editing** to return to formatted amounts, then **Tagged CSV** to keep your changes.
+- Choose **Open workbook** for one itemized Azure Calculator PAYG export or a Meridian budget workbook, up to 15 MB. Check the currency and confirm. Files are read locally. Assign each PAYG line to one component and download **Assigned CSV** per design. The 3D hub uses independent assignments. Replacing or closing a workbook clears your local work.
+- Switch to **Hub and spoke · 3D** to trace an on-premises connection and inspect security boundaries. **Web application · 3D** shows routing. The other examples compare illustrative purchase plans. **Compare retail estimates** uses the default design quantities independently of edits and uploaded files.
+- **Sizing & security** opens the detailed public design. **Open template** opens the original template in the [signed-in calculator](/calculator/private-app). Local workbook data, edits and assignments stay in the library tab.
+
+### Work in the signed-in calculator
 
 1. **Explore a budget.** The calculator starts with the Dec 20, 2026 USD retail snapshot unless you load a workbook. Edit a charge to recalculate its component and the annual run rate. Totals use unrounded monthly charges and assume 12 identical months. Review upfront purchases, support, taxes, agreement discounts and excluded services separately.
 2. **Review the decision.** Under **WAF & CAF**, compare cost by primary pillar or by adoption focus. The two breakdowns allocate the same lines. Keep them separate. The checks, thresholds and mappings are Meridian examples. They do not certify a workload.

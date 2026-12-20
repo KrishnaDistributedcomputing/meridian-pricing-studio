@@ -48,7 +48,7 @@ export async function estimate(file: File, grids?: Grid[]): Promise<Estimate> {
     if (currency && currency !== value) fail("The workbook mixes currencies. Export all services in one currency.");
     currency = value!;
   }
-  for (const [n, row] of grid.slice(0, 12).entries()) {
+  for (const [n, row] of grid.slice(0, index + 1).entries()) {
     if (n < index && terms.test(row.join(" "))) fail(notPayg);
     for (let i = 0; i < row.length; i++) {
       const cell = row[i];
@@ -67,12 +67,13 @@ export async function estimate(file: File, grids?: Grid[]): Promise<Estimate> {
   }
   function cost(x: string) {
     // Validate separators and prefixes before using the general-purpose amount parser.
-    if (!/^(?:(?:USD|CAD|EUR|GBP|AUD|JPY|INR)\s*)?(?:(?:CA\$|C\$|US\$|A\$|[$£€¥₹])\s*)?\+?(?:\d{1,3}(?:[ ,]\d{3})+(?:\.\d+)?|\d{1,3}(?:\.\d{3})+,\d+|\d+(?:\.\d+|,\d{2})?)$/i.test(x)) {
-      fail("A service charge is missing or invalid. Check the monthly and upfront columns.");
-    }
-    const a = parseAmount(x);
+    const amount = x.match(/^(?:(USD|CAD|EUR|GBP|AUD|JPY|INR)\s*)?(?:(CA\$|C\$|US\$|A\$|[$£€¥₹])\s*)?(\+?(?:\d{1,3}(?:[ ,]\d{3})+(?:\.\d+)?|\d{1,3}(?:\.\d{3})+,\d+|\d+(?:\.\d+|,\d{2})?))$/i);
+    if (!amount) return fail("A service charge is missing or invalid. Check the monthly and upfront columns.");
+    // Check both parts in values like CAD $12.00. A code must not mask a conflicting symbol.
+    note(amount[1]);
+    note(amount[2]);
+    const a = parseAmount(amount[3]);
     if (!("ok" in a) || !a.ok) return fail("A service charge is missing or invalid. Check the monthly and upfront columns.");
-    if (a.symbol) note(a.symbol);
     const v = Number(a.value);
     if (!Number.isFinite(v) || v < 0 || v > 1e12) fail("Charges must be valid, nonnegative numbers.");
     return v;
