@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AI_MODELS, aiCost, aiMeterNames, perMillion, WORKLOAD_PRESETS } from "./cost";
+import { AI_MODELS, aiCost, aiMeterNames, parseAiDiscount, perMillion, WORKLOAD_PRESETS } from "./cost";
 import { OPTIONS, quoteAmounts } from "./quote-input";
 
 const model = AI_MODELS.find((item) => item.id === "gpt-5-mini")!;
@@ -76,5 +76,37 @@ describe("aiCost", () => {
     expect(perMillion(1.75, "1M")).toBe(1.75);
     expect(aiMeterNames().length).toBeGreaterThan(20);
     expect(WORKLOAD_PRESETS.length).toBe(5);
+  });
+});
+
+describe("negotiated token pricing", () => {
+  it("separates the agreement discount from cache and Batch savings and discounts all components once", () => {
+    const workload = { ...base, cachedPct: 30, batchPct: 50, embeddingTokens: 50 };
+    const retail = aiCost(model, workload, rates, embed);
+    const cost = aiCost(model, workload, rates, embed, 12.25);
+    if (!cost.priced || !retail.priced) throw Error("Expected complete prices");
+    expect(cost.saved).toBe(retail.saved);
+    expect(cost.retailMonthly).toBe(retail.monthly);
+    expect(cost.discountAmount).toBeCloseTo(retail.monthly * 0.1225, 9);
+    for (const key of ["input", "cached", "output", "embedding", "monthly", "perThousandRequests"] as const) {
+      expect(cost[key]).toBeCloseTo(retail[key] * 0.8775, 9);
+    }
+    expect(cost.input + cost.cached + cost.output + cost.embedding).toBeCloseTo(cost.monthly, 9);
+  });
+
+  it("still requires complete prices when a 100% discount makes the quote free", () => {
+    expect(aiCost(model, base, {}, embed, 100).priced).toBe(false);
+    const eligible = aiCost(model, base, rates, embed, 100);
+    expect(eligible).toMatchObject({ monthly: 0, retailMonthly: 195, discountAmount: 195 });
+    expect(quoteAmounts(eligible).retailMonthly).toBe("195.0000000000");
+  });
+
+  it("handles a blank or decimal input and rejects out-of-range or malformed percentages", () => {
+    expect(parseAiDiscount("")).toBe(0);
+    expect(parseAiDiscount(".25")).toBe(0.25);
+    expect(parseAiDiscount("35.00")).toBe(35);
+    for (const value of ["-0.1", "100.01", "12.345", "1e1", "NaN", "35%", " "]) {
+      expect(parseAiDiscount(value)).toBeNull();
+    }
   });
 });

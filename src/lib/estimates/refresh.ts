@@ -68,7 +68,11 @@ export function compareRetail(
     annual: decimalSubtract(annual, annualize(before)),
     upfront: decimalSubtract(upfront, sum(estimate.lines, "upfrontCost")),
   };
-  const blocked = negotiated ? "This is a retail comparison only. Negotiated rates must be updated from your agreement."
+  const verified = matches.find(rate => rate.matched);
+  const discount = verified && "discountPct" in verified ? verified.discountPct : undefined;
+  const blocked = negotiated && typeof discount === "number" && discount > 0
+    ? `This preview applies your saved ${discount}% MACC discount to updated Azure retail rates. Review your agreement and save a new quote in AI costs to change negotiated pricing.`
+    : negotiated ? "This is a retail comparison only. Negotiated rates must be updated from your agreement."
     : !matched ? "No lines could be verified. Check the reasons below or upload a more detailed export."
     : !changed ? "All verified prices are unchanged. No new version is needed."
     : Object.values(totals).some((item) => Number(item.after) < 0 || !Number.isFinite(Number(item.after)))

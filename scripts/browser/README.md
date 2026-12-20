@@ -17,7 +17,8 @@ Chromium runs at 1360 × 900 and 390 × 844. The mobile run includes touch input
 - Create a CAD sheet through the API and add a Canada Central VM in the editor. Hold the price response until a new title is saved, then check the title and row count after reload.
 - Edit counts, reject invalid entries, handle an unsuccessful save, retry, and print immediately after editing during an earlier write. Compare the reopened document with the quote and a server-generated CSV. The fixture charges CAD 3,600 over 36 months for one VM, or CAD 100 per month.
 - Verify dialog keyboard focus, role and grouping labels, axe label checks and page width.
-- Verify AI presets, missing embedding rates, theme contrast, email preview and link revocation, platform permissions, hourly usage gaps and workbook mapping.
+- Verify AI regional pricing, currency overrides, negotiated savings and the quote preview. Check all AI presets and missing embedding rates.
+- Verify theme contrast, email preview and link revocation, platform permissions, hourly usage gaps and workbook mapping.
 - Simulate a live AVD price outage, open all 16 components with the keyboard, switch all five paths, apply spare hosts, reconcile shared audit costs and check the three KQL examples.
 
 The runner coordinates delays with intercepted requests and explicit responses. It removes the temporary app after the run. The pull-request workflow is separate from release checks. Its only failure artifact is `coverage/browser/summary.json`, containing test names, viewport dimensions and pass status. Reproduce a failure locally using the same command. No traces, screenshots, cookies, workbooks or request bodies are uploaded.

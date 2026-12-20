@@ -38,7 +38,7 @@ export function AiSaveQuote({ input, cost, initialName, close, updateRates }: {
   const [saved, setSaved] = useState("");
   const { money, settings } = useDisplayFormat();
   const model = AI_MODELS.find(item => item.id === input.modelId)!;
-  const w = input.workload;
+  const { workload: w, currency = "USD", discountPct = 0 } = input;
   useEffect(() => {
     const node = dialog.current!;
     node.showModal();
@@ -72,12 +72,12 @@ export function AiSaveQuote({ input, cost, initialName, close, updateRates }: {
         forgetSession();
         setSession(null);
       }
-      if (response.status === 409 && data.prices?.region === input.region && data.prices.currency === "USD") {
+      if (response.status === 409 && data.prices?.region === input.region && data.prices.currency === currency) {
         updateRates(data.prices.rates);
       }
       if (!response.ok) throw new Error(data.error || "The quote could not be saved.");
       if (response.status !== 201 || !data.ok || !data.id || data.version !== 1 ||
-          data.region !== input.region || data.currency !== "USD" ||
+          data.region !== input.region || data.currency !== currency ||
           !Object.entries(expected).every(([key, value]) => data.amounts?.[key] === value)) {
         throw new Error("Could not confirm this quote. Check Calculator estimates before retrying.");
       }
@@ -104,8 +104,11 @@ export function AiSaveQuote({ input, cost, initialName, close, updateRates }: {
           <b>{model.label} · {regionLabel(input.region)}</b>
           <p className="muted small">{cost.monthlyRequests.toLocaleString(settings.locale)} requests/month · {w.cachedPct}% cached · {w.batchPct}% Batch
             {w.embeddingTokens > 0 ? " · " + AI_MODELS.find(item => item.id === input.embeddingId)?.label : ""}</p>
-          <p><b>{money(cost.monthly, "USD")}</b> / month · <b>{money(cost.monthly * 12, "USD")}</b> / year</p>
-          <span className="muted small">USD · Global Standard · Token charges only</span>
+          {discountPct > 0 && <p className="muted small">
+            {money(cost.retailMonthly, currency)} before discount · {discountPct}% MACC discount · {money(cost.discountAmount, currency)} saved per month
+          </p>}
+          <p><b>{money(cost.monthly, currency)}</b> / month · <b>{money(cost.monthly * 12, currency)}</b> / year</p>
+          <span className="muted small">{currency} · Global Standard · Token charges only</span>
         </div>
         {saved ? <div className="btn-row">
           <Link className="btn primary" href={`/estimates/${saved}?v=1`}>Open saved quote</Link>

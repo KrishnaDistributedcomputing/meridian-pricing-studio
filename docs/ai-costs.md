@@ -1,6 +1,12 @@
 # AI cost engine
 
-Use [AI costs](/ai) to estimate Azure OpenAI token charges in USD, compare models and save an itemized quote.
+Use [AI costs](/ai) to compare Azure OpenAI models in Foundry and save an itemized quote.
+
+## Currency and discounts
+
+Choosing a region sets the quote currency. Canada uses CAD, the UK uses GBP, the euro area uses EUR, Australia uses AUD, India uses INR and Japan uses JPY. Other regions default to USD. You can override the currency until you choose another region. Meridian requests rates for that region and currency from Azure. Missing rates leave the estimate incomplete.
+
+Leave **MACC discount (%)** blank for retail pricing. If your agreement covers all modeled token charges, enter the negotiated percentage from 0 to 100 with up to two decimal places. For example, entering **35** reduces CAD 100 to CAD 65. The estimate applies the discount once after caching and Batch, including to embeddings. The page shows agreement savings separately from caching and Batch savings.
 
 ## How do I save an AI quote?
 
@@ -9,7 +15,7 @@ Use [AI costs](/ai) to estimate Azure OpenAI token charges in USD, compare model
 3. Check the workspace, monthly cost and annual cost. Confirm **Save quote**. Meridian checks the required regional meters again. A rate change requires another review. Missing rates prevent a save.
 4. Choose **Open saved quote** or **Download Excel**. The workbook includes a cost breakdown, token rates and workload assumptions.
 
-Find the quote later in [Calculator estimates](/estimates). To check prices for the same workload, open its latest version and [refresh Azure pricing](cost-modeling.md#refresh-azure-pricing). Saving a changed quote creates a new version.
+Find the quote later in [Calculator estimates](/estimates). Existing quotes keep their original currency. You can [refresh Azure pricing](cost-modeling.md#refresh-azure-pricing) for a retail quote. Discounted quotes use the negotiated pricing permissions. A refresh can preview updated costs but cannot overwrite a negotiated quote. Save a new quote to change the discount.
 
 ## Calculation
 
@@ -20,6 +26,8 @@ cached   = requests × prompt tokens × cached share       ÷ 1M × cached rate 
 output   = requests × answer tokens                      ÷ 1M × output rate    × batch factor
 embedding= requests × embedding tokens                   ÷ 1M × embedding rate
 batch factor = 1 − batch share × 0.5
+monthly retail = input + cached + output + embedding
+monthly net = monthly retail × (1 − discount percentage ÷ 100)
 ```
 
 Rates are Microsoft retail list prices for **Global Standard** deployments, converted to a price per million tokens
@@ -40,7 +48,7 @@ The comparison lists chat models with complete rates for the workload, cheapest 
 
 ## Not included
 
-Agreement discounts, provisioned throughput (PTU), regional and data zone deployments, fine-tuning and hosting,
+Provisioned throughput (PTU), regional and data zone deployments, fine-tuning and hosting,
 audio and image models. Price those in the Azure Pricing Calculator.
 
 ## Practices shown on the page

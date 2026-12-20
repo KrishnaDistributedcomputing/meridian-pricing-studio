@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { AI_MODELS, aiCost, WORKLOAD_PRESETS, type AiWorkload, type TokenRates } from "@/lib/ai/cost";
-import { REGIONS } from "@/lib/azure/regions";
+import { AI_MODELS, aiCost, parseAiDiscount, WORKLOAD_PRESETS, type AiWorkload, type TokenRates } from "@/lib/ai/cost";
+import { regionsByGeography } from "@/lib/azure/regions";
+import { currencyForRegion } from "@/lib/azure/region-currency";
+import { CURRENCIES, type CurrencyCode } from "@/lib/pricing/types";
 import { useDisplayFormat } from "@/lib/display-client";
 import { LEARN } from "@/lib/learn-links";
 import { Field } from "./ui";
@@ -11,6 +13,7 @@ import { OPTIONS } from "@/lib/ai/quote-input";
 import { AiSaveQuote, resumeAiQuote } from "./ai-save-quote";
 
 const { requestsPerDay: REQUESTS, inputTokens: PROMPT, outputTokens: ANSWER, cachedPct: CACHED, batchPct: BATCH } = OPTIONS;
+const REGION_GROUPS = regionsByGeography().filter(group => group.geography !== "Global");
 const CHAT_MODELS = AI_MODELS.filter((model) => model.kind === "chat");
 const EMBED_MODELS = AI_MODELS.filter((model) => model.kind === "embedding");
 
@@ -32,9 +35,12 @@ export function AiCosts() {
   const [modelId, setModelId] = useState("gpt-5-mini");
   const [embeddingId, setEmbeddingId] = useState("embed-3-small");
   const [region, setRegion] = useState("eastus");
+  const [currency, setCurrency] = useState<CurrencyCode>(() => currencyForRegion(region));
+  const [discount, setDiscount] = useState("");
+  const discountPct = parseAiDiscount(discount);
   const [workload, setWorkload] = useState<AiWorkload>({ requestsPerDay: 5000, daysPerMonth: 30, ...WORKLOAD_PRESETS[0].workload });
-  const [prices, setPrices] = useState<{ region: string; rates: TokenRates } | null>(null);
-  const rates = prices?.region === region ? prices.rates : null;
+  const [prices, setPrices] = useState<{ region: string; currency: CurrencyCode; rates: TokenRates } | null>(null);
+  const rates = prices?.region === region && prices.currency === currency ? prices.rates : null;
   const [quoteName, setQuoteName] = useState<string | null>(null);
   useEffect(() => {
     const draft = resumeAiQuote();
@@ -43,6 +49,8 @@ export function AiCosts() {
     setModelId(draft.input.modelId);
     setEmbeddingId(draft.input.embeddingId);
     setRegion(draft.input.region);
+    setCurrency(draft.input.currency ?? "USD");
+    setDiscount(draft.input.discountPct ? String(draft.input.discountPct) : "");
     setWorkload(draft.input.workload);
     setQuoteName(draft.name);
   }, []);
@@ -51,26 +59,24 @@ export function AiCosts() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    let live = true;
+    const controller = new AbortController();
     setPrices(null);
     setError("");
-    fetch(`/api/ai/prices?region=${region}&currency=USD`)
+    fetch(`/api/ai/prices?region=${region}&currency=${currency}`, { signal: controller.signal })
       .then(async (response) => {
         const body = await response.json();
         if (!response.ok) throw new Error(body.error || "Prices could not be loaded.");
-        if (body.region !== region || body.currency !== "USD" || !body.rates || body.source === "stale") {
+        if (body.region !== region || body.currency !== currency || !body.rates || body.source === "stale") {
           throw new Error("Current token prices are unavailable for this region. Select another region or try again later.");
         }
-        if (live) {
-          setPrices({ region, rates: body.rates });
+        if (!controller.signal.aborted) {
+          setPrices({ region, currency, rates: body.rates });
           setFetchedAt(body.fetchedAt ?? null);
         }
       })
-      .catch((reason: unknown) => live && setError(reason instanceof Error ? reason.message : "Prices could not be loaded."));
-    return () => {
-      live = false;
-    };
-  }, [region]);
+      .catch((reason: unknown) => !controller.signal.aborted && setError(reason instanceof Error ? reason.message : "Prices could not be loaded."));
+    return () => controller.abort();
+  }, [region, currency]);
 
   const set = (patch: Partial<AiWorkload>) => setWorkload((current) => ({ ...current, ...patch }));
   const pickPreset = (id: string) => {
@@ -80,15 +86,15 @@ export function AiCosts() {
   };
   const model = AI_MODELS.find((item) => item.id === modelId)!;
   const embeddingModel = AI_MODELS.find((item) => item.id === embeddingId)!;
-  const cost = rates ? aiCost(model, workload, rates, embeddingModel) : null;
+  const cost = rates && discountPct !== null ? aiCost(model, workload, rates, embeddingModel, discountPct) : null;
   const comparison = useMemo(() => {
-    if (!rates) return [];
+    if (!rates || discountPct === null) return [];
     return CHAT_MODELS.flatMap((item) => {
-      const result = aiCost(item, workload, rates, embeddingModel);
+      const result = aiCost(item, workload, rates, embeddingModel, discountPct);
       return result.priced ? [{ model: item, cost: result }] : [];
     })
       .sort((a, b) => a.cost.monthly - b.cost.monthly);
-  }, [rates, workload, embeddingModel]);
+  }, [rates, workload, embeddingModel, discountPct]);
   const cheapest = comparison[0]?.cost.monthly ?? 0;
   const preset = WORKLOAD_PRESETS.find((item) => item.id === presetId)!;
   const select = (value: number, options: number[], format: (value: number) => string, onPick: (value: number) => void) => (
@@ -103,15 +109,15 @@ export function AiCosts() {
         <div>
           <div className="kicker">AI cost management</div>
           <h1>AI costs</h1>
-          <p>What a generative AI workload costs a month on Azure OpenAI. Describe the work, and every model is priced on it from Microsoft&apos;s live list prices, with prompt caching and the Batch API taken into account.</p>
+          <p>Compare Azure OpenAI models in Microsoft Foundry. Estimate token charges using regional retail prices, prompt caching, Batch usage and your negotiated discount.</p>
         </div>
         <button className="btn primary" type="button" disabled={!cost?.priced}
           onClick={() => setQuoteName(preset.label + " · " + model.label)}>Save quote</button>
       </header>
-      {quoteName !== null && cost?.priced && <AiSaveQuote
-        input={{ presetId, modelId, embeddingId, region, workload }} cost={cost} initialName={quoteName}
+      {quoteName !== null && discountPct !== null && cost?.priced && <AiSaveQuote
+        input={{ presetId, modelId, embeddingId, region, currency, discountPct, workload }} cost={cost} initialName={quoteName}
         close={() => setQuoteName(null)}
-        updateRates={next => setPrices({ region, rates: { ...rates, ...next } })}
+        updateRates={next => setPrices({ region, currency, rates: { ...rates, ...next } })}
       />}
 
       <section className="card pad ai-form" aria-labelledby="ai-form-title">
@@ -153,11 +159,41 @@ export function AiCosts() {
               </select>
             </Field>
           ) : null}
-          <Field label="Region" hint="Global Standard deployments are priced the same in most regions; data residency may require a regional or data zone deployment.">
-            <select className="text-input" value={region} onChange={(event) => setRegion(event.target.value)}>
-              {REGIONS.filter((item) => item.featured).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </div>
+        <div className="ai-fields ai-pricing">
+          <Field label="Region" hint="Choose a region to load Foundry token prices. Meter availability varies by model and region.">
+            <select className="text-input" value={region} onChange={(event) => {
+              const next = event.target.value;
+              setRegion(next);
+              setCurrency(currencyForRegion(next));
+            }}>
+              {REGION_GROUPS.map(group => (
+                <optgroup key={group.geography} label={group.geography}>
+                  {group.regions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </optgroup>
+              ))}
             </select>
           </Field>
+          <Field label="Currency" hint="The region selects a currency automatically. You can override it until you select another region.">
+            <select className="text-input" value={currency} onChange={event => setCurrency(event.target.value as CurrencyCode)}>
+              {CURRENCIES.map(code => <option key={code}>{code}</option>)}
+            </select>
+          </Field>
+          <Field label="MACC discount (%) · optional">
+            <input className="text-input" type="text" inputMode="decimal" autoComplete="off" placeholder="0"
+              aria-invalid={discountPct === null} aria-describedby="ai-discount-note" value={discount}
+              onChange={event => setDiscount(event.target.value)} />
+          </Field>
+          {discountPct === null ? (
+            <p id="ai-discount-note" className="small" role="alert">Enter 0 to 100% with up to two decimal places, or leave blank.</p>
+          ) : discountPct > 0 && cost?.priced ? (
+            <div id="ai-discount-note" className="small" role="status">
+              <span className="muted">Before discount {money(cost.retailMonthly, currency)}</span>
+              <strong>You save {money(cost.discountAmount, currency)}/month</strong>
+            </div>
+          ) : (
+            <p id="ai-discount-note" className="muted small">Enter a negotiated rate only if it applies to all token charges. Leave blank for retail prices.</p>
+          )}
         </div>
       </section>
 
@@ -166,13 +202,13 @@ export function AiCosts() {
 
       {cost ? (
         <>
-          {!cost.priced ? <p className="warn" role="alert">Missing rates for {cost.missing.join(", ")}. Choose another model or region to see a complete estimate.</p> : <>
+          {!cost.priced ? <p className="warn" role="alert">Missing {currency} rates for {cost.missing.join(", ")}. Choose another model, currency or region to see a complete estimate.</p> : <>
           <dl className="roi-kpis ai-kpis">
-            <div><dt>A month</dt><dd>{money(cost.monthly, "USD")}</dd></div>
-            <div><dt>A year</dt><dd>{money(cost.monthly * 12, "USD")}</dd></div>
-            <div><dt>Per 1,000 requests</dt><dd>{rate(cost.perThousandRequests, "USD", 2)}</dd></div>
+            <div><dt>A month</dt><dd>{money(cost.monthly, currency)}</dd></div>
+            <div><dt>A year</dt><dd>{money(cost.monthly * 12, currency)}</dd></div>
+            <div><dt>Per 1,000 requests</dt><dd>{rate(cost.perThousandRequests, currency, 2)}</dd></div>
             <div><dt>Requests a month</dt><dd>{number(cost.monthlyRequests)}</dd></div>
-            <div><dt>Saved by caching and Batch</dt><dd className="roi-pos">{money(cost.saved, "USD")}</dd></div>
+            <div><dt>Saved by caching and Batch</dt><dd className="roi-pos">{money(cost.saved, currency)}</dd></div>
           </dl>
           <section className="card pad" aria-labelledby="ai-breakdown-title">
             <h3 id="ai-breakdown-title">Where the money goes on {model.label}</h3>
@@ -186,7 +222,7 @@ export function AiCosts() {
                 <div key={label} className="ai-bar">
                   <span>{label}</span>
                   <span className="ai-bar-track"><span style={{ width: `${cost.monthly > 0 ? Math.max(1, (value / cost.monthly) * 100) : 0}%` }} /></span>
-                  <b>{money(value, "USD")}</b>
+                  <b>{money(value, currency)}</b>
                 </div>
               ))}
             </div>
@@ -202,8 +238,8 @@ export function AiCosts() {
                   {comparison.map((row) => (
                     <tr key={row.model.id} className={row.model.id === modelId ? "ai-current" : undefined}>
                       <th scope="row"><button type="button" className="link-btn" onClick={() => setModelId(row.model.id)}>{row.model.label}</button></th>
-                      <td className="num">{money(row.cost.monthly, "USD")}</td>
-                      <td className="num">{rate(row.cost.perThousandRequests, "USD", 2)}</td>
+                      <td className="num">{money(row.cost.monthly, currency)}</td>
+                      <td className="num">{rate(row.cost.perThousandRequests, currency, 2)}</td>
                       <td className="num">{cheapest > 0 ? `${(row.cost.monthly / cheapest).toLocaleString(settings.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}×` : "—"}</td>
                       <td className="muted small">{row.model.note}</td>
                     </tr>
@@ -212,7 +248,7 @@ export function AiCosts() {
               </table>
             </div>
             <p className="muted small">
-              Microsoft retail list prices for Global Standard deployments in USD{fetchedAt ? `, fetched ${date(fetchedAt)}` : ""}. Save a retail quote under <Link href="/estimates">Calculator estimates</Link>. For agreement pricing or provisioned throughput, upload an Azure Pricing Calculator export.
+              Microsoft Global Standard retail rates in {currency}{fetchedAt ? `, fetched ${date(fetchedAt)}` : ""}.{discountPct ? ` Totals include your ${discountPct}% MACC discount after caching and Batch.` : ""} Save the quote under <Link href="/estimates">Calculator estimates</Link>.
             </p>
           </section>}
         </>

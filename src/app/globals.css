@@ -2033,6 +2033,12 @@ table.data th, .sheet-table th, .estimate-table th { background: var(--accent-so
 .roi-amount .link-btn { background: none; border: 0; padding: 0; color: var(--accent-text); cursor: pointer; font: inherit; text-decoration: underline; }
 .ai-costs { display: grid; gap: 16px; }
 .ai-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.ai-pricing { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); align-items: end; }
+.ai-pricing #ai-discount-note { align-self: center; line-height: 1.5; margin: 0; overflow-wrap: anywhere; }
+.ai-pricing [role=alert] { color: var(--danger); }
+.ai-pricing strong { display: block; color: var(--accent-text); }
+.ai-costs > *, .ai-fields > *, .ai-kpis > * { min-width: 0; }
+.ai-kpis dd, .ai-bar b { overflow-wrap: anywhere; }
 .ai-bars { display: grid; gap: 8px; }
 .ai-bar { display: grid; grid-template-columns: 140px 1fr 90px; align-items: center; gap: 10px; font-size: 14px; }
 .ai-bar b { text-align: right; }

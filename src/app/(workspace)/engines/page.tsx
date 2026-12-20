@@ -85,8 +85,9 @@ const ENGINES: Engine[] = [
     source: "Retail Prices API token meters (Global Standard)",
     how: [
       "Requests a day × days × tokens per request, priced per million tokens.",
-      "Input, cached input and output priced apart; Batch requests at half price; embeddings on their own model.",
-      "The same workload priced on every model, cheapest first.",
+      "Meridian looks up rates for the selected region and currency, including embedding rates for document search.",
+      "The optional MACC discount applies once to token charges after caching and Batch savings.",
+      "Models with complete rates appear in order of monthly cost, lowest first.",
     ],
     where: { href: "/ai", label: "AI costs" },
   },

@@ -45,10 +45,10 @@ export async function POST(request: Request) {
       const bytes = await aiWorkbook(quote);
       return withActivity("estimates", request, [], user, async () => {
         const result = await saveSingle(appDb(), user.id, {
-          estimate: quote.estimate, bytes, mimeType: XLSX_MIME, fileName: "Meridian-AI-quote.xlsx",
+          estimate: quote.estimate, negotiated: (input.discountPct ?? 0) > 0, bytes, mimeType: XLSX_MIME, fileName: "Meridian-AI-quote.xlsx",
         });
         return result.ok
-          ? respond({ ...result, version: 1, region: input.region, currency: "USD", amounts: quote.amounts }, 201)
+          ? respond({ ...result, version: 1, region: input.region, currency: quote.estimate.currency, amounts: quote.amounts }, 201)
           : respond({ error: result.error }, 400);
       });
     });

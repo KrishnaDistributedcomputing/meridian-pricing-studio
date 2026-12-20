@@ -34,15 +34,23 @@ async function contrast(locator, focused = false) {
   }
 }
 
-async function checkAi(page, origin) {
-  let rates = {
+async function checkAi(page, origin, step) {
+  const rates = {
     "GPT 5 Mini Inpt Glbl 1M Tokens": 0.25,
     "GPT 5 Mini cchd Inpt Glbl 1M Tokens": 0.025,
     "GPT 5 Mini outpt Glbl 1M Tokens": 2,
     "text-embedding-3-small-glbl Tokens": 0.02,
   };
   const path = "**/api/ai/prices?*";
-  await page.route(path, route => route.fulfill({ json: { rates, source: "live", region: "eastus", currency: "USD" } }));
+  // Distinct retail fixtures catch stale results and currency-only relabeling.
+  const factors = { "eastus/USD": 1, "canadacentral/CAD": 2, "canadacentral/USD": 1.1, "uksouth/GBP": 0.8 };
+  await page.route(path, route => {
+    const query = new URL(route.request().url()).searchParams;
+    const region = query.get("region"), currency = query.get("currency");
+    const factor = factors[region + "/" + currency];
+    const prices = Object.fromEntries(Object.entries(rates).map(([key, value]) => [key, value * factor]));
+    return route.fulfill({ json: { rates: prices, source: "live", region, currency } });
+  });
   await page.goto(origin + "/ai");
   const field = label => page.getByRole("combobox", { name: label, exact: true });
   const monthly = page.locator(".ai-kpis dd").first();
@@ -74,17 +82,59 @@ async function checkAi(page, origin) {
     const total = (chat * (1 - batch / 200) + embed * 0.02) * 5000 * 30 / 1_000_000;
     await expect(monthly).toContainText(total.toFixed(2));
   }
+  step("AI regional currency and repricing");
+  const region = field("Region"), currency = field("Currency");
+  const discount = page.getByRole("textbox", { name: /MACC discount/ });
+  const save = page.getByRole("button", { name: "Save quote", exact: true });
+  await expect(region).toHaveValue("eastus");
+  await expect(currency).toHaveValue("USD");
+  await expect(discount).toHaveValue("");
+  await field("What it does").selectOption("rag");
+  await field("Sent through Batch").selectOption("50");
+  // 150,000 requests at 20% prompt caching and 50% Batch, plus embeddings.
+  await expect(monthly).toHaveText("USD 204.90");
+  await region.selectOption("canadacentral");
+  await expect(currency).toHaveValue("CAD");
+  await expect(monthly).toHaveText("CAD 409.80");
+
+  step("AI negotiated discount and quote preview");
+  await discount.fill("35");
+  await expect(monthly).toHaveText("CAD 266.37");
+  await expect(page.locator("#ai-discount-note")).toContainText("CAD 143.43");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  await expect(page.locator(".ai-compare .ai-current")).toContainText("CAD 266.37");
+  await save.click();
+  const dialog = page.getByRole("dialog", { name: "Save AI quote" });
+  await expect(dialog).toContainText("35% MACC discount");
+  await expect(dialog).toContainText("CAD 266.37");
+  await expect(dialog).toContainText("CAD 3,196.44");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await discount.fill("100.01");
+  await expect(page.locator("#ai-discount-note")).toHaveAttribute("role", "alert");
+  await expect(save).toBeDisabled();
+  await discount.clear();
+  await expect(save).toBeEnabled();
+  await expect(monthly).toHaveText("CAD 409.80");
+
+  step("AI currency override and next region default");
+  await currency.selectOption("USD");
+  await expect(monthly).toHaveText("USD 225.39");
+  await region.selectOption("uksouth");
+  await expect(currency).toHaveValue("GBP");
+  await expect(monthly).toHaveText("GBP 163.92");
+
+  step("AI missing embedding prices");
   delete rates["text-embedding-3-small-glbl Tokens"];
   await page.reload();
   await expect(monthly).toBeVisible();
   await field("What it does").selectOption("rag");
   await expect(page.locator(".ai-costs [role=alert]")).toContainText("text-embedding-3-small embeddings");
   await expect(page.locator(".ai-kpis, .ai-bars, .ai-compare")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Save quote", exact: true })).toBeDisabled();
+  await expect(save).toBeDisabled();
   await page.unroute(path);
 }
 
-export async function checkContrast({ page, origin }) {
+export async function checkContrast({ page, origin, step }) {
   const created = await page.request.post(origin + "/api/sheets", {
     headers: { Origin: origin }, data: { name: "Contrast fixture" },
   });
@@ -108,5 +158,5 @@ export async function checkContrast({ page, origin }) {
       await contrast(link, true);
     }
   }
-  await checkAi(page, origin);
+  await checkAi(page, origin, step);
 }

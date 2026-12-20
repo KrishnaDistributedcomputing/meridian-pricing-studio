@@ -4,6 +4,7 @@ import ExcelJS from "exceljs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/ai/quotes/route";
 import { appDb } from "../estimates/app-db";
+import { refreshEstimate } from "../estimates/refresh";
 import { downloadVersion, fromVersion, openEstimate, type EstimateDb } from "../estimates/store";
 import { runInOrg } from "../tenant";
 import { AI_MODELS, aiCost, WORKLOAD_PRESETS } from "./cost";
@@ -32,11 +33,16 @@ const body = { name: "RAG pilot", input, expected };
 const request = (data: unknown = body) => POST(new Request("https://example.org/api/ai/quotes", {
   method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data),
 }));
-function prices(region = "eastus") {
+const cadRates = Object.fromEntries(Object.entries(rates).map(([key, value]) => [key, value * 2]));
+const cadInput = { ...input, region: "canadacentral", currency: "CAD" as const, discountPct: 35 };
+const cadBody = {
+  ...body, input: cadInput, expected: quoteAmounts(aiCost(model, input.workload, cadRates, embedding, 35)),
+};
+function prices(region = "eastus", currencyCode = "USD") {
   return {
     source: "live", fetchedAt: "2026-12-20T12:00:00.000Z",
-    items: Object.entries(rates).map(([meterName, value]) => ({
-      meterName, serviceName: "Foundry Models", armRegionName: region, currencyCode: "USD",
+    items: Object.entries(currencyCode === "CAD" ? cadRates : rates).map(([meterName, value]) => ({
+      meterName, serviceName: "Foundry Models", armRegionName: region, currencyCode,
       retailPrice: meterName === embedding.meters.input ? value / 1000 : value,
       unitOfMeasure: meterName === embedding.meters.input ? "1K" : "1M", type: "Consumption", tierMinimumUnits: 0,
     })),
@@ -59,6 +65,42 @@ describe("AI quotes", () => {
     expect(quoteInput({ ...input, modelId: embedding.id })).toBeNull();
     expect(quoteInput({ ...input, workload: { ...input.workload, inputTokens: -1 } })).toBeNull();
     expect(quoteInput({ ...input, region: "unknown" })).toBeNull();
+  });
+
+  it("checks discount precision, bounds and currency before requesting rates", async () => {
+    for (const discountPct of [0, 0.25, 12.35, 100]) {
+      expect(quoteInput({ ...cadInput, discountPct })).toMatchObject({ currency: "CAD", discountPct });
+    }
+    for (const discountPct of [-1, 100.01, 1.234, "35", false]) {
+      expect((await request({ ...cadBody, input: { ...cadInput, discountPct } })).status).toBe(400);
+    }
+    expect((await request({ ...cadBody, input: { ...cadInput, currency: "XYZ" } })).status).toBe(400);
+    expect(stubs.queryPrices).not.toHaveBeenCalled();
+  });
+
+  it("refuses mixed currencies and requires approval of changed CAD prices", async () => {
+    const data = prices(cadInput.region, cadInput.currency);
+    data.items[0].currencyCode = "USD";
+    stubs.queryPrices.mockResolvedValueOnce(data).mockResolvedValueOnce(prices(cadInput.region, cadInput.currency));
+    expect((await request(cadBody)).status).toBe(503);
+    const changed = await request({ ...cadBody, expected });
+    expect(changed.status).toBe(409);
+    expect((await changed.json()).prices).toMatchObject({ region: cadInput.region, currency: "CAD" });
+    expect(appDb).not.toHaveBeenCalled();
+  });
+
+  it("keeps legacy Canadian quotes in USD when refreshing lines without currency or discount settings", async () => {
+    const legacy = { ...input, region: "canadaeast" };
+    stubs.queryPrices.mockResolvedValue(prices(legacy.region));
+    const quote = await priceAiQuote(legacy, "Legacy");
+    if (!quote) throw new Error("Expected a legacy USD quote");
+    const lines = quote.estimate.lines;
+    for (const line of lines) line.originalSettings.meridianAiQuote = JSON.stringify(legacy);
+    const refreshed = await matchAiQuote(lines, "USD");
+    expect(refreshed.every(line => line.matched)).toBe(true);
+    expect(refreshed.map(line => Number(line.monthlyCost))).toEqual([90, 2.25, 112.5, 0.15]);
+    expect(stubs.queryPrices).toHaveBeenLastCalledWith(expect.objectContaining({ currency: "USD" }));
+    expect((await matchAiQuote(lines, "CAD")).every(line => !line.matched)).toBe(true);
   });
 
   it("requires the original site, a signed-in organization and create permission before querying Azure", async () => {
@@ -105,7 +147,12 @@ describe("AI quotes", () => {
     expect(appDb).not.toHaveBeenCalled();
   });
 
-  it("persists exactly the reviewed RAG totals, downloadable workload, permissions and refresh inputs", async () => {
+  it.each([
+    { currency: "USD", payload: body, monthly: 204.9, charges: [90, 2.25, 112.5, 0.15], negotiated: false },
+    { currency: "CAD", payload: cadBody, monthly: 266.37, charges: [117, 2.925, 146.25, 0.195], negotiated: true },
+  ])("persists the reviewed $currency RAG totals, workbook, permissions and refresh inputs", async ({
+    currency, payload, monthly, charges, negotiated,
+  }) => {
     const raw = new PGlite();
     try {
       for (const file of ["migrations/001_init.sql", "migrations/002_accounts.sql", ...[
@@ -118,32 +165,55 @@ describe("AI quotes", () => {
         transaction: fn => raw.transaction(tx => fn(async <T,>(sql: string, params: unknown[] = []) => (await tx.query<T>(sql, params)).rows)),
       };
       vi.mocked(appDb).mockReturnValue(db);
-      const result = await request();
+      const { region } = payload.input;
+      stubs.queryPrices.mockResolvedValue(prices(region, currency));
+      const result = await request(payload);
       expect(result.status).toBe(201);
       expect(result.headers.get("cache-control")).toContain("no-store");
-      const { id } = await result.json();
+      const saved = await result.json();
+      expect(saved).toMatchObject({ region, currency, amounts: payload.expected });
+      const { id } = saved;
       const opened = await runInOrg("org-default", () => openEstimate(db, "owner", id));
       if (!opened.ok) throw new Error(opened.error);
       expect(opened.versions).toEqual([1]);
       expect(opened.name).toBe(body.name);
-      expect(opened.version.currency).toBe("USD");
-      expect(Number(opened.version.monthlyTotal)).toBeCloseTo(204.9, 8);
-      expect(Number(opened.version.annualTotal)).toBeCloseTo(2458.8, 8);
-      expect(opened.lines.map(row => Number(row.monthlyCost))).toEqual([90, 2.25, 112.5, 0.15]);
-      expect(opened.lines.every(line => line.region === "eastus")).toBe(true);
+      expect(opened.negotiated).toBe(negotiated);
+      expect(opened.version.currency).toBe(currency);
+      expect(Number(opened.version.monthlyTotal)).toBeCloseTo(monthly, 8);
+      expect(Number(opened.version.annualTotal)).toBeCloseTo(monthly * 12, 8);
+      expect(opened.lines.map(row => Number(row.monthlyCost))).toEqual(charges);
+      expect(opened.lines.every(line => line.region === region)).toBe(true);
       const lines = fromVersion(opened).lines;
       expect(isAiQuote(lines)).toBe(true);
-      const updated = prices();
+      const updated = prices(region, currency);
       updated.items[0].retailPrice *= 2;
       stubs.queryPrices.mockResolvedValueOnce(updated);
-      const checked = await matchAiQuote(lines, "USD");
+      const checked = await matchAiQuote(lines, currency);
       expect(checked.every(line => line.matched)).toBe(true);
-      expect(Number(checked[0].monthlyCost)).toBe(180);
+      expect(Number(checked[0].monthlyCost)).toBe(charges[0] * 2);
+      if (negotiated) {
+        stubs.queryPrices.mockResolvedValue(updated);
+        const preview = await runInOrg("org-default", () => refreshEstimate(db, "owner", id, 1));
+        if (!preview.ok || !("review" in preview)) throw new Error("Expected a comparison");
+        expect(preview.review.blocked).toContain("saved 35% MACC discount");
+        expect(Number(preview.review.monthly.after)).toBeCloseTo(monthly + charges[0], 8);
+        const save = await runInOrg("org-default", () => refreshEstimate(db, "owner", id, 1, preview.review));
+        expect(save).toMatchObject({ ok: false, code: "invalid", error: preview.review.blocked });
+        expect(await runInOrg("org-default", () => openEstimate(db, "owner", id))).toMatchObject({ versions: [1] });
+      }
+      expect(stubs.queryPrices).toHaveBeenLastCalledWith(expect.objectContaining({ currency }));
       const file = await runInOrg("org-default", () => downloadVersion(db, "owner", id, 1));
       if (!file.ok) throw new Error(file.error);
       const book = new ExcelJS.Workbook();
       await book.xlsx.load(Uint8Array.from(file.bytes).buffer);
-      expect(book.getWorksheet("AI quote")?.getCell("G10").value).toBe(204.9);
+      const sheet = book.getWorksheet("AI quote")!;
+      for (const cell of ["F5", "G5", "H5"]) expect(sheet.getCell(cell).text).toContain(currency);
+      expect(sheet.getCell("G10").value).toBe(monthly);
+      if (negotiated) {
+        const values = book.worksheets.flatMap(page => page.getSheetValues().flat()).join(" ");
+        expect(values).toMatch(/MACC/i);
+        expect(values).toContain("35%");
+      }
       expect(book.getWorksheet("Workload")?.getCell("B11").value).toBe("50%");
       expect((await runInOrg("org-another", () => openEstimate(db, "owner", id))).ok).toBe(false);
       expect((await runInOrg("org-default", () => downloadVersion(db, "other", id, 1))).ok).toBe(false);
