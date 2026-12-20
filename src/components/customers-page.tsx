@@ -153,7 +153,7 @@ export function CustomersPage() {
           <h1>{terms.records}</h1>
           <p>
             {terms.kind === "partner"
-              ? "You price Azure for these customers. Each keeps its agreement, discount, currency and region once; its pricing sheets and Azure calculator imports take those terms, and the Sheets column opens them."
+              ? "You price Azure for these customers. Each keeps its agreement, discount, currency and region once; its what-if sheets and calculator estimates take those terms, and the Sheets column opens them."
               : `You are the customer, and Azure cost is split by ${terms.recordLower}. Each ${terms.recordLower} keeps its own agreement terms, currency and region; sheets and imports tagged with it use them.`}
             {" "}{canManage ? <>Partner or customer is set on the <Link href="/organization">Organization</Link> page.</> : "An administrator sets whether this organization is a partner or the customer."}
           </p>

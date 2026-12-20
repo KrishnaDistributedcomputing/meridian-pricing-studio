@@ -29,15 +29,15 @@ export function gateFor(pathname: string): Gate {
   }
   if (pathname === "/sheets" || pathname.startsWith("/s/")) {
     return {
-      kicker: "Pricing sheets",
+      kicker: "What-if sheets",
       title: "Sign in to open your pricing sheets",
-      detail: "Pricing sheets are the estimates built in Meridian. They stay private to your organization unless you share them.",
+      detail: "What-if sheets are the estimates built in Meridian. They stay private to your organization unless you share them.",
       points: ["Edit and reprice from Microsoft at any time", "Share with a team or a read-only link", "Export for your customer"],
     };
   }
   if (pathname === "/estimates" || pathname.startsWith("/estimates/")) {
     return {
-      kicker: "Azure calculator imports",
+      kicker: "Calculator estimates",
       title: "Sign in to open your calculator imports",
       detail: "Azure Pricing Calculator exports your organization uploaded, kept with their versions.",
       points: [],

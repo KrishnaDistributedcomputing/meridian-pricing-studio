@@ -76,8 +76,8 @@ export function EstimatesPage() {
       <header className="page-head">
         <div>
           <div className="kicker">Estimates</div>
-          <h1>Azure calculator imports</h1>
-          <p>Azure Pricing Calculator exports you uploaded, each kept with its versions, original file and share link. To build and price an estimate in Meridian instead, use <Link href="/studio">New estimate</Link>; those are listed in <Link href="/sheets">Pricing sheets</Link>.</p>
+          <h1>Calculator estimates</h1>
+          <p>The official estimates: Azure Pricing Calculator exports you uploaded, each kept read-only with its versions, original file and share link. For quick drafts priced in Meridian, use <Link href="/sheets">What-if sheets</Link>.</p>
         </div>
       </header>
       {error ? <p className="warn">{error}</p> : null}

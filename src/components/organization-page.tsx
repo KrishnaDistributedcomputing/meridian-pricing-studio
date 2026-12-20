@@ -318,7 +318,7 @@ export function OrganizationPage() {
         <section className="card pad org-section" aria-labelledby="org-kind-title">
           <div className="org-section-head">
             <h2 id="org-kind-title">How you use Azure</h2>
-            <p className="muted">Sets what the central records are called and which tags sheets and Azure calculator imports carry. Agreement terms work the same either way.</p>
+            <p className="muted">Sets what the central records are called and which tags sheets and Calculator estimates carry. Agreement terms work the same either way.</p>
           </div>
           <fieldset className="org-kinds" disabled={busy === "kind"}>
             <legend className="sr-only">How you use Azure</legend>

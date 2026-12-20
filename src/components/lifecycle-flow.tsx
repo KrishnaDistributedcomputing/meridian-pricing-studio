@@ -10,7 +10,7 @@ type Stage = { n: number; title: string; href: string; what: string; items: stri
 export function LifecycleFlow({ words }: { words: OrgTerms }) {
   const stages: Stage[] = [
     { n: 1, title: "Plan", href: "/customers", what: `${words.records} and terms`, items: ["Agreement and discount", "Currency and region", "Support and Dev/Test"] },
-    { n: 2, title: "Estimate", href: "/estimates", what: "Azure calculator imports", items: ["Priced in the Azure calculator", "Versions and share links", "Tag by " + [words.recordLower, ...words.tags.map((tag) => (tag === "businessUnit" ? "business unit" : "department"))].join(", ")] },
+    { n: 2, title: "Estimate", href: "/estimates", what: "Calculator estimates", items: ["Priced in the Azure calculator", "Versions and share links", "Tag by " + [words.recordLower, ...words.tags.map((tag) => (tag === "businessUnit" ? "business unit" : "department"))].join(", ")] },
     { n: 3, title: "Optimize", href: "/sheets", what: "FinOps on each sheet", items: ["Reservations, savings plans", "Hybrid Benefit, Dev/Test", "Rightsizing and schedules"] },
     { n: 4, title: "Secure capacity", href: "/capacity", what: "Capacity requests", items: ["Quota vs capacity", "Capacity reservations", "Approval against quota"] },
     { n: 5, title: "Track and govern", href: "/overview", what: "Run rate and history", items: ["Versions and audit trail", "Showback by tag", "Feedback and fixes"] },
