@@ -10,7 +10,7 @@ npm run test:browser
 
 If Chromium is already installed, you can skip the second command and set `CHROMIUM_PATH` to its executable for the test run.
 
-The runner copies build inputs to a temporary directory and builds Meridian with local responses for optional fonts. It binds Next to a free port on `127.0.0.1` and uses an in-memory PGlite database. Each scenario creates a synthetic user, organization and what-if sheet. The server receives a fresh environment without database or mail credentials. Browser requests stay on the local origin, and the test server blocks outbound TCP. There is no need for Azure credentials, a live price feed, or a running development server.
+The runner copies build inputs to a temporary directory and builds Meridian with local responses for optional fonts. It binds Next to a free port on `127.0.0.1` and uses an in-memory PGlite database. The AVD scenario runs as a guest. Each signed-in scenario creates a synthetic user, organization and what-if sheet. The server receives a fresh environment without database or mail credentials. Browser requests stay on the local origin, and the test server blocks outbound TCP. There is no need for Azure credentials, a live price feed, or a running development server.
 
 Chromium runs at 1360 × 900 and 390 × 844. The mobile run includes touch input and a mobile viewport. Checks cover the following workflows.
 
