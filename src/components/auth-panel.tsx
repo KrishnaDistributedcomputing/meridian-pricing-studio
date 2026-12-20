@@ -122,7 +122,7 @@ export function AuthPanel({
       router.replace(invite ? "/overview" : safeNext(next));
       router.refresh();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "That didn't work");
+      setError(reason instanceof Error ? reason.message : "That didn't work.");
     } finally {
       setPending(false);
     }

@@ -12,9 +12,9 @@ import { currentCustomer, onRecentChange, recentSheets, setActiveOrg, type Recen
 
 const TITLES: Record<string, string> = {
   "/overview": "Overview",
-  "/sheets": "Pricing sheets",
+  "/sheets": "What-if sheets",
   "/studio": "New estimate",
-  "/estimates": "Azure calculator imports",
+  "/estimates": "Calculator estimates",
   "/catalog": "Service catalog",
   "/capacity": "Capacity requests",
   "/guide": "Pricing Guide",
@@ -28,8 +28,8 @@ const TITLES: Record<string, string> = {
 };
 
 function pageTitle(pathname: string): string {
-  if (pathname.startsWith("/s/")) return "Pricing sheet";
-  if (pathname.startsWith("/estimates/")) return "Azure calculator import";
+  if (pathname.startsWith("/s/")) return "What-if sheet";
+  if (pathname.startsWith("/estimates/")) return "Azure calculator estimate";
   if (pathname.startsWith("/vm/")) return "VM size";
   if (pathname.startsWith("/compare")) return "Compare";
   return TITLES[pathname] ?? "Meridian";

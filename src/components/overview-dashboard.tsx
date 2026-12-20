@@ -164,7 +164,7 @@ export function OverviewDashboard() {
       });
       router.push(`/s/${data.sheet.id}`);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not create the sheet");
+      setError(reason instanceof Error ? reason.message : "Could not create the sheet.");
       setBusy(false);
     }
   }
@@ -273,7 +273,7 @@ function CustomerView({
 
       <section className="card pad">
         <div className="section-head">
-          <h2>Pricing sheets</h2>
+          <h2>What-if sheets</h2>
           <Link href="/sheets">All sheets</Link>
         </div>
         {ranked.length ? (
@@ -313,7 +313,7 @@ function CustomerView({
           </div>
         ) : (
           <div className="overview-empty">
-            <p>No pricing sheets for {customer.name} yet. A new estimate takes their agreement discount, currency and region automatically.</p>
+            <p>No what-if sheets for {customer.name} yet. A new estimate takes their agreement discount, currency and region automatically.</p>
             <div className="btn-row">
               <button className="btn primary" type="button" disabled={busy} onClick={onNewEstimate}>New blank estimate</button>
               <Link className="btn quiet" href={`/studio?customer=${encodeURIComponent(customer.id)}`}>Start from a sample architecture</Link>
@@ -327,7 +327,7 @@ function CustomerView({
 
       <section className="card pad">
         <div className="section-head">
-          <h2>Azure calculator imports</h2>
+          <h2>Calculator estimates</h2>
           <Link href="/estimates">All imports</Link>
         </div>
         {imports.length ? (
@@ -439,7 +439,7 @@ function PortfolioView({
               <Pager table={portfolio} label={words.recordsLower} />
             </div>
             {unlinked.length ? (
-              <p className="muted overview-note">{unlinked.length} {unlinked.length === 1 ? "sheet is" : "sheets are"} not linked to any {words.recordLower}. Open them from <Link href="/sheets">Pricing sheets</Link> and choose one in Edit details so they count here.</p>
+              <p className="muted overview-note">{unlinked.length} {unlinked.length === 1 ? "sheet is" : "sheets are"} not linked to any {words.recordLower}. Open them from <Link href="/sheets">What-if sheets</Link> and choose one in Edit details so they count here.</p>
             ) : null}
           </section>
         </>
@@ -483,8 +483,8 @@ function StartGrid({ words, canManage }: { words: OrgTerms; canManage: boolean }
 /** The last few things touched, so returning is one click. */
 function RecentWork({ sheets, imports }: { sheets: Sheet[]; imports: CalculatorImport[] }) {
   const items = [
-    ...sheets.map((sheet) => ({ href: `/s/${sheet.id}`, name: sheet.name, kind: "Pricing sheet", at: sheet.updatedAt })),
-    ...imports.map((item) => ({ href: `/estimates/${item.id}`, name: item.name, kind: "Azure calculator import", at: item.updatedAt ?? "" })),
+    ...sheets.map((sheet) => ({ href: `/s/${sheet.id}`, name: sheet.name, kind: "What-if sheet", at: sheet.updatedAt })),
+    ...imports.map((item) => ({ href: `/estimates/${item.id}`, name: item.name, kind: "Azure calculator estimate", at: item.updatedAt ?? "" })),
   ].sort((left, right) => right.at.localeCompare(left.at)).slice(0, 6);
   if (!items.length) return null;
   const seen = new Set<string>();
@@ -496,7 +496,7 @@ function RecentWork({ sheets, imports }: { sheets: Sheet[]; imports: CalculatorI
   }
   return (
     <section className="card pad">
-      <div className="section-head"><h2>Recent work</h2><Link href="/sheets">All pricing sheets</Link></div>
+      <div className="section-head"><h2>Recent work</h2><Link href="/sheets">All what-if sheets</Link></div>
       <ul className="recent-work">
         {items.map((item) => (
           <li key={item.href}>

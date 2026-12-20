@@ -127,13 +127,13 @@ export async function removeTeamMember(actorId: string, teamId: string, memberId
 
 export async function attachTeamSheet(actorId: string, teamId: string, sheetId: string, force = false): Promise<{ ok: true } | { ok: false; error: string }> {
   const actor = await membership(teamId, actorId);
-  if (actor !== "owner" && actor !== "editor" && !force) return { ok: false, error: "Only an owner or editor can attach a pricing sheet." };
+  if (actor !== "owner" && actor !== "editor" && !force) return { ok: false, error: "Only an owner or editor can attach a what-if sheet." };
   if (force && !actor && !(await teamExists(teamId))) return { ok: false, error: "That team is not available." };
   const owned = await sql("select id from sheets where id = $1 and owner_id = $2 and org_id = $3", [sheetId, actorId, orgId()]);
-  if (!owned[0] && !force) return { ok: false, error: "You can attach pricing sheets you own." };
+  if (!owned[0] && !force) return { ok: false, error: "You can attach what-if sheets you own." };
   if (!owned[0]) {
     const exists = await sql("select id from sheets where id = $1 and org_id = $2", [sheetId, orgId()]);
-    if (!exists[0]) return { ok: false, error: "That pricing sheet is not available." };
+    if (!exists[0]) return { ok: false, error: "That what-if sheet is not available." };
   }
   await sql(
     `insert into team_sheets (team_id, sheet_id, added_by) values ($1, $2, $3)

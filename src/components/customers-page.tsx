@@ -117,7 +117,7 @@ export function CustomersPage() {
     try {
       if (editing === "new") {
         await api("/api/customers", { method: "POST", body: JSON.stringify(draft) });
-        setNotice(`${draft.name} was added. Pick it in the ${terms.record} field of any pricing sheet.`);
+        setNotice(`${draft.name} was added. Pick it in the ${terms.record} field of any what-if sheet.`);
       } else if (editing) {
         const result = await api<{ sheetsUpdated: number }>(`/api/customers/${encodeURIComponent(editing)}`, { method: "PATCH", body: JSON.stringify(draft) });
         setNotice(result.sheetsUpdated ? `${draft.name} was saved and ${result.sheetsUpdated} linked ${result.sheetsUpdated === 1 ? "sheet was" : "sheets were"} updated with the new terms.` : `${draft.name} was saved.`);
@@ -153,7 +153,7 @@ export function CustomersPage() {
           <h1>{terms.records}</h1>
           <p>
             {terms.kind === "partner"
-              ? "You price Azure for these customers. Each keeps its agreement, discount, currency and region once; its pricing sheets and Azure calculator imports take those terms, and the Sheets column opens them."
+              ? "You price Azure for these customers. Each keeps its agreement, discount, currency and region once; its what-if sheets and calculator estimates take those terms, and the Sheets column opens them."
               : `You are the customer, and Azure cost is split by ${terms.recordLower}. Each ${terms.recordLower} keeps its own agreement terms, currency and region; sheets and imports tagged with it use them.`}
             {" "}{canManage ? <>Partner or customer is set on the <Link href="/organization">Organization</Link> page.</> : "An administrator sets whether this organization is a partner or the customer."}
           </p>

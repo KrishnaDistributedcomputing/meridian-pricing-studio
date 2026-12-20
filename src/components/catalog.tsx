@@ -230,7 +230,7 @@ export function Catalog() {
       setServices(data.services);
       setProgress(data.progress);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Catalog sync stopped");
+      setError(reason instanceof Error ? reason.message : "Catalog sync stopped.");
     } finally {
       setRunning(false);
     }

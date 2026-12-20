@@ -1957,3 +1957,10 @@ table.data th, .sheet-table th, .estimate-table th { background: var(--accent-so
 .cost-node-meta { grid-column: 1; color: var(--muted); font-size: 12px; }
 .cost-node-cost { grid-row: 1 / span 2; grid-column: 2; align-self: center; color: var(--tier); white-space: nowrap; }
 @media (min-width: 900px) { .cost-tier:not(:last-child)::after { content: "→"; position: absolute; right: -13px; top: 12px; color: var(--muted); font-size: 14px; } }
+.commitment-plan td.plan-best { color: var(--good); font-weight: 700; }
+.plan-pick { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--good-soft); color: var(--good); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.plan-scroll { overflow-x: auto; }
+.commitment-plan td.plan-na { color: var(--faint); text-decoration: line-through; }
+.commitment-plan th { white-space: normal; }
+.price-check td.price-up { color: var(--warn); font-weight: 600; }
+.price-check td.price-down { color: var(--good); font-weight: 600; }

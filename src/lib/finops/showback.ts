@@ -2,12 +2,13 @@ import { costSheet } from "../pricing/engine";
 import { ENVIRONMENT_LABEL, type EstimateDocument, type SheetCost } from "../pricing/types";
 import { effectiveMonthly, environmentOf } from "./plan";
 
-export type ShowbackDimension = "costCenter" | "environment" | "owner" | "group";
+export type ShowbackDimension = "costCenter" | "environment" | "owner" | "team" | "group";
 
 export const DIMENSION_LABEL: Record<ShowbackDimension, string> = {
   costCenter: "Cost centre",
   environment: "Environment",
   owner: "Owner",
+  team: "Team / namespace",
   group: "Workload",
 };
 
@@ -44,15 +45,18 @@ export function showback(doc: EstimateDocument, dimension: ShowbackDimension, sp
   doc.items.forEach((line, index) => {
     const amount = effectiveMonthly(sheet.lines[index]);
     const env = environmentOf(line).environment;
-    if (spreadShared && env === "shared") {
+    // A shared cluster with a team split is divided by that split, not spread with the shared pool.
+    const splitByTeam = dimension === "team" && Boolean(line.teamSplit?.length);
+    if (spreadShared && env === "shared" && !splitByTeam) {
       sharedPool += amount;
       return;
     }
-    const key = keyFor(dimension, line, env);
-    const row = direct.get(key) ?? { amount: 0, lines: 0 };
-    row.amount += amount;
-    row.lines += 1;
-    direct.set(key, row);
+    for (const part of partsFor(dimension, line, env)) {
+      const row = direct.get(part.key) ?? { amount: 0, lines: 0 };
+      row.amount += amount * part.fraction;
+      row.lines += 1;
+      direct.set(part.key, row);
+    }
   });
 
   if (!spreadShared && sharedPool > 0) {
@@ -73,6 +77,17 @@ export function showback(doc: EstimateDocument, dimension: ShowbackDimension, sp
   rows.sort((a, b) => (a.key === UNALLOCATED ? 1 : b.key === UNALLOCATED ? -1 : b.total - a.total));
   const unallocated = rows.find((row) => row.key === UNALLOCATED)?.direct ?? 0;
   return { rows, sharedPool, total, allocatedRatio: directTotal > 0 ? 1 - unallocated / directTotal : null };
+}
+
+/** Where a line's cost goes: one key, or for the team view, its AKS team split plus the remainder. */
+function partsFor(dimension: ShowbackDimension, line: EstimateDocument["items"][number], env: ReturnType<typeof environmentOf>["environment"]): { key: string; fraction: number }[] {
+  if (dimension !== "team") return [{ key: keyFor(dimension, line, env), fraction: 1 }];
+  const rest = line.owner?.trim() || UNALLOCATED;
+  const split = (line.teamSplit ?? []).filter((part) => part.pct > 0);
+  const used = split.reduce((sum, part) => sum + part.pct, 0);
+  const parts = split.map((part) => ({ key: part.team, fraction: part.pct / 100 }));
+  if (used < 100) parts.push({ key: rest, fraction: (100 - Math.min(used, 100)) / 100 });
+  return parts;
 }
 
 function keyFor(dimension: ShowbackDimension, line: EstimateDocument["items"][number], env: ReturnType<typeof environmentOf>["environment"]): string {
