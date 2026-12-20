@@ -1,4 +1,4 @@
-import { ENVIRONMENTS, type BomLine, type Environment, type FinopsPlan, type LineCost, type MigrationWave } from "../pricing/types";
+import { ENVIRONMENTS, type BomLine, type Environment, type FinopsPlan, type LineCost, type MigrationWave, type RoiApproach, type RoiChoices, type RoiHosting, ROI_APPROACH, ROI_HOSTING } from "../pricing/types";
 
 export const HORIZONS = [12, 24, 36, 60] as const;
 
@@ -40,6 +40,40 @@ export function sanitizePlan(input: unknown): FinopsPlan {
     waves: waves.filter((wave) => (seen.has(wave.group) ? false : (seen.add(wave.group), true))),
     unitName: typeof source.unitName === "string" ? source.unitName.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 40) : "",
     unitsPerMonth: clamp(source.unitsPerMonth, 0, 1e12, 0),
+    ...(sanitizeRoi(source.roi) ? { roi: sanitizeRoi(source.roi) } : {}),
+  };
+}
+
+export const DEFAULT_ROI: RoiChoices = {
+  currentMonthly: 0,
+  hosting: "onprem",
+  approach: "rehost",
+  oneTimeCost: null,
+  overlapMonths: 3,
+  opsSavingPct: 20,
+  refreshYear: 0,
+  refreshCost: null,
+  benefitPct: 0,
+  benefitConfidencePct: 50,
+  discountPct: 8,
+};
+
+export function sanitizeRoi(input: unknown): RoiChoices | undefined {
+  if (!input || typeof input !== "object") return undefined;
+  const source = input as Partial<Record<keyof RoiChoices, unknown>>;
+  const optional = (value: unknown) => (value == null || value === "" ? null : clamp(value, 0, 1e12, 0));
+  return {
+    currentMonthly: clamp(source.currentMonthly, 0, 1e12, 0),
+    hosting: ROI_HOSTING.includes(source.hosting as RoiHosting) ? (source.hosting as RoiHosting) : DEFAULT_ROI.hosting,
+    approach: ROI_APPROACH.includes(source.approach as RoiApproach) ? (source.approach as RoiApproach) : DEFAULT_ROI.approach,
+    oneTimeCost: optional(source.oneTimeCost),
+    overlapMonths: Math.round(clamp(source.overlapMonths, 0, 24, DEFAULT_ROI.overlapMonths)),
+    opsSavingPct: clamp(source.opsSavingPct, 0, 100, DEFAULT_ROI.opsSavingPct),
+    refreshYear: Math.round(clamp(source.refreshYear, 0, 3, 0)),
+    refreshCost: optional(source.refreshCost),
+    benefitPct: clamp(source.benefitPct, 0, 100, 0),
+    benefitConfidencePct: clamp(source.benefitConfidencePct, 0, 100, DEFAULT_ROI.benefitConfidencePct),
+    discountPct: clamp(source.discountPct, 0, 50, DEFAULT_ROI.discountPct),
   };
 }
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { GrowthProjection } from "./growth-projection";
+import { RoiCalculator } from "./roi-calculator";
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { auditActionLabel, auditOutcomeTone } from "@/lib/estimates/audit-labels";
@@ -357,6 +358,7 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
         <div><dt>Pricing date</dt><dd>{pricingDate}</dd></div>
       </dl>
       {!estimate.pricingHidden && monthlyValue != null ? <GrowthProjection monthly={Number(monthlyValue)} upfront={Number(upfrontValue) || 0} currency={currency} /> : null}
+      {!estimate.pricingHidden && monthlyValue != null ? <RoiCalculator azureMonthly={Number(monthlyValue)} azureUpfront={Number(upfrontValue) || 0} currency={currency} /> : null}
       <div className="estimate-tabs" role="tablist" aria-label="Estimate sections">
         {([
           ["items", "Line items"],
