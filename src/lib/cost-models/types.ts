@@ -1,3 +1,5 @@
+import type { BillingPart } from "@/lib/pricing/basis";
+
 export const BATCH_SIZE = 4;
 
 export type ModelInput = { label: string; initial: number; min: number; max: number; step: number };
@@ -20,6 +22,7 @@ export type QuoteLine = {
   region: string;
   commitment: string;
   usage: string;
+  usageParts?: BillingPart[];
   monthly: number;
 };
 

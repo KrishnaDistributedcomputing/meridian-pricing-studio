@@ -64,7 +64,7 @@ export function CostDiagram({ doc, cost }: { doc: EstimateDocument; cost: SheetC
   const { money: formatMoney } = useDisplayFormat();
   const [playing, toggle] = useFlowMotion();
   const tiers = diagramTiers(doc, cost);
-  const money = (value: number) => formatMoney(value, doc.currency, value > 0 && value < 10 ? 2 : 0);
+  const money = (value: number) => formatMoney(value, doc.currency);
   if (!tiers.length) return <p className="muted">Add lines to see the diagram.</p>;
   const total = tiers.reduce((sum, tier) => sum + tier.total, 0);
   return (

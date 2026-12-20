@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CURRENCIES, ENVIRONMENTS, ENVIRONMENT_LABEL, type EstimateDocument, type SheetCost } from "@/lib/pricing/types";
 import { regionLabel } from "@/lib/azure/regions";
 import { TEMPLATE_CATEGORIES } from "@/lib/template-categories";
-import { formatMoney } from "@/lib/format";
+import { useDisplayFormat } from "@/lib/display-client";
 import { catalog, designBudget, designFor } from "@/lib/architecture/catalog";
 import { AREAS, PILLARS, type Design } from "@/lib/architecture/types";
 import {
@@ -86,6 +86,7 @@ type ViewerProps = {
 };
 
 function Viewer({ id, design, rows, currency, source, tags, update, amounts, context, assignments, assign, planName }: ViewerProps) {
+  const { money: formatMoney, date } = useDisplayFormat();
   const [selected, select] = useState<number | null>(null);
   const [tab, switchTab] = useState("Costs");
   const [by, setBy] = useState<"pillar" | "area">("pillar");
@@ -152,7 +153,7 @@ function Viewer({ id, design, rows, currency, source, tags, update, amounts, con
       </> : onSheet ? <>
         <p>Monthly service charges before support and upfront purchases. Each tile follows the current price of its linked lines. Edit tags in the sheet.</p>
         {connected.length < rows.length && <p className={s.alert}>{rows.length - connected.length} lines outside this design are included in the sheet subtotal.</p>}
-      </> : <p>{planName ? "Budget from " + planName + ". Unchanged rows use the workbook samples. " : "Starting amounts use Microsoft Azure retail prices from December 20, 2026. "}Edit a monthly amount or select a component to see its charges. Totals use unrounded amounts and 12 identical months.</p>}
+      </> : <p>{planName ? "Budget from " + planName + ". Unchanged rows use the workbook samples. " : `Starting amounts use Microsoft Azure retail prices from ${date("2026-12-20")}. `}Edit a monthly amount or select a component to see its charges. Totals use unrounded amounts and 12 identical months.</p>}
       {selected !== null && <p className={s.chips}><b>{PILLARS[design.nodes[selected][5]]}</b><b>{AREAS[design.nodes[selected][6]]}</b>
         <span>{design.nodes[selected][3].join(" · ")}</span></p>}
       <div className={s.table} role="table" aria-label="Tagged costs">

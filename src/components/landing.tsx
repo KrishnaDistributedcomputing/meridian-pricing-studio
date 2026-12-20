@@ -1,3 +1,4 @@
+import { Money } from "./ui";
 import Link from "next/link";
 import { catalog, designBudget } from "@/lib/architecture/catalog";
 import { costModels } from "@/lib/cost-models/catalog";
@@ -43,12 +44,12 @@ function EstimateExample() {
       <table>
         <thead><tr><th scope="col">Cost</th><th scope="col">Saved</th><th scope="col">Proposed</th></tr></thead>
         <tbody>
-          <tr><th scope="row">Monthly</th><td>$1,250</td><td>$1,195</td></tr>
-          <tr><th scope="row">Annual</th><td>$15,000</td><td>$14,340</td></tr>
-          <tr><th scope="row">Upfront</th><td>$0</td><td>$0</td></tr>
+          <tr><th scope="row">Monthly</th><td><Money value={1250} currency="USD" /></td><td><Money value={1195} currency="USD" /></td></tr>
+          <tr><th scope="row">Annual</th><td><Money value={15000} currency="USD" /></td><td><Money value={14340} currency="USD" /></td></tr>
+          <tr><th scope="row">Upfront</th><td><Money value={0} currency="USD" /></td><td><Money value={0} currency="USD" /></td></tr>
         </tbody>
       </table>
-      <div><span>Annual change</span><strong>−$660 &nbsp; (−4.4%)</strong></div>
+      <div><span>Annual change</span><strong>−<Money value={660} currency="USD" /> &nbsp; (−4.4%)</strong></div>
     </figure>
   );
 }

@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { lineAmount, type DemoArchitecture, type DemoModel } from "@/lib/demo/architectures";
-import { formatMoney } from "@/lib/format";
+import { useDisplayFormat } from "@/lib/display-client";
 import { Icon } from "./calculator/icons";
 import { FlowDot, useFlowMotion } from "./flow-motion";
 import styles from "./sample-flow.module.css";
@@ -73,6 +73,7 @@ function connection(source: HTMLElement, target: HTMLElement, node: Node): Wire 
 }
 
 export function SampleFlow({ architecture, model }: { architecture: DemoArchitecture; model: DemoModel }) {
+  const { money } = useDisplayFormat();
   const [playing, toggle] = useFlowMotion();
   const graph = useRef<HTMLDivElement>(null);
   const [wires, setWires] = useState<Wire[]>([]);
@@ -127,7 +128,7 @@ export function SampleFlow({ architecture, model }: { architecture: DemoArchitec
               <span>
                 {source && <span className={styles.sr}>From {source.label ?? source.role} to </span>}
                 <strong>{label ?? role}</strong>
-                <span className={styles.price}>{formatMoney(lineAmount(line, model), "USD")}</span>
+                <span className={styles.price}>{money(lineAmount(line, model), "USD")}</span>
               </span>
             </div>
           );

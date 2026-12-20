@@ -105,7 +105,7 @@ export function Settings() {
         {tab === "profile" ? <ProfileForm me={me} onSaved={setMe} /> : null}
         {tab === "password" ? <PasswordForm username={me?.username ?? ""} /> : null}
         {tab === "appearance" ? <AppearanceSettings /> : null}
-        {tab === "formats" ? <FormatSettings /> : null}
+        {tab === "formats" ? <FormatSettings username={me?.username} /> : null}
       </div>
     </div>
   );

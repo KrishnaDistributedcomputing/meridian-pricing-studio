@@ -27,7 +27,7 @@ export const defaultDisplay: DisplayPreferences = {
   dateFormat: "medium", clock: "12", timeZone: "auto",
 };
 
-function validZone(zone: unknown): zone is string {
+export function validZone(zone: unknown): zone is string {
   if (typeof zone !== "string" || !zone || zone.length > 80) return false;
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: zone });
@@ -35,6 +35,24 @@ function validZone(zone: unknown): zone is string {
   } catch {
     return false;
   }
+}
+
+/** Accept only supported settings. Unknown keys and malformed values must never reach the profile. */
+export function isDisplayPatch(value: unknown): value is Partial<DisplayPreferences> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const entries = Object.entries(value);
+  return entries.length > 0 && entries.every(([key, v]) => {
+    if (typeof v !== "string") return false;
+    switch (key) {
+      case "notation": return v === "code" || v === "symbol";
+      case "locale": return Object.hasOwn(numberFormats, v);
+      case "precision": return precisions.some((p) => p === v);
+      case "dateFormat": return Object.hasOwn(dateFormats, v);
+      case "clock": return v === "12" || v === "24";
+      case "timeZone": return v === "auto" || validZone(v);
+      default: return false;
+    }
+  });
 }
 
 export function parseDisplay(raw: string | null): DisplayPreferences {

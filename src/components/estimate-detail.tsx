@@ -324,9 +324,9 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
   // Headline figures: fall back to what the lines and the monthly total imply when the export left them out.
   const serviceLines = visibleServiceLines(estimate.lines);
   const monthlyValue = estimate.version.monthlyTotal;
-  const annualValue = estimate.version.annualTotal ?? (monthlyValue != null && monthlyValue !== "" ? (Number(monthlyValue) * 12).toFixed(2) : null);
+  const annualValue = estimate.version.annualTotal ?? (monthlyValue != null && monthlyValue !== "" ? String(Number(monthlyValue) * 12) : null);
   const lineUpfront = serviceLines.map((line) => Number(line.upfrontCost ?? 0)).filter((value) => Number.isFinite(value));
-  const upfrontValue = estimate.version.upfrontTotal ?? (monthlyValue != null ? lineUpfront.reduce((sum, value) => sum + value, 0).toFixed(2) : null);
+  const upfrontValue = estimate.version.upfrontTotal ?? (monthlyValue != null ? String(lineUpfront.reduce((sum, value) => sum + value, 0)) : null);
   const pricingStamp = estimate.version.originalPricingDate ?? createdFromLines(estimate.lines);
   const pricingDate = display.date(pricingStamp);
   const comparisonText = comparison && !estimate.pricingHidden ? [

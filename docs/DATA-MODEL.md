@@ -38,7 +38,7 @@ Connections and targets are resolved via environment variables:
 
 | Table | Primary Key | Key Columns & Constraints | Foreign Keys / Relationships |
 |---|---|---|---|
-| `users` | `id` (text) | `username` (text unique, lower-indexed), `password_hash` (text), `display_name` (text), `email` (text), `role` (text check `admin`, `member`), `email_verified` (boolean), `platform_admin` (boolean), `last_org_id` (text) | FK: `last_org_id` &rarr; `organizations(id)` ON DELETE SET NULL |
+| `users` | `id` (text) | `username` (text unique, lower-indexed), `password_hash` (text), `display_name` (text), `display_preferences` (nullable jsonb, shared across this user’s sessions), `email` (text), `role` (text check `admin`, `member`), `email_verified` (boolean), `platform_admin` (boolean), `last_org_id` (text) | FK: `last_org_id` &rarr; `organizations(id)` ON DELETE SET NULL |
 | `sessions` | `token_hash` (text) | `expires_at` (timestamptz), `org_id` (text) | FK: `user_id` &rarr; `users(id)` ON DELETE CASCADE<br>FK: `org_id` &rarr; `organizations(id)` ON DELETE SET NULL |
 | `organizations` | `id` (text) | `name` (text), `slug` (text unique), `status` (text check `active`, `suspended`), `kind` (text check `partner`, `business_unit`, `department`) | FK: `created_by` &rarr; `users(id)` ON DELETE SET NULL |
 | `memberships` | `(org_id, user_id)` | `role` (text check `owner`, `admin`, `member`), `weekly_report` (boolean) | FK: `org_id` &rarr; `organizations(id)` ON DELETE CASCADE<br>FK: `user_id` &rarr; `users(id)` ON DELETE CASCADE |

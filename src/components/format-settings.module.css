@@ -24,3 +24,7 @@
 @media (max-width: 520px) {
   .fields { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 }
+
+.import { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: var(--ui-pad); background: var(--accent-soft); }
+.import p { flex: 1 1 250px; margin: 0; }
+.wide .muted { line-height: 1.4; font-size: 13px; margin-top: 6px; }

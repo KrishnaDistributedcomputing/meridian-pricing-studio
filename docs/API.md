@@ -62,9 +62,10 @@ Served by `src/app/api/[...slug]/route.ts`.
 | `POST` | `/api/auth/register` | Public (Rate-limited) | Registers a new user account; creates or joins an org. |
 | `POST` | `/api/auth/forgot-password` | Public (Rate-limited) | Sends a 30-minute password reset link if SMTP configured. |
 | `POST` | `/api/auth/reset-password` | Public (Rate-limited) | Consumes reset token and sets new password. |
-| `GET` | `/api/auth/session` | Optional (Public 200) | Returns current session user or `null` without erroring. |
+| `GET` | `/api/auth/session` | Optional (Public 200) | Returns the current session user with `displayPreferences` (null until first save), or `null` for signed-out visitors. |
 | `GET` | `/api/auth/me` | Authenticated | Returns current public user profile and org details. |
 | `POST` | `/api/auth/logout` | Authenticated | Invalidates session and clears `meridian_session` cookie. |
+| `PATCH` | `/api/auth/formats` | Authenticated | Saves formatting fields for the session user. Send `username`, `deviceZone` and a partial `change` object. The optional `importPrevious` flag requires an unset profile. Returns 409 on account mismatch or an obsolete import. |
 | `PATCH` | `/api/auth/profile` | Authenticated | Updates display name and email address. |
 | `POST` | `/api/auth/password` | Authenticated (Rate-limited) | Changes password verifying current password. |
 | `GET` | `/api/auth/permissions` | Authenticated (in org) | Returns list of workspace-wide RBAC permissions granted. |

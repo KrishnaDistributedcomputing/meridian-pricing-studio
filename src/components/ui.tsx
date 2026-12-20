@@ -28,8 +28,8 @@ export function Tip({ label }: { label: string }) {
 }
 
 export function Money({ value, currency, digits }: { value: number; currency: string; digits?: number }) {
-  const { money } = useDisplayFormat();
-  return <span className="num">{money(value, currency, digits)}</span>;
+  const { money, rate } = useDisplayFormat();
+  return <span className="num">{digits == null ? money(value, currency) : rate(value, currency, digits)}</span>;
 }
 
 export function Percent({ value }: { value: number | null }) {

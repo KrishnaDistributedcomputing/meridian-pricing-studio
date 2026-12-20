@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { formatMoney } from "@/lib/format";
+import { useDisplayFormat } from "@/lib/display-client";
 import { Icon } from "./calculator/icons";
 import { FlowDot, useFlowMotion } from "./flow-motion";
 import styles from "./design-map.module.css";
@@ -53,6 +53,7 @@ function wire(source: HTMLElement, target: HTMLElement, { index, sibling, count 
 }
 
 export function DesignMap({ nodes, selected, onSelect, currency }: Props) {
+  const { money } = useDisplayFormat();
   const [playing, toggle] = useFlowMotion();
   const { cells, columns } = useMemo(() => layout(nodes), [nodes]);
   const graph = useRef<HTMLDivElement>(null);
@@ -113,7 +114,7 @@ export function DesignMap({ nodes, selected, onSelect, currency }: Props) {
               <span className={styles.icon}><Icon name={icon} size={21} /></span>
               <span>
                 <span className={styles.name}>{label}</span>
-                <span className={styles.price}>{monthly === null ? "Needs price" : formatMoney(monthly, currency)}</span>
+                <span className={styles.price}>{monthly === null ? "Needs price" : money(monthly, currency)}</span>
                 {parent >= 0 && <span className={styles.sr}>Linked from {nodes[parent].label}</span>}
               </span>
             </button>

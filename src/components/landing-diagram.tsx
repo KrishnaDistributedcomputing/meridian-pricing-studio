@@ -2,7 +2,7 @@
 
 import { useState, type CSSProperties } from "react";
 import Link from "next/link";
-import { formatMoney } from "@/lib/format";
+import { useDisplayFormat } from "@/lib/display-client";
 import { useStartingQuotes } from "./starting-quotes";
 import type { Component } from "@/lib/architecture/types";
 import { FlowDot, useFlowMotion } from "./flow-motion";
@@ -45,6 +45,7 @@ function Platform({ index }: { index: number }) {
 }
 
 export function LandingDiagram({ title, nodes, order }: { title: string; nodes: Component[]; order: { id: string }[] }) {
+  const { money, date } = useDisplayFormat();
   const { results } = useStartingQuotes(order);
   const result = results["serverless-api"];
   const quote = result?.quote;
@@ -57,8 +58,8 @@ export function LandingDiagram({ title, nodes, order }: { title: string; nodes: 
   return (
     <figure className={s.sample}>
       <figcaption>
-        <span><strong>{title}</strong>{quote ? "Azure retail" : "Dec 20, 2026 snapshot"} · 1M calls/mo · USD</span>
-        <strong>{formatMoney(total, "USD")}</strong>
+        <span><strong>{title}</strong>{quote ? "Azure retail" : `${date("2026-12-20")} snapshot`} · 1M calls/mo · USD</span>
+        <strong>{money(total, "USD")}</strong>
       </figcaption>
       <div className={s.diagram} role="group" aria-label="Select a service to inspect its costs">
         <svg viewBox="0 0 600 336" preserveAspectRatio="none" className={s.edges} aria-hidden="true">
@@ -76,12 +77,12 @@ export function LandingDiagram({ title, nodes, order }: { title: string; nodes: 
         </svg>
         {nodes.map(([label], i) => (
           <button type="button" key={label} aria-pressed={selected === i}
-            aria-label={label + ", " + formatMoney(amounts[i], "USD") + " per month"} aria-controls="service-costs"
+            aria-label={label + ", " + money(amounts[i], "USD") + " per month"} aria-controls="service-costs"
             data-node={i}
             onClick={() => select(selected === i ? null : i)}
             style={{ left: layout[i].x / 6 + "%", top: layout[i].y / 3.36 + "%", "--tint": layout[i].tint } as CSSProperties}>
             <Platform index={i} />
-            <span>{label}<b>{formatMoney(amounts[i], "USD")}</b></span>
+            <span>{label}<b>{money(amounts[i], "USD")}</b></span>
           </button>
         ))}
       </div>
@@ -89,7 +90,7 @@ export function LandingDiagram({ title, nodes, order }: { title: string; nodes: 
         <div aria-live="polite" id="service-costs">
           {selected === null
             ? <>{result?.error ? "Live rates unavailable." : "Select a service for details."} <Link href="/architectures/serverless-api">View design</Link></>
-            : nodes[selected][3].map((role, i) => <span key={role}>{role} · {formatMoney(charges[selected][i], "USD")}</span>)}
+            : nodes[selected][3].map((role, i) => <span key={role}>{role} · {money(charges[selected][i], "USD")}</span>)}
         </div>
         <button type="button" onClick={toggle} aria-label={playing ? "Pause flow" : "Play flow"}>
           <svg aria-hidden="true" viewBox="0 0 12 12" width="11" height="11" fill="currentColor">

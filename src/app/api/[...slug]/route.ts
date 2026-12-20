@@ -857,6 +857,7 @@ function publicUser(user: SessionUser) {
     displayName: user.displayName,
     email: user.email,
     platformAdmin: user.platformAdmin,
+    displayPreferences: user.displayPreferences,
     org: user.orgId ? { id: user.orgId, name: user.orgName, slug: user.orgSlug, role: user.orgRole, kind: user.orgKind } : null,
   };
 }

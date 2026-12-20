@@ -2,8 +2,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LANDING_FAQ } from "@/lib/landing-faq";
 import { designBudget, catalog } from "@/lib/architecture/catalog";
-import { formatMoney } from "@/lib/format";
+import { createDisplayFormat } from "@/lib/display-format";
 import { Landing } from "./landing";
+
+const { money } = createDisplayFormat();
 
 describe("public pricing studio", () => {
   const html = renderToStaticMarkup(Landing());
@@ -26,7 +28,7 @@ describe("public pricing studio", () => {
     const sample = designBudget("serverless-api");
     expect(html).toContain("Dec 20, 2026 snapshot");
     expect(html).toContain(sample.title);
-    expect(html).toContain(formatMoney(sample.lines.reduce((sum, line) => sum + line.monthly, 0), "USD"));
+    expect(html).toContain(money(sample.lines.reduce((sum, line) => sum + line.monthly, 0), "USD"));
     for (const [label] of sample.nodes) expect(html).toContain(label);
     expect(html.match(/data-flow-dot/g)?.length).toBeGreaterThanOrEqual(sample.nodes.length - 1);
     expect(html).toContain('aria-label="Play flow"');

@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { DesignMap } from "@/components/design-map";
 import type { designBudget } from "@/lib/architecture/catalog";
 import type { componentCosts } from "@/lib/architecture/costs";
-import { formatMoney } from "@/lib/format";
+import { QuoteFormula } from "@/components/quote-display";
+import { useDisplayFormat } from "@/lib/display-client";
 import { calculatorPath } from "@/lib/calculator-links";
 import type { CostModel, ModelQuote, ModelResult } from "@/lib/cost-models/types";
 import { apiProfiles } from "@/lib/cost-models/serverless";
@@ -33,9 +34,9 @@ type ModelProps = {
   url: string;
 };
 
-const usd = (value: number) => formatMoney(value, "USD");
-
 export function Model({ nodes, lines, model, batch, url }: ModelProps) {
+  const { money, rate, date, dateTime, settings } = useDisplayFormat();
+  const usd = (value: number) => money(value, "USD");
   const [selected, select] = useState<number | null>(null);
   const [profile, setProfile] = useState(0);
   const [request, setRequest] = useState(0);
@@ -108,13 +109,13 @@ export function Model({ nodes, lines, model, batch, url }: ModelProps) {
         </div>
       </div>
       <aside className={s.budget} aria-live="polite">
-        <span>{quote ? "Azure retail" : display ? "Dec 20, 2026 snapshot" : "Azure pricing"} · USD</span>
+        <span>{quote ? "Azure retail" : display ? `${date("2026-12-20")} snapshot` : "Azure pricing"} · USD</span>
         {display ? <>
           <div><b data-live-total={quote?.monthly}>{usd(total)}</b> per month</div>
           <div data-live-annual={quote?.annual}>{usd(quote?.annual ?? total * 12)} for 12 identical months</div>
-          {serverless && <div>{formatMoney(total / values[1], "USD", 3)} per million calls</div>}
+          {serverless && <div>{rate(total / values[1], "USD", 3)} per million calls</div>}
         </> : <div>{checking ? "Calculating…" : "No verified total"}</div>}
-        {quote && <small>Oldest rate · {quote.pricedAt.slice(0, 16).replace("T", " ")} UTC</small>}
+        {quote && <small>Oldest rate · {dateTime(quote.pricedAt)}</small>}
       </aside>
     </header>
     <section className={s.inputs}>
@@ -128,10 +129,10 @@ export function Model({ nodes, lines, model, batch, url }: ModelProps) {
           {checking ? "Checking prices…" : "Refresh prices"}
         </button>
       </div>
-      <dl>{model.inputs.map(({ label }, i) => <div key={label}><dt>{label}</dt><dd>{values[i].toLocaleString("en-US")}</dd></div>)}</dl>
+      <dl>{model.inputs.map(({ label }, i) => <div key={label}><dt>{label}</dt><dd>{values[i].toLocaleString(settings.locale)}</dd></div>)}</dl>
       <p>{model.assumptions[0]}</p>
       <p><strong>Scope and exclusions</strong> · {model.assumptions[1]}</p>
-      {serverless && <p>At this volume, {values[1]}M calls generate {(values[1] * values[3]).toLocaleString("en-US")}M events and {(values[1] * 120000).toLocaleString("en-US")} GB-seconds of execution time per month. The calculator and public design link start with the Starter profile. Use <a href={customize}>Customize</a> to keep the selected traffic profile.</p>}
+      {serverless && <p>At this volume, {values[1].toLocaleString(settings.locale)}M calls generate {(values[1] * values[3]).toLocaleString(settings.locale)}M events and {(values[1] * 120000).toLocaleString(settings.locale)} GB-seconds of execution time per month. The calculator and public design link start with the Starter profile. Use <a href={customize}>Customize</a> to keep the selected traffic profile.</p>}
       {error && <p role="alert">{error}</p>}
       {display && total > 0 && <p><strong>Largest component</strong> · {largest.label} · {usd(largest.monthly!)} per month ({(100 * largest.monthly! / total).toFixed(1)}% of the total).</p>}
       <a className={s.link} href="#operations">Review security, storage, HA and DR</a>
@@ -150,7 +151,7 @@ export function Model({ nodes, lines, model, batch, url }: ModelProps) {
             <small>{line.service} · {line.region} · {line.priced?.detail ?? line.basis}</small>
             {line.priced && <>
               <small>{line.priced.commitment}</small>
-              <small className={s.formula}>{line.priced.usage.split("  +  ").join("\n+ ")}</small>
+              <small className={s.formula}><QuoteFormula parts={line.priced.usageParts} currency="USD" fallback={line.priced.usage} /></small>
             </>}
           </th>
           <td>{line.component}</td>

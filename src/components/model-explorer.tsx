@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { regionLabel } from "@/lib/azure/regions";
 import { apiProfiles } from "@/lib/cost-models/serverless";
 import type { CostModel, ModelQuote, ModelResult } from "@/lib/cost-models/types";
+import { QuoteFormula } from "@/components/quote-display";
 import { useDisplayFormat } from "@/lib/display-client";
 import { forgetSession, loadSession } from "@/lib/session-client";
 import { api, CHANGED_EVENT } from "./api";
@@ -342,7 +343,7 @@ function ModelDetails({ model, draft, profile, baseline, update, close, now }: S
               <div><b>{line.role}</b><strong>{money(line.monthly, "USD")}</strong></div>
               <span>{[line.service, line.detail].filter(Boolean).join(" · ")}</span>
               <span>{[regionLabel(line.region), line.commitment].filter(Boolean).join(" · ")}</span>
-              <span className={s.calculation}>{line.usage.split("  +  ").join("\n+ ")}</span>
+              <span className={s.calculation}><QuoteFormula parts={line.usageParts} currency="USD" fallback={line.usage} /></span>
               <i aria-hidden="true"><i style={{ width: (quote.monthly ? 100 * line.monthly / quote.monthly : 0) + "%" }} /></i>
             </li>)}</ul>}
         </div>

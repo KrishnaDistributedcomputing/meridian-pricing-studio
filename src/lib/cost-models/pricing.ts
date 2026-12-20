@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { quoteDrafts } from "@/lib/azure/resolve";
-import { billingBasis } from "@/lib/pricing/basis";
+import { billingBasisParts, billingBasisText } from "@/lib/pricing/basis";
 import { costSheet } from "@/lib/pricing/engine";
 import { blankDocument, MODEL_LABEL, type EstimateDocument } from "@/lib/pricing/types";
 import { sanitizeDocument, tagTemplateQuote } from "@/lib/sheets";
@@ -43,11 +43,12 @@ export async function priceModel(model: CostModel, values: number[], name = mode
       ![cost.monthly, cost.annual, cost.upfront].every(value => Number.isFinite(value) && value >= 0)) {
     throw new Error("Incomplete price breakdown.");
   }
+  const usageParts = document.items.map(line => billingBasisParts(line, document));
   const reviewed = {
     id: model.id, values, monthly: cost.monthly, annual: cost.annual, upfront: cost.upfront,
     lines: document.items.map((line, i) => ({
       architectureRole: line.architectureRole!, role: line.role, service: line.serviceName, detail: line.spec, region: line.region,
-      commitment: MODEL_LABEL[line.model], usage: billingBasis(line, document), monthly: cost.lines[i].monthly,
+      commitment: MODEL_LABEL[line.model], usage: billingBasisText(usageParts[i], document.currency), monthly: cost.lines[i].monthly,
     })),
   };
   // Stable across cache hits, new row IDs and a user renaming the quote. A rate,
@@ -55,5 +56,7 @@ export async function priceModel(model: CostModel, values: number[], name = mode
   const fingerprint = createHash("sha256").update(JSON.stringify([reviewed, document.notes])).digest("hex");
   const pricedAt = new Date(Math.min(...lines.map(item => Date.parse(item.pricedAt!)))).toISOString();
   const source = lines.some(line => line.priceSource === "cache") ? "cache" : "live";
-  return { document, quote: { ...reviewed, fingerprint, pricedAt, source } };
+  // Viewer formatting must never affect the review fingerprint.
+  const displayLines = reviewed.lines.map((line, i) => ({ ...line, usageParts: usageParts[i] }));
+  return { document, quote: { ...reviewed, lines: displayLines, fingerprint, pricedAt, source } };
 }

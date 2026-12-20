@@ -105,7 +105,11 @@ The models illustrate design intent. Meridian does not deploy resources or verif
 
 Open [Settings → Formats](/settings#formats). Choose currency codes or symbols, number separators and decimal places. Automatic precision follows the currency. For example, **USD 5,571.12** displays the original **5571.12034** rounded to cents. Use five decimals to see the exact amount. Unit prices may show extra decimals for small charges.
 
-Choose the date format, a 12-hour or 24-hour clock and a time zone. Select **America/Toronto** to follow Eastern daylight saving changes, or use the device time zone. Check the live preview. Preferences apply immediately in this browser. **Reset to defaults** restores the original display settings.
+Sign in and choose a date format, a 12-hour or 24-hour clock and a time zone. If you previously saved formats on this browser, choose **Import browser formats** before making changes to transfer them to your profile. Only import them if they are yours.
+
+Choose **America/Toronto** to see Eastern time on every device, including daylight saving changes. The first save uses your current device’s time zone unless you select a different one. **Follow each device** intentionally shows local time wherever you sign in. Dates without times keep their original calendar day.
+
+Check the live preview and wait for **Saved to your profile**. The same account uses these formats across organizations, tabs and devices. Return to a tab or reload it to pick up a change from another device. **Reset to defaults** restores the standard formats and saves your current device’s zone to your profile. Other users keep their own preferences.
 
 These choices never convert currencies or change the source numbers. For a CAD quote, import a CAD estimate or choose CAD when requesting retail prices. Keep USD and CAD in separate comparisons.
 
