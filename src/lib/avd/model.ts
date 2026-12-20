@@ -27,6 +27,16 @@ export const allowances = {
   backup: "Backup", identity: "Identity services",
 };
 export const services = Object.keys(allowances) as (keyof typeof allowances)[];
+// Unlike the guide's per-pool amounts, these are incremental monthly CAD
+// for the entire deployment. Enter a shared charge only once.
+export const additions = {
+  extraNetwork: "Network connectivity",
+  extraSecurity: "Security protection",
+  audit: "Auditing and log retention",
+  governance: "Governance",
+  recovery: "Disaster recovery",
+};
+export const extraKeys = Object.keys(additions) as (keyof typeof additions)[];
 export const poolDefaults = {
   users: 100, peak: 70, density: 8, spare: 1, business: 220, baseline: 1, profile: 30,
 };
@@ -35,6 +45,7 @@ export const defaults = {
   internal: { ...poolDefaults }, external: { ...poolDefaults },
   licensed: 80, licence: 40, active: 100, desktops: 100,
   network: 100, logs: 75, security: 50, backup: 50, identity: 25, support: 200, setup: 5000, reserve: 15,
+  extraNetwork: 0, extraSecurity: 0, audit: 0, governance: 0, recovery: 0,
   plan: "payg" as Plan, v2: false,
 };
 export type Configuration = typeof defaults;
@@ -73,8 +84,18 @@ function pricePool(c: Configuration, side: Side, rates: Rates) {
   const storage = disks + capacityCost + iopsCost + throughputCost;
   const newLicences = side === "internal" ? Math.max(0, users - c.licensed) : 0;
   const access = side === "internal" ? newLicences * c.licence : desktops * rates.desktop + (active - desktops) * rates.apps;
-  const serviceTotal = users ? services.reduce((n, key) => n + c[key], 0) : 0;
-  const infrastructure = compute + storage + serviceTotal;
+  const amounts = {} as Record<keyof typeof allowances | keyof typeof additions, number>;
+  for (const key of services) amounts[key] = users ? c[key] : 0;
+  const serviceTotal = services.reduce((n, key) => n + amounts[key], 0);
+  const both = c.internal.users > 0 && c.external.users > 0;
+  for (const key of extraKeys) {
+    // Allocate any odd cent to Internal so the displayed pool charges reconcile.
+    const cents = Math.round(c[key] * 100);
+    const share = side === "internal" ? Math.ceil(cents / 2) : Math.floor(cents / 2);
+    amounts[key] = users ? (both ? share / 100 : c[key]) : 0;
+  }
+  const extras = extraKeys.reduce((n, key) => n + amounts[key], 0);
+  const infrastructure = compute + storage + serviceTotal + extras;
   const support = users ? c.support : 0;
   const setup = users ? c.setup : 0;
   const recurring = infrastructure + access + support;
@@ -83,7 +104,7 @@ function pricePool(c: Configuration, side: Side, rates: Rates) {
   return {
     users, active, desktops, newLicences, peak, density, demand, spare, hosts, business, baseline, hours, baseHours, burstHours,
     choices, compute, disks, profiles, iops, throughput, capacityCost, iopsCost, throughputCost, storage, services: serviceTotal,
-    infrastructure, access, support, recurring, reserve, budget, setup, annual: budget * 12, firstYear: budget * 12 + setup,
+    ...amounts, extras, infrastructure, access, support, recurring, reserve, budget, setup, annual: budget * 12, firstYear: budget * 12 + setup,
   };
 }
 
@@ -99,10 +120,13 @@ export function priceAvd(c: Configuration, rates: Rates) {
 export type Estimate = ReturnType<typeof priceAvd>;
 export type Measure = Parameters<Estimate["sum"]>[0];
 
-export const ledger: [string, Measure, string][] = [
+type BudgetLine = [string, Measure, string];
+export const ledger: BudgetLine[] = [
   ["A", "compute", "Session host compute"], ["A", "disks", "P10 OS disks"],
   ["A", "capacityCost", "FSLogix capacity"], ["A", "iopsCost", "FSLogix IOPS"],
-  ["A", "throughputCost", "FSLogix throughput"], ["A", "services", "Azure service allowances"],
+  ["A", "throughputCost", "FSLogix throughput"],
+  ...services.map((key): BudgetLine => ["A", key, "Base · " + allowances[key]]),
+  ...extraKeys.map((key): BudgetLine => ["A", key, "Extra · " + additions[key]]),
   ["A", "infrastructure", "Infrastructure subtotal"], ["B", "access", "User access"],
   ["C", "support", "Managed support"], ["", "recurring", "Recurring cost"],
   ["", "reserve", "Contingency on A"], ["", "budget", "Monthly budget"],
@@ -137,7 +161,11 @@ export function avdCsv(c: Configuration, rates: Rates, asOf: string) {
     ]),
     [], ["Manual assumptions", "Value"], ["New internal licence per user", c.licence], ["Covered users", a.users - a.newLicences],
     ...services.map(k => [allowances[k] + " per pool", c[k]]), ["Support per pool", c.support], ["Setup per pool", c.setup],
-    ["Reserve on infrastructure (%)", c.reserve], [], ["Compute options", "Combined CAD per month"],
+    ["Reserve on infrastructure (%)", c.reserve],
+    [], ["Extra monthly allowances", "CAD across all enabled pools"],
+    ...extraKeys.map(k => [additions[k], c[k]]),
+    ["Allocation", "Included in infrastructure only when a pool is enabled. Split equally with any odd cent assigned to Internal."],
+    [], ["Compute options", "Combined CAD per month"],
     ...(Object.keys(plans) as Plan[]).map(k => [plans[k], cents(cost(k))]),
   ];
   return rows.map(row => row.map(value => '"' + String(value).replaceAll('"', '""') + '"').join(",")).join("\r\n");

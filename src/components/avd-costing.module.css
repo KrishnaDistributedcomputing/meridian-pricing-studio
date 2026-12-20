@@ -1,6 +1,6 @@
 .explorer {
   width: min(1190px, 92%); min-width: 0; margin-inline: auto; padding: 6px 0 32px;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums; scroll-margin-top: 85px;
   --blue: #0867bb;
   --green: #04765e;
   --soft: color-mix(in srgb, var(--blue) 6%, var(--bg-elev));
@@ -64,6 +64,15 @@
 .plans span { color: var(--blue); font-size: 13px; font-weight: 630; }
 .plans small { font-size: 12px; line-height: 1.5; color: var(--muted); }
 .settings p { margin-top: 14px; }
+.extraRows { margin-top: 16px; border: 1px solid var(--line-strong); border-radius: 12px 12px 0 0; overflow: hidden; background: var(--bg-elev); }
+.extraRow { display: grid; grid-template-columns: minmax(185px,23%) 1fr; align-items: center; gap: 10px 24px; padding: 14px 18px; }
+.extraRow + .extraRow { border-top: 1px solid var(--line); }
+.extraRow input { scroll-margin-top: 140px; }
+.extraRow:has(input:target), .extraRow:focus-within { background: var(--soft); box-shadow: inset 3px 0 var(--blue); }
+.extraRow > div, .extraSummary { display: grid; gap: 3px; font-size: 13px; line-height: 1.52; }
+.extraRow strong { font-size: 12px; font-weight: 560; color: var(--muted); }
+.extraSummary { border: 1px solid var(--line-strong); border-top: none; border-radius: 0 0 12px 12px; background: var(--soft); padding: 14px 18px; }
+.extraSummary strong { font-size: 15px; color: var(--blue); }
 .scroll { max-width: 100%; margin-top: 16px; overflow-x: auto; border-radius: 12px; border: 1px solid var(--line-strong); }
 .table { width: 100%; min-width: 590px; border-collapse: collapse; background: var(--bg-elev); text-align: right; }
 .table th, .table td { padding: 11px 14px; border-bottom: 1px solid var(--line); }
@@ -82,6 +91,7 @@
   .pools, .settings { grid-template-columns: minmax(0,1fr); }
 }
 @media (max-width: 560px) {
+  .extraRow { grid-template-columns: 1fr; padding: 14px; }
   .numeric input:global(.text-input), .numeric select:global(.text-input) { font-size: 16px; }
   .stats span, .numeric span, .plans span { font-size: 12px; }
   .controls, .controls > *, .controls select:global(.text-input) { width: 100%; }

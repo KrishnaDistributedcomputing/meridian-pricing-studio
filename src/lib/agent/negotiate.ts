@@ -163,6 +163,8 @@ function avdMarkdown() {
     "The two-pool Canada Central example models 100 internal users and 100 external customers in CAD. Compare a dated guide example with Azure retail prices. Values entered for operations, support, internal licensing, setup and contingency are assumptions.", "",
     "For each pool, round peak sessions divided by users per host up to the next whole host and add spares. Include out-of-hours baseline hosts, persistent disks and FSLogix profiles. Compare scheduled pay as you go with reserved hosts and a one-year savings plan.", "",
     "Check eligible internal licenses separately from external monthly active users. Separate RemoteApp-only customers from desktop users so each is counted once. Add the reserve and one-time costs separately.", "",
+    "The architecture separates employee and commercial host pools, connects through the Microsoft-managed AVD gateway and isolates FSLogix profile access. The design includes Entra policy, audit queries, governance responsibilities and a three-zone capacity test. Baseline service allowances and shared extras are manual CAD estimates. Recovery storage and services need explicit sizing.", "",
+    mdLink("Network and trust boundaries", "/avd#avd-architecture"), mdLink("Security", "/avd#avd-security"), mdLink("Audit queries", "/avd#avd-audit"), mdLink("Governance", "/avd#avd-governance"), mdLink("Recovery", "/avd#avd-recovery"), "",
     mdLink("Open the 3D costing engine", "/avd"), mdLink("Single-pool USD reference", "/architectures/avd"), "",
   ].join("\n");
 }

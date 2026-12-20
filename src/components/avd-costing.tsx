@@ -1,20 +1,36 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useDisplayFormat } from "@/lib/display-client";
 import {
-  allowances, avdCsv, defaults, displayAmount, GUIDE, ledger, MONTH, plans, priceAvd, services,
-  type Configuration, type Plan, type RetailCard, type Side,
+  additions, allowances, avdCsv, defaults, displayAmount, extraKeys, GUIDE, ledger, MONTH, plans, priceAvd, services,
+  type Configuration, type Estimate, type Plan, type Rates, type RetailCard, type Side,
 } from "@/lib/avd/model";
 import { AvdDiagram } from "./avd-diagram";
 import s from "./avd-costing.module.css";
 
 const panels = ["internal", "external"] as const;
 const purchase = Object.keys(plans) as Plan[];
+const extraDetails = {
+  extraNetwork: { id: "network", base: "network", note: "Private endpoints, firewall hours, DNS or data transfer beyond the network budget." },
+  extraSecurity: { id: "security", base: "security", note: "Endpoint protection or additional licences beyond existing security and identity coverage." },
+  audit: { id: "audit", base: "logs", note: "Extra log ingestion, longer retention, archive storage or SIEM analysis beyond monitoring." },
+  governance: { id: "governance", note: "Additional compliance tooling or automation outside your support agreement." },
+  recovery: { id: "recovery", base: "backup", note: "Standby hosts, profile replication, secondary storage and drills beyond routine backup." },
+} as const;
 
-function Numeric({ label, value, set, min = 0, max = 1000000, fraction = false }: {
+const AvdContext = createContext<{ estimate: Estimate; config: Configuration; source: string; rates: Rates; setSpares: (side: Side, count: number) => void } | null>(null);
+
+export function useAvdEstimate() {
+  const value = useContext(AvdContext);
+  if (!value) throw new Error("useAvdEstimate must be used inside AvdCosting.");
+  return value;
+}
+
+function Numeric({ label, value, set, min = 0, max = 1000000, fraction = false, id, describedBy }: {
   label: string; value: number; set: (n: number) => void; min?: number; max?: number; fraction?: boolean;
+  id?: string; describedBy?: string;
 }) {
   const [editing, edit] = useState<string>();
   const valid = (raw: string) => raw.trim() && Number(raw) >= min && Number(raw) <= max &&
@@ -22,7 +38,7 @@ function Numeric({ label, value, set, min = 0, max = 1000000, fraction = false }
   const invalid = editing !== undefined && !valid(editing);
   return <label className={s.numeric}>
     <span>{label}</span>
-    <input className="text-input" type="number" inputMode={fraction ? "decimal" : "numeric"} min={min} max={max}
+    <input id={id} aria-describedby={describedBy} className="text-input" type="number" inputMode={fraction ? "decimal" : "numeric"} min={min} max={max}
       step={fraction ? "0.01" : "1"} value={editing ?? value} aria-invalid={invalid} onBlur={() => edit(undefined)}
       onChange={e => {
         const raw = e.currentTarget.value;
@@ -42,7 +58,7 @@ function exportEstimate(data: string) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-export function AvdCosting() {
+export function AvdCosting({ children }: { children?: ReactNode }) {
   const { money, date, dateTime, rate, settings } = useDisplayFormat();
   const count = (value: number) => value.toLocaleString(settings.locale);
   const unit = (value: number) => {
@@ -70,6 +86,8 @@ export function AvdCosting() {
   const selected = c.v2 && !rates.v2 ? { ...c, v2: false } : c;
   const estimate = priceAvd(selected, rates);
   const { internal, external, sum, cost, perUser } = estimate;
+  const extras = sum("extras");
+  const enabledPools = Number(internal.users > 0) + Number(external.users > 0);
   const guideDate = date("2026-11-04");
   const source = retail ? "Azure retail · " + dateTime(retail.pricedAt) : "Guide snapshot · " + guideDate;
 
@@ -136,7 +154,7 @@ export function AvdCosting() {
         <Numeric label={isInternal ? "Named users" : "Registered customers"} value={p.users} max={1000} set={n => adjust("users", n)} />
         <Numeric label="Peak sessions" value={data.peak} max={data.active} set={n => adjust("peak", n)} />
         <Numeric label="Users per host" value={p.density} min={1} max={100} set={n => adjust("density", n)} />
-        <Numeric label="Peak spare hosts" value={data.spare} max={100} set={n => adjust("spare", n)} />
+        <Numeric label="Peak spare hosts" value={data.spare} max={500} set={n => adjust("spare", n)} />
         <Numeric label="Peak hours / month" value={p.business} max={MONTH} set={n => adjust("business", n)} />
         <Numeric label="Off-hours hosts" value={data.baseline} max={data.hosts} set={n => adjust("baseline", n)} />
         <Numeric label="Profile GiB / user" value={p.profile} min={1} max={100} set={n => adjust("profile", n)} />
@@ -164,9 +182,9 @@ export function AvdCosting() {
         <button type="button" aria-pressed={data.desktops === 0} disabled={!data.active} onClick={() => change({ desktops: 0 })}>RemoteApp only</button>
         <button type="button" aria-pressed={data.desktops === data.active && data.active > 0} disabled={!data.active} onClick={() => change({ desktops: data.active })}>All desktops</button>
       </div>}
-      {data.users > 0 && (!data.peak || !data.business || data.baseline < 2) && <p className={s.caveat}>
+      {data.users > 0 && (!data.peak || !data.business || (data.business < MONTH && data.baseline < 2)) && <p className={s.caveat}>
         {data.peak && data.business ? "" : "Check whether this pool needs a peak window. "}
-        {data.baseline === 1 ? "One off-hours host leaves no spare if it fails." : !data.baseline ? "No hosts run outside peak hours." : ""}
+        {data.business === MONTH ? "" : data.baseline === 1 ? "One off-hours host leaves no spare if it fails." : !data.baseline ? "No hosts run outside peak hours." : ""}
       </p>}
     </section>;
   }
@@ -179,13 +197,15 @@ export function AvdCosting() {
     fleet: count(sum("hosts") * MONTH) + " h × " + unit(rates.reserved),
     savings: unit(sum("baseline") * rates.savings) + "/h committed × 730 h plus " + count(remainingHours) + " h PAYG",
   };
-  return <div className={s.explorer}>
+  return <div className={s.explorer} id="avd-calculator">
     <header className={s.header}>
       <h1>Azure Virtual Desktop costing</h1>
       <p>Size two host pools, compare purchasing options and trace each cost from session hosts to user access.</p>
       <nav aria-label="AVD costing sections">
+        {children && <a href="#avd-architecture">Full architecture</a>}
         <a href="#avd-pools">Host pools</a><a href="#avd-compute">Compute options</a>
-        <a href="#avd-storage">Storage &amp; services</a><a href="#avd-budget">Budget</a><a href="#avd-guide">Deployment guide</a>
+        <a href="#avd-storage">Storage &amp; services</a><a href="#avd-allowances">Extra allowances</a>
+        <a href="#avd-budget">Budget</a><a href="#avd-guide">Deployment guide</a>
       </nav>
     </header>
     <div className={s.rateBar}>
@@ -245,15 +265,42 @@ export function AvdCosting() {
             : <p>{count(sum("profiles"))} GiB × {unit(rates.files)} per GiB-month. Each active pool has a separate share with a 100 GiB minimum. The original example uses v1. Choose Azure retail to compare provisioned v2 for new deployments.</p>}
         </div>
         <div>
-          <h3>Manual amounts per pool · CAD</h3>
+          <h3>Base amounts per pool · CAD</h3>
           <div className={s.fields}>
             {services.map(key => <Numeric key={key} label={allowances[key]} value={c[key]} set={n => change({ [key]: n })} fraction />)}
             <Numeric label="Managed support" value={c.support} set={support => change({ support })} fraction />
             <Numeric label="One-time setup" value={c.setup} set={setup => change({ setup })} fraction />
             <Numeric label="Reserve on A (%)" max={100} value={c.reserve} set={reserve => change({ reserve })} fraction />
           </div>
-          <p>Apply monthly amounts to each enabled pool. Split shared costs across the pools before entering them. Setup applies once per deployment.</p>
+          <p>Each enabled pool incurs its own monthly amounts and one setup charge. Enter shared costs once under extra allowances below.</p>
         </div>
+      </div>
+    </section>
+    <section id="avd-allowances" className={s.section}>
+      <div className={s.heading}>
+        <h2>Extra allowances · CAD per month</h2>
+        <button type="button" className="btn quiet" disabled={!extraKeys.some(key => c[key] > 0)}
+          onClick={() => change({ extraNetwork: 0, extraSecurity: 0, audit: 0, governance: 0, recovery: 0 })}>Clear extras</button>
+      </div>
+      <p>Enter only the difference between your quoted costs and what the base amounts already cover. These optional estimates start at zero and stay fixed when Azure prices refresh.</p>
+      <div className={s.extraRows}>
+        {extraKeys.map(key => {
+          const item = extraDetails[key];
+          const id = "avd-allowance-" + item.id;
+          return <div key={key} className={s.extraRow}>
+            <Numeric id={id} describedBy={id + "-hint"} label={additions[key]} value={c[key]} set={n => change({ [key]: n })} fraction />
+            <div id={id + "-hint"}>
+              <span>{item.note}</span>
+              {key === "extraSecurity" ? <strong>Identity and security in the base budget · {cad(sum("identity") + sum("security"))}</strong> : "base" in item && <strong>{allowances[item.base]} in the base budget · {cad(sum(item.base))}</strong>}
+            </div>
+          </div>;
+        })}
+      </div>
+      <div className={s.extraSummary} role="status">
+        {enabledPools ? <>
+          <strong>{cad(extras)} extra infrastructure + {cad(extras * c.reserve / 100)} reserve = {cad(extras * (1 + c.reserve / 100))} added to the monthly budget</strong>
+          <span>{enabledPools === 2 ? "Split equally across both pools. Any odd cent goes to Internal." : "The enabled pool receives the entire amount."} <a href="#avd-budget">View budget →</a></span>
+        </> : <span>Both pools are off. Enable a <a href="#avd-pools">host pool</a> to include these amounts.</span>}
       </div>
     </section>
     <section id="avd-budget" className={s.section}>
@@ -271,8 +318,9 @@ export function AvdCosting() {
             </tr>)}</tbody>
         </table>
       </div>
-      <p>Annual budget includes 12 steady months plus their reserves. First-year budget adds setup once. Price migration waves, dual running, application licences and regional recovery separately.</p>
+      <p>Annual budget includes 12 steady months plus their reserves. First-year budget adds setup once. Add regional recovery charges under <a href="#avd-allowances">extra allowances</a>. Price migration waves, dual running and application licences separately.</p>
     </section>
+    {children && <AvdContext.Provider value={{ estimate, config: selected, source, rates, setSpares: (side, spare) => change({ [side]: { ...c[side], spare } }) }}>{children}</AvdContext.Provider>}
     <section id="avd-guide" className={s.section}>
       <h2>Deployment guide</h2>
       <details open>
