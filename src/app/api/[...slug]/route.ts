@@ -41,6 +41,7 @@ import { executiveSummary, sendSummary, smtpConfigured } from "@/lib/email";
 import { sheetFileName, sheetToCsv } from "@/lib/export-bom";
 import { searchSpecs } from "@/lib/vm/specs";
 import {
+  checkSheetPrices,
   cloneSheet,
   createShareLink,
   createSheet,
@@ -324,6 +325,12 @@ async function inOrganization(request: Request, slug: string, user: SessionUser)
     if (sheetMatch && request.method === "GET") return oneSheet(sheetMatch[1], user);
     if (sheetMatch && request.method === "PATCH") return updateSheet(request, sheetMatch[1], user);
     if (sheetMatch && request.method === "DELETE") return removeSheet(sheetMatch[1], user);
+    const priceCheck = slug.match(/^sheets\/([^/]+)\/price-check$/);
+    if (priceCheck && request.method === "POST") {
+      if (!(await rateLimit(`price-check:${user.id}`, 20, 60 * 60))) return json({ error: "Prices were checked many times in the last hour. Try again later." }, 429);
+      const result = await checkSheetPrices(priceCheck[1], user.id);
+      return result ? json(result) : json({ error: "That pricing sheet is not available to you." }, 404);
+    }
     const clone = slug.match(/^sheets\/([^/]+)\/clone$/);
     if (clone && request.method === "POST") return cloneOne(request, clone[1], user);
     const shares = slug.match(/^sheets\/([^/]+)\/shares$/);

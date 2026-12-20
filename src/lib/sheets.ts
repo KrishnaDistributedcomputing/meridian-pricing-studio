@@ -1,3 +1,4 @@
+import { priceChanges, type PriceChange } from "./price-watch";
 import "server-only";
 
 import { randomBytes, randomUUID } from "node:crypto";
@@ -247,6 +248,15 @@ export async function cloneSheet(
   document.name = clip(changes.name, 140) || `${document.name} copy`;
   const sheet = await createSheet(user, document);
   return { sheet, warnings };
+}
+
+/** Prices the sheet again from Microsoft's current list prices and reports the lines that moved. */
+export async function checkSheetPrices(id: string, userId: string): Promise<{ changes: PriceChange[]; document: EstimateDocument; warnings: string[] } | null> {
+  const current = await getSheet(id, userId);
+  if (!current) return null;
+  const saved = sanitizeDocument(current.document);
+  const fresh = await reprice(saved);
+  return { changes: priceChanges(saved, fresh.document.items), document: fresh.document, warnings: fresh.warnings };
 }
 
 async function reprice(document: EstimateDocument, region?: string): Promise<{ document: EstimateDocument; warnings: string[] }> {
