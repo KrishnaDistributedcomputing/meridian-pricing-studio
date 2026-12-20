@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { MONTH, type Estimate } from "@/lib/avd/model";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { displayAmount, MONTH, type Estimate } from "@/lib/avd/model";
 import { useDisplayFormat } from "@/lib/display-client";
 import { FlowDot, useFlowMotion } from "./flow-motion";
 import s from "./avd-diagram.module.css";
@@ -11,8 +11,10 @@ type DiagramProps = { internal: Pool; external: Pool; monthly: number };
 type Piece = "people" | "broker" | "hosts" | "files";
 type Position = [number, number, number];
 type Group = "internal" | "external";
-const number = new Intl.NumberFormat("en-CA", { maximumFractionDigits: 2 });
-const n = (v: number) => number.format(v);
+function useCount() {
+  const { settings } = useDisplayFormat();
+  return useMemo(() => new Intl.NumberFormat(settings.locale, { maximumFractionDigits: 2 }).format, [settings.locale]);
+}
 const tones = { internal: "#54e8eb", external: "#bdadff", service: "#63baff" };
 const round = (v: number) => Math.round(v * 100) / 100;
 
@@ -246,6 +248,7 @@ function Scene({ scenario, selected, inspect, angle, afterHours, playing, detail
   scenario?: DiagramProps; selected?: number; inspect?: (index: number) => void; angle: number;
   afterHours?: boolean; playing: boolean; detailId?: string;
 }) {
+  const n = useCount();
   const running = (pool: Pool) => afterHours ? (pool.business === MONTH ? 0 : pool.baseline) : (pool.business ? pool.hosts : 0);
   const active = scenario ? [running(scenario.internal) > 0, running(scenario.external) > 0] : [true, true];
   return <div className={`${s.stage} ${!scenario ? s.teaser : ""}`}>
@@ -283,7 +286,7 @@ export function AvdPreview() {
   return <div className={s.preview} aria-hidden="true"><Scene angle={34} playing={playing} /></div>;
 }
 
-function insight(model: DiagramProps, selection: number, off: boolean, cad: (value: number) => string) {
+function insight(model: DiagramProps, selection: number, off: boolean, cad: (value: number) => string, n: (value: number) => string) {
   const { kind, group } = points[selection];
   if (!group) return {
     title: "Microsoft Entra ID and the AVD broker",
@@ -327,8 +330,9 @@ export function AvdDiagram(model: DiagramProps) {
   const frame = useRef<number | undefined>(undefined);
   const detailId = useId();
   const { money } = useDisplayFormat();
-  const cad = (value: number) => money(value, "CAD");
-  const detail = insight(model, selected, off, cad);
+  const cad = (value: number) => money(displayAmount(value), "CAD");
+  const n = useCount();
+  const detail = insight(model, selected, off, cad, n);
 
   useEffect(() => () => {
     if (frame.current !== undefined) cancelAnimationFrame(frame.current);

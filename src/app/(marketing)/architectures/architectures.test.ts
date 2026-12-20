@@ -11,6 +11,12 @@ describe("public architecture library", () => {
   it("lists every reference without requiring a browser session or JavaScript", () => {
     const html = renderToStaticMarkup(ArchitecturesPage());
     expect(html).toContain("Monthly USD · Azure retail rates");
+    expect(html.match(/data-design=/g)).toHaveLength(catalog.length);
+    expect(html).toContain('aria-label="Architecture cost model"');
+    for (const control of ["Traffic flow", "Open workbook", "Hub and spoke · 3D", "Web application · 3D", "Cost tags", "Edit budget", "Compare retail estimates"]) {
+      expect(html).toContain(control);
+    }
+    expect(html).toContain('href="/calculator/private-app"');
     expect(generateStaticParams()).toEqual(catalog.map(({ id }) => ({ id })));
     for (const { id } of catalog) expect(html).toContain('href="/architectures/' + id + '"');
   });
@@ -27,6 +33,7 @@ describe("public architecture library", () => {
       for (const heading of ["Workload assumptions", "Security boundary", "Storage", "High availability", "Disaster recovery"]) expect(html).toContain(heading);
       expect(html).toContain(money(total, "USD"));
       expect(html).toContain(money(total * 12, "USD"));
+      expect(html).toContain("Traffic flow");
       expect(html.match(/data-component=/g)).toHaveLength(design.nodes.length);
       expect(html.match(/<th scope="row"/g)).toHaveLength(design.lines.length + 1);
       expect(html).toContain("Well-Architected Framework");

@@ -21,14 +21,14 @@ export function fetchBatch(index: number): Promise<ModelResult[]> {
 }
 
 /** Pass the public models in catalog order so each ID maps to its API batch. */
-export function useStartingQuotes(models: readonly { id: string }[]) {
+export function useStartingQuotes(models: readonly { id: string }[], initial = "serverless-api") {
   const key = models.map(model => model.id).join(",");
   const [results, setResults] = useState<Record<string, ModelResult>>({});
   useEffect(() => {
     const ids = key.split(",").filter(Boolean);
     const batches = Array.from({ length: Math.ceil(ids.length / BATCH_SIZE) }, (_, i) => i);
     // Price the selected model or the homepage diagram alongside the first row.
-    const target = new URLSearchParams(window.location.search).get("model") || "serverless-api";
+    const target = new URLSearchParams(window.location.search).get("model") || initial;
     const priority = Math.floor(ids.indexOf(target) / BATCH_SIZE);
     if (priority > 0) batches.unshift(...batches.splice(priority, 1));
     let next = 0;
@@ -56,7 +56,7 @@ export function useStartingQuotes(models: readonly { id: string }[]) {
     void load();
     void load();
     return () => { stopped = true; listeners.delete(refresh); };
-  }, [key]);
+  }, [key, initial]);
   const update = useCallback((quote: ModelQuote) => listeners.forEach(listener => listener(quote)), []);
   return { results, update };
 }

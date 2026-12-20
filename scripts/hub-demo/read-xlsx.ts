@@ -27,7 +27,7 @@ async function archive(file: File) {
   const view = new DataView(bytes.buffer);
   const short = (n: number) => view.getUint16(n, true);
   const long = (n: number) => view.getUint32(n, true);
-  if (long(0) !== 0x04034b50) reject();
+  if (bytes.length < 22 || long(0) !== 0x04034b50) reject();
   let end = bytes.length - 22;
   while (end >= Math.max(0, bytes.length - 65557) && long(end) !== 0x06054b50) end--;
   if (end < 0 || long(end) !== 0x06054b50 || end + 22 + short(end + 20) !== bytes.length || long(end + 4) !== 0) reject();
@@ -37,9 +37,10 @@ async function archive(file: File) {
   let at = central, total = 0;
   const parts = new Map<string, Entry>();
   for (let n = 0; n < count; n++) {
-    if (long(at) !== 0x02014b50) reject();
+    if (at + 46 > end || long(at) !== 0x02014b50) reject();
     const method = short(at + 10), compressed = long(at + 20), size = long(at + 24);
     const nameLen = short(at + 28), offset = long(at + 42);
+    if (offset + 30 > central || at + 46 + nameLen > end) reject();
     const name = decode.decode(bytes.subarray(at + 46, at + 46 + nameLen));
     total += size;
     if (size > PART || compressed > PART || total > ALL) reject(limits);

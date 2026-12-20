@@ -10,8 +10,6 @@ import {
 import { AvdDiagram } from "./avd-diagram";
 import s from "./avd-costing.module.css";
 
-const count = (value: number) => value.toLocaleString("en-CA");
-const unit = (value: number) => value.toLocaleString("en-CA", { maximumFractionDigits: 10 });
 const panels = ["internal", "external"] as const;
 const purchase = Object.keys(plans) as Plan[];
 
@@ -45,28 +43,35 @@ function exportEstimate(data: string) {
 }
 
 export function AvdCosting() {
-  const { money, dateTime } = useDisplayFormat();
+  const { money, date, dateTime, rate, settings } = useDisplayFormat();
+  const count = (value: number) => value.toLocaleString(settings.locale);
+  const unit = (value: number) => {
+    // Preserve effective hourly rates to the same ten places as the original cost breakdown.
+    const digits = (value.toFixed(10).split(".")[1] ?? "").replace(/0+$/, "").length;
+    return rate(value, "CAD", Math.max(2, digits));
+  };
   const cad = (amount: number) => money(displayAmount(amount), "CAD");
   const [c, set] = useState<Configuration>(defaults);
   const [card, setCard] = useState<RetailCard>();
   const [guide, setGuide] = useState(false);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
-  const [comparison, setComparison] = useState("");
+  const [comparison, setComparison] = useState<{ before: number; after: number }>();
   const request = useRef<AbortController | null>(null);
   const revision = useRef(0);
 
   function change(next: Partial<Configuration>) {
     revision.current += 1;
     set(current => ({ ...current, ...next }));
-    setComparison("");
+    setComparison(undefined);
   }
   const retail = guide ? undefined : card;
   const rates = retail ? retail.rates : GUIDE;
   const selected = c.v2 && !rates.v2 ? { ...c, v2: false } : c;
   const estimate = priceAvd(selected, rates);
   const { internal, external, sum, cost, perUser } = estimate;
-  const source = retail ? "Azure retail · " + dateTime(retail.pricedAt) : "Guide snapshot · Nov 4, 2026";
+  const guideDate = date("2026-11-04");
+  const source = retail ? "Azure retail · " + dateTime(retail.pricedAt) : "Guide snapshot · " + guideDate;
 
   async function refresh(force: boolean) {
     const initialRevision = revision.current;
@@ -75,7 +80,7 @@ export function AvdCosting() {
     request.current = ctrl;
     setBusy(true);
     setError("");
-    setComparison("");
+    setComparison(undefined);
     try {
       const response = await fetch("/api/avd", { method: force ? "POST" : "GET", cache: "no-store", signal: ctrl.signal });
       if (!response.ok) throw new Error();
@@ -83,7 +88,7 @@ export function AvdCosting() {
       if (ctrl.signal.aborted) return;
       if (force && initialRevision === revision.current) {
         const amount = priceAvd(selected, next.rates).sum("budget");
-        setComparison("Monthly budget before refresh was " + cad(sum("budget")) + ". Refreshed budget is " + cad(amount) + " with the same quantities.");
+        setComparison({ before: sum("budget"), after: amount });
         setGuide(false);
       }
       setCard(next);
@@ -153,7 +158,7 @@ export function AvdCosting() {
         </>}
       </div>
       <p className={s.subtext}>{isInternal
-        ? data.newLicences + " new × " + cad(c.licence) + " = " + cad(data.access) + ". Enter your contracted price. CAD 40 is an example."
+        ? data.newLicences + " new × " + cad(c.licence) + " = " + cad(data.access) + ". Enter your contracted price. " + cad(40) + " is an example."
         : data.desktops + " desktops × " + unit(rates.desktop) + " + " + appsOnly + " RemoteApp only × " + unit(rates.apps) + " = " + cad(data.access) + ". Each person counts once."}</p>
       {!isInternal && <div className={s.inline}>
         <button type="button" aria-pressed={data.desktops === 0} disabled={!data.active} onClick={() => change({ desktops: 0 })}>RemoteApp only</button>
@@ -172,7 +177,7 @@ export function AvdCosting() {
     payg: count(sum("hours")) + " VM-hours × " + unit(rates.payg),
     baseline: count(selectedHours) + " h × " + unit(rates.reserved) + " plus " + count(remainingHours) + " h PAYG",
     fleet: count(sum("hosts") * MONTH) + " h × " + unit(rates.reserved),
-    savings: unit(sum("baseline") * rates.savings) + " CAD/h committed × 730 h plus " + count(remainingHours) + " h PAYG",
+    savings: unit(sum("baseline") * rates.savings) + "/h committed × 730 h plus " + count(remainingHours) + " h PAYG",
   };
   return <div className={s.explorer}>
     <header className={s.header}>
@@ -191,13 +196,13 @@ export function AvdCosting() {
       <div className={s.controls}>
         <select aria-label="Price source" className="text-input" value={retail ? "azure" : "guide"} onChange={event => chooseGuide(event.target.value === "guide")}>
           <option value="azure" disabled={!card}>Azure retail</option>
-          <option value="guide">Guide rates · Nov 2026</option>
+          <option value="guide">Guide rates · {guideDate}</option>
         </select>
         <button type="button" className="btn quiet" onClick={() => void refresh(true)} disabled={busy}>Refresh Azure prices</button>
       </div>
     </div>
     {error && <p role="alert" className={s.caveat}>{error}</p>}
-    {comparison && <p role="status" className={s.notice}>{comparison}</p>}
+    {comparison && <p role="status" className={s.notice}>Monthly budget before refresh was {cad(comparison.before)}. Refreshed budget is {cad(comparison.after)} with the same quantities.</p>}
     <div className={s.stats} aria-label="Monthly cost components">
       <div><span>A · Infrastructure</span><b>{cad(sum("infrastructure"))}</b></div>
       <div><span>B · User access</span><b>{cad(sum("access"))}</b></div>
@@ -235,9 +240,9 @@ export function AvdCosting() {
               <option value="v2" disabled={!rates.v2}>SSD LRS · provisioned v2</option>
             </select>
           </label>
-          <p>{count(sum("hosts"))} P10 disks × {unit(rates.disk)} CAD/month. Disks and profiles stay billed while hosts are deallocated.</p>
-          {selected.v2 && rates.v2 ? <p>Each share uses Microsoft’s recommended performance for its size. Per hour, multiply provisioned GiB by {unit(rates.v2.storage)}, IOPS over 3,000 by {unit(rates.v2.iops)} and MiB/s over 100 by {unit(rates.v2.throughput)}. Apply 730 hours, with a 32 GiB minimum per share.</p>
-            : <p>{count(sum("profiles"))} GiB × {unit(rates.files)} CAD per GiB-month. Each active pool has a separate share with a 100 GiB minimum. The original example uses v1. Choose Azure retail to compare provisioned v2 for new deployments.</p>}
+          <p>{count(sum("hosts"))} P10 disks × {unit(rates.disk)}/month. Disks and profiles stay billed while hosts are deallocated.</p>
+          {selected.v2 && rates.v2 ? <p>Each share uses Microsoft’s recommended performance for its size. Per hour, multiply provisioned GiB by {unit(rates.v2.storage)}, IOPS over {count(3000)} by {unit(rates.v2.iops)} and MiB/s over 100 by {unit(rates.v2.throughput)}. Apply 730 hours, with a 32 GiB minimum per share.</p>
+            : <p>{count(sum("profiles"))} GiB × {unit(rates.files)} per GiB-month. Each active pool has a separate share with a 100 GiB minimum. The original example uses v1. Choose Azure retail to compare provisioned v2 for new deployments.</p>}
         </div>
         <div>
           <h3>Manual amounts per pool · CAD</h3>
@@ -254,7 +259,7 @@ export function AvdCosting() {
     <section id="avd-budget" className={s.section}>
       <div className={s.heading}>
         <h2>Customer budget</h2>
-        <button type="button" className="btn primary" onClick={() => exportEstimate(avdCsv(selected, rates, source))}>Download CSV</button>
+        <button type="button" className="btn primary" onClick={() => exportEstimate(avdCsv(selected, rates, retail ? source : "Guide snapshot · Nov 4, 2026"))}>Download CSV</button>
       </div>
       <p>{source} · {plans[c.plan]} · CAD before tax. Recurring cost per registered user is {sum("users") ? cad(perUser) : "unavailable without users"}. Totals use unrounded rates.</p>
       <div className={s.scroll} role="region" aria-label="AVD budget by pool" tabIndex={0}>
@@ -291,7 +296,7 @@ export function AvdCosting() {
       <details>
         <summary>How can I validate the cost?</summary>
         <p>Compare the pool schedule with AVD Insights and actual billing in Azure Cost Management. Confirm regional rates, commitment scope and eligible usage. Verify share throughput, IOPS, growth, snapshots and additional disks. Add agreement terms only once to each applicable price.</p>
-        <p>Azure retail uses Microsoft’s CAD price feed. The guide snapshot uses 4 November 2026 rates. Both include illustrative operating allowances until you replace them. The CSV records assumptions, effective unit rates and the detailed budget.</p>
+        <p>Azure retail uses Microsoft’s CAD price feed. The guide snapshot uses rates from {guideDate}. Both include illustrative operating allowances until you replace them. The CSV records assumptions, effective unit rates and the detailed budget.</p>
         <a href="https://azure.microsoft.com/en-ca/pricing/details/virtual-desktop/">AVD pricing</a>
         <a href="https://azure.microsoft.com/en-ca/pricing/details/storage/files/">Files pricing</a>
         <a href="https://learn.microsoft.com/en-us/azure/storage/files/understanding-billing">Storage billing</a>

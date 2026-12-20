@@ -2,13 +2,14 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { CURRENCIES, ENVIRONMENTS, ENVIRONMENT_LABEL, type EstimateDocument, type SheetCost } from "@/lib/pricing/types";
+import type { ModelQuote, ModelResult } from "@/lib/cost-models/types";
 import { regionLabel } from "@/lib/azure/regions";
 import { TEMPLATE_CATEGORIES } from "@/lib/template-categories";
 import { useDisplayFormat } from "@/lib/display-client";
 import { catalog, designBudget, designFor } from "@/lib/architecture/catalog";
 import { AREAS, PILLARS, type Design } from "@/lib/architecture/types";
 import {
-  breakdown, budgetRows, componentCosts, costCsv, sheetRows, sum, workbookRows,
+  breakdown, budgetRows, componentCosts, costCsv, referenceQuote, sheetRows, sum, workbookRows,
   type Assignment, type Budget, type Row, type Tags, type Workbook,
 } from "@/lib/architecture/costs";
 import { api } from "./api";
@@ -77,16 +78,17 @@ function CreateSheet({ id, tags, context }: { id: string; tags: Tags; context: C
   </div>;
 }
 
-type Changes = { tags?: Tags; amounts?: Budget };
+type Changes = { tags?: Tags; amounts?: Budget; baseline?: ModelQuote | null };
 type ViewerProps = {
   id: string; design: Design; rows: Row[]; currency: string; source: string;
   tags?: Tags; update?: (changes: Changes) => void; amounts?: Budget; context?: CreateContext;
-  planName?: string;
+  planName?: string; publicView?: boolean; pricedAt?: string;
   assignments?: Record<string, Assignment>; assign?: (line: string, node: number) => void;
 };
 
-function Viewer({ id, design, rows, currency, source, tags, update, amounts, context, assignments, assign, planName }: ViewerProps) {
-  const { money: formatMoney, date } = useDisplayFormat();
+function Viewer({ id, design, rows, currency, source, tags, update, amounts, context, assignments, assign, planName, publicView, pricedAt }: ViewerProps) {
+  const { money: formatMoney, date, dateTime } = useDisplayFormat();
+  const [editing, setEditing] = useState(!publicView);
   const [selected, select] = useState<number | null>(null);
   const [tab, switchTab] = useState("Costs");
   const [by, setBy] = useState<"pillar" | "area">("pillar");
@@ -118,10 +120,14 @@ function Viewer({ id, design, rows, currency, source, tags, update, amounts, con
   return <section className={s.content} aria-label="Architecture cost model">
     <header className={s.head}>
       <div className={s.intro}>
-        <div className={s.kicker}>{onSheet ? "What-if sheet" : book ? "PAYG workbook" : planName ? "Excel budget" : "Editable retail snapshot"} · {currency}
+        <div className={s.kicker}>{onSheet ? "What-if sheet" : book ? "PAYG workbook" : planName ? "Excel budget" : amountsChanged ? "Edited budget" : pricedAt ? "Azure retail" : "Retail snapshot"} · {currency}
           {regions.length > 0 && " · " + regions.join(" + ")}</div>
         <h2>{design.title}</h2>
         <p>{design.purpose}</p>
+        {publicView && !book && !planName && <small>
+          {pricedAt ? "Oldest rate · " + dateTime(pricedAt) : "Snapshot · " + date("2026-12-20")}
+          {amountsChanged && " · Includes your edits"}
+        </small>}
       </div>
       <div className={s.total} aria-live="polite">
         <span>{book ? "Assigned" : partial ? "Priced subtotal" : "Monthly"} · {currency}</span>
@@ -129,12 +135,16 @@ function Viewer({ id, design, rows, currency, source, tags, update, amounts, con
         {hasPrice && <span>{money(total * 12)} / year</span>}
       </div>
     </header>
-    <DesignMap nodes={components} selected={selected} onSelect={show} currency={currency} />
+    <DesignMap designId={id} nodes={components} selected={selected} onSelect={show} currency={currency} />
     <div className={s.bar}>
       <div role="group" aria-label="Architecture details" className={s.tab}>
         {tabs.map(t => <button key={t} type="button" aria-pressed={tab === t} onClick={() => switchTab(t)}>{t}</button>)}
       </div>
       <div className={s.row}>
+      {publicView && <>
+        <a href={"/architectures/" + id} target="_blank" rel="noopener noreferrer">Sizing &amp; security ↗</a>
+        <a href={"/calculator/" + id} target="_blank" rel="noopener noreferrer" title="Open the original design in Studio. Local edits and workbook data stay in this tab.">Open template ↗</a>
+      </>}
       {(context || onSheet) && <CalculatorLink section={id} />}
       <button type="button" className={s.export} onClick={download} disabled={!counted.length || !!partial}>
         <Icon name="download" size={15} />{book ? "Assigned CSV" : "Tagged CSV"}</button>
@@ -145,6 +155,8 @@ function Viewer({ id, design, rows, currency, source, tags, update, amounts, con
       <div className={s.bar}>
         <h3>{selected === null ? (book ? "Assign workbook lines" : "Cost by component") : design.nodes[selected][0]}</h3>
         {selected !== null && <button className={s.text} type="button" onClick={() => select(null)}>Show all components</button>}
+        {publicView && amounts && <button type="button" className={s.text} disabled={partial && editing}
+          onClick={() => setEditing(value => !value)}>{editing ? "Done editing" : "Edit budget"}</button>}
         {amountsChanged && <button type="button" className={s.text} onClick={() => update?.({ amounts: {} })}>Reset amounts</button>}
       </div>
       {book ? <>
@@ -153,7 +165,7 @@ function Viewer({ id, design, rows, currency, source, tags, update, amounts, con
       </> : onSheet ? <>
         <p>Monthly service charges before support and upfront purchases. Each tile follows the current price of its linked lines. Edit tags in the sheet.</p>
         {connected.length < rows.length && <p className={s.alert}>{rows.length - connected.length} lines outside this design are included in the sheet subtotal.</p>}
-      </> : <p>{planName ? "Budget from " + planName + ". Unchanged rows use the workbook samples. " : `Starting amounts use Microsoft Azure retail prices from ${date("2026-12-20")}. `}Edit a monthly amount or select a component to see its charges. Totals use unrounded amounts and 12 identical months.</p>}
+      </> : <p>{planName ? "Budget from " + planName + ". Unchanged rows use the workbook samples. " : pricedAt ? "Based on Azure retail prices for the default workload. " : `Starting amounts use Microsoft Azure retail prices from ${date("2026-12-20")}. `}{editing ? "Edit a monthly amount using a decimal point." : "Select a component to see its charges."} Totals use unrounded amounts and 12 identical months.</p>}
       {selected !== null && <p className={s.chips}><b>{PILLARS[design.nodes[selected][5]]}</b><b>{AREAS[design.nodes[selected][6]]}</b>
         <span>{design.nodes[selected][3].join(" · ")}</span></p>}
       <div className={s.table} role="table" aria-label="Tagged costs">
@@ -173,7 +185,7 @@ function Viewer({ id, design, rows, currency, source, tags, update, amounts, con
               {node && <small>{PILLARS[node[5]]} / {AREAS[node[6]]}</small>}
             </div>
             <div role="cell" className={s.number}>
-              {amounts ? <input aria-label={row.name + " monthly USD"} inputMode="decimal" maxLength={15}
+              {amounts && editing ? <input aria-label={row.name + " monthly USD"} inputMode="decimal" maxLength={15}
                 aria-invalid={row.monthly === null} value={amounts[row.id] ?? row.monthly?.toFixed(2) ?? ""}
                 onChange={e => update?.({ amounts: { ...amounts, [row.id]: e.target.value } })} />
                 : <strong>{row.monthly === null ? "Needs price" : money(row.monthly)}</strong>}
@@ -211,7 +223,7 @@ function Viewer({ id, design, rows, currency, source, tags, update, amounts, con
   </section>;
 }
 
-type CatalogProps = { plan?: { name: string; data: Record<string, Changes> }; workbook?: Workbook; initialId?: string; context?: CreateContext; onDesignChange?: (id: string) => void };
+type CatalogProps = { retail?: Record<string, ModelResult>; plan?: { name: string; data: Record<string, Changes> }; workbook?: Workbook; initialId?: string; context?: CreateContext; onDesignChange?: (id: string) => void };
 const entries = catalog.map(item => {
   const design = designBudget(item.id);
   return {
@@ -222,7 +234,7 @@ const entries = catalog.map(item => {
 });
 const fallback = entries.find(item => item.id === "private-app")!;
 
-export function ArchitectureCatalog({ workbook, initialId, context, plan, onDesignChange }: CatalogProps) {
+export function ArchitectureCatalog({ retail, workbook, initialId, context, plan, onDesignChange }: CatalogProps) {
   const [choice, choose] = useState(initialId || fallback.id);
   const [filter, query] = useState("");
   const [category, setCategory] = useState("");
@@ -233,9 +245,22 @@ export function ArchitectureCatalog({ workbook, initialId, context, plan, onDesi
   const { id, design } = shown.find(item => item.id === choice) || shown[0] || fallback;
   const visibleId = shown.length ? id : "";
   useEffect(() => { onDesignChange?.(visibleId); }, [visibleId, onDesignChange]);
-  const { tags = { owner: design.owner, costCenter: design.costCenter, environment: design.environment }, amounts = {} } = { tags: plan?.data[id]?.tags, ...edits[id] };
+  const tags = edits[id]?.tags ?? plan?.data[id]?.tags ??
+    { owner: design.owner, costCenter: design.costCenter, environment: design.environment };
+  const amounts = edits[id]?.amounts ?? {};
+  // Pin the base prices on the first edit so a late response cannot silently
+  // reprice the rest of this budget. Resetting it follows current prices again.
+  const baseline = edits[id]?.baseline;
+  const quote = workbook || plan ? undefined : baseline === undefined
+    ? referenceQuote(design, retail?.[id]?.quote) : baseline ?? undefined;
+  const original = workbook?.name || plan?.name || (quote ? "Azure retail · " + quote.pricedAt : "Retail snapshot · 2026-12-20");
+  const source = Object.keys(amounts).length ? original + " · edited budget" : original;
+  function update(patch: Changes) {
+    const pin = patch.amounts && Object.keys(patch.amounts).length ? quote ?? null : undefined;
+    edit(prev => ({ ...prev, [id]: { ...prev[id], ...patch, ...(patch.amounts ? { baseline: pin } : {}) } }));
+  }
   const rows: Row[] = workbook ? workbookRows(workbook, assignments, id) :
-    budgetRows(design, amounts, plan?.data[id]?.amounts);
+    budgetRows(design, amounts, plan?.data[id]?.amounts, quote);
   function assign(line: string, node: number) {
     const next = { ...assignments };
     if (node < 0) delete next[line];
@@ -245,7 +270,7 @@ export function ArchitectureCatalog({ workbook, initialId, context, plan, onDesi
   return <div className={s.container}>
     <div className={s.layout}>
       <aside className={s.library} aria-label="Architecture library">
-        <div className={s.bar}><h3>Architectures</h3><span>{shown.length} of {entries.length}</span></div>
+        <div className={s.bar}><h3>Architectures</h3><span role="status">{shown.length} of {entries.length}</span></div>
         <div className={s.filters}>
           <label className={s.search}><Icon name="search" size={16} />
             <input type="search" placeholder="Search designs or services" aria-label="Search designs or services"
@@ -272,8 +297,8 @@ export function ArchitectureCatalog({ workbook, initialId, context, plan, onDesi
       {shown.length === 0 ? <div className={s.section}>
         <h3>No designs match these filters</h3><button type="button" className={s.text} onClick={() => { setCategory(""); query(""); }}>Clear filters</button>
       </div> : <Viewer key={id} id={id} design={design} currency={workbook?.currency || "USD"}
-        rows={rows} planName={plan?.name} source={workbook?.name || plan?.name || "Retail snapshot · 2026-12-20"} tags={tags}
-        update={patch => edit(prev => ({ ...prev, [id]: { ...prev[id], ...patch } }))}
+        rows={rows} planName={plan?.name} source={source} tags={tags} publicView={!!retail} pricedAt={quote?.pricedAt}
+        update={update}
         assignments={assignments} assign={workbook ? assign : undefined} amounts={workbook ? undefined : amounts}
         context={context} />}
     </div>

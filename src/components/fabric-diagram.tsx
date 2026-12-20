@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
-import { formatMoney } from "@/lib/format";
+import { useDisplayFormat } from "@/lib/display-client";
 import { FlowDot, useFlowMotion } from "./flow-motion";
 import styles from "./fabric-diagram.module.css";
 
@@ -17,8 +17,6 @@ type FabricDiagramProps = {
   dr: number | null;
   extra: number | null;
 };
-
-const money = (value: number | null) => value == null || !Number.isFinite(value) ? "—" : formatMoney(value, "USD");
 
 const icons = {
   sources: <g>
@@ -163,6 +161,8 @@ function connectors(width: number, height: number) {
 }
 
 export function FabricDiagram({ sku, region, monthly, capacity, spark, storage, licenses, dr, extra }: FabricDiagramProps) {
+  const { money: formatMoney } = useDisplayFormat();
+  const money = (value: number | null) => formatMoney(value, "USD");
   const [playing, toggle] = useFlowMotion();
   const [selected, select] = useState<NodeKey | null>(null);
   const panelId = useId();

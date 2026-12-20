@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+import { catalog, designBudget } from "./catalog";
+import { trafficRoutes } from "./routes";
+
+// Lock the meaning of the node indexes even if a design is later reordered.
+const expected: Record<string, string[]> = {
+  "private-app": ["Application Gateway", "App Service", "Azure SQL"],
+  "tenant-gateway": ["API Management", "Foundry model"],
+  "sql-ag": ["Primary SQL VM", "Secondary SQL VM", "Replica disks"],
+  "landing-zone": ["Site VPN", "Hub firewall"],
+  avd: ["Session hosts", "FSLogix profiles"],
+  "canada-dr": ["Central app", "Central SQL", "East SQL replica"],
+  "windows-migration": ["Business app", "SQL Server"],
+  "backup-archive": ["Recent backups", "Long-term archive"],
+  "sap-hana": ["Web dispatch", "SAP application", "HANA pair"],
+  "hpc-batch": ["Job schedulers", "Spot workers", "Rendered output"],
+  "dev-test": ["Developer VMs", "Build agents", "Test cluster", "Test SQL"],
+  "web-active-active": ["Regional gateways", "Primary AKS", "Primary Cosmos DB", "Secondary Cosmos DB"],
+  "enterprise-bom": ["API and egress", "Messaging", "Data and cache"],
+  "three-tier": ["Gateway + web firewall", "Web VMs", "Application VMs", "Azure SQL HA"],
+  aks: ["Load balancer", "Application workers", "Elasticsearch pool"],
+  "serverless-api": ["API Management", "Azure Functions", "Event Hubs"],
+  "iot-streaming": ["IoT Hub", "Event Hubs", "Stream Analytics", "Device state"],
+  ecommerce: ["Gateway + egress", "AKS storefront", "SQL orders"],
+  "web-postgres": ["Load balancer", "App VMs + disks", "PostgreSQL"],
+  "aks-prod": ["User pool", "Managed Redis"],
+  "data-platform": ["Cassandra workers", "Analytics lake"],
+  "ai-rag": ["Orchestration", "GPU in East US"],
+  ai: ["Chat application", "Document corpus", "GPT-4o responses"],
+  "ai-copilot": ["App Service", "Search and ranking", "Routing and answers"],
+  "ai-agents": ["Hosted agents", "AI gateway", "Planner and workers"],
+  "ai-ptu": ["API Management", "50 provisioned units"],
+  "ai-docs": ["Incoming files", "Azure Functions", "Document Intelligence", "Field normalization", "Extracted results"],
+  "ai-contact-center": ["Direct Routing", "Speech services", "Agent suggestions"],
+  "ai-gpu-aks": ["Gateway and balancer", "AKS inference pool"],
+  "ai-training": ["Job scheduler", "H100 training nodes", "Training data"],
+  "ai-mlops": ["Container Registry", "Online endpoint", "Endpoint logs"],
+  "ai-content": ["Publishing API", "Translation", "Text and image checks"],
+  "ai-search": ["Application Gateway", "Storefront API", "Search and embeddings"],
+  "ai-vision": ["Event Hubs", "AKS preprocessing", "A100 inference"],
+};
+
+describe("architecture traffic paths", () => {
+  it("covers every reference architecture", () => {
+    const ids = catalog.map(({ id }) => id).sort();
+    expect(Object.keys(trafficRoutes).sort()).toEqual(ids);
+    expect(Object.keys(expected).sort()).toEqual(ids);
+  });
+
+  it.each(catalog)("maps each $id step to its intended cost component exactly once", ({ id, design }) => {
+    const { source, steps } = trafficRoutes[id];
+    const { lines } = designBudget(id);
+    expect(source.trim()).toBeTruthy();
+    expect(steps.length).toBeGreaterThan(1);
+    expect(new Set(steps.map(step => step.node)).size).toBe(steps.length);
+    expect(steps.map(({ node }) => design.nodes[node]?.[0])).toEqual(expected[id]);
+    for (const { node, boundary, action } of steps) {
+      expect(lines.some(line => line.node === node)).toBe(true);
+      expect(boundary.trim()).toBeTruthy();
+      expect(action.trim()).toBeTruthy();
+    }
+  });
+});

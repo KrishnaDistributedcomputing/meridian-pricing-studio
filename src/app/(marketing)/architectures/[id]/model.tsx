@@ -139,7 +139,7 @@ export function Model({ nodes, lines, model, batch, url }: ModelProps) {
     </section>
     <section>
       <p className={s.explanation}>Select a component to inspect its charges. <a href="https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices">Microsoft Azure retail rates</a> can be cached for up to six hours. Totals use unrounded amounts and exclude taxes and negotiated discounts.</p>
-      <DesignMap nodes={liveNodes} selected={selected} onSelect={n => select(n === selected ? null : n)} currency="USD" />
+      <DesignMap designId={model.id} nodes={liveNodes} selected={selected} onSelect={n => select(n === selected ? null : n)} currency="USD" />
       <div className={s.subhead}>
         <h2 aria-live="polite">{selected === null ? "Cost by component" : nodes[selected].label}</h2>
         {selected !== null && <button className={s.link} type="button" onClick={() => select(null)}>Show all components</button>}
