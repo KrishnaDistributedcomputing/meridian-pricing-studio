@@ -38,9 +38,11 @@ import {
   type SessionUser,
 } from "@/lib/auth";
 import { executiveSummary, sendSummary, smtpConfigured } from "@/lib/email";
+import { sendWeeklyReports, setWeeklyReport, weeklyReportSetting } from "@/lib/weekly-report";
 import { sheetFileName, sheetToCsv } from "@/lib/export-bom";
 import { searchSpecs } from "@/lib/vm/specs";
 import {
+  checkSheetPrices,
   cloneSheet,
   createShareLink,
   createSheet,
@@ -324,6 +326,12 @@ async function inOrganization(request: Request, slug: string, user: SessionUser)
     if (sheetMatch && request.method === "GET") return oneSheet(sheetMatch[1], user);
     if (sheetMatch && request.method === "PATCH") return updateSheet(request, sheetMatch[1], user);
     if (sheetMatch && request.method === "DELETE") return removeSheet(sheetMatch[1], user);
+    const priceCheck = slug.match(/^sheets\/([^/]+)\/price-check$/);
+    if (priceCheck && request.method === "POST") {
+      if (!(await rateLimit(`price-check:${user.id}`, 20, 60 * 60))) return json({ error: "Prices were checked many times in the last hour. Try again later." }, 429);
+      const result = await checkSheetPrices(priceCheck[1], user.id);
+      return result ? json(result) : json({ error: "That pricing sheet is not available to you." }, 404);
+    }
     const clone = slug.match(/^sheets\/([^/]+)\/clone$/);
     if (clone && request.method === "POST") return cloneOne(request, clone[1], user);
     const shares = slug.match(/^sheets\/([^/]+)\/shares$/);
@@ -413,6 +421,12 @@ async function orgRoute(request: Request, slug: string, user: SessionUser): Prom
       canManage: admin,
     });
   }
+  if (slug === "org/weekly-report" && request.method === "GET") return json({ on: await weeklyReportSetting(orgId, user.id), emailReady: smtpConfigured() });
+  if (slug === "org/weekly-report" && request.method === "PATCH") {
+    const body = await readBody(request);
+    await setWeeklyReport(orgId, user.id, Boolean(body && typeof body === "object" && (body as Record<string, unknown>).on === true));
+    return json({ on: await weeklyReportSetting(orgId, user.id) });
+  }
   if (slug === "org/leave" && request.method === "POST") {
     const result = await leaveOrg(orgId, user.id);
     return result.ok ? json({ ok: true }) : json({ error: result.error }, 400);
@@ -491,7 +505,9 @@ async function priceRefreshCron(request: Request) {
   // Then load the catalog's prices ahead of time, so opening a service doesn't wait on Microsoft.
   const services = (await listServices("")).services.map((service) => service.serviceName);
   const prewarm = await prewarmCatalogPrices(services, 25_000);
-  return json({ ok: true, run, prewarm });
+  // Mondays (UTC): the weekly summary for members who asked for it.
+  const weekly = new Date().getUTCDay() === 1 ? await sendWeeklyReports().catch(() => null) : null;
+  return json({ ok: true, run, prewarm, weekly });
 }
 
 function safeEqual(a: string, b: string): boolean {

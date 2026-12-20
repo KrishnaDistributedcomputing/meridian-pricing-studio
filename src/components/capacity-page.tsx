@@ -1,5 +1,6 @@
 "use client";
 
+import { PLAN_LABEL, PLAN_SHORT, commitmentPlan, fitsTerm, type PlanOption } from "@/lib/commitment-plan";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { zonesIn } from "@/lib/reference-core";
@@ -150,7 +151,7 @@ function StatusPill({ status }: { status: CapacityStatus }) {
 export function CapacityPage() {
   useReference();
   const [data, setData] = useState<Overview | null>(null);
-  const [tab, setTab] = useState<"requests" | "register">("requests");
+  const [tab, setTab] = useState<"requests" | "register" | "plan">("requests");
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("open");
   const [editing, setEditing] = useState<string | "new" | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -233,6 +234,7 @@ export function CapacityPage() {
       <div className="segmented capacity-tabs" role="tablist" aria-label="Capacity views">
         <button type="button" role="tab" aria-selected={tab === "requests"} className={tab === "requests" ? "on" : ""} onClick={() => setTab("requests")}>Requests</button>
         <button type="button" role="tab" aria-selected={tab === "register"} className={tab === "register" ? "on" : ""} onClick={() => setTab("register")}>Capacity register</button>
+        <button type="button" role="tab" aria-selected={tab === "plan"} className={tab === "plan" ? "on" : ""} onClick={() => setTab("plan")}>Commitment plan</button>
       </div>
 
       {!data ? <p className="muted">Loading capacity…</p> : tab === "requests" ? (
@@ -288,6 +290,8 @@ export function CapacityPage() {
             </div>
           )}
         </>
+      ) : tab === "plan" ? (
+        <CommitmentPlanPanel requests={data.requests} />
       ) : (
         <Register register={data.register} canApprove={data.canApprove} onChanged={reload} onError={setError} />
       )}
@@ -736,3 +740,60 @@ function ZoneMapNote({ region, zone }: { region: string; zone: number }) {
     </p>
   );
 }
+
+/** Across approved and fulfilled capacity: the cheapest way to buy each size, and what it saves. */
+function CommitmentPlanPanel({ requests }: { requests: CapacityRequest[] }) {
+  const held = requests.filter((request) => request.status === "approved" || request.status === "fulfilled");
+  const plan = commitmentPlan(held.map((request) => ({ sku: request.sku, region: request.region, quantity: request.quantity, termMonths: request.termMonths, rates: request.rates })));
+  const currency = held[0]?.currency ?? "USD";
+  const money = (value: number | undefined) => (value == null ? "—" : formatMoney(value, currency));
+  if (!plan.rows.length) {
+    return <section className="card pad"><h2>Commitment plan</h2><p className="muted">Approve capacity requests to see which sizes are worth a reservation or savings plan.</p></section>;
+  }
+  const saving = plan.payg - plan.planned;
+  return (
+    <section className="card pad stack commitment-plan">
+      <div>
+        <h2>Commitment plan</h2>
+        <p className="muted">Approved and fulfilled capacity, grouped by size and region, Linux list prices. Each row picks the cheapest option that fits how long the capacity is needed: 1-year options from 12 months, 3-year from 36. Reservations hold one size in one region; savings plans move across sizes and regions but do not reserve VMs.</p>
+      </div>
+      <div className="kpi-grid">
+        <div className="card kpi"><span>Pay as you go</span><b>{money(plan.payg)}<small>/ month</small></b></div>
+        <div className="card kpi"><span>With this plan</span><b>{money(plan.planned)}<small>/ month</small></b></div>
+        <div className="card kpi"><span>Saving</span><b>{money(saving)}<small>/ month</small></b></div>
+        <div className="card kpi"><span>Saving a year</span><b>{money(saving * 12)}</b></div>
+      </div>
+      <div className="plan-scroll">
+        <table className="data">
+          <thead>
+            <tr>
+              <th>Size and region</th>
+              <th className="num">VMs</th>
+              <th className="num">Needed</th>
+              {PLAN_OPTIONS.map((option) => <th key={option} className="num" title={PLAN_LABEL[option]}>{PLAN_SHORT[option]}</th>)}
+              <th>Buy</th>
+              <th className="num">Saving</th>
+              <th className="num">Break-even</th>
+            </tr>
+          </thead>
+          <tbody>
+            {plan.rows.map((row) => (
+              <tr key={`${row.sku}|${row.region}`}>
+                <td>{row.sku.replace(/^Standard_/, "")}<div className="muted">{regionName(row.region)}</div></td>
+                <td className="num">{row.quantity}</td>
+                <td className="num">{row.termMonths} mo</td>
+                {PLAN_OPTIONS.map((option) => <td key={option} className={`num${option === row.best ? " plan-best" : fitsTerm(option, row.termMonths) ? "" : " plan-na"}`} title={fitsTerm(option, row.termMonths) ? undefined : "Longer than this capacity is needed"}>{money(row.monthly[option])}</td>)}
+                <td><span className="plan-pick">{PLAN_LABEL[row.best]}</span></td>
+                <td className="num">{money(row.saving)}<div className="muted">{Math.round(row.savingPct * 100)}%</div></td>
+                <td className="num">{row.breakEvenMonths != null ? `${row.breakEvenMonths} months` : "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted small">Break-even is how many months of pay-as-you-go spend equal the reservation&apos;s full term; keep the VMs at least that long. Greyed prices are for terms longer than the capacity is needed. Agreement discounts are not included.</p>
+    </section>
+  );
+}
+
+const PLAN_OPTIONS: PlanOption[] = ["payg", "sp-1", "ri-1", "sp-3", "ri-3"];

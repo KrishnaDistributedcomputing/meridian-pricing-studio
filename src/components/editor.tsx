@@ -13,6 +13,7 @@ import { PAGE_SIZES, pageCount, sortRows, type SortState, type Sorters } from ".
 import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
 import { MoreMenu } from "./more-menu";
+import type { PriceChange } from "@/lib/price-watch";
 import { AddPanel } from "./configurators";
 import { Donut } from "./charts";
 import { Dialog, Field, Money, Percent, Tip } from "./ui";
@@ -46,6 +47,7 @@ export function Editor({ id }: { id: string }) {
   const [shareOpen, setShareOpen] = useState(false);
   const [mailOpen, setMailOpen] = useState(false);
   const [cloneOpen, setCloneOpen] = useState(false);
+  const [priceCheckOpen, setPriceCheckOpen] = useState(false);
   const { confirm, dialog } = useConfirm();
   const [adding, setAdding] = useState(false);
   const [view, setView] = useState<FinopsView>("bom");
@@ -192,6 +194,7 @@ export function Editor({ id }: { id: string }) {
           <MoreMenu
             items={[
               { label: "Clone…", onSelect: () => setCloneOpen(true) },
+              ...(readOnly ? [] : [{ label: "Check for price changes…", onSelect: () => setPriceCheckOpen(true) }]),
               ...(readOnly ? [] : [{ label: "Email summary…", onSelect: () => setMailOpen(true) }]),
               { label: "Print quote", href: `/s/${id}/quote` },
               { label: "Download CSV", href: `/api/sheets/${id}/csv` },
@@ -370,6 +373,17 @@ export function Editor({ id }: { id: string }) {
       {dialog}
       <ShareDialog id={id} open={shareOpen} owner={permission === "owner"} onClose={() => setShareOpen(false)} />
       <MailDialog id={id} open={mailOpen} name={doc.name} onClose={() => setMailOpen(false)} />
+      {priceCheckOpen ? (
+        <PriceCheckDialog
+          id={id}
+          currency={doc.currency}
+          onClose={() => setPriceCheckOpen(false)}
+          onApply={(fresh) => {
+            update({ ...doc, items: fresh.items, unitsPerUsd: fresh.unitsPerUsd, fxSource: fresh.fxSource }, "Applying current prices…");
+            setPriceCheckOpen(false);
+          }}
+        />
+      ) : null}
       <CloneDialog id={id} open={cloneOpen} name={doc.name} onClose={() => setCloneOpen(false)} onCloned={(next) => router.push(`/s/${next}`)} />
     </div>
   );
@@ -455,6 +469,7 @@ function BomRow({
             </Field>
             <Field label="Cost centre" hint="Use the value of your Azure costCenter tag so showback matches the invoice."><input className="text-input" disabled={readOnly} value={line.costCenter ?? ""} maxLength={80} onChange={(event) => onChange({ costCenter: event.target.value })} /></Field>
             <Field label="Owner" hint="The team or person accountable for this spend."><input className="text-input" disabled={readOnly} value={line.owner ?? ""} maxLength={120} onChange={(event) => onChange({ owner: event.target.value })} /></Field>
+            {line.kind === "aks" ? <TeamSplitField line={line} readOnly={readOnly} onChange={(teamSplit) => onChange({ teamSplit })} /> : null}
             {line.prices?.ahb ? (
               <Field label="Hybrid Benefit" hint="Bring your own Windows Server or SQL Server licences with Software Assurance.">
                 <select className="text-input" disabled={readOnly} value={line.hybridBenefit == null ? "" : line.hybridBenefit ? "on" : "off"} onChange={(event) => onChange({ hybridBenefit: event.target.value === "" ? null : event.target.value === "on" })}>
@@ -628,6 +643,51 @@ function MailDialog({ id, open, name, onClose }: { id: string; open: boolean; na
   );
 }
 
+/** Prices the sheet again from Microsoft's current list prices and shows the lines that moved. */
+function PriceCheckDialog({ id, currency, onClose, onApply }: { id: string; currency: string; onClose: () => void; onApply: (fresh: EstimateDocument) => void }) {
+  const [result, setResult] = useState<{ changes: PriceChange[]; document: EstimateDocument; warnings: string[] } | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    void api<{ changes: PriceChange[]; document: EstimateDocument; warnings: string[] }>(`/api/sheets/${id}/price-check`, { method: "POST" })
+      .then(setResult)
+      .catch((reason: Error) => setError(reason.message));
+  }, [id]);
+  const before = result?.changes.reduce((sum, change) => sum + change.before, 0) ?? 0;
+  const after = result?.changes.reduce((sum, change) => sum + change.after, 0) ?? 0;
+  return (
+    <Dialog title="Check for price changes" open onClose={onClose}>
+      <div className="stack">
+        {error ? <p className="warn">{error}</p> : null}
+        {!result && !error ? <p className="muted">Pricing every line again from Microsoft&apos;s current list prices…</p> : null}
+        {result && result.changes.length === 0 ? <p>No line has moved by 1% or more since it was priced.</p> : null}
+        {result && result.changes.length ? (
+          <>
+            <p>{result.changes.length} {result.changes.length === 1 ? "line has" : "lines have"} a different monthly cost at today&apos;s list prices ({formatMoney(after - before, currency)} a month in total).</p>
+            <table className="data price-check">
+              <thead><tr><th>Line</th><th className="num">Saved</th><th className="num">Now</th><th className="num">Change</th></tr></thead>
+              <tbody>
+                {result.changes.map((change) => (
+                  <tr key={change.id}>
+                    <td>{change.role}</td>
+                    <td className="num">{formatMoney(change.before, currency)}</td>
+                    <td className="num">{formatMoney(change.after, currency)}</td>
+                    <td className={`num ${change.pct > 0 ? "price-up" : "price-down"}`}>{change.pct > 0 ? "+" : ""}{change.pct.toFixed(1)}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {result.warnings.length ? <p className="muted small">{result.warnings.length} {result.warnings.length === 1 ? "line" : "lines"} could not be priced just now and keep their saved price.</p> : null}
+            <div className="btn-row">
+              <button type="button" className="btn primary" onClick={() => onApply(result.document)}>Apply current prices</button>
+              <button type="button" className="btn quiet" onClick={onClose}>Keep saved prices</button>
+            </div>
+          </>
+        ) : null}
+      </div>
+    </Dialog>
+  );
+}
+
 function CloneDialog({ id, open, name, onClose, onCloned }: { id: string; open: boolean; name: string; onClose: () => void; onCloned: (id: string) => void }) {
   const [model, setModel] = useState("");
   const [region, setRegion] = useState("");
@@ -664,6 +724,22 @@ function CloneDialog({ id, open, name, onClose, onCloned }: { id: string; open: 
         <button className="btn primary" disabled={pending}>{pending ? "Repricing…" : "Create the copy"}</button>
       </form>
     </Dialog>
+  );
+}
+
+/** AKS: split the cluster's cost across teams or namespaces, one "name percent" per line. */
+function TeamSplitField({ line, readOnly, onChange }: { line: BomLine; readOnly: boolean; onChange: (split: { team: string; pct: number }[] | undefined) => void }) {
+  const toText = (split?: { team: string; pct: number }[]) => (split ?? []).map((part) => `${part.team} ${part.pct}`).join("\n");
+  const [text, setText] = useState(toText(line.teamSplit));
+  const parsed = text.split("\n").map((row) => row.trim().match(/^(.+?)[\s:=,]+(\d+(?:\.\d+)?)\s*%?$/)).filter((match): match is RegExpMatchArray => Boolean(match)).map((match) => ({ team: match[1].trim(), pct: Number(match[2]) }));
+  const total = parsed.reduce((sum, part) => sum + part.pct, 0);
+  return (
+    <>
+      <Field label="Split by team or namespace" hint="One team or namespace per line with its share, e.g. payments 40. Showback by Team / namespace splits this line's cost this way; anything left goes to the owner.">
+        <textarea className="text-input" rows={3} disabled={readOnly} value={text} placeholder={"payments 40\nsearch 35"} onChange={(event) => setText(event.target.value)} onBlur={() => onChange(parsed.length ? parsed : undefined)} />
+      </Field>
+      {total > 100 ? <p className="warn small span-all">Shares add up to {total}%; only the first 100% is used.</p> : parsed.length ? <p className="muted small span-all">{total}% split{total < 100 ? `, ${100 - total}% to the owner` : ""}.</p> : null}
+    </>
   );
 }
 

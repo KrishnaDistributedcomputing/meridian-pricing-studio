@@ -114,6 +114,8 @@ export type BomLine = {
   environment?: Environment;
   costCenter?: string;
   owner?: string;
+  /** AKS: share of this line's cost per team or namespace, in percent. What is left goes to the owner. */
+  teamSplit?: { team: string; pct: number }[];
 };
 
 export const ENVIRONMENTS = ["production", "nonproduction", "shared"] as const;
