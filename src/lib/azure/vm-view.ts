@@ -40,7 +40,7 @@ export async function buildVmView(sku: string, currency: string, region: string)
     source = "unavailable";
   }
   const regions = aggregate(items);
-  const focus = regions.find((row) => row.region === region) ?? regions[0];
+  const focus = regions.find((row) => row.region === region);
   const linuxPrices = regions.map((row) => row.linux.payg).filter((price): price is number => price != null).sort((a, b) => a - b);
   const min = linuxPrices[0] ?? null;
   const max = linuxPrices.at(-1) ?? null;

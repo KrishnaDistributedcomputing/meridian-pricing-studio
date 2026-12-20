@@ -1,7 +1,9 @@
+import { CATALOG_ENTRY, CATALOG_PATH, CATALOG_TITLE } from "./catalog-links";
+
 export type AppRole = "admin" | "member" | null;
 
 /** `hint` explains the page in one line; it shows as the link's tooltip. */
-export type NavItem = { href: string; label: string; hint?: string };
+export type NavItem = { href: string; entry?: string; label: string; hint?: string };
 export type NavGroup = { label: string | null; items: NavItem[] };
 
 /** The one action people come for most: a new what-if sheet. Studio is only its starting screen. */
@@ -44,7 +46,7 @@ export function appNavGroups(_role: AppRole): NavGroup[] {
     {
       label: "Reference",
       items: [
-        { href: "/catalog", label: "Azure Pricing by Service", hint: "Compare Azure rates by region, unit and purchase option." },
+        { href: CATALOG_PATH, entry: CATALOG_ENTRY, label: CATALOG_TITLE, hint: "Compare Azure rates by region, unit and purchase option." },
         { href: "/guide", label: "Pricing guide", hint: "How Azure charges, reservations and savings plans, with Microsoft Learn links." },
         { href: "/docs", label: "Documentation", hint: "How Meridian is built and how it works out every figure." },
       ],
@@ -75,6 +77,6 @@ export function isNavActive(pathname: string, href: string): boolean {
   if (href === "/studio") return pathname === "/studio";
   // An open sheet belongs to What-if sheets; VM size and comparison pages belong to the catalog.
   if (href === "/sheets") return pathname === "/sheets" || pathname.startsWith("/sheets/") || pathname.startsWith("/s/");
-  if (href === "/catalog") return pathname === "/catalog" || pathname.startsWith("/vm/") || pathname.startsWith("/compare");
+  if (href === CATALOG_PATH || href === CATALOG_ENTRY) return pathname === CATALOG_PATH || pathname === CATALOG_ENTRY || pathname.startsWith("/vm/") || pathname.startsWith("/compare");
   return pathname === href || pathname.startsWith(`${href}/`);
 }

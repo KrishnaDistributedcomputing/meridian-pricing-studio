@@ -1,6 +1,6 @@
 import { Money } from "./ui";
 import Link from "next/link";
-import { catalog, designBudget } from "@/lib/architecture/catalog";
+import { designBudget } from "@/lib/architecture/catalog";
 import { costModels } from "@/lib/cost-models/catalog";
 import { LANDING_FAQ } from "@/lib/landing-faq";
 import { AvdPreview } from "./avd-diagram";
@@ -11,7 +11,7 @@ import s from "./landing.module.css";
 
 const tools = [
   {
-    href: "/catalog", title: "Azure Pricing by Service",
+    href: "/pricing-by-service", title: "Azure Pricing by Service",
     body: "Find a service, choose a region and check the available retail rates.",
     icon: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM17.5 14v7M14 17.5h7",
   },
@@ -65,7 +65,7 @@ export function Landing() {
           <div className={s.intro}>
             <span className={s.eyebrow}>Azure pricing &amp; FinOps studio</span>
             <h1 id="home-title">What will your <em>Azure</em> design cost?</h1>
-            <p>Customize a workload with Azure retail prices and share an itemized quote. Trace traffic across <Link href="/architectures">{catalog.length} animated architectures</Link> or import your Azure Pricing Calculator workbook.</p>
+            <p>Customize a workload with Azure retail prices and share an itemized quote. Trace traffic across <Link href="/architectures">{costModels.length} animated architectures</Link> or import your Azure Pricing Calculator workbook.</p>
             <div className={s.actions}>
               <Link className={s.primary} href="/calculator">Open calculator <Arrow /></Link>
               <a className={s.secondary} href="#cost-models">{costModels.length} cost models</a>
@@ -82,7 +82,7 @@ export function Landing() {
           <Link href="/avd" id="avd-costing">
             <AvdPreview />
             <div className={s.description}>
-              <span className={s.eyebrow}>Canada Central · CAD</span>
+              <span className={s.eyebrow}>Regional Azure rates · CAD</span>
               <h3>Azure Virtual Desktop costing</h3>
               <p>Walk through a 3D deployment for 100 employees and 100 customers. Adjust concurrency, session hosts, profiles and access costs for each group.</p>
               <strong>Calculate AVD costs <Arrow /></strong>
@@ -91,7 +91,7 @@ export function Landing() {
           <Link href="/fabric" id="fabric-costing">
             <FabricPreview />
             <div className={s.description}>
-              <span className={s.eyebrow}>8 regions · USD</span>
+              <span className={s.eyebrow}>Regional Azure rates · USD</span>
               <h3>Microsoft Fabric costing</h3>
               <p>Trace data from ingestion to Power BI. Compare F capacity, reservations, OneLake storage and licenses for three example workloads.</p>
               <strong>Calculate Fabric costs <Arrow /></strong>

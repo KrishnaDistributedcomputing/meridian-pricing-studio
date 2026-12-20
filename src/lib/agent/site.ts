@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { catalog } from "@/lib/architecture/catalog";
+import { costModels } from "@/lib/cost-models/catalog";
 import { DOCS } from "@/lib/docs-index";
 import { DATE_MODIFIED, DATE_PUBLISHED, SOFTWARE_VERSION } from "@/lib/release";
 
@@ -206,7 +206,7 @@ export function isPrivatePath(path: string) {
 export function sitemapEntries(): { url: string; lastModified?: string }[] {
   // Omit unknown modification dates. Regenerating the sitemap is not a page edit.
   const updated = ["/", "/fabric", "/avd", "/guide", "/engines", "/catalog", "/architectures", "/contact", "/docs", "/docs/cost-modeling", "/docs/api", "/docs/api-routes",
-    ...catalog.map(({ id }) => "/architectures/" + id)];
+    ...costModels.map(({ id }) => "/architectures/" + id)];
   const other = [
     "/about", "/privacy", "/ai",
     ...DOCS.map(({ slug }) => "/docs/" + slug).filter(path => !updated.includes(path)),

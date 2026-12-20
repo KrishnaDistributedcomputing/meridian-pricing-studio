@@ -16,7 +16,10 @@
 .rateBar, .heading, .poolTitle, .controls, .inline { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 10px; }
 .rateBar { margin: 24px 0 12px; padding: 15px 0 0; border-top: 1px solid var(--line-strong); }
 .rateBar span { display: block; color: var(--muted); font-size: 13px; margin-top: 3px; }
-.controls { justify-content: flex-start; min-width: 0; }
+.controls { justify-content: flex-start; align-items: flex-end; min-width: 0; }
+.region { display: grid; gap: 4px; font-weight: 600; }
+.region select { min-width: 0; font-weight: 450; }
+.numeric input { scroll-margin-top: 108px; }
 .controls select:global(.text-input) { width: auto; max-width: 100%; }
 .stats, .plans { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; }
 .stats { margin-bottom: 16px; }

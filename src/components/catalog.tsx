@@ -1,9 +1,11 @@
 "use client";
 
+import { CATALOG_DESCRIPTION, CATALOG_TITLE, catalogSelection } from "@/lib/catalog-links";
+import { ALL_REGIONS, CATALOG_REGION_KEY, catalogRatesPath, catalogRegion, catalogVmPath } from "@/lib/catalog-region";
 import { layoutRates } from "@/lib/catalog-labels";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ServiceCosting } from "./service-costing";
 import { REGIONS, regionsByGeography } from "@/lib/azure/regions";
 import { catalogLinkTarget, serviceCandidates, serviceOverview, serviceRetirement } from "@/lib/azure/service-match";
@@ -61,6 +63,24 @@ function retirementDay(raw: string) {
 }
 
 export function Catalog() {
+  return (
+    <div className="page catalog-page">
+      <header className="page-head">
+        <div>
+          <div className="kicker">Retail prices</div>
+          <h1>{CATALOG_TITLE}</h1>
+          <p>{CATALOG_DESCRIPTION}</p>
+        </div>
+      </header>
+      <Suspense fallback={<a href="/guide">How Azure pricing works</a>}>
+        <CatalogBrowser />
+      </Suspense>
+    </div>
+  );
+}
+
+function CatalogBrowser() {
+  const pathname = usePathname();
   const { date, dateTime, rate: unitPrice, settings } = useDisplayFormat();
   const params = useSearchParams();
   const router = useRouter();
@@ -68,9 +88,12 @@ export function Catalog() {
   const [services, setServices] = useState<Service[]>([]);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [family, setFamily] = useState("All");
-  const [region, setRegion] = useState("canadacentral");
-  const [currency, setCurrency] = useState("USD");
-  const [selected, setSelected] = useState("");
+  const [preferred, setPreferred] = useState<string | null>(null);
+  const { id: region, invalid: invalidRegion } = catalogRegion(params.get("region"), preferred);
+  const requestedCurrency = params.get("currency")?.toUpperCase() ?? "USD";
+  const currency = CURRENCIES.find(code => code === requestedCurrency) ?? "";
+  const browsing = region === ALL_REGIONS;
+  const [selected, setSelected] = useState(() => catalogLinkTarget(params.get("service"), region, [])?.serviceName ?? "");
   const [linkedFamily, setLinkedFamily] = useState<string | null>(null);
   const [synced, setSynced] = useState(true);
   const [loadedProducts, setProducts] = useState<string[]>([]);
@@ -79,7 +102,7 @@ export function Catalog() {
   const [loadedRates, setRates] = useState<Rate[]>([]);
   const [ratesAge, setRatesAge] = useState<{ fetchedAt: string | null; source: string } | null>(null);
   const [loadedName, setRateName] = useState("");
-  // The service the loaded rates belong to, so nothing from the previous service is ever shown.
+  // Tie the results to the full query so a market switch never relabels older prices.
   const [loadedFor, setLoadedFor] = useState("");
   const [aliasIndex, setAliasIndex] = useState(0);
   const [loadingRates, setLoadingRates] = useState(false);
@@ -94,7 +117,15 @@ export function Catalog() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    try { setPreferred(window.localStorage.getItem(CATALOG_REGION_KEY)); } catch { /* Storage is optional. */ }
+  }, []);
+
+  useEffect(() => {
     setQuery(params.get("q") ?? "");
+    if (!params.get("service")?.trim()) {
+      setSelected("");
+      appliedLink.current = "";
+    }
     void loadSession().then((user) => setSignedIn(Boolean(user)));
   }, [params]);
 
@@ -110,7 +141,7 @@ export function Catalog() {
     return () => window.clearTimeout(handle);
   }, [query]);
 
-  const linkKey = `${params.get("service") ?? ""}|${params.get("region") ?? ""}`;
+  const linkKey = params.get("service") ?? "";
   useEffect(() => {
     const requested = params.get("service");
     if (!requested?.trim()) return;
@@ -118,7 +149,6 @@ export function Catalog() {
     const target = catalogLinkTarget(requested, params.get("region"), services);
     if (!target) return;
     const fresh = appliedLink.current !== linkKey;
-    if (fresh && target.regionId) setRegion(target.regionId);
     if (target.synced) {
       setSelected(target.serviceName);
       setLinkedFamily(target.family);
@@ -148,11 +178,13 @@ export function Catalog() {
   const rateNames = useMemo(() => (selected ? serviceCandidates(selected) : []), [selected]);
   useEffect(() => { setAliasIndex(0); }, [selected, region, currency, product]);
 
+  const ratesKey = JSON.stringify([selected, region, currency, product]);
   useEffect(() => {
-    if (!selected) return;
+    const name = rateNames[aliasIndex] ?? selected;
+    const ratesUrl = catalogRatesPath(name, region, currency, product);
+    if (!ratesUrl) return;
     let cancel = false;
     const controller = new AbortController();
-    const name = rateNames[aliasIndex] ?? selected;
     setLoadingRates(true);
     setSlowRates(false);
     setRatesError("");
@@ -160,7 +192,6 @@ export function Catalog() {
     // Cold lookups go to Microsoft's price list and can take a while; say so, then give up cleanly.
     const slow = setTimeout(() => setSlowRates(true), 5000);
     const limit = setTimeout(() => controller.abort(), 45000);
-    const ratesUrl = `/api/catalog/rates?service=${encodeURIComponent(name)}&region=${encodeURIComponent(region)}&currency=${encodeURIComponent(currency)}${product ? `&product=${encodeURIComponent(product)}` : ""}`;
     void Promise.all([
       api<{ products: string[] }>(`/api/catalog/products?service=${encodeURIComponent(name)}`, { signal: controller.signal }),
       api<{ items: Rate[]; regions?: string[]; global?: boolean; fetchedAt?: string | null; source?: string }>(ratesUrl, { signal: controller.signal }),
@@ -175,15 +206,17 @@ export function Catalog() {
         setRates(rateData.items);
         setRatesAge(rateData.fetchedAt ? { fetchedAt: rateData.fetchedAt, source: rateData.source ?? "" } : null);
         setRateName(name);
-        setLoadedFor(selected);
+        setLoadedFor(ratesKey);
         setElsewhere(rateData.items.length ? null : { regions: rateData.regions ?? [], global: Boolean(rateData.global) });
         setLoadingRates(false);
       })
       .catch((reason: Error) => {
         if (cancel) return;
         setRates([]);
+        setProducts([]);
+        setRateName("");
         setRatesAge(null);
-        setLoadedFor(selected);
+        setLoadedFor(ratesKey);
         setRatesError(controller.signal.aborted
           ? "Microsoft's Retail Prices API did not answer in time. It is often slow on a first lookup; try again."
           : reason.message);
@@ -199,19 +232,26 @@ export function Catalog() {
       clearTimeout(limit);
       controller.abort();
     };
-  }, [aliasIndex, currency, product, rateNames, region, selected, retryKey]);
+  }, [aliasIndex, currency, product, rateNames, ratesKey, region, selected, retryKey]);
 
   function urlFor(service: string) {
-    const search = new URLSearchParams();
-    if (query.trim()) search.set("q", query.trim());
-    if (service) search.set("service", service);
-    const text = search.toString();
-    return text ? `/catalog?${text}` : "/catalog";
+    return catalogSelection(pathname, query, service, region, currency);
+  }
+
+  function changeMarket(nextRegion: string, nextCurrency: string) {
+    setRateFilter("");
+    router.replace(catalogSelection(pathname, query, selected, nextRegion, nextCurrency), { scroll: false });
+  }
+
+  function chooseRegion(id: string) {
+    setPreferred(id);
+    try { window.localStorage.setItem(CATALOG_REGION_KEY, id); } catch { /* URL still tracks the choice. */ }
+    changeMarket(id, currency);
   }
 
   function choose(service: Service) {
     // Each service gets its own address, so a link can be shared and Back returns to the last one.
-    appliedLink.current = `${service.serviceName}|`;
+    appliedLink.current = service.serviceName;
     setSelected(service.serviceName);
     setLinkedFamily(service.serviceFamily);
     setSynced(true);
@@ -266,7 +306,7 @@ export function Catalog() {
   const shownCount = groups.reduce((sum, group) => sum + group.items.length, 0);
 
   const selectedMeta = services.find((service) => service.serviceName === selected);
-  const current = Boolean(selected) && loadedFor === selected;
+  const current = Boolean(selected) && loadedFor === ratesKey;
   const rates = current ? loadedRates : [];
   const products = current ? loadedProducts : [];
   const rateName = current ? loadedName : "";
@@ -287,19 +327,12 @@ export function Catalog() {
     return [...byProduct.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([name, items]) => [name, items.slice().sort(bySku)] as const);
   }, [shownRates]);
   const sizeHits = query.trim().length >= 2 ? searchSpecs(query, 4) : [];
-  const regionName = REGIONS.find((item) => item.id === region)?.name ?? region;
+  const location = REGIONS.find((item) => item.id === region);
+  const regionName = browsing ? "All Azure regions" : location?.name ?? region;
   const capacityService = selected ? CAPACITY_SERVICES.has((rateName || selected).toLowerCase()) : false;
 
   return (
-    <div className="page catalog-page">
-      <header className="page-head">
-        <div>
-          <div className="kicker">Retail prices</div>
-          <h1>Azure Pricing by Service</h1>
-          <p>Choose a service, region and currency to see Microsoft’s list prices. Compare available reservations and savings plans, add a service to an estimate or request capacity for a VM size.</p>
-        </div>
-      </header>
-
+    <>
       <div className="catalog-toolbar">
         <label className="catalog-select catalog-search-field">
           <span>Service</span>
@@ -327,17 +360,19 @@ export function Catalog() {
         </label>
         <label className="catalog-select">
           <span>Region</span>
-          <select className="text-input" value={region} onChange={(event) => setRegion(event.target.value)}>
+          <select className="text-input" value={region} onChange={(event) => chooseRegion(event.target.value)}>
+            <option value={ALL_REGIONS}>All Azure regions</option>
             {regionsByGeography().map((group) => (
               <optgroup key={group.geography} label={group.geography}>
-                {group.regions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                {group.regions.map((item) => <option key={item.id} value={item.id}>{item.name}{item.access ? " · " + item.access : ""}</option>)}
               </optgroup>
             ))}
           </select>
         </label>
         <label className="catalog-select narrow">
           <span>Currency</span>
-          <select className="text-input" value={currency} onChange={(event) => setCurrency(event.target.value)}>
+          <select className="text-input" value={currency} onChange={(event) => changeMarket(region, event.target.value)}>
+            {!currency && <option value="" disabled>Choose currency</option>}
             {CURRENCIES.map((code) => <option key={code}>{code}</option>)}
           </select>
         </label>
@@ -348,12 +383,15 @@ export function Catalog() {
         ) : null}
       </div>
 
+      {invalidRegion && <p className="warn" role="alert">This link specifies an unknown Azure region. Choose a listed location to view prices.</p>}
+      {location?.access && <p className="muted" role="note">{regionName} has {location.access} access. Check your subscription and service availability before you plan a deployment.</p>}
+      {!currency && <p className="warn" role="alert">Choose a supported currency to view prices.</p>}
       {error ? <p className="warn" role="alert">{error}</p> : null}
       {sizeHits.length ? (
         <div className="catalog-size-hits">
           <span>VM sizes</span>
           {sizeHits.map((spec) => (
-            <Link key={spec.sku} href={`/vm/${encodeURIComponent(spec.sku)}`}>{spec.sku.replace(/^Standard_/, "")}</Link>
+            <Link key={spec.sku} href={catalogVmPath(spec.sku, region, currency)}>{spec.sku.replace(/^Standard_/, "")}</Link>
           ))}
         </div>
       ) : null}
@@ -382,7 +420,7 @@ export function Catalog() {
               </ul>
             </section>
           )) : progress ? (
-            <p className="muted">{selected && !synced ? `${selected} is not in the synced catalog yet. Its live rates are shown alongside.` : "No services match. Try a shorter name, or choose All families."}</p>
+            <p className="muted">{selected && !synced ? `${selected} is not in the synced catalog yet. Check the service details for pricing options.` : "No services match. Try a shorter name, or choose All families."}</p>
           ) : null}
         </nav>
 
@@ -390,7 +428,9 @@ export function Catalog() {
           {!selected ? (
             <div className="catalog-empty">
               <h2>Choose a service</h2>
-              <p className="muted">See its live list prices in {regionName}, the commitments that lower them, and how Microsoft bills it.</p>
+              <p className="muted">{browsing
+                ? "Browse services across Azure. Choose a specific region for local list prices or Global for meters billed worldwide."
+                : "See Microsoft’s list prices in " + regionName + " and compare available purchase options."}</p>
               <div className="catalog-quick">
                 {["Virtual Machines", "SQL Database", "Azure Kubernetes Service", "Foundry Models", "Storage", "Azure Firewall"].map((name) => {
                   const service = services.find((item) => item.serviceName === name);
@@ -411,8 +451,8 @@ export function Catalog() {
                   </p>
                 </div>
                 <div className="btn-row">
-                  {capacityService ? <Link className="btn primary" href={`/capacity?new=1&region=${encodeURIComponent(region)}`}>Request capacity</Link> : null}
-                  <Link className={`btn${capacityService ? "" : " primary"}`} href="/studio">Estimate in Studio</Link>
+                  {capacityService && !browsing && region !== "global" ? <Link className="btn primary" href={`/capacity?new=1&region=${encodeURIComponent(region)}`}>Request capacity</Link> : null}
+                  <Link className={`btn${capacityService && !browsing && region !== "global" ? "" : " primary"}`} href="/studio">Estimate in Studio</Link>
                   {overview ? <a className="btn quiet" href={overview.docsUrl} target="_blank" rel="noopener noreferrer">Microsoft pricing<span className="sr-only"> (opens in a new tab)</span></a> : null}
                 </div>
               </header>
@@ -426,10 +466,23 @@ export function Catalog() {
               <ServiceCosting name={rateName || selected} part="levers" />
               {capacityService ? <p className="muted">Looking for one size? Type it in the search box above, for example “D4s v5”, to open its specs and prices.</p> : null}
 
-              <section className="catalog-rates-section" aria-labelledby="catalog-rates-title">
+              {browsing ? (
+                <section className="catalog-rates-section" aria-labelledby="catalog-choose-region">
+                  <div className="catalog-rates-head"><h3 id="catalog-choose-region">Choose a region to see prices</h3></div>
+                  <p className="muted">Select a location to check Microsoft’s rates for {selected}. Availability varies by service. Global covers meters billed independently of a region.</p>
+                  {regionsByGeography().map(({geography, regions}) => (
+                    <details className="costing" key={geography}>
+                      <summary>{geography} · {regions.length}</summary>
+                      <div className="catalog-pills wrap">
+                        {regions.map(item => <button type="button" key={item.id} onClick={() => chooseRegion(item.id)}>{item.name}{item.access ? " · " + item.access : ""}</button>)}
+                      </div>
+                    </details>
+                  ))}
+                </section>
+              ) : currency ? <section className="catalog-rates-section" aria-labelledby="catalog-rates-title">
                 <div className="catalog-rates-head">
                   <h3 id="catalog-rates-title">Pay-as-you-go list prices</h3>
-                  {rates.length > 6 ? (
+                  {rates.length > 6 || rateFilter ? (
                     <input className="text-input" type="search" value={rateFilter} placeholder="Filter SKU or meter" aria-label="Filter rates" onChange={(event) => setRateFilter(event.target.value)} />
                   ) : null}
                 </div>
@@ -460,7 +513,7 @@ export function Catalog() {
                     {elsewhere?.regions.length ? (
                       <div className="catalog-pills wrap">
                         {elsewhere.regions.map((id) => (
-                          <button type="button" key={id} onClick={() => setRegion(id)}>{REGIONS.find((item) => item.id === id)?.name ?? id}</button>
+                          <button type="button" key={id} onClick={() => chooseRegion(id)}>{REGIONS.find((item) => item.id === id)?.name ?? id}</button>
                         ))}
                       </div>
                     ) : null}
@@ -489,8 +542,8 @@ export function Catalog() {
                               {rate.tiers ? <TierLadder tiers={rate.tiers} unit={rate.unitOfMeasure} currency={rate.currencyCode || currency} /> : null}
                               {isVmSku(rate.armSkuName) ? (
                                 <span className="catalog-rate-actions">
-                                  <Link href={`/vm/${encodeURIComponent(rate.armSkuName)}`}>Compare</Link>
-                                  {/spot|low priority/i.test(`${rate.skuName} ${rate.meterName}`) ? null : (
+                                  <Link href={catalogVmPath(rate.armSkuName, region, currency)}>Compare</Link>
+                                  {region === "global" || /spot|low priority/i.test(`${rate.skuName} ${rate.meterName}`) ? null : (
                                     <Link href={`/capacity?new=1&sku=${encodeURIComponent(rate.armSkuName)}&region=${encodeURIComponent(region)}`}>Request capacity</Link>
                                   )}
                                 </span>
@@ -510,14 +563,14 @@ export function Catalog() {
                     {ratesAge.source === "stale" ? ". Microsoft didn't answer just now, so this is the last saved copy." : ". Meridian keeps a copy for a day before asking again."}
                   </p>
                 ) : null}
-              </section>
+              </section> : null}
 
               <ServiceCosting name={rateName || selected} part="guide" />
             </>
           )}
         </article>
       </div>
-    </div>
+    </>
   );
 }
 

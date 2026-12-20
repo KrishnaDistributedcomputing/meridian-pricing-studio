@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { useDisplayFormat } from "@/lib/display-client";
 import { displayAmount, MONTH } from "@/lib/avd/model";
-import { checks, controls, references, zoneImpact } from "@/lib/avd/architecture";
+import { regionLabel, regionZones } from "@/lib/azure/regions";
+import { checks, controls, references, zoneCheck, zoneImpact } from "@/lib/avd/architecture";
 import { useAvdEstimate } from "./avd-costing";
 import { AvdTopology } from "./avd-topology";
 import s from "./avd-architecture.module.css";
@@ -32,25 +33,28 @@ function LogQueries() {
 }
 
 function Recovery() {
-  const {estimate, config, rates, setSpares, source} = useAvdEstimate();
+  const {estimate, config, rates, setSpares, source, region} = useAvdEstimate();
+  const zoneCount = regionZones(region).zones.length;
+  const name = region ? regionLabel(region) : "the selected region";
   const { money } = useDisplayFormat();
   return <section id="avd-recovery" className={s.block}>
     <h3>Availability and disaster recovery</h3>
-    <p>Test the loss of the largest zone at peak demand. This calculation spreads powered-on hosts as evenly as possible across three zones. Verify SKU support, quota and placement in Canada Central before relying on it.</p>
+    <p>Test the loss of the largest zone at peak demand. This simulation assumes an even spread of powered-on hosts across three zones. Verify SKU support, quota and placement in {name} before relying on it.</p>
+    {zoneCount < 3 && <p className={s.zones}><b>Hypothetical exercise only.</b> The zone inventory does not confirm three availability zones in {name}. Validate an alternative fault-domain or regional recovery design before budgeting for this scenario.</p>}
     <div className={s.pools}>
       {(["internal","external"] as const).map(side => {
         const pool = estimate[side];
-        const test = zoneImpact(config, rates, side, pool);
+        const test = zoneCheck(pool);
         const enabled = pool.users > 0 && pool.peak > 0 && pool.business > 0;
         return <article key={side} data-risk={enabled && test.deficit > 0}>
           <h4>{side === "internal" ? "Internal" : "External"} host pool</h4>
           {!enabled ? <p>Set a user count, peak sessions and peak hours to model failover.</p> : <>
             <strong>{test.remainingSeats} seats for {pool.peak} peak sessions</strong>
             <p>{pool.hosts} hosts − {test.largestZone} unavailable = {test.surviving} surviving hosts × {pool.density} users per host.</p>
-            <p>{test.deficit ? <><b>{test.deficit} seats short.</b> Add {test.additional} more peak spare {test.additional === 1 ? "host" : "hosts"} and rebalance across zones to cover this scenario.</> : "Surviving compute capacity covers peak demand at this density."}</p>
-            {test.deficit > 0 && <>
-              <p>Adding these hosts would increase the monthly budget by <b>{money(displayAmount(test.increase), "CAD")}</b> including disks and the infrastructure reserve.</p>
-              <button type="button" className="btn quiet" onClick={() => setSpares(side, test.spare)}>Set {side} spares to {test.spare}</button>
+            <p>{test.deficit ? <><b>{test.deficit} seats short.</b> {zoneCount < 3 ? "This result assumes three zones. Recalculate for the available failure domains." : <>Add {test.additional} more peak spare {test.additional === 1 ? "host" : "hosts"} and rebalance across zones to cover this scenario.</>}</> : "Surviving compute capacity covers peak demand at this density."}</p>
+            {test.deficit > 0 && rates && zoneCount >= 3 && <>
+              <p>Adding these hosts would increase the monthly budget by <b>{money(displayAmount(zoneImpact(config, rates, side, pool).increase), "CAD")}</b> including disks and the infrastructure reserve.</p>
+              <button type="button" className="btn quiet" onClick={() => setSpares(side, pool.spare + test.additional)}>Set {side} spares to {pool.spare + test.additional}</button>
             </>}
             <p>{pool.business === MONTH ? "Peak capacity runs all month." : pool.baseline === 0 ? "No off-hours hosts are running." : pool.baseline === 1 ? "The only off-hours host is a single point of failure." : pool.baseline + " hosts run off-hours. Verify they span failure domains."}</p>
           </>}
@@ -69,7 +73,8 @@ function Recovery() {
 }
 
 export function AvdArchitecture() {
-  const { estimate, config } = useAvdEstimate();
+  const { estimate, config, region, rates } = useAvdEstimate();
+  const name = region ? regionLabel(region) : "Region required";
   const { money, settings } = useDisplayFormat();
   const cad = (n: number) => money(displayAmount(n), "CAD");
   const {sum} = estimate;
@@ -82,7 +87,7 @@ export function AvdArchitecture() {
   ] as const;
   return <section className={s.area} id="avd-architecture" aria-labelledby="avd-design-title">
     <header>
-      <div className={s.eyebrow}>Canada Central · Reference design</div>
+      <div className={s.eyebrow}>{name} · Reference design</div>
       <h2 id="avd-design-title">Azure Virtual Desktop architecture</h2>
       <p>Follow a user from sign-in to an application, then trace the profile, monitoring and recovery paths. This design separates employees and commercial customers. The figures below follow the host pools in your estimate.</p>
       <nav aria-label="AVD architecture sections">
@@ -91,7 +96,7 @@ export function AvdArchitecture() {
         <a href="#avd-governance">Governance</a><a href="#avd-recovery">HA and DR</a>
       </nav>
     </header>
-    <div id="avd-boundaries" className={s.map}><AvdTopology /></div>
+    <div id="avd-boundaries" className={s.map}><AvdTopology regionName={name} /></div>
     <section className={s.block} id="avd-control-costs">
       <h3>What the controls cost</h3>
       <p>Monthly CAD for {sum("hosts")} peak hosts, {sum("peak")} peak sessions and {sum("profiles").toLocaleString(settings.locale)} GiB of profile capacity. Select a row to adjust the shared amount.</p>
@@ -101,7 +106,7 @@ export function AvdArchitecture() {
           <a key={id} href={"#avd-allowance-"+id}><span>{title} ↗</span><span>{cad(base)}</span><span>{cad(extra)}</span></a>)}
         <div><strong>Before reserve</strong><strong>{cad(sum("services"))}</strong><strong>{cad(sum("extras"))}</strong></div>
       </div>
-      <p><strong>{cad((sum("services")+sum("extras")) * (1 + config.reserve/100))}</strong> including the {config.reserve}% reserve is already in the <a href="#avd-budget">monthly budget</a>. These are editable allowances. Zero means no amount is allocated. Replace placeholders with actual plan costs, ingestion volumes, retention and replication charges.</p>
+      <p><strong>{cad((sum("services")+sum("extras")) * (1 + config.reserve/100))}</strong> including the {config.reserve}% reserve {rates ? <>is already in the <a href="#avd-budget">monthly budget</a></> : "is a manual allowance only. The full regional budget is unavailable"}. These are editable allowances. Zero means no amount is allocated. Replace placeholders with actual plan costs, ingestion volumes, retention and replication charges.</p>
     </section>
     {controls.map(group => <section className={s.block} key={group.id} id={"avd-"+group.id}>
       <h3>{group.title}</h3>

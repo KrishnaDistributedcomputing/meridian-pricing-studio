@@ -6,6 +6,7 @@ import { AuthPanel } from "./auth-panel";
 import { CalculatorLink } from "./calculator-link";
 import { isCalculator } from "@/lib/calculator-links";
 import Link from "next/link";
+import { CATALOG_ENTRY, CATALOG_TITLE } from "@/lib/catalog-links";
 import { usePathname } from "next/navigation";
 
 type Gate = { kicker: string; title: string; detail: string; points: string[] };
@@ -97,7 +98,7 @@ export function SignInGate() {
       <section className="gate-open" aria-labelledby="gate-open">
         <h2 id="gate-open">Open without an account</h2>
         <div className="gate-links">
-          <Link href="/catalog" className="card pad"><strong>Azure Pricing by Service</strong><span>Compare Azure rates by region, unit and purchase option.</span></Link>
+          <Link href={CATALOG_ENTRY} className="card pad"><strong>{CATALOG_TITLE}</strong><span>Compare Azure rates by region, unit and purchase option.</span></Link>
           <Link href="/guide" className="card pad"><strong>Pricing guide</strong><span>How Azure charges, reservations and savings plans.</span></Link>
           <Link href="/compare/Standard_D4s_v5-vs-Standard_D8s_v5" className="card pad"><strong>Compare VM sizes</strong><span>Two sizes side by side, with every price option.</span></Link>
         </div>

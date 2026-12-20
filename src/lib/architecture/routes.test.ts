@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { catalog, designBudget } from "./catalog";
 import { trafficRoutes } from "./routes";
+import { runbook } from "./runbooks";
 
 // Lock the meaning of the node indexes even if a design is later reordered.
 const expected: Record<string, string[]> = {
@@ -25,7 +26,7 @@ const expected: Record<string, string[]> = {
   "web-postgres": ["Load balancer", "App VMs + disks", "PostgreSQL"],
   "aks-prod": ["User pool", "Managed Redis"],
   "data-platform": ["Cassandra workers", "Analytics lake"],
-  "ai-rag": ["Orchestration", "GPU in East US"],
+  "ai-rag": ["Orchestration", "GPU inference"],
   ai: ["Chat application", "Document corpus", "GPT-4o responses"],
   "ai-copilot": ["App Service", "Search and ranking", "Routing and answers"],
   "ai-agents": ["Hosted agents", "AI gateway", "Planner and workers"],
@@ -45,6 +46,12 @@ describe("architecture traffic paths", () => {
     const ids = catalog.map(({ id }) => id).sort();
     expect(Object.keys(trafficRoutes).sort()).toEqual(ids);
     expect(Object.keys(expected).sort()).toEqual(ids);
+  });
+
+  it("keeps traffic paths and operating instructions valid for other regions", () => {
+    for (const [id, route] of Object.entries(trafficRoutes)) {
+      expect(JSON.stringify([route, runbook(id)]), id).not.toMatch(/\b(?:Canada|Canadian|East US|West US|US processing)\b/i);
+    }
   });
 
   it.each(catalog)("maps each $id step to its intended cost component exactly once", ({ id, design }) => {

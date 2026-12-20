@@ -2,30 +2,39 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { quoteDrafts } from "@/lib/azure/resolve";
 import { billingBasisParts, billingBasisText } from "@/lib/pricing/basis";
-import { costSheet } from "@/lib/pricing/engine";
+import { costLine, costSheet } from "@/lib/pricing/engine";
 import { blankDocument, MODEL_LABEL, type EstimateDocument } from "@/lib/pricing/types";
 import { sanitizeDocument, tagTemplateQuote } from "@/lib/sheets";
-import { modelDrafts } from "./catalog";
+import { placeDrafts } from "./regions";
+import { regionLabel } from "@/lib/azure/regions";
+import { costModels, modelDrafts } from "./catalog";
 import type { CostModel, ModelQuote } from "./types";
 
-export function validValues(model: CostModel, values: unknown): values is number[] {
-  return Array.isArray(values) && values.length === model.inputs.length &&
-    model.inputs.every(({ min, max, step }, i) => {
-      const v = values[i];
-      return Number.isSafeInteger(v) && v >= min && v <= max && (v - min) % step === 0;
-    });
-}
+import { validInputs as validValues, controlInputs } from "./controls";
+import { addControls } from "./control-drafts";
+export { validValues };
+export class IncompleteRates extends Error {}
 
 /** The preview and the saved quote use the same priced, tagged sheet.
  * Only server-defined meter selections can reach the public price service. */
 export async function priceModel(model: CostModel, values: number[], name = model.title):
   Promise<{ quote: ModelQuote; document: EstimateDocument }> {
   if (!validValues(model, values)) throw new Error("Invalid workload quantities.");
-  const { drafts, labels } = modelDrafts(model.id, values);
+  const base = model.withControls ? values.slice(0, -controlInputs.length) : values;
+  const { drafts, labels } = modelDrafts(model.id, base);
+  placeDrafts(costModels.find(item => item.id === model.id)!, model, drafts);
+  if (model.withControls) addControls(model.region, values.slice(base.length), drafts, labels);
   const { lines } = await quoteDrafts(drafts, "USD", 2);
-  if (!lines.length || lines.length !== drafts.length || lines.some(line =>
-    !["live", "cache"].includes(line.priceSource) || !line.pricedAt || !Number.isFinite(Date.parse(line.pricedAt)) ||
-    line.pricedCurrency !== "USD")) throw new Error("Current retail prices are required for every service.");
+  const missing = drafts.flatMap((draft, i) => {
+    const line = lines[i];
+    return !line || !["live", "cache"].includes(line.priceSource) || !line.pricedAt || !Number.isFinite(Date.parse(line.pricedAt)) ||
+      costLine(line, { eaDiscountPct:0, hybridBenefit:false, devTest:false }).unpriced ||
+      line.pricedCurrency !== "USD" || line.region.toLowerCase() !== String(draft.region).toLowerCase()
+      ? [labels[i] + " (" + regionLabel(String(draft.region).toLowerCase()) + ")"] : [];
+  });
+  if (missing.length) throw new IncompleteRates("Could not verify current retail prices for " + missing.slice(0, 3).join(", ") +
+    (missing.length > 3 ? " and " + (missing.length - 3) + " more" : "") + ". Retry or choose a different region.");
+  if (!lines.length || lines.length !== drafts.length) throw new Error("Incomplete retail prices.");
 
   // Keep stable architecture roles for attribution and the edited values for future repricing.
   const tagged = tagTemplateQuote({ info: { id: model.templateId }, drafts }, lines.map((line, i) => ({
@@ -34,6 +43,8 @@ export async function priceModel(model: CostModel, values: number[], name = mode
   const document = sanitizeDocument(blankDocument({
     ...tagged, name, projectName: model.title, defaultRegion: model.region, currency: "USD",
     notes: [
+      "Azure region · " + regionLabel(model.region),
+      ...(model.secondaryRegion ? ["Second region · " + regionLabel(model.secondaryRegion)] : []),
       "Original workload inputs", ...model.inputs.map(({ label }, i) => label + " · " + values[i].toLocaleString("en-US")),
       ...model.assumptions,
     ].join("\n"),

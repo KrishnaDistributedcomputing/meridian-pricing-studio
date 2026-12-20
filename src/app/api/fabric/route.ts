@@ -3,7 +3,7 @@ import { assertSameOrigin, clientKey, rateLimit, userFromRequest } from "@/lib/a
 import { withLivePrices } from "@/lib/azure/client";
 import { BodyError, readBoundedJson } from "@/lib/bounded-body";
 import { isFabricRegion, validFabricInput } from "@/lib/fabric/engine";
-import { fabricDocument, fabricRates, reviewedRatesMatch, validReviewedRates } from "@/lib/fabric/retail";
+import { fabricDocument, fabricRates, IncompleteFabricRates, reviewedRatesMatch, validReviewedRates } from "@/lib/fabric/retail";
 import { checkPermission } from "@/lib/rbac";
 import { RETAIL_LIMITS } from "@/lib/retail-limit";
 import { createSheet } from "@/lib/sheets";
@@ -23,8 +23,15 @@ async function lookup(request: Request, region: unknown, refresh: boolean) {
   if (!(await rateLimit(`fabric:${action}:${clientKey(request)}`, limit.limit, limit.windowSec))) {
     return respond({ error: limit.message }, 429);
   }
-  const rates = refresh ? await withLivePrices(() => fabricRates(region, true)) : await fabricRates(region);
-  return respond({ rates });
+  try {
+    const rates = refresh ? await withLivePrices(() => fabricRates(region, true)) : await fabricRates(region);
+    return respond({ rates });
+  } catch (error) {
+    if (error instanceof IncompleteFabricRates) {
+      return respond({ error: error.message, code: "incomplete_meters", region }, 422);
+    }
+    throw error;
+  }
 }
 
 export async function GET(request: Request) {
@@ -73,6 +80,7 @@ export async function POST(request: Request) {
       return respond({ sheetId: sheet.id }, 201);
     });
   } catch (error) {
+    if (error instanceof IncompleteFabricRates) return respond({ error: error.message, code: "incomplete_meters" }, 503);
     if (error instanceof BodyError) return respond({ error: error.message }, error.status);
     return respond({ error: unavailable }, 503);
   }

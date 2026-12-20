@@ -8,7 +8,7 @@ import { FlowDot, useFlowMotion } from "./flow-motion";
 import styles from "./design-map.module.css";
 
 type Component = { label: string; icon: string; parent: number; monthly: number | null };
-type Props = { designId?: string; nodes: Component[]; selected: number | null; onSelect: (index: number) => void; currency: string };
+type Props = { route?: TrafficRoute; designId?: string; nodes: Component[]; selected: number | null; onSelect: (index: number) => void; currency: string };
 
 const colors: Record<string, string> = {
   network: "#bd5b16", vm: "#116dc4", app: "#116dc4", aks: "#6750bc", sql: "#8053b6",
@@ -57,7 +57,7 @@ export function DesignMap(props: Props) {
   const { nodes, currency, designId, selected, onSelect } = props;
   const [playing, toggle] = useFlowMotion();
   const [trace, setTrace] = useState(false);
-  const route = designId && trafficRoutes[designId];
+  const route = props.route ?? (designId && trafficRoutes[designId]);
   if (!nodes.length) return null;
   function view(next: boolean) {
     // A filtered charge must never point to an invisible service.

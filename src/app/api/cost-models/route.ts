@@ -1,7 +1,7 @@
 import { assertSameOrigin, clientKey, rateLimit } from "@/lib/auth";
 import { withLivePrices } from "@/lib/azure/client";
 import { costModels } from "@/lib/cost-models/catalog";
-import { priceModel } from "@/lib/cost-models/pricing";
+import { IncompleteRates, priceModel } from "@/lib/cost-models/pricing";
 import { BATCH_SIZE, type ModelResult } from "@/lib/cost-models/types";
 import { RETAIL_LIMITS } from "@/lib/retail-limit";
 import { failure, readInput, respond, unavailable } from "./shared";
@@ -61,7 +61,11 @@ export async function POST(request: Request) {
       return respond({ id: model.id, error: limit.message }, 429);
     }
     const price = () => priceModel(model, values);
-    const result = await (input.refresh ? withLivePrices(price, 75_000) : price()).catch(() => null);
+    const result = await (input.refresh ? withLivePrices(price, 75_000) : price()).catch(error => {
+      if (error instanceof IncompleteRates) return error;
+      return null;
+    });
+    if (result instanceof IncompleteRates) return respond({ id: model.id, error: result.message }, 503);
     return result
       ? respond({ id: model.id, quote: result.quote }, 200)
       : respond({ id: model.id, error: unavailable }, 503);

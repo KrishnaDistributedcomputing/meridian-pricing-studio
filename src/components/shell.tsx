@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CATALOG_ENTRY, CATALOG_PATH, CATALOG_TITLE } from "@/lib/catalog-links";
 import { isCalculator } from "@/lib/calculator-links";
 import { SiteFooter } from "./site-footer";
 import { PageExtras } from "./page-extras";
@@ -18,7 +19,8 @@ const TITLES: Record<string, string> = {
   "/studio/calculator": "Cost modeling",
   "/studio/changes": "Change requests",
   "/estimates": "Calculator estimates",
-  "/catalog": "Azure Pricing by Service",
+  [CATALOG_PATH]: CATALOG_TITLE,
+  [CATALOG_ENTRY]: CATALOG_TITLE,
   "/capacity": "Capacity requests",
   "/guide": "Pricing Guide",
   "/admin": "Admin",
@@ -114,7 +116,7 @@ function NavIcon({ href }: { href: string }) {
       </svg>
     );
   }
-  if (href === "/catalog") {
+  if (href === CATALOG_PATH) {
     return (
       <svg viewBox="0 0 20 20" aria-hidden="true">
         <circle cx="9" cy="9" r="4.5" {...common} />
@@ -308,7 +310,7 @@ export function Shell({
           <b>Meridian</b>
         </Link>
         <span className="portal-crumb">{pageTitle(pathname)}</span>
-        <form className="portal-search" role="search" action="/catalog" method="get">
+        <form className="portal-search" role="search" action={CATALOG_ENTRY} method="get">
           <svg viewBox="0 0 20 20" aria-hidden="true">
             <circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
             <path d="M13 13l4 4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
@@ -359,7 +361,7 @@ export function Shell({
             <div key={group.label ?? index} className="nav-group" role="group" aria-label={group.label ?? undefined}>
               {group.label ? <div className="nav-heading" aria-hidden="true">{group.label}</div> : null}
               {group.items.map((link) => (
-                <Link key={link.href} href={link.href} title={link.hint} aria-current={isNavActive(pathname, link.href) ? "page" : undefined} onClick={() => setNavOpen(false)}>
+                <Link key={link.href} href={link.entry ?? link.href} title={link.hint} aria-current={isNavActive(pathname, link.href) ? "page" : undefined} onClick={() => setNavOpen(false)}>
                   <NavIcon href={link.href} />
                   {link.href === "/customers" ? terms.records : link.label}
                 </Link>

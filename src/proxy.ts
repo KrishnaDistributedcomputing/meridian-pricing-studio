@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { CATALOG_ENTRY, CATALOG_PATH } from "@/lib/catalog-links";
 import { oldCalculatorLogin, CALCULATOR } from "@/lib/calculator-links";
 import { gate, isMachinePath } from "@/lib/agent/negotiate";
 import { isPrivatePath, SITE_URL } from "@/lib/agent/site";
@@ -6,7 +7,7 @@ import { isPrivatePath, SITE_URL } from "@/lib/agent/site";
 export function isPublicPath(pathname: string): boolean {
   return (
     isMachinePath(pathname) ||
-    ["/", "/about", "/contact", "/privacy", "/guide", "/ai", "/engines", "/fabric", "/avd", "/catalog", "/compare", "/docs", "/architectures"].includes(pathname) ||
+    ["/", "/about", "/contact", "/privacy", "/guide", "/ai", "/engines", "/fabric", "/avd", CATALOG_PATH, CATALOG_ENTRY, "/compare", "/docs", "/architectures"].includes(pathname) ||
     ["/vm/", "/compare/", "/architectures/", "/docs/", "/markdown/"].some(prefix => pathname.startsWith(prefix))
   );
 }
@@ -40,7 +41,7 @@ export function proxy(request: NextRequest) {
       headers: {
         "Content-Type": "text/markdown; charset=utf-8",
         "Cache-Control": "no-store",
-        ...(decision.status === 200 ? { Link: `<${SITE_URL}${pathname}>; rel="canonical"` } : { "X-Robots-Tag": "noindex" }),
+        ...(decision.status === 200 ? { Link: `<${SITE_URL}${pathname === CATALOG_ENTRY ? CATALOG_PATH : pathname}>; rel="canonical"` } : { "X-Robots-Tag": "noindex" }),
       },
     }));
   }
