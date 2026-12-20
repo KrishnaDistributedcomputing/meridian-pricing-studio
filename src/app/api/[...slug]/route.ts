@@ -1,6 +1,7 @@
 import { checkSheetNumbers } from "@/lib/pricing/line-input";
 import { timingSafeEqual } from "node:crypto";
 import { getReference } from "@/lib/reference";
+import { connectionFailure } from "@/lib/pg-pool";
 import { cookies } from "next/headers";
 import { catalogProgress, crawlCatalog, listProducts, listServices, refreshCatalog } from "@/lib/azure/catalog";
 import { buildStatus, buildStep, listServiceContexts, serviceDetail } from "@/lib/pricing-context/store";
@@ -145,12 +146,15 @@ async function dispatch(request: Request, ctx: Ctx) {
     if (slug === "auth/callback/microsoft" && request.method === "GET") return completeOAuth("microsoft", request);
     if (slug === "auth/status" && request.method === "GET") {
       try { return json({ loginAvailable: await loginStatus(), usernameHint: accessSecret() ? "admin" : null }); }
-      catch { return json({ error: "Sign-in status is temporarily unavailable." }, 503); }
+      catch (error) {
+        console.error("Account status unavailable", connectionFailure(error) ?? "UNKNOWN");
+        return json({ error: "Sign-in status is temporarily unavailable." }, 503);
+      }
     }
-    if (slug === "auth/login" && request.method === "POST") return login(request);
-    if (slug === "auth/register" && request.method === "POST") return register(request);
-    if (slug === "auth/forgot-password" && request.method === "POST") return forgotPassword(request);
-    if (slug === "auth/reset-password" && request.method === "POST") return resetPassword(request);
+    if (slug === "auth/login" && request.method === "POST") return await login(request);
+    if (slug === "auth/register" && request.method === "POST") return await register(request);
+    if (slug === "auth/forgot-password" && request.method === "POST") return await forgotPassword(request);
+    if (slug === "auth/reset-password" && request.method === "POST") return await resetPassword(request);
     if (slug === "azure-news" && request.method === "GET") return azureNews(request);
     if (slug.startsWith("vm/") && request.method === "GET") return publicVm(request, decodeURIComponent(slug.slice(3)));
     if (request.method === "GET" || request.method === "HEAD") {
@@ -209,6 +213,11 @@ async function dispatch(request: Request, ctx: Ctx) {
     });
   } catch (error) {
     const status = typeof error === "object" && error && "status" in error ? Number((error as { status: number }).status) : 500;
+    if (slug.startsWith("auth/") && !(status >= 400 && status < 500)) {
+      const failure = connectionFailure(error);
+      console.error("Account request failed", failure ?? "UNKNOWN");
+      return json({ error: "Meridian could not confirm your request. Try again shortly." }, failure || status === 503 ? 503 : 500);
+    }
     const message = error instanceof Error ? error.message : "Something went wrong.";
     if (status >= 500) console.error(message);
     return json({ error: status >= 500 ? "Something went wrong." : message }, status >= 400 && status < 600 ? status : 500);
@@ -765,8 +774,8 @@ async function forgotPassword(request: Request) {
           "If you did not ask for this, you can ignore the email.",
         ].join("\n"),
       });
-    } catch (error) {
-      console.error(error instanceof Error ? error.message : "Reset email failed");
+    } catch {
+      console.error("Reset email failed");
     }
   }
   return json({ message: FORGOT_MESSAGE });

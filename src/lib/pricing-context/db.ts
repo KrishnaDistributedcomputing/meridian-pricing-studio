@@ -2,7 +2,8 @@ import "server-only";
 
 import { readdir, readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
-import pg from "pg";
+import type pg from "pg";
+import { createPool } from "../pg-pool";
 
 /**
  * The pricing context has its own connection. Point PRICING_DATABASE_URL at an Azure Database
@@ -20,7 +21,7 @@ export function pricingDatabaseLabel(): "azure" | "app" | "local" {
 
 export async function pricingSql<T = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> {
   if (pricingUrl) {
-    cache.pricingPool ??= new pg.Pool({ connectionString: pricingUrl, max: 4, idleTimeoutMillis: 30_000 });
+    cache.pricingPool ??= createPool({ connectionString: pricingUrl, max: 4, idleTimeoutMillis: 30_000 });
     return (await cache.pricingPool.query(text, params)).rows as T[];
   }
   cache.pricingLocal ??= startLocal().catch((error: unknown) => {

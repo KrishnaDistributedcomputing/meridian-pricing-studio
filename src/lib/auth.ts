@@ -157,11 +157,12 @@ export async function registerUser(input: {
        values ($1, $2, $3, $4, $5, $6, 'member')`,
       [id, name, await hashPassword(input.password), cleanDisplayName(input.displayName), email.email, Boolean(email.email) && input.emailVerified === true],
     );
-  } catch {
+  } catch (error) {
+    if ((error as { code?: string } | null)?.code !== "23505") throw error;
     return { ok: false, error: "That username is already taken." };
   }
   const created = await sql<UserRow>(`select ${USER_FIELDS} from users where id = $1`, [id]);
-  if (!created[0]) return { ok: false, error: "That username is already taken." };
+  if (!created[0]) throw new Error("Could not confirm account creation.");
   return { ok: true, user: sessionFrom(created[0]) };
 }
 
