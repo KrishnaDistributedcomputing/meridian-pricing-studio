@@ -1,7 +1,7 @@
 import "server-only";
 import snapshot from "./azure-sku-regions.json";
 
-const DATA = snapshot as { generatedAt: string | null; regions: string[]; offered: Record<string, (number | [number, string])[]> };
+const DATA = snapshot as unknown as { generatedAt: string | null; regions: string[]; offered: Record<string, (number | [number, string])[]> };
 const KEYS = new Map(Object.keys(DATA.offered).map((name) => [name.toLowerCase(), name]));
 
 export type SkuRegion = { region: string; zones: string[] };

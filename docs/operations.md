@@ -28,7 +28,7 @@ Without `DATABASE_URL` the app uses PGlite in `.pglite` and applies migrations i
 
 | Where | Job | When |
 | --- | --- | --- |
-| `vercel.json` / `azure-cron.yml` | Pricing context, price refresh and weekly report | Daily, see [api.md](api.md) |
+| `vercel.json` / `azure-cron.yml` | Pricing context, price refresh and weekly report | Daily, see [api.md](api-routes.md) |
 | `vm-skus.yml` | VM sizes and availability zones from Microsoft (`scripts/sync-vm-skus.mjs`, `sync-zones.mjs`) | Mondays 06:17 UTC |
 | `vm-sku-list.yml` | VM size list (`scripts/sync-vm-sku-list.mjs`) | Tuesdays 05:41 UTC |
 | `scripts/reference-db.mjs` | Loads reference snapshots into the `ref_*` tables | On demand |

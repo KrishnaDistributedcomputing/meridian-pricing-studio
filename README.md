@@ -4,6 +4,10 @@ Enterprise Azure pricing sheets, priced from Microsoft’s Retail Prices API.
 
 Meridian is an independent pricing studio. It is not a Microsoft product. USD retail rates are authoritative. CAD, EUR, GBP, AUD, JPY, and INR are live estimates from the same API.
 
+## Developer docs
+
+Architecture, data model, API, configuration and development guides are in [`docs/`](docs/README.md).
+
 ## Sign in
 
 The first account is `admin`. Its password is the generated `MERIDIAN_ACCESS_SECRET`, shown on the Secrets card for the published app. There is no built-in password. If that secret is unset and no accounts exist, sign-in stays locked.

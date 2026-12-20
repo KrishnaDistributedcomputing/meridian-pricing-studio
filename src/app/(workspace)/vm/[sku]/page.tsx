@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
+import { permanentRedirect } from "next/navigation";
 import { VmPage } from "@/components/vm-page";
 import { pageMeta } from "@/lib/agent/site";
-import { getVmSpec } from "@/lib/vm/specs";
+import { canonicalSku, getVmSpec } from "@/lib/vm/specs";
 import { regionsForSku, SKU_REGIONS_AS_OF } from "@/lib/vm/sku-regions";
 
 export async function generateMetadata({ params }: { params: Promise<{ sku: string }> }): Promise<Metadata> {
@@ -24,5 +25,10 @@ export default async function VmRoute({
   const { sku } = await params;
   const { region } = await searchParams;
   const name = decodeURIComponent(sku);
+  // One page per size: send other casings (/vm/standard_d4s_v5) to Azure's own name.
+  const canonical = canonicalSku(name);
+  if (canonical !== name) {
+    permanentRedirect(`/vm/${encodeURIComponent(canonical)}${region ? `?region=${encodeURIComponent(region)}` : ""}`);
+  }
   return <VmPage sku={name} focusRegion={region ?? ""} offered={regionsForSku(getVmSpec(name).sku)} offeredAsOf={SKU_REGIONS_AS_OF} />;
 }

@@ -27,7 +27,12 @@ describe("SKU decoder", () => {
   it("estimates memory from the family and marks catalog overrides", () => {
     const general = getVmSpec("Standard_D4s_v5");
     expect(general.memoryGiB).toBe(16);
-    expect(general.memorySource).toBe("derived");
+    // Microsoft's Resource SKUs snapshot publishes this size, so its figure wins over the estimate.
+    expect(general.memorySource).toBe("catalog");
+    // A size the snapshot doesn't hold is still estimated from its family: 4 GiB per vCPU for D.
+    const unlisted = getVmSpec("Standard_D6s_v5");
+    expect(unlisted.memoryGiB).toBe(24);
+    expect(unlisted.memorySource).toBe("derived");
     expect(general.tempDiskGiB).toBe(0);
     const local = getVmSpec("Standard_D4ds_v5");
     expect(local.tempDiskGiB).toBe(150);

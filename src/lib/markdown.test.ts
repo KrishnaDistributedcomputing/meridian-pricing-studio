@@ -14,6 +14,12 @@ describe("renderMarkdown", () => {
     expect(doc.html).toContain('<pre class="doc-code" data-lang="bash"><code>npm test</code></pre>');
   });
 
+  it("nests indented list items and links upper-case document names", () => {
+    const doc = renderMarkdown("# T\n\n- a\n  - a1\n  - a2\n- b\n\nSee [API](API.md).");
+    expect(doc.html).toContain("<ul><li>a<ul><li>a1</li><li>a2</li></ul></li><li>b</li></ul>");
+    expect(doc.html).toContain('<a href="/docs/api">API</a>');
+  });
+
   it("escapes markup in text and keeps code literal", () => {
     expect(inline("<script>x</script> `a <b>`")).toBe("&lt;script&gt;x&lt;/script&gt; <code>a &lt;b&gt;</code>");
     expect(inline("[x](https://example.com)")).toContain('target="_blank"');

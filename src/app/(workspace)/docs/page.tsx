@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { pageMeta } from "@/lib/agent/site";
-import { DOC_GROUPS, loadAllDocs } from "@/lib/docs";
+import { DOC_GROUPS, GROUP_NOTES, loadAllDocs } from "@/lib/docs";
 
 export const dynamic = "force-static";
 
@@ -12,7 +12,7 @@ export const metadata: Metadata = pageMeta({
 });
 
 const PATH = [
-  { step: "Understand it", slug: "architecture", note: "Ten minutes on how the pieces fit." },
+  { step: "Understand it", slug: "overview", note: "A few minutes on how the pieces fit." },
   { step: "Find your way", slug: "code-map", note: "Where each feature lives in the code." },
   { step: "Run it", slug: "operations", note: "Local setup, deploys and configuration." },
 ];
@@ -53,8 +53,9 @@ export default async function DocsHome() {
       </section>
 
       {DOC_GROUPS.map((group) => (
-        <section key={group} aria-labelledby={`docs-${group}`} className="docs-group">
-          <h2 id={`docs-${group}`}>{group}</h2>
+        <section key={group} aria-labelledby={`docs-${group.toLowerCase().replace(/\s+/g, "-")}`} className="docs-group">
+          <h2 id={`docs-${group.toLowerCase().replace(/\s+/g, "-")}`}>{group}</h2>
+          <p className="muted small docs-group-note">{GROUP_NOTES[group]}</p>
           <div className="docs-cards">
             {docs
               .filter((doc) => doc.group === group)

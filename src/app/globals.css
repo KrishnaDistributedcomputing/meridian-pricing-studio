@@ -2097,3 +2097,5 @@ table.data th, .sheet-table th, .estimate-table th { background: var(--accent-so
 .doc-toc a.sub { padding-left: 12px; font-size: 12px; }
 @media (max-width: 1200px) { .doc-layout { grid-template-columns: 1fr; } .doc-toc { display: none; } }
 @media (max-width: 860px) { .docs-frame { grid-template-columns: 1fr; padding: 16px; } .docs-nav { position: static; } .docs-path { grid-template-columns: 1fr; } .docs-hero { padding: 22px; } .docs-hero h1 { font-size: 26px; } }
+.docs-group-note { margin: -6px 0 12px; max-width: 760px; }
+.doc-body hr { border: 0; border-top: 1px solid var(--line); margin: 28px 0; }

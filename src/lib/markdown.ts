@@ -21,8 +21,8 @@ export function slugify(text: string): string {
 /** Links to other documents (`roi-engine.md`) point at their page in the app; outside links open in a new tab. */
 function href(target: string, base: string): { url: string; external: boolean } {
   if (/^https?:\/\//.test(target)) return { url: target, external: true };
-  const doc = target.match(/^([a-z0-9-]+)\.md(#[a-z0-9-]+)?$/);
-  if (doc) return { url: `${base}/${doc[1] === "README" ? "" : doc[1]}${doc[2] ?? ""}`.replace(/\/$/, "") || base, external: false };
+  const doc = target.match(/^([A-Za-z0-9-]+)\.md(#[a-z0-9-]+)?$/);
+  if (doc) return doc[1].toUpperCase() === "README" ? { url: `${base}${doc[2] ?? ""}`, external: false } : { url: `${base}/${doc[1].toLowerCase()}${doc[2] ?? ""}`, external: false };
   if (target === "README.md") return { url: base, external: false };
   if (target.startsWith("/") || target.startsWith("#")) return { url: target, external: false };
   return { url: `https://github.com/KrishnaDistributedcomputing/meridian-pricing-studio/blob/main/docs/${target}`, external: true };
@@ -54,6 +54,11 @@ export function renderMarkdown(source: string, base = "/docs"): { html: string; 
   while (index < lines.length) {
     const line = lines[index];
     if (!line.trim()) {
+      index += 1;
+      continue;
+    }
+    if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+      html.push("<hr />");
       index += 1;
       continue;
     }
@@ -94,19 +99,18 @@ export function renderMarkdown(source: string, base = "/docs"): { html: string; 
     }
     const listItem = /^\s*([-*]|\d+\.)\s+/;
     if (listItem.test(line)) {
-      const ordered = /^\s*\d+\./.test(line);
-      const items: string[] = [];
+      const items: { indent: number; ordered: boolean; text: string }[] = [];
       while (index < lines.length && (listItem.test(lines[index]) || (/^\s{2,}\S/.test(lines[index]) && items.length))) {
-        if (listItem.test(lines[index])) items.push(lines[index].replace(listItem, ""));
-        else items[items.length - 1] += ` ${lines[index].trim()}`;
+        const current = lines[index];
+        if (listItem.test(current)) items.push({ indent: current.match(/^\s*/)![0].length, ordered: /^\s*\d+\./.test(current), text: current.replace(listItem, "") });
+        else items[items.length - 1].text += ` ${current.trim()}`;
         index += 1;
       }
-      const tag = ordered ? "ol" : "ul";
-      html.push(`<${tag}>${items.map((item) => `<li>${inline(item, base)}</li>`).join("")}</${tag}>`);
+      html.push(renderList(items, 0, base).html);
       continue;
     }
     const paragraph: string[] = [];
-    while (index < lines.length && lines[index].trim() && !/^(#{1,4}\s|```|\s*\||\s*([-*]|\d+\.)\s)/.test(lines[index])) paragraph.push(lines[index++].trim());
+    while (index < lines.length && lines[index].trim() && !/^(#{1,4}\s|```|\s*\||\s*([-*]|\d+\.)\s|\s*-{3,}\s*$)/.test(lines[index])) paragraph.push(lines[index++].trim());
     if (!paragraph.length) {
       paragraph.push(lines[index++].trim());
     }
@@ -115,4 +119,23 @@ export function renderMarkdown(source: string, base = "/docs"): { html: string; 
     html.push(`<p>${inline(text, base)}</p>`);
   }
   return { html: html.join("\n"), title, headings, summary };
+}
+
+/** Nested lists: an item indented further than the one before it starts a sub-list inside that item. */
+function renderList(items: { indent: number; ordered: boolean; text: string }[], from: number, base: string): { html: string; next: number } {
+  const indent = items[from].indent;
+  const tag = items[from].ordered ? "ol" : "ul";
+  const parts: string[] = [];
+  let index = from;
+  while (index < items.length && items[index].indent >= indent) {
+    if (items[index].indent > indent) {
+      const nested = renderList(items, index, base);
+      parts[parts.length - 1] = parts[parts.length - 1].replace(/<\/li>$/, `${nested.html}</li>`);
+      index = nested.next;
+      continue;
+    }
+    parts.push(`<li>${inline(items[index].text, base)}</li>`);
+    index += 1;
+  }
+  return { html: `<${tag}>${parts.join("")}</${tag}>`, next: index };
 }
