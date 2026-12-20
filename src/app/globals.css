@@ -1942,5 +1942,10 @@ table.data th, .sheet-table th, .estimate-table th { background: var(--accent-so
 .start-tile { border-top: 3px solid var(--hue, var(--accent)); }
 .start-tile .start-step { background: color-mix(in srgb, var(--hue, var(--accent)) 14%, transparent); color: var(--hue, var(--accent)); }
 .start-tile:hover, .start-tile:focus-visible { border-color: var(--hue, var(--accent)); }
+.commitment-plan td.plan-best { color: var(--good); font-weight: 700; }
+.plan-pick { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--good-soft); color: var(--good); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.plan-scroll { overflow-x: auto; }
+.commitment-plan td.plan-na { color: var(--faint); text-decoration: line-through; }
+.commitment-plan th { white-space: normal; }
 .price-check td.price-up { color: var(--warn); font-weight: 600; }
 .price-check td.price-down { color: var(--good); font-weight: 600; }
