@@ -3,6 +3,7 @@ name: Deploy to Azure
 # Deploys main to Azure App Service. Inactive until infra/azure/provision.sh --github
 # has set the AZURE_WEBAPP_NAME variable and the AZURE_DEPLOY_* secrets
 # (separate from the AZURE_* Reader secrets the weekly VM size and zone sync uses).
+# The deploy job waits for ci.yml (typecheck and tests) and is skipped if it fails.
 on:
   push:
     branches: [main]
@@ -17,7 +18,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
   deploy:
+    needs: checks
     if: vars.AZURE_WEBAPP_NAME != ''
     runs-on: ubuntu-latest
     environment:
