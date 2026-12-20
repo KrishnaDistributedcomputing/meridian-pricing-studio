@@ -13,6 +13,7 @@ import { PAGE_SIZES, pageCount, sortRows, type SortState, type Sorters } from ".
 import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
 import { MoreMenu } from "./more-menu";
+import { CostDiagram } from "./cost-diagram";
 import type { PriceChange } from "@/lib/price-watch";
 import { AddPanel } from "./configurators";
 import { Donut } from "./charts";
@@ -229,6 +230,7 @@ export function Editor({ id }: { id: string }) {
         {view === "forecast" ? <ForecastPanel doc={doc} cost={cost} readOnly={readOnly} update={update} finops={finops} /> : null}
         {view === "showback" ? <ShowbackPanel doc={doc} cost={cost} readOnly={readOnly} update={update} /> : null}
         {view === "readiness" ? <ReadinessPanel finops={finops} /> : null}
+        {view === "diagram" ? <CostDiagram doc={doc} cost={cost} /> : null}
         {view === "bom" ? (<>
         <div className="bom-tools">
           {readOnly ? null : <button type="button" className="btn primary" onClick={() => setAdding(true)}>Add a service</button>}
