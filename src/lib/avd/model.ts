@@ -1,16 +1,20 @@
-/** Windows 11 Enterprise multi-session, two independent pools in Canada Central.
+/** Windows 11 Enterprise multi-session, two independent pools in the selected Azure region.
  * All monetary values are CAD. Never round subtotals before combining pools.
  */
 export const MONTH = 730;
 export type Rates = {
-  payg: number; reserved: number; savings: number; disk: number; files: number;
-  apps: number; desktop: number;
+  payg: number; reserved: number; savings: number; disk: number; files?: number;
+  apps?: number; desktop?: number;
   v2?: { storage: number; iops: number; throughput: number };
 };
-export type RetailCard = { rates: Rates; pricedAt: string; cached: boolean };
+export type RetailCard = {
+  region: string; rates: Rates; pricedAt: string; cached: boolean;
+  externalAvailable: boolean; warning?: string;
+};
+export const GUIDE_REGION = "canadacentral";
 
 // Worked example from AVD Costing Explained, 4 November 2026.
-export const GUIDE: Rates = {
+export const GUIDE: Rates & { files: number; apps: number; desktop: number } = {
   payg: .6008, reserved: .3706476826, savings: .408908, disk: 27.6707,
   files: .2471, apps: 7.7206, desktop: 14.0375,
 };
@@ -78,12 +82,18 @@ function pricePool(c: Configuration, side: Side, rates: Rates) {
   const profiles = users ? Math.max(v2 ? 32 : 100, users * input.profile) : 0;
   const iops = v2 && users ? Math.min(102400, 3000 + profiles) : 0;
   const throughput = v2 && users ? Math.min(10340, 100 + Math.ceil(profiles / 10)) : 0;
-  const capacityCost = profiles * (v2 ? v2.storage * MONTH : rates.files);
+  const perGiB = v2 ? v2.storage * MONTH : rates.files;
+  if (perGiB === undefined) throw new Error("Missing provisioned v1 Azure Files price.");
+  const capacityCost = profiles * perGiB;
   const iopsCost = v2 ? Math.max(0, iops - 3000) * v2.iops * MONTH : 0;
   const throughputCost = v2 ? Math.max(0, throughput - 100) * v2.throughput * MONTH : 0;
   const storage = disks + capacityCost + iopsCost + throughputCost;
   const newLicences = side === "internal" ? Math.max(0, users - c.licensed) : 0;
-  const access = side === "internal" ? newLicences * c.licence : desktops * rates.desktop + (active - desktops) * rates.apps;
+  let access = newLicences * c.licence;
+  if (side === "external" && users) {
+    if (rates.apps === undefined || rates.desktop === undefined) throw new Error("Missing external user access prices.");
+    access = desktops * rates.desktop + (active - desktops) * rates.apps;
+  }
   const amounts = {} as Record<keyof typeof allowances | keyof typeof additions, number>;
   for (const key of services) amounts[key] = users ? c[key] : 0;
   const serviceTotal = services.reduce((n, key) => n + amounts[key], 0);
@@ -139,10 +149,10 @@ export const displayAmount = (n: number) => Number(n.toPrecision(14));
 const csvMoney = new Intl.NumberFormat("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
 const cents = (n: number) => csvMoney.format(displayAmount(n));
 
-export function avdCsv(c: Configuration, rates: Rates, asOf: string) {
+export function avdCsv(c: Configuration, rates: Rates, asOf: string, regionName = "Canada Central") {
   const { internal: a, external: b, sum, cost } = priceAvd(c, rates);
   const rows: (string | number)[][] = [
-    ["Azure Virtual Desktop", "Canada Central", "CAD before tax", "Standard_D8s_v5", "Windows 11 multi-session"],
+    ["Azure Virtual Desktop", regionName, "CAD before tax", "Standard_D8s_v5", "Windows 11 multi-session"],
     ["Pricing basis", asOf, plans[c.plan], c.v2 ? "Files SSD LRS v2" : "Files Premium LRS v1"],
     ["Period", "Line", "Internal CAD", "External CAD", "Combined CAD"],
     ...ledger.map(([group, key, label]) => [
@@ -154,8 +164,8 @@ export function avdCsv(c: Configuration, rates: Rates, asOf: string) {
       "profiles", "iops", "throughput", "newLicences"] as const).map(k => [k, a[k], b[k]]),
     [], ["Rate card", "CAD per unit"],
     ["PAYG per VM-hour", rates.payg], ["1-year RI per hour", rates.reserved], ["1-year plan per hour", rates.savings],
-    ["P10 per month", rates.disk], ["RemoteApp only per active user", rates.apps], ["Desktop per active user", rates.desktop],
-    ...(!c.v2 || !rates.v2 ? [["Files v1 per GiB-month", rates.files]] : [
+    ["P10 per month", rates.disk], ["RemoteApp only per active user", rates.apps ?? "Unavailable"], ["Desktop per active user", rates.desktop ?? "Unavailable"],
+    ...(!c.v2 || !rates.v2 ? [["Files v1 per GiB-month", rates.files ?? "Unavailable"]] : [
       ["Files v2 per GiB-hour", rates.v2.storage], ["Files v2 per IOPS-hour over 3000", rates.v2.iops],
       ["Files v2 per MiB/s-hour over 100", rates.v2.throughput],
     ]),

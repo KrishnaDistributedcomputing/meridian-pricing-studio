@@ -114,6 +114,18 @@ describe("landing cost model routes", () => {
     expect(pricing.priceModel).not.toHaveBeenCalled();
   });
 
+  it("prices and saves the same region and rejects unknown locations or extra sites before lookup", async () => {
+    for (const bad of [{ region: "global" }, {region:"missing"}, {secondaryRegion:"eastus"}, {region:null}]) {
+      expect((await POST(post({...preview, ...bad}))).status).toBe(400);
+    }
+    expect(pricing.priceModel).not.toHaveBeenCalled();
+    const target = {...model, region:"uksouth"};
+    expect((await POST(post({...preview, region:"uksouth"}))).status).toBe(200);
+    expect(pricing.priceModel).toHaveBeenCalledWith(target, values);
+    expect((await save(post({...saving, region:"uksouth"}))).status).toBe(201);
+    expect(pricing.priceModel).toHaveBeenCalledWith(target, values, document.name);
+  });
+
   it("prices anonymous previews privately and bypasses the retail cache only on explicit refresh", async () => {
     const response = await POST(post(preview));
     expect(await response.json()).toEqual({ id: model.id, quote: expect.objectContaining({ values, monthly: 42 }) });

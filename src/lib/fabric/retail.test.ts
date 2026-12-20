@@ -9,7 +9,7 @@ import { costSheet } from "@/lib/pricing/engine";
 import * as rbac from "@/lib/rbac";
 import * as sheets from "@/lib/sheets";
 import { orgId, runInOrg } from "@/lib/tenant";
-import { calculateFabric, limits, pilot, type FabricRates } from "./engine";
+import { calculateFabric, FABRIC_REGIONS, incompleteFabricMessage, limits, missingFabricRates, pilot, type FabricRates } from "./engine";
 import { fabricDocument, fabricRates } from "./retail";
 
 const user: auth.SessionUser = {
@@ -80,6 +80,80 @@ describe("Microsoft Fabric prices and private sheets", () => {
     expect(await refreshed.json()).toEqual({ rates: { ...expected, source: "live" } });
     expect(azure.withLivePrices).toHaveBeenCalledOnce();
     expect(auth.userFromRequest).not.toHaveBeenCalled();
+  });
+
+  it("queries the exact selected region for every offered Azure region", async () => {
+    for (const selected of FABRIC_REGIONS) {
+      vi.mocked(azure.queryPrices).mockResolvedValueOnce({...live, items:items.map(item=>({...item,armRegionName:selected}))});
+      const response = await GET(new Request(url+"?region="+selected));
+      expect(response.status).toBe(200);
+      expect((await response.json()).rates.region).toBe(selected);
+      expect(azure.queryPrices).toHaveBeenLastCalledWith(expect.objectContaining({
+        filter:"serviceName eq 'Microsoft Fabric' and armRegionName eq '"+selected+"'",
+      }));
+    }
+    expect((await GET(new Request(url+"?region=global"))).status).toBe(400);
+    expect(azure.queryPrices).toHaveBeenCalledTimes(FABRIC_REGIONS.length);
+  });
+
+  it("shows missing meters without a fallback and distinguishes a transient lookup failure", async () => {
+    const selected = "japaneast";
+    for (const response of [
+      await GET(new Request(url+"?region="+selected)),
+      await post({refresh:true,region:selected}),
+    ]) {
+      expect(response.status).toBe(422);
+      expect(await response.json()).toEqual({ region:selected,code:"incomplete_meters",error:incompleteFabricMessage(selected) });
+    }
+    vi.mocked(azure.queryPrices).mockRejectedValueOnce(new Error("Transient problem"));
+    expect((await GET(new Request(url+"?region="+selected))).status).toBe(503);
+    expect(azure.queryPrices).toHaveBeenCalledTimes(3);
+  });
+
+  it("persists regional capacity and storage without relabeling a quote from another location", async () => {
+    const selected = "japaneast";
+    const input = {...pilot,region:selected};
+    const pool = {...live,items:items.map(item=>({...item,armRegionName:selected}))};
+    vi.mocked(azure.queryPrices).mockResolvedValue(pool);
+    expect((await post({...save,input})).status).toBe(409);
+    expect(sheets.createSheet).not.toHaveBeenCalled();
+    expect((await post({...save,input,expected:{...expected,region:selected}})).status).toBe(201);
+    const document = vi.mocked(sheets.createSheet).mock.calls[0][1];
+    expect(document.defaultRegion).toBe(selected);
+    expect(document.items.filter(item=>item.kind==="meter").every(item=>item.region===selected)).toBe(true);
+  });
+
+  it("prices and saves a PAYG estimate without unrelated rates but blocks every unpriced option", async () => {
+    const partial = [items[0],items[4],items[8],items[3],items[3]];
+    vi.mocked(azure.queryPrices).mockResolvedValue({...live,items:partial});
+    const response = await GET(new Request(url+"?region="+region));
+    expect(response.status).toBe(200);
+    const {rates} = await response.json() as {rates:FabricRates};
+    expect(rates).toMatchObject({ payg:.2, hot:.025, hotDr:.045, ri1:null, ri3:null, cache:null, spark:null });
+    expect(missingFabricRates(rates,pilot)).toEqual([]);
+    expect(calculateFabric(pilot,rates).alternatives).toMatchObject({"ri-1":null,"ri-3":null});
+    for (const patch of [{plan:"ri-1"},{plan:"ri-3"},{cache:1},{spark:1},{cool:1},{cold:2}] as const) {
+      const input = {...pilot,...patch};
+      expect(missingFabricRates(rates,input)).toHaveLength(1);
+      expect(()=>calculateFabric(input,rates)).toThrow(/Missing Fabric price/);
+      expect((await post({...save,input,expected:rates})).status).toBe(409);
+    }
+    expect(sheets.createSheet).not.toHaveBeenCalled();
+    expect((await post({...save,expected:rates})).status).toBe(201);
+    expect(costSheet(vi.mocked(sheets.createSheet).mock.calls[0][1]).monthly).toBeCloseTo(293.3);
+    expect((await post({...save,expected:rates,input:{...pilot,bcdr:true}})).status).toBe(201);
+    expect(costSheet(vi.mocked(sheets.createSheet).mock.calls[1][1]).monthly).toBeCloseTo(303.3);
+  });
+
+  it("requires a renewed review when a selected regional rate disappears during save", async () => {
+    vi.mocked(azure.queryPrices).mockResolvedValue({...live,items:items.filter(i=>!i.meterName.includes("BCDR"))});
+    const changed = await post({...save,input:{...pilot,bcdr:true}});
+    expect(changed.status).toBe(409);
+    const {rates} = await changed.json();
+    expect(missingFabricRates(rates,{...pilot,bcdr:true})).toEqual(["hot BCDR"]);
+    expect(missingFabricRates(rates,pilot)).toEqual([]);
+    expect(sheets.createSheet).not.toHaveBeenCalled();
+    expect((await post({...save,expected:{...rates,hotDr:0}})).status).toBe(400);
   });
 
   it("rejects incomplete, stale, wrong-unit, conflicting and cached-on-refresh responses", async () => {

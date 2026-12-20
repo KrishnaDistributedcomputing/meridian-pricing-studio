@@ -8,7 +8,7 @@ const additional: Record<string, Review> = {
   "serverless-api": {
     security: "Validate issuer, audience and scope at API Management. Authorize the gateway identity at the Function and restrict access to Cosmos DB and Event Hubs by role.",
     storage: "The quote includes Cosmos DB data and 5 GB of Hot LRS blob capacity for the Functions host. Add transactions, other host storage, longer retention and backups as needed.",
-    ha: "One East US deployment has no end-to-end zone failover guarantee. Test retries, duplicate detection, and recovery from throttling before setting a service target.",
+    ha: "A single-region deployment has no end-to-end zone failover guarantee. Test retries, duplicate detection, and recovery from throttling before setting a service target.",
     dr: "A second region is outside the estimate. Test restoring the data, recreating the application and gateway, resuming processing and switching traffic back.",
   },
   "build-runners": {

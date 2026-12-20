@@ -218,7 +218,7 @@ function route([from, to, , lane = 0]: Edge, width: number, height: number) {
   return start + ` H${first} V${turn} H${last} V${b.y} H${b.x}`;
 }
 
-export function AvdTopology() {
+export function AvdTopology({ regionName }: { regionName: string }) {
   const [trace, setTrace] = useState(0);
   const [selected, inspect] = useState<Key | null>(null);
   const [playing, toggle] = useFlowMotion();
@@ -240,7 +240,7 @@ export function AvdTopology() {
   return (<>
     <figure className={s.topology}>
       <figcaption>
-        <div><strong>Network and trust boundaries</strong><span>Canada Central · Reference design for both subscriptions</span></div>
+        <div><strong>Network and trust boundaries</strong><span>{regionName} · Reference design for both subscriptions</span></div>
         <button type="button" onClick={toggle} aria-label={playing ? "Pause network flow" : "Play network flow"}>
           <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
             <path d={playing ? "M2 1h3v10H2zM7 1h3v10H7z" : "M2 1l9 5-9 5z"}/>

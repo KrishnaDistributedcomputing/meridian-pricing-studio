@@ -2,7 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { JsonLd } from "@/components/json-ld";
 import { pageMeta, SITE_URL } from "@/lib/agent/site";
-import { catalog, designBudget } from "@/lib/architecture/catalog";
+import { catalog } from "@/lib/architecture/catalog";
+import { publicDesign } from "@/lib/architecture/public-design";
+import { runbook } from "@/lib/architecture/runbooks";
+import { OperatingGuide } from "@/components/operating-guide";
 import { componentCosts } from "@/lib/architecture/costs";
 import { costModels } from "@/lib/cost-models/catalog";
 import { workloadReview } from "@/lib/cost-models/review";
@@ -13,22 +16,24 @@ import s from "../architectures.module.css";
 
 type Props = { params: Promise<{ id: string }> };
 export const dynamicParams = false;
-export const generateStaticParams = () => catalog.map(({ id }) => ({ id }));
+export const generateStaticParams = () => costModels.map(({ id }) => ({ id }));
 
 export async function generateMetadata({ params }: Props) {
   const { id } = await params;
-  const entry = catalog.find(item => item.id === id);
+  const entry = costModels.find(item => item.id === id);
   if (!entry) notFound();
   return pageMeta({
-    path: "/architectures/" + id, title: entry.design.title + " | Azure architecture and cost example | Meridian",
-    description: entry.design.purpose + " See an animated diagram, Azure retail charges, security boundaries and recovery planning.",
+    path: "/architectures/" + id, title: entry.title + " | Azure architecture and cost example | Meridian",
+    description: entry.purpose + " Explore live prices, security boundaries, audit queries, governance and recovery exercises.",
   });
 }
 
 export default async function ArchitecturePage({ params }: Props) {
   const { id } = await params;
-  if (!catalog.some(item => item.id === id)) notFound();
-  const design = designBudget(id);
+  const model = costModels.find(item=>item.id===id);
+  if (!model) notFound();
+  const {design,route}=publicDesign(model);
+  const book=runbook(id);
   const url = SITE_URL + "/architectures/" + id;
   const index = costModels.findIndex(model => model.id === id);
   const review = workloadReview(id);
@@ -52,17 +57,8 @@ export default async function ArchitecturePage({ params }: Props) {
       <span aria-current="page">{design.title}</span>
     </nav>
     {id === "avd" && <Link className="btn primary" style={{ marginBottom: 18 }} href="/avd">Explore 3D AVD costing for two host pools →</Link>}
-    <Model key={id} nodes={components} lines={design.lines} model={costModels[index]} batch={Math.floor(index / BATCH_SIZE)} url={url} />
-    <section className={s.review} id="operations">
-      <h2>Security, storage and recovery</h2>
-      <p>Review the starting configuration with the {design.owner} team. The cost table identifies what is included. Recovery tests and additional resources require separate planning.</p>
-      <div>
-        <div><h3>Security boundary</h3><p>{review.security}</p></div>
-        <div><h3>Storage</h3><p>{review.storage}</p></div>
-        <div><h3>High availability</h3><p>{review.ha}</p></div>
-        <div><h3>Disaster recovery</h3><p>{review.dr}</p></div>
-      </div>
-    </section>
+    <Model key={id} nodes={components} lines={design.lines} model={model} route={route} book={book} batch={Math.floor(index / BATCH_SIZE)} url={url} />
+    <OperatingGuide review={review} book={book} owner={design.owner} center={design.costCenter} environment={design.environment} />
     {id === "serverless-api" && <ServerlessGuide />}
     <section className={s.review}>
       <h2>What should you check before deployment?</h2>
@@ -82,7 +78,7 @@ export default async function ArchitecturePage({ params }: Props) {
       <h2>Related architectures</h2>
       <nav className={s.links} aria-label="Related architectures">
         {related.map(item => <Link key={item.id} href={"/architectures/" + item.id}>{item.design.title}</Link>)}
-        <Link href="/architectures">All {catalog.length} designs →</Link>
+        <Link href="/architectures">All {costModels.length} designs →</Link>
       </nav>
     </section>
   </main>;

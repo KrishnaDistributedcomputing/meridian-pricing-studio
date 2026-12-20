@@ -28,7 +28,7 @@ const ENGINES: Engine[] = [
   {
     name: "Azure Virtual Desktop",
     answers: "What does it cost to deliver desktops and apps to employees and customers?",
-    source: "Canada Central retail rates in CAD and your operating assumptions",
+    source: "Regional Azure retail rates in CAD and your operating assumptions",
     how: ["Size the internal and external host pools independently.", "Compare scheduled compute, commitments and persistent storage.", "Budget access, operations and a separate reserve."],
     where: { href: "/avd", label: "Calculate AVD costs" },
   },

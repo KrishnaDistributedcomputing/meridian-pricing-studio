@@ -51,7 +51,7 @@ type Path = { name: string; summary: string; steps: Step[] };
 const paths: Path[] = [
   {
     name: "API request",
-    summary: "Follow a write request from an external caller to its durable record in East US.",
+    summary: "Follow a write request from an external caller to its durable record in the selected region.",
     steps: [
       {
         label: "API client", boundary: "External caller", icon: "app",
@@ -123,7 +123,7 @@ const paths: Path[] = [
     steps: [
       {
         label: "Host storage", boundary: "Runtime state", icon: "blob",
-        action: "Keep the Function host account in East US. Protect the containers the runtime manages and deploy immutable application packages from a separate release repository.",
+        action: "Keep the Function host account in the app region. Protect the containers the runtime manages and deploy immutable application packages from a separate release repository.",
         price: "Each profile includes 5 GB of Hot LRS blob capacity. Storage operations, any Azure Files content share, queues, tables, backups and a second account require additional estimates.",
         test: "Redeploy to an isolated test account and verify startup and trigger health. A lifecycle rule that deletes host data can disable the application.",
         docs: ["host", "lrs"],
@@ -217,7 +217,7 @@ const metrics = Object.keys(profiles[0].usage) as (keyof typeof profiles[number]
 
 export function ServerlessGuide() {
   return <section className={s.guide} aria-labelledby="api-guide" id="serverless-guide">
-    <div className={s.eyebrow}>East US · One region</div>
+    <div className={s.eyebrow}>Single-region design</div>
     <h2 id="api-guide">How does a request become a business event?</h2>
     <p className={s.intro}>Select a path and a component to inspect the trust boundary, cost assumptions and failure test. These controls describe a proposed deployment. The quote provisions no resources.</p>
     <FlowExplorer />
@@ -278,7 +278,7 @@ export function ServerlessGuide() {
         <References items={["identity", "backend", "edge", "network"]} />
       </details>
       <details>
-        <summary>High availability within East US</summary>
+        <summary>High availability within one region</summary>
         <dl>
           <dt>Gateway and compute</dt>
           <dd>API Management Consumption and classic Functions Consumption lack configurable zone redundancy. Budget a zone-capable API Management tier, such as Premium classic, a zone-redundant Flex Consumption or Premium Functions deployment and ZRS host storage if the application must survive a zone failure.</dd>
@@ -291,7 +291,7 @@ export function ServerlessGuide() {
       </details>
       <details>
         <summary>Disaster recovery, failover and failback</summary>
-        <p>The baseline has no regional standby. During an East US outage, suspend writes and communicate impact while the service recovers or a tested rebuild completes. Use the following runbook only after funding and testing a second region.</p>
+        <p>The baseline has no regional standby. During a regional outage, suspend writes and communicate impact while the service recovers or a tested rebuild completes. Use the following runbook only after funding and testing a second region.</p>
         <ol className={s.runbook}>
           <li><strong>Prepare.</strong> Choose an approved recovery region with quota. Deploy an independent gateway, Function app and host account. Replicate signed packages, policies, identity grants and configuration. Prepare traffic steering, certificates and a health probe that exercises a safe write.</li>
           <li><strong>Protect state.</strong> Add a Cosmos DB region and rehearse a single-writer failover. Event Hubs Standard geo-disaster recovery replicates metadata only. Keep replayable events outside the failed region, or price event data geo-replication on Premium or Dedicated. Verify consumer permissions and checkpoint portability.</li>

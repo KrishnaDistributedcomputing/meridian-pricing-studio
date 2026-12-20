@@ -49,7 +49,7 @@ const icons = {
 
 type NodeKey = keyof typeof icons;
 
-function PlatformArt({ icon }: { icon: NodeKey }) {
+export function PlatformArt({ icon }: { icon: NodeKey }) {
   return (
     <g strokeLinejoin="round">
       <path d="m-55 1 55-25L55 1v11L0 37l-55-25z" fill="#061733" stroke="currentColor" opacity=".8" />

@@ -4,6 +4,8 @@ export const BATCH_SIZE = 4;
 
 export type ModelInput = { label: string; initial: number; min: number; max: number; step: number };
 export type CostModel = {
+  withControls?: boolean;
+  secondaryRegion?: string;
   id: string;
   templateId: string;
   title: string;

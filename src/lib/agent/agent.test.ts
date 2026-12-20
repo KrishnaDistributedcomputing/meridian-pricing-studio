@@ -76,7 +76,7 @@ describe("agent negotiation", () => {
     expect(text).toContain("[Homepage Markdown](https://pricing.azuretools.wiki/index.md)");
     expect(text).toContain("[About](https://pricing.azuretools.wiki/about)");
     expect(text).toContain("learn.microsoft.com");
-    expect(text).toContain("Dec 20, 2026 snapshot covers 261 cost lines across 34 designs");
+    expect(text).toContain("Dec 20, 2026 snapshot covers 286 cost lines across 40 designs");
     expect(text).toContain("[40 interactive Azure cost models](https://pricing.azuretools.wiki/#cost-models)");
     expect(text).toContain("/#pricing-mandate");
     expect(text).toContain("Save quote");

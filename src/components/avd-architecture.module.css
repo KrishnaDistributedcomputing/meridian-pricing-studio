@@ -65,3 +65,5 @@
   .code { padding: 14px; }
   .switches button { font-size: 13px; padding-inline: 11px; }
 }
+
+.block .zones { padding: 12px 14px; border-left: 3px solid #d59032; background: var(--bg-elev); color: var(--ink); }

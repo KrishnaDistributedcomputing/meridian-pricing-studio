@@ -14,6 +14,14 @@ export default function FabricPage() {
     <nav aria-label="Breadcrumb" className={s.crumbs}><Link href="/">Meridian</Link><Link href="/architectures">Architectures</Link>Microsoft Fabric</nav>
     <h1>Microsoft Fabric costing</h1>
     <p className={s.intro}>Follow a sales order from ingestion to a Power BI report. Choose a starting workload, then adjust capacity, storage and access to see what drives the monthly bill.</p>
+    <nav className={s.actions} aria-label="Fabric architecture sections">
+      <a href="#budget">Cost breakdown</a>
+      <a href="#fabric-recovery">HA and DR</a>
+      <a href="#fabric-operations">Security paths</a>
+      <a href="#fabric-audit">Auditing</a>
+      <a href="#fabric-governance">Governance</a>
+      <a href="#fabric-guide">Deployment guide</a>
+    </nav>
     <FabricCalculator />
     <FabricGuide />
     <nav className={s.actions} aria-label="Fabric resources">

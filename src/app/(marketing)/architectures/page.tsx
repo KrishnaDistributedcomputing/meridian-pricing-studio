@@ -1,17 +1,19 @@
 import { JsonLd } from "@/components/json-ld";
 import { pageMeta, SITE_URL } from "@/lib/agent/site";
-import { catalog, designBudget } from "@/lib/architecture/catalog";
+import { publicDesign } from "@/lib/architecture/public-design";
 import { costModels } from "@/lib/cost-models/catalog";
 import { Library } from "./library";
 import s from "./architectures.module.css";
 
 const title = "Azure architecture library";
-const description = `Explore ${catalog.length} Azure architectures with animated diagrams, Azure retail prices, service quantities and design checks based on Microsoft’s Well-Architected and Cloud Adoption frameworks.`;
+const description = `Explore ${costModels.length} Azure architectures with animated diagrams, Azure retail prices, service quantities and design checks based on Microsoft’s Well-Architected and Cloud Adoption frameworks.`;
 export const metadata = pageMeta({ path: "/architectures", title: title + " and cost examples | Meridian", description });
 
 export default function ArchitecturesPage() {
-  const entries = catalog.map(({ id, category, design, name }) => {
-    const { lines } = designBudget(id);
+  const entries = costModels.map(model => {
+    const { design }=publicDesign(model);
+    const { id,category,lines }=design;
+    const name=model.title;
     return {
       id, category, title: design.title, purpose: design.purpose,
       icons: design.nodes.map(node => node[1]),
@@ -19,7 +21,7 @@ export default function ArchitecturesPage() {
       search: [id, name, design.title, design.purpose, ...lines.flatMap(line =>
         [line.role, line.component, line.region, line.service, line.basis])].join(" ").toLowerCase(),
     };
-  });
+  }).sort((a,b)=>a.title.localeCompare(b.title,"en"));
   return <main className={s.libraryPage}>
     <JsonLd data={{
       "@context": "https://schema.org", "@type": "CollectionPage", url: SITE_URL + "/architectures",

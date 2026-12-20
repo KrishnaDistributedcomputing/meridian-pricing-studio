@@ -1,3 +1,4 @@
+import { secondSites } from "./regions";
 import { designFor } from "../architecture/catalog";
 import type { WorkDraft } from "../azure/resolve";
 import { templateDrafts } from "../templates";
@@ -460,7 +461,7 @@ const scenarios: Scenario[] = [
   {
     id: "enterprise-bom", category: "Apps",
     inputs: [input("API VMs", 4, 100), input("Background workers", 6, 200), input("AKS application nodes", 8, 200)],
-    assumption: "Each API VM adds a P20 disk. API VMs, background workers and AKS nodes use three-year reservations. Cassandra, Redis, SQL, the standalone disks and one Defender license stay fixed.",
+    assumption: "The messaging tier sends 5 GB to East Asia. Each API VM adds a P20 disk. API VMs, background workers and AKS nodes use three-year reservations. Cassandra, Redis, SQL, the standalone disks and one Defender license stay fixed.",
     apply(b, [api, workers, aks]) {
       b.count("Virtual Machines: API tier", api);
       b.count("Virtual Machines: background workers", workers);
@@ -526,7 +527,7 @@ export const costModels: CostModel[] = scenarios.map(scenario => {
   const template = templateDrafts(templateId, "");
   if (!design || !template) throw new Error("Missing architecture for " + scenario.id);
   return {
-    id: scenario.id, templateId, region: template.info.region, category: scenario.category,
+    id: scenario.id, templateId, region: template.info.region, secondaryRegion: secondSites[scenario.id], category: scenario.category,
     title: scenario.title ?? design.title, purpose: scenario.purpose ?? design.purpose,
     inputs: scenario.inputs, assumptions: [scenario.assumption, scenario.exclusions ?? design.exclusions],
   };

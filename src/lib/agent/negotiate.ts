@@ -1,6 +1,8 @@
 import { contactParagraphs, privacyParagraphs } from "./copy";
 import { ABOUT_FAQS, GUIDE_FAQS, POPULAR_COMPARE_PAIRS, POPULAR_VM_SKUS, SITE_URL, SUPPORT_EMAIL, isPrivatePath } from "./site";
-import { catalog, designBudget, designFor } from "@/lib/architecture/catalog";
+import { publicDesign } from "@/lib/architecture/public-design";
+import { runbook } from "@/lib/architecture/runbooks";
+import { CATALOG_DESCRIPTION, CATALOG_TITLE, CATALOG_ENTRY } from "@/lib/catalog-links";
 import { costModels } from "@/lib/cost-models/catalog";
 import { workloadReview } from "@/lib/cost-models/review";
 import { apiProfiles } from "@/lib/cost-models/serverless";
@@ -38,7 +40,7 @@ export function isMachinePath(pathname: string): boolean {
 
 export function markdownDocument(pathname: string): string | null {
   if (pathname === "/") return homeMarkdown();
-  if (pathname === "/catalog") return catalogMarkdown();
+  if (pathname === "/catalog" || pathname === CATALOG_ENTRY) return catalogMarkdown();
   if (pathname === "/ai") return aiMarkdown();
   if (pathname === "/fabric") return fabricMarkdown();
   if (pathname === "/avd") return avdMarkdown();
@@ -101,8 +103,8 @@ function mdLink(title: string, path: string): string {
   return `- [${title}](${SITE_URL}${path})`;
 }
 
-const budgetNote = `The Dec 20, 2026 snapshot covers ${catalog.reduce((sum, design) => sum + design.lines, 0)} cost lines across ${catalog.length} designs at Azure retail prices in USD. Markdown preserves that snapshot. Interactive pages request current retail pricing and can reuse rates for up to six hours. Choose Refresh prices for a new lookup. Monthly totals use unrounded charges. The annual run rate assumes 12 identical months.`;
-const modelNote = `Open one of ${costModels.length} Azure cost models without signing in. Adjust the quantities for the listed regions and review monthly, annual and upfront costs in USD. Meridian can reuse rates from Microsoft’s Azure Retail Prices API for up to six hours. Refresh prices for a new lookup.`;
+const budgetNote = `The Dec 20, 2026 snapshot covers ${costModels.reduce((sum, model) => sum + publicDesign(model).design.lines.length, 0)} cost lines across ${costModels.length} designs at Azure retail prices in USD. Markdown preserves that snapshot. Interactive pages request current retail pricing and can reuse rates for up to six hours. Choose Refresh prices for a new lookup. Monthly totals use unrounded charges. The annual run rate assumes 12 identical months.`;
+const modelNote = `Open one of ${costModels.length} Azure cost models without signing in. Choose an Azure region and adjust the quantities and review monthly, annual and upfront costs in USD. Meridian can reuse rates from Microsoft’s Azure Retail Prices API for up to six hours. Refresh prices for a new lookup.`;
 const shareNote = "Sign in and choose Save quote to keep a named what-if sheet. Choose Share quote and confirm to create a read-only link. Anyone with the link can see later changes until you revoke it or it expires after 90 days. A public model URL opens the starting assumptions.";
 const modelLink = (title: string, id: string) => mdLink(title, "/?model=" + encodeURIComponent(id) + "#cost-models");
 const refreshNote = "On an eligible saved estimate, choose Refresh Azure pricing. Review the old and proposed monthly, annual and upfront amounts. Unmatched lines keep their saved values. Confirm to save a new version, or cancel to keep the estimate unchanged. For negotiated rates, use a new agreement export. Confirming on a what-if sheet updates that sheet in place.";
@@ -113,7 +115,7 @@ const sources = [
   "- [Microsoft Cloud Adoption Framework for Azure](https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/)",
 ];
 
-const architectureLinks = () => catalog.map(({ id, design }) => mdLink(design.title, "/architectures/" + id));
+const architectureLinks = () => costModels.map(({ id, title }) => mdLink(title, "/architectures/" + id));
 
 function reviewMarkdown(id: string) {
   const review = workloadReview(id);
@@ -145,12 +147,12 @@ function serverlessMarkdown() {
   ];
 }
 
-const costingLinks = () => [mdLink("Microsoft Fabric architecture and costing", "/fabric"), mdLink("Azure Virtual Desktop 3D costing", "/avd")];
+const costingLinks = () => [mdLink("Microsoft Fabric architecture and costing", "/fabric"), mdLink("Fabric controls and audit paths", "/fabric#fabric-operations"), mdLink("Azure Virtual Desktop 3D costing", "/avd")];
 
 function fabricMarkdown() {
   return [
     "# Microsoft Fabric architecture and costing", "",
-    "Follow SQL and ADLS sources through Data Factory, OneLake, Spark, Warehouse, Direct Lake and Power BI. The pilot starts with F4 in Canada Central for 176 hours, 500 GB hot storage, two publishers and eight internal viewers. These are editable assumptions.", "",
+    "Follow SQL and ADLS sources through Data Factory, OneLake, Spark, Warehouse, Direct Lake and Power BI. The pilot starts with F4 in Canada Central for 176 hours, 500 GB hot storage, two publishers and eight internal viewers. Choose an Azure region to check the available retail meters.", "",
     "Shared compute costs capacity units × active hours × the regional Compute Pool CU-hour rate. A reservation uses its full term price per CU divided by 12 or 36 months. Pausing does not remove a commitment. Separately metered Spark autoscale is additional.", "",
     "For each OneLake tier multiply average GB by its regular or BCDR rate. Cache is separate. Review qualifying paid licenses for publishers and viewers below F64. Check gateway, network and recovery costs. The quote separates user estimates from Azure retail rates.", "",
     mdLink("Open the Fabric calculator", "/fabric"), mdLink("Review security and recovery", "/fabric#fabric-guide"),
@@ -160,7 +162,7 @@ function fabricMarkdown() {
 function avdMarkdown() {
   return [
     "# Azure Virtual Desktop costing", "",
-    "The two-pool Canada Central example models 100 internal users and 100 external customers in CAD. Compare a dated guide example with Azure retail prices. Values entered for operations, support, internal licensing, setup and contingency are assumptions.", "",
+    "The two-pool Canada Central example models 100 internal users and 100 external customers in CAD. Select a region to check Azure retail prices. The dated guide is specific to Canada Central. Values entered for operations, support, internal licensing, setup and contingency are assumptions.", "",
     "For each pool, round peak sessions divided by users per host up to the next whole host and add spares. Include out-of-hours baseline hosts, persistent disks and FSLogix profiles. Compare scheduled pay as you go with reserved hosts and a one-year savings plan.", "",
     "Check eligible internal licenses separately from external monthly active users. Separate RemoteApp-only customers from desktop users so each is counted once. Add the reserve and one-time costs separately.", "",
     "The architecture separates employee and commercial host pools, connects through the Microsoft-managed AVD gateway and isolates FSLogix profile access. The design includes Entra policy, audit queries, governance responsibilities and a three-zone capacity test. Baseline service allowances and shared extras are manual CAD estimates. Recovery storage and services need explicit sizing.", "",
@@ -171,8 +173,9 @@ function avdMarkdown() {
 
 function designMarkdown(id: string): string | null {
   const model = costModels.find(item => item.id === id);
-  if (!designFor(id) || !model) return null;
-  const d = designBudget(id);
+  if (!model) return null;
+  const {design:d} = publicDesign(model);
+  const book = runbook(id);
   const monthly = d.lines.reduce((amount, line) => amount + line.monthly, 0);
   const cell = (text: string) => text.replaceAll("|", "\\|");
   return [
@@ -183,8 +186,17 @@ function designMarkdown(id: string): string | null {
     `Monthly USD ${monthly.toFixed(2)} · Annual USD ${(monthly * 12).toFixed(2)}`, "",
     "| Component | Cost item | Region | Sizing | WAF pillar | CAF focus | Monthly USD |",
     "| --- | --- | --- | --- | --- | --- | ---: |",
-    ...d.lines.map(line => "| " + [line.component, line.role, line.region, line.basis, line.pillar, line.area, String(line.monthly)].map(cell).join(" | ") + " |"), "",
+    ...d.lines.map(line => "| " + [line.component, "label" in line ? String(line.label) : line.role, line.region, line.basis, line.pillar, line.area, String(line.monthly)].map(cell).join(" | ") + " |"), "",
     "## Security, storage and recovery", "", ...reviewMarkdown(id),
+    "## Security and data protection", "", book.data, "",
+    ...book.security.map(([label,rule,test])=>"- **"+label+"** · "+rule+" "+test),"",
+    "## Auditing", "", ...book.audit.map(([label,source,verify])=>"- **"+label+"** · "+source+" "+verify),"",
+    mdLink("Log Analytics queries", "/architectures/"+id+"#audit"),"",
+    "## Governance and ownership", "", ...book.governance.map(([label,action,proof])=>"- **"+label+"** · "+action+" "+proof),"",
+    "## Availability exercise", "", ...book.availability, "",
+    "## Recovery procedure", "", ...book.recovery.map((step,i)=>(i+1)+". "+step),"",book.extra,"",
+    "## Compare a change", "", book.scenario.name, "", book.scenario.rationale, "",
+    mdLink("Price this scenario and optional controls", "/architectures/"+id+"#scenario"),"",
     ...(id === "serverless-api" ? serverlessMarkdown() : []),
     "## Well-Architected Framework review", "", d.waf, "",
     "## Cloud Adoption Framework guidance", "", d.caf, "",
@@ -196,7 +208,7 @@ function designMarkdown(id: string): string | null {
 }
 
 function catalogMarkdown() {
-  return ["# Azure Pricing by Service", "",
+  return ["# " + CATALOG_TITLE, "", CATALOG_DESCRIPTION, "",
     "Search by service or VM size. Select the region and currency, then check the product, billing unit, pricing tier and date on the matching meter. Some Azure services use multiple meters.",
     "", mdLink("Open the interactive catalog", "/catalog"), mdLink("How Azure prices work", "/guide"), sources[0], ""].join("\n");
 }
@@ -250,7 +262,7 @@ export function llmsTxt(): string {
     "",
     "## Reference architectures",
     "",
-    mdLink(`All ${catalog.length} designs`, "/architectures"),
+    mdLink(`All ${costModels.length} designs`, "/architectures"),
     ...architectureLinks(),
     "",
     "## Microsoft sources",
@@ -277,14 +289,14 @@ export function llmsTxt(): string {
 export function llmsFullTxt(): string {
   return [llmsTxt(), homeMarkdown(), guideMarkdown(), enginesMarkdown(), aiMarkdown(), fabricMarkdown(), avdMarkdown(), aboutMarkdown(),
     "# Architecture deployment checks", "", budgetNote, "",
-    ...catalog.flatMap(({ id, design }) => [`## [${design.title}](${SITE_URL}/architectures/${id})`, "", ...reviewMarkdown(id)]),
+    ...costModels.flatMap(({ id, title }) => [`## [${title}](${SITE_URL}/architectures/${id})`, "", ...reviewMarkdown(id)]),
     ...serverlessMarkdown()].join("\n");
 }
 
 function homeMarkdown(): string {
   return [
     "# Meridian — Azure Pricing Calculator & FinOps Studio", "",
-    `Explore ${catalog.length} animated Azure designs, import a calculator workbook or compare services and regions. Each architecture maps components to costs, Azure Well-Architected Framework pillars and Cloud Adoption Framework guidance.`,
+    `Explore ${costModels.length} animated Azure designs, import a calculator workbook or compare services and regions. Each architecture maps components to costs, Azure Well-Architected Framework pillars and Cloud Adoption Framework guidance.`,
     "", budgetNote, "", refreshNote, "",
     "## Pricing mandate", "",
     "Price consistency and transparency over price purity. Use outcome pricing only when the provider controls every material step and both parties can define and verify success consistently. Otherwise, price measurable units such as input and output tokens, VM hours or GB of storage, and show the quantities, unit rates and assumptions.", "",
