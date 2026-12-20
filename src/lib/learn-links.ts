@@ -35,6 +35,12 @@ export const LEARN = {
   finops: learn("cloud-computing/finops/overview", "FinOps on Microsoft Cloud", "The practice of managing cloud cost as a team."),
   wafCost: learn("azure/well-architected/cost-optimization/", "Well-Architected cost optimization", "Design principles for workloads that cost what they should."),
   training: learn("training/modules/describe-cost-management-azure/", "Training: Describe cost management in Azure", "A short free module covering the basics, with a knowledge check."),
+  aiCosts: learn("azure/foundry/concepts/manage-costs", "Plan and manage costs for Microsoft Foundry", "How AI models bill, and how to watch and cap the spend."),
+  aiBatch: learn("azure/foundry/openai/how-to/batch", "Azure OpenAI Batch", "Send work that can wait up to 24 hours at half the standard price."),
+  aiCaching: learn("azure/foundry/openai/how-to/prompt-caching", "Prompt caching", "Repeated prompt prefixes bill at a lower cached-input rate."),
+  aiProvisioned: learn("azure/foundry/openai/concepts/provisioned-throughput", "Provisioned throughput", "Reserved model capacity (PTU) for steady, high-volume use."),
+  aiQuota: learn("azure/foundry/openai/how-to/quota", "Azure OpenAI quota", "Tokens-per-minute limits per deployment, to cap what an app can spend."),
+  aiMonitor: learn("azure/foundry-classic/openai/how-to/monitor-openai", "Monitor Azure OpenAI", "Token and request metrics per deployment in Azure Monitor."),
   calculator: azure("pricing/calculator/", "Azure pricing calculator", "Microsoft's own estimator, for a second opinion."),
 } satisfies Record<string, LearnLink>;
 

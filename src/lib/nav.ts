@@ -30,6 +30,13 @@ export function appNavGroups(_role: AppRole): NavGroup[] {
       items: [{ href: "/capacity", label: "Capacity requests", hint: "Ask for capacity on a VM size and region, and track approvals against quota." }],
     },
     {
+      label: "AI & cost engines",
+      items: [
+        { href: "/ai", label: "AI costs", hint: "What an AI workload costs a month on Azure OpenAI, by model, with the ways to pay less." },
+        { href: "/engines", label: "Cost engines", hint: "How Meridian works out every figure: the calculator, list prices, growth, commitments, ROI and AI tokens." },
+      ],
+    },
+    {
       label: "Reference",
       items: [
         { href: "/catalog", label: "Service catalog", hint: "Every Azure service and its live retail meters." },
