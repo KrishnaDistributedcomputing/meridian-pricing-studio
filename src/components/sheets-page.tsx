@@ -147,8 +147,8 @@ export function SheetsPage() {
       <header className="page-head">
         <div>
           <div className="kicker">Estimates</div>
-          <h1>Pricing sheets</h1>
-          <p>Estimates you build in Meridian, priced live from Microsoft, including sheets shared with you. Open one to keep editing. To start one, use <Link href="/studio">New estimate</Link>; uploaded Azure Pricing Calculator exports live in <Link href="/estimates">Azure calculator imports</Link>.</p>
+          <h1>What-if sheets</h1>
+          <p>Quick drafts you build in Meridian, priced from Microsoft&apos;s list prices, to compare options and sizes. They are not the official figure: price the final design in the Azure Pricing Calculator and upload it to <Link href="/estimates">Calculator estimates</Link>. Start a sheet with <Link href="/studio">New estimate</Link>.</p>
         </div>
         <div className="btn-row">
           <Link className="btn primary" href="/studio">New estimate</Link>

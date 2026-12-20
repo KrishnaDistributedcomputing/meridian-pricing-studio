@@ -273,7 +273,7 @@ function CustomerView({
 
       <section className="card pad">
         <div className="section-head">
-          <h2>Pricing sheets</h2>
+          <h2>What-if sheets</h2>
           <Link href="/sheets">All sheets</Link>
         </div>
         {ranked.length ? (
@@ -327,7 +327,7 @@ function CustomerView({
 
       <section className="card pad">
         <div className="section-head">
-          <h2>Azure calculator imports</h2>
+          <h2>Calculator estimates</h2>
           <Link href="/estimates">All imports</Link>
         </div>
         {imports.length ? (
@@ -439,7 +439,7 @@ function PortfolioView({
               <Pager table={portfolio} label={words.recordsLower} />
             </div>
             {unlinked.length ? (
-              <p className="muted overview-note">{unlinked.length} {unlinked.length === 1 ? "sheet is" : "sheets are"} not linked to any {words.recordLower}. Open them from <Link href="/sheets">Pricing sheets</Link> and choose one in Edit details so they count here.</p>
+              <p className="muted overview-note">{unlinked.length} {unlinked.length === 1 ? "sheet is" : "sheets are"} not linked to any {words.recordLower}. Open them from <Link href="/sheets">What-if sheets</Link> and choose one in Edit details so they count here.</p>
             ) : null}
           </section>
         </>

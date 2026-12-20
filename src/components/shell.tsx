@@ -12,9 +12,9 @@ import { currentCustomer, onRecentChange, recentSheets, setActiveOrg, type Recen
 
 const TITLES: Record<string, string> = {
   "/overview": "Overview",
-  "/sheets": "Pricing sheets",
+  "/sheets": "What-if sheets",
   "/studio": "New estimate",
-  "/estimates": "Azure calculator imports",
+  "/estimates": "Calculator estimates",
   "/catalog": "Service catalog",
   "/capacity": "Capacity requests",
   "/guide": "Pricing Guide",

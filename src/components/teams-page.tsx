@@ -204,7 +204,7 @@ function TeamCard({ team, sheets, estimates, onChange }: { team: Team; sheets: S
         ) : null}
       </div>
       <div>
-        <h3>Pricing sheets</h3>
+        <h3>What-if sheets</h3>
         {team.sheets.length ? (
           <ul className="check-list">
             {team.sheets.map((sheet) => (
@@ -264,7 +264,7 @@ function TeamCard({ team, sheets, estimates, onChange }: { team: Team; sheets: S
           onClick={() => confirm({
             title: "Delete team",
             item: team.name,
-            detail: "Members lose this team. Attached pricing sheets stay with their owners. Azure calculator imports shared with the team are revoked.",
+            detail: "Members lose this team. Attached pricing sheets stay with their owners. Calculator estimates shared with the team are revoked.",
             onConfirm: async () => {
               await api(`/api/teams/${encodeURIComponent(team.id)}`, { method: "DELETE" });
               onChange();
