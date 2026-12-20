@@ -87,6 +87,7 @@ const SECTIONS = [
   { id: "licence", label: "Licences" },
   { id: "agreement", label: "Discounts and support" },
   { id: "around", label: "Costs around a VM" },
+  { id: "primary", label: "Why the calculator is primary" },
   { id: "source", label: "Where prices come from" },
   { id: "learn", label: "Keep learning" },
   { id: "questions", label: "Questions" },
@@ -357,9 +358,30 @@ export default function GuidePage() {
             </div>
           </section>
 
+          <section id="primary" aria-labelledby="primary-title">
+            <h2 id="primary-title">Why the Azure calculator is the primary source</h2>
+            <p>The official figure for any Azure estimate is the costing sheet exported from Microsoft&apos;s Azure Pricing Calculator. Meridian stores that sheet as it was exported and builds around it; the Retail Prices API is used only to check it.</p>
+            <ul className="guide-reasons">
+              <li><b>It is Microsoft&apos;s own number.</b> Customers, account teams and partners all quote from the calculator, so an estimate built there matches what Microsoft and the customer see.</li>
+              <li><b>It prices the whole configuration.</b> The calculator applies each service&apos;s rules together: tiers, included amounts, licences, reservations and savings plans, support, and region. A list of individual meter rates can miss how they combine.</li>
+              <li><b>It is a fixed, shareable record.</b> An export has a date, its totals and a share link. Meridian keeps every upload as a read-only version, so what was agreed can always be shown later; people add comments rather than change the figures.</li>
+              <li><b>It keeps approvals honest.</b> Capacity requests and showback point at one signed-off sheet, not a number that moves each time a rate is looked up again.</li>
+            </ul>
+            <h3>What the Retail Prices API is for</h3>
+            <p>Microsoft&apos;s Retail Prices API publishes list rates per meter. Meridian uses it to cross-check calculator figures, for quick what-if pricing sheets, and for the service catalog. It shows retail (pay-as-you-go) rates without your agreement&apos;s negotiated prices, so it never replaces the calculator&apos;s numbers.</p>
+            <h3>In practice</h3>
+            <ol>
+              <li>Build and price the estimate in the Azure Pricing Calculator.</li>
+              <li>Export it and upload it under <a href="/estimates">Azure calculator imports</a>.</li>
+              <li>Tag it, comment on it and use it for capacity requests and showback in Meridian.</li>
+              <li>When the configuration changes, update it in the calculator and upload the new export as the next version.</li>
+            </ol>
+            <div className="guide-learn"><LearnChip link={LEARN.calculator} /><LearnChip link={LEARN.retailApi} /></div>
+          </section>
+
           <section id="source" aria-labelledby="source-title">
             <h2 id="source-title">Where prices come from</h2>
-            <p>Meridian reads Microsoft&apos;s Retail Prices API at <code>prices.azure.com</code>, filtered by service, region and size, and follows its next-page links only while they stay on that host. USD is Microsoft&apos;s reference currency; CAD, EUR, GBP, AUD, JPY and INR are requested from the same API. If a rate or exchange ratio can&apos;t be read, the sheet says so rather than inventing one.</p>
+            <p>Official estimates come from the Azure calculator (see above). For validation, what-if sheets and the catalog, Meridian reads Microsoft&apos;s Retail Prices API at <code>prices.azure.com</code>, filtered by service, region and size, and follows its next-page links only while they stay on that host. USD is Microsoft&apos;s reference currency; CAD, EUR, GBP, AUD, JPY and INR are requested from the same API. If a rate or exchange ratio can&apos;t be read, the sheet says so rather than inventing one.</p>
             <div className="guide-learn"><LearnChip link={LEARN.retailApi} /><LearnChip link={LEARN.calculator} /></div>
           </section>
 
