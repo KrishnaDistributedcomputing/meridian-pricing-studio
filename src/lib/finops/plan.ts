@@ -1,6 +1,6 @@
 import { ENVIRONMENTS, type BomLine, type Environment, type FinopsPlan, type LineCost, type MigrationWave } from "../pricing/types";
 
-export const HORIZONS = [12, 24, 36] as const;
+export const HORIZONS = [12, 24, 36, 60] as const;
 
 export function defaultPlan(today = new Date()): FinopsPlan {
   return {
