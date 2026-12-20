@@ -1,21 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
-import { REGIONS } from "@/lib/azure/regions";
+import { useMemo, useState } from "react";
+import { REGIONS, regionLabel } from "@/lib/azure/regions";
 import { useDisplayFormat } from "@/lib/display-client";
 import { formatPercent } from "@/lib/format";
-import { HOURS_PER_MONTH } from "@/lib/pricing/types";
+import { HOURS_PER_MONTH, MODEL_LABEL } from "@/lib/pricing/types";
 import { computeDetail, getVmSpec } from "@/lib/vm/specs";
 import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { DiffBar, HBars } from "./charts";
-import { api } from "./api";
+import { vmQuery, type VmMarket } from "@/lib/vm/market";
+import { VmControls, VmSheetButton, useVmMarket, useVmRates } from "./vm-controls";
 import { Field, Segmented } from "./ui";
 
 type Rates = { payg?: number; spot?: number; low?: number; sp1?: number; sp3?: number; ri1?: number; ri3?: number };
 type RegionRow = { region: string; name: string; geography: string; linux: Rates; windows: Rates };
-type View = {
+type View = VmMarket & {
   spec: {
     sku: string;
     vcpus: number;
@@ -45,7 +45,6 @@ type View = {
     advertisedVcpus?: number;
     constrainedVcpus?: number | null;
   };
-  currency: string;
   source: string;
   fetchedAt: string;
   regions: RegionRow[];
@@ -76,28 +75,20 @@ const ALT_SORTERS: Sorters<Alternative> = {
   diff: (alt) => alt.diffPct,
 };
 
-export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = null }: { sku: string; focusRegion?: string; offered?: Offered; offeredAsOf?: string | null }) {
+export function VmPage({ sku, initialMarket, offered = null, offeredAsOf = null }: { sku: string; initialMarket?: VmMarket; offered?: Offered; offeredAsOf?: string | null }) {
   const { money, rate, dateTime, settings } = useDisplayFormat();
-  const router = useRouter();
-  const focusGeo = REGIONS.find((region) => region.id === focusRegion)?.geography ?? "all";
-  const [currency, setCurrency] = useState("USD");
+  const controls = useVmMarket(initialMarket);
+  const { market } = controls;
+  const { region, currency } = market;
+  const query = vmQuery(market);
+  const { data: view, error } = useVmRates<View>(sku, controls);
+  const busy = Boolean(region && !view && !error);
   const [period, setPeriod] = useState<"hour" | "month" | "year">("month");
   const [os, setOs] = useState<"linux" | "windows">("linux");
   const [tier, setTier] = useState<"standard" | "spot" | "low">("standard");
   const [model, setModel] = useState<"payg" | "ri-1" | "ri-3" | "sp-1" | "sp-3">("payg");
   const [viewMode, setViewMode] = useState<"chart" | "table">("chart");
-  const [geo, setGeo] = useState(focusGeo);
-  const [view, setView] = useState<View | null>(null);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    setBusy(true);
-    void api<View>(`/api/vm/${encodeURIComponent(sku)}?currency=${currency}&region=canadacentral`)
-      .then((data) => { setView(data); setError(""); })
-      .catch((reason: Error) => setError(reason.message))
-      .finally(() => setBusy(false));
-  }, [sku, currency]);
+  const [geo, setGeo] = useState("all");
 
   const rows = useMemo(() => {
     if (!view) return [];
@@ -105,40 +96,23 @@ export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = nu
       .filter((row) => geo === "all" || row.geography === geo)
       .map((row) => ({ ...row, price: priceOf(os === "linux" ? row.linux : row.windows, tier, model) }))
       .filter((row) => row.price != null)
-      .sort((a, b) => (a.region === focusRegion ? -1 : b.region === focusRegion ? 1 : 0)) as (RegionRow & { price: number })[];
-  }, [view, geo, os, tier, model, focusRegion]);
+      .sort((a, b) => (a.region === region ? -1 : b.region === region ? 1 : 0)) as (RegionRow & { price: number })[];
+  }, [view, geo, os, tier, model, region]);
 
   const spec = view?.spec ?? localSpec(sku);
-  const focus = rows[0];
-  const start = view?.stats.min ?? null;
+  const focus = view?.regions.find(row => row.region === region);
+  const selectedRate = focus ? priceOf(focus[os], tier, model) : null;
+  const prices = rows.map(row => row.price).sort((a, b) => a - b);
+  const min = prices[0];
+  const max = prices.at(-1);
+  const median = prices[Math.floor((prices.length - 1) / 2)];
   const priceCurrency = view?.currency ?? currency;
   const hourly = (value: number) => rate(value, priceCurrency, value >= 1 ? 3 : 4);
   const formatPrice = (value: number) => period === "hour" ? hourly(value) : money(value, priceCurrency);
   const month = (value: number) => money(extend(value, "month"), priceCurrency);
   const geos = [...new Set((view?.regions ?? []).map((row) => row.geography))];
-  const regionTable = useTable(rows, REGION_SORTERS, { resetKey: `${geo}|${os}|${tier}|${model}` });
+  const regionTable = useTable(rows, REGION_SORTERS, { resetKey: `${query}|${geo}|${os}|${tier}|${model}` });
   const altTable = useTable(view?.alternatives ?? NO_ALTERNATIVES, ALT_SORTERS);
-
-  async function addToSheet() {
-    try {
-    const quoted = await api<{ lines: unknown[]; unitsPerUsd: number; fxSource: string }>("/api/prices/quote", {
-      method: "POST",
-      body: JSON.stringify({ currency, drafts: [{ kind: "vm", role: spec.sku, sku: spec.sku, region: focus?.region || "canadacentral", os, model: tier === "spot" ? "spot" : tier === "low" ? "low" : model, quantity: 1, hoursPerMonth: 730 }] }),
-    });
-    const created = await api<{ sheet: { id: string } }>("/api/sheets", {
-      method: "POST",
-      body: JSON.stringify({ document: { name: spec.sku, currency, defaultRegion: focus?.region || "canadacentral", items: quoted.lines, unitsPerUsd: quoted.unitsPerUsd, fxSource: quoted.fxSource } }),
-    });
-    router.push(`/s/${created.sheet.id}`);
-    } catch (reason) {
-      const message = reason instanceof Error ? reason.message : "Could not add that size.";
-      if (message.toLowerCase().includes("sign in")) {
-        router.push(`/login?next=${encodeURIComponent(`/vm/${sku}`)}`);
-        return;
-      }
-      setError(message);
-    }
-  }
 
   const shortName = spec.sku.replace("Standard_", "");
   return (
@@ -147,11 +121,13 @@ export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = nu
         <div className="crumbs"><span>Microsoft Azure</span><span>/</span><span>{spec.sku}</span></div>
         <div className="vm-title-row">
           <h1 className="sku-title">{shortName}</h1>
-          <button type="button" className="btn primary" onClick={() => void addToSheet()}>Add to a what-if sheet</button>
+          <VmSheetButton key={query + os + tier + model} primary market={market} sku={spec.sku} os={os} model={tier === "standard" ? model : tier} disabled={selectedRate == null}>Add to a what-if sheet</VmSheetButton>
         </div>
-        <p className="vm-sub">
+        <VmControls {...controls} />
+        <p className="vm-sub" aria-live="polite">
           {spec.vcpus} vCPU, {spec.memoryGiB} GiB{view ? `, priced in ${view.stats.regionCount} regions` : ""}.
-          {start != null ? ` From ${month(start)} a month on Linux pay as you go.` : ""}
+          {selectedRate != null ? ` ${month(selectedRate)} a month in ${regionLabel(region)} · ${os === "linux" ? "Linux" : "Windows"} · ${MODEL_LABEL[tier === "standard" ? model : tier]}.` : ""}
+          {view && selectedRate == null ? ` No published rate for the selected options in ${regionLabel(region)}.` : ""}
         </p>
         <p className="faint vm-stamp">{view ? `Prices ${view.source === "live" ? "read live" : view.source} · ${dateTime(view.fetchedAt)}` : "Regional rates load from the public Azure Retail Prices API."}</p>
         {error ? <p className="warn">{error}</p> : null}
@@ -167,7 +143,8 @@ export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = nu
       <section className={`sku-note ${spec.computeClass || "dedicated"}`} aria-label="Key facts">
         <div className="section-label">{spec.seriesTag || spec.family}</div>
         <p>{spec.computeDetail || spec.computeNote}</p>
-        <KeyFacts view={view} month={month} sku={spec.sku} />
+        {busy && <p className="muted vm-facts-empty">Loading prices for {shortName}…</p>}
+        {view && <KeyFacts view={view} month={month} />}
       </section>
       {offered ? <OfferedRegions offered={offered} asOf={offeredAsOf} /> : null}
       <div className="split">
@@ -198,7 +175,6 @@ export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = nu
           <span className="muted">{busy ? "Refreshing…" : `${rows.length} regions`}</span>
         </div>
         <div className="btn-row" style={{ marginBottom: 12 }}>
-          <Field label="Currency"><select className="text-input" value={currency} onChange={(event) => setCurrency(event.target.value)}>{["USD", "CAD", "EUR", "GBP", "AUD", "JPY", "INR"].map((code) => <option key={code}>{code}</option>)}</select></Field>
           <Field label="Period"><Segmented value={period} onChange={setPeriod} label="Period" options={[{ value: "hour", label: "Hour" }, { value: "month", label: "Month" }, { value: "year", label: "Year" }]} /></Field>
           <Field label="OS"><Segmented value={os} onChange={setOs} label="Operating system" options={[{ value: "linux", label: "Linux" }, { value: "windows", label: "Windows" }]} /></Field>
           <Field label="Tier"><Segmented value={tier} onChange={setTier} label="Tier" options={[{ value: "standard", label: "Standard" }, { value: "spot", label: "Spot" }, { value: "low", label: "Low priority" }]} /></Field>
@@ -211,7 +187,7 @@ export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = nu
               <option value="ri-3">3 year reserved</option>
             </select>
           </Field>
-          <Field label="Geography">
+          <Field label="Chart and table geography">
             <select className="text-input" value={geo} onChange={(event) => setGeo(event.target.value)}>
               <option value="all">All</option>
               {geos.map((item) => <option key={item}>{item}</option>)}
@@ -219,9 +195,9 @@ export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = nu
           </Field>
           <Segmented value={viewMode} onChange={setViewMode} label="View" options={[{ value: "chart", label: "Chart" }, { value: "table", label: "Table" }]} />
         </div>
-        {!view ? <p>The table below is the hardware context for this size. Pay-as-you-go, reservation, and savings-plan rates appear here after the Retail Prices response returns.</p> : null}
-        {view && view.stats.min != null && view.stats.max != null ? (
-          <p className="muted num">Cheapest {formatPrice(extend(view.stats.min, period))} · median {view.stats.median != null ? formatPrice(extend(view.stats.median, period)) : "—"} · highest {formatPrice(extend(view.stats.max, period))} · spread {view.stats.spreadPct != null ? formatPercent(view.stats.spreadPct) : "—"}</p>
+        {busy && <p>Retrieving pay-as-you-go, reservation and savings plan rates from Azure.</p>}
+        {min != null && max != null ? (
+          <p className="muted num">Cheapest {formatPrice(extend(min, period))} · median {formatPrice(extend(median, period))} · highest {formatPrice(extend(max, period))} · spread {min > 0 ? formatPercent((max - min) / min) : "—"}</p>
         ) : view ? <p className="warn">No published rate for this combination.</p> : null}
         {viewMode === "chart" ? (
           <>
@@ -252,7 +228,7 @@ export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = nu
       ) : null}
 
       <section style={{ marginTop: 16 }}>
-        <h2>Similar sizes</h2>
+        <h2>Similar sizes{region && ` · ${regionLabel(region)}`}</h2>
         <div className="table-wrap">
           <table className="data">
             <thead>
@@ -269,7 +245,7 @@ export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = nu
             <tbody>
               {altTable.rows.map((alt) => (
                 <tr key={alt.sku}>
-                  <td><Link href={`/vm/${encodeURIComponent(alt.sku)}`}>{alt.sku.replace("Standard_", "")}</Link> <Link className="muted" href={`/compare/${encodeURIComponent(spec.sku)}-vs-${encodeURIComponent(alt.sku)}`}>compare</Link></td>
+                  <td><Link href={`/vm/${encodeURIComponent(alt.sku)}${query}`}>{alt.sku.replace("Standard_", "")}</Link> <Link className="muted" href={`/compare/${encodeURIComponent(spec.sku)}-vs-${encodeURIComponent(alt.sku)}${query}`}>compare</Link></td>
                   <td style={{ whiteSpace: "normal" }}>{alt.why}</td>
                   <td className="num">{alt.vcpus}</td>
                   <td className="num">{alt.memoryGiB} GiB</td>
@@ -290,27 +266,25 @@ export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = nu
 type Fact = { label: string; value: string; note: string; tone?: "good"; href?: string };
 
 function keyFacts(view: View, month: (hourly: number) => string): Fact[] {
-  const priced = view.regions.filter((row) => row.linux.payg != null);
-  if (!priced.length) return [];
-  const lowest = Math.min(...priced.map((row) => row.linux.payg as number));
-  const cheapest = priced.filter((row) => row.linux.payg === lowest);
-  const home = cheapest[0];
+  const home = view.regions.find(row => row.region === view.region);
+  if (!home || home.linux.payg == null) return [];
+  const baseline = home.linux.payg;
   const facts: Fact[] = [{
-    label: "Lowest price",
-    value: `${month(lowest)}/mo`,
-    note: `Linux pay as you go · ${home.name}${cheapest.length > 1 ? ` +${cheapest.length - 1} more` : ""}`,
+    label: "Linux pay as you go",
+    value: `${month(baseline)}/mo`,
+    note: home.name,
   }];
   const commitments = [
     { name: "3 year reserved", hourly: home.linux.ri3 != null ? home.linux.ri3 / 26280 : null },
     { name: "3 year savings plan", hourly: home.linux.sp3 ?? null },
     { name: "1 year reserved", hourly: home.linux.ri1 != null ? home.linux.ri1 / 8760 : null },
-  ].filter((item): item is { name: string; hourly: number } => item.hourly != null && item.hourly < lowest);
+  ].filter((item): item is { name: string; hourly: number } => item.hourly != null && item.hourly < baseline);
   if (commitments.length) {
     const best = commitments.reduce((a, b) => (b.hourly < a.hourly ? b : a));
-    facts.push({ label: "Best commitment", value: `${month(best.hourly)}/mo`, note: `${best.name} · saves ${formatPercent(1 - best.hourly / lowest)}`, tone: "good" });
+    facts.push({ label: "Best commitment", value: `${month(best.hourly)}/mo`, note: `${best.name} · saves ${formatPercent(1 - best.hourly / baseline)}`, tone: "good" });
   }
   if (home.windows.payg != null) {
-    const extra = home.windows.payg - lowest;
+    const extra = home.windows.payg - baseline;
     facts.push({
       label: "Windows",
       value: `${month(home.windows.payg)}/mo`,
@@ -323,7 +297,7 @@ function keyFacts(view: View, month: (hourly: number) => string): Fact[] {
       value: view.cheaper.sku.replace("Standard_", ""),
       note: `${formatPercent(Math.abs(view.cheaper.diffPct))} less on Linux`,
       tone: "good",
-      href: `/vm/${encodeURIComponent(view.cheaper.sku)}`,
+      href: `/vm/${encodeURIComponent(view.cheaper.sku)}${vmQuery(view)}`,
     });
   } else if (home.linux.spot != null) {
     facts.push({ label: "Spot", value: `${month(home.linux.spot)}/mo`, note: "Can be evicted · batch and dev only" });
@@ -331,10 +305,9 @@ function keyFacts(view: View, month: (hourly: number) => string): Fact[] {
   return facts;
 }
 
-function KeyFacts({ view, month, sku }: { view: View | null; month: (hourly: number) => string; sku: string }) {
-  if (!view) return <p className="muted vm-facts-empty">Loading prices for {sku.replace("Standard_", "")}…</p>;
+function KeyFacts({ view, month }: { view: View; month: (hourly: number) => string }) {
   const facts = keyFacts(view, month);
-  if (!facts.length) return <p className="muted vm-facts-empty">No published Linux pay-as-you-go rate for this size.</p>;
+  if (!facts.length) return <p className="muted vm-facts-empty">No published Linux pay-as-you-go rate for this size in {regionLabel(view.region)}.</p>;
   return (
     <dl className="vm-facts">
       {facts.map((fact) => (

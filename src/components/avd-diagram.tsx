@@ -7,7 +7,7 @@ import { FlowDot, useFlowMotion } from "./flow-motion";
 import s from "./avd-diagram.module.css";
 
 type Pool = Estimate["internal"];
-type DiagramProps = { internal: Pool; external: Pool; monthly: number };
+type DiagramProps = { internal: Pool; external: Pool; monthly: number | null; regionName: string };
 type Piece = "people" | "broker" | "hosts" | "files";
 type Position = [number, number, number];
 type Group = "internal" | "external";
@@ -292,7 +292,7 @@ function insight(model: DiagramProps, selection: number, off: boolean, cad: (val
     title: "Microsoft Entra ID and the AVD broker",
     body: "Users sign in to one tenant. Application group assignments control which desktops or apps each user sees. Hosts open outbound TLS connections to the AVD service. The two subscriptions keep internal and commercial access billing separate.",
     metric: n(model.internal.users + model.external.users) + " users",
-    caption: "One region · Canada Central",
+    caption: "One region · " + model.regionName,
   };
   const pool = model[group];
   const scope = group === "internal" ? "Internal" : "External";
@@ -330,7 +330,7 @@ export function AvdDiagram(model: DiagramProps) {
   const frame = useRef<number | undefined>(undefined);
   const detailId = useId();
   const { money } = useDisplayFormat();
-  const cad = (value: number) => money(displayAmount(value), "CAD");
+  const cad = (value: number) => model.monthly === null ? "Unpriced" : money(displayAmount(value), "CAD");
   const n = useCount();
   const detail = insight(model, selected, off, cad, n);
 
@@ -353,7 +353,7 @@ export function AvdDiagram(model: DiagramProps) {
 
   return <figure className={s.wrapper}>
     <figcaption className={s.toolbar}>
-      <div><b>{cad(model.monthly)} monthly budget</b><span>Select a component to see what drives the cost.</span></div>
+      <div><b>{model.monthly === null ? "Budget unavailable" : cad(model.monthly) + " monthly budget"}</b><span>Select a component to see what drives the cost.</span></div>
       <div className={s.controls}>
         <div role="group" aria-label="Host schedule" className={s.schedule}>
           {["Business hours", "Off hours"].map((label, index) => (

@@ -63,6 +63,69 @@ describe("calculator input workbook", () => {
   });
 });
 
+describe("optional network diagram", () => {
+  type Canvas = NonNullable<CalculatorPlan["canvas"]>;
+  const services = [
+    { id: "s1", name: "=API", x: 0, y: 110.5 },
+    { id: "s2", name: "Data disk", x: 310, y: 80 },
+  ];
+  const networks: Canvas["networks"] = [
+    { id: "n1", kind: "vnet", name: "Production", region: "canadacentral", cidr: "10.42.0.0/16", x: 0, y: 0 },
+    { id: "n2", kind: "subnet", name: "Private", region: "canadacentral", cidr: "10.42.1.0/24", parentId: "n1", x: 35, y: 70 },
+  ];
+
+  async function open(canvas: Canvas) {
+    const book = new ExcelJS.Workbook();
+    const bytes = await buildCalculatorWorkbook({ ...plan, canvas });
+    await book.xlsx.load(Uint8Array.from(bytes).buffer);
+    return book;
+  }
+
+  it("leaves the workbook unchanged for a service-only canvas", async () => {
+    const book = await open({ services, networks: [], edges: [] });
+    expect(book.worksheets.map(tab => tab.name)).toEqual(["Costing", "Configuration"]);
+  });
+
+  it("exports the network hierarchy, coordinates and existing service lines without adding costs", async () => {
+    const book = await open({ services, networks, edges: [] });
+    const tab = book.getWorksheet("Network diagram")!;
+    expect(tab.getCell("A1").text).toBe("Québec migration    /    Network diagram");
+    expect(tab.getCell("A3").text).toContain("Logical planning only");
+    expect(tab.getCell("A3").text).toContain("add no charges");
+    expect(tab.getCell("B5").value).toBe("VNet");
+    expect(tab.getCell("F5").value).toBe("10.42.0.0/16");
+    expect(tab.getCell("B6").value).toBe("Subnet");
+    expect(tab.getCell("E6").value).toBe("Canada Central");
+    expect(tab.getCell("F6").value).toBe("10.42.1.0/24");
+    expect(tab.getCell("G6").value).toBe("Production");
+    expect(tab.getCell("H6").value).toBe("n1");
+    expect(tab.getCell("I6").value).toBe(35);
+    expect(tab.getCell("C7").value).toBe("=API");
+    expect(tab.getCell("D7").value).toBe("s1");
+    expect(tab.getCell("I7").value).toBe(0);
+    expect(tab.getCell("J7").value).toBe(110.5);
+    expect(tab.getCell("E8").value).toBe("Canada East");
+    expect(tab.getCell("K8").value).toBe(2);
+    tab.eachRow(row => row.eachCell(cell => expect(cell.formula).toBeUndefined()));
+    const cost = book.getWorksheet("Costing")!;
+    expect(cost.rowCount).toBe(7);
+    expect(cost.getCell("G7").formula).toBe('IF(COUNT(G5:H6)=4,SUM(G5:G6),"")');
+    expect(cost.getCell("H7").formula).toBe('IF(COUNT(G5:H6)=4,SUM(H5:H6),"")');
+  });
+
+  it("retains directional connections and literal names even without network boxes", async () => {
+    const edges = [{ from: "s1", to: "s2" }, { from: "s2", to: "s1" }];
+    const book = await open({ services, networks: [], edges });
+    const tab = book.getWorksheet("Network diagram")!;
+    expect(tab.getCell("C7").value).toBe("=API → Data disk");
+    expect(tab.getCell("C7").formula).toBeUndefined();
+    expect(tab.getCell("L7").value).toBe("s1");
+    expect(tab.getCell("M7").value).toBe("s2");
+    expect(tab.getCell("L8").value).toBe("s2");
+    expect(tab.getCell("M8").value).toBe("s1");
+  });
+});
+
 describe("architecture workbook", () => {
   const terms = { customer: "=1+2", agreement: "EA", discountPct: 10, discountCommitments: false };
   const machine: QuoteState = { quote: {

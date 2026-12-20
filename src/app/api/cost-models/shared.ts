@@ -1,3 +1,5 @@
+import { locate } from "@/lib/cost-models/regions";
+import { withControls } from "@/lib/cost-models/controls";
 import { BodyError, readBoundedJson } from "@/lib/bounded-body";
 import { costModels } from "@/lib/cost-models/catalog";
 import { validValues } from "@/lib/cost-models/pricing";
@@ -19,10 +21,14 @@ export function failure(error: unknown, message = unavailable) {
 export async function readInput(request: Request, fields: string[]) {
   const input = await readBoundedJson(request, 8192) as Record<string, unknown> | null;
   if (!input || typeof input !== "object" || Array.isArray(input) ||
-      Object.keys(input).some(key => key !== "id" && key !== "values" && !fields.includes(key))) {
+      Object.keys(input).some(key => key !== "id" && key !== "values" && key !== "controls" && key !== "region" && key !== "secondaryRegion" && !fields.includes(key))) {
     throw new BodyError("Check the cost model settings.");
   }
-  const model = costModels.find(item => item.id === input.id);
+  if (input.controls !== undefined && input.controls !== true) throw new BodyError("Invalid control selection.");
+  const base = costModels.find(item => item.id === input.id);
+  const regional = base && locate(base, input.region, input.secondaryRegion);
+  if (base && !regional) throw new BodyError("Choose valid, distinct Azure regions for this design.");
+  const model = regional && input.controls ? withControls(regional) : regional;
   if (!model || !validValues(model, input.values)) throw new BodyError("Choose a cost model and valid quantities.");
   return { model, values: input.values, input };
 }

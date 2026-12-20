@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { chromium, expect } from "@playwright/test";
+import { checkCanvas } from "./canvas.mjs";
 import { checkEditor } from "./editor.mjs";
 import { checkContrast } from "./contrast.mjs";
 import { checkReview } from "./review.mjs";
@@ -27,7 +28,7 @@ const results = [];
 async function start() {
   // Copy only build inputs. Leave local .env files, caches and databases behind.
   for (const file of ["node_modules", "package.json", "package-lock.json", "next.config.ts", "tsconfig.json",
-    "src", "docs", "scripts/hub-demo", "migrations", "db/migrations", "db/pricing-migrations"]) {
+    "src", "docs", "scripts/hub-demo", "migrations", "db/migrations", "db/canvas-migrations", "db/pricing-migrations"]) {
     cpSync(file, join(cwd, file), {recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE});
   }
   cpSync("scripts/browser/offline.cjs", join(cwd, "offline.cjs"));
@@ -97,7 +98,10 @@ try {
   stage = "launch Chromium";
   browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH || undefined});
   for (viewport of [{width: 1360, height: 900}, {width: 390, height: 844}]) {
-    await exercise(origin, checkEditor, "sheet workflow");
+    await exercise(origin, async options => {
+      await checkCanvas(options);
+      await checkEditor(options);
+    }, "design canvas and sheet workflow");
     await exercise(origin, checkContrast, "contrast and AI presets");
     await exercise(origin, checkReview, "email and platform usage");
     await exercise(origin, checkImports, "version upload and mapping");

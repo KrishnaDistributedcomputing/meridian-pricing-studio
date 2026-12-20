@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import { REGIONS } from "./azure/regions";
 import { projectOutcomes, type Runway } from "./calculator/outcomes";
 import type { CalculatorPlan } from "./calculator-builder";
 import { MODELS } from "./calculator/comparison";
@@ -17,7 +18,7 @@ function paint(cell: ExcelJS.Cell, background: string, color: string, bold = fal
   cell.alignment = { vertical: "middle", wrapText: true, indent: 1 };
 }
 
-function sheet(book: ExcelJS.Workbook, plan: CalculatorPlan, name: string, widths: number[], headings: string[], guide: string) {
+function sheet(book: ExcelJS.Workbook, plan: CalculatorPlan, name: string, widths: number[], headings: string[], guide: string, showCurrency = true) {
   const tab = book.addWorksheet(name, {
     views: [{ state: "frozen", ySplit: HEADER, showGridLines: false }],
     pageSetup: { orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: "1:4" },
@@ -31,7 +32,7 @@ function sheet(book: ExcelJS.Workbook, plan: CalculatorPlan, name: string, width
     tab.getRow(row).height = height;
     return cell;
   };
-  const title = banner(1, `${plan.name}    /    ${name} (${plan.currency})`, NAVY, "FFFFFFFF", 46);
+  const title = banner(1, `${plan.name}    /    ${name}${showCurrency ? ` (${plan.currency})` : ""}`, NAVY, "FFFFFFFF", 46);
   title.font = { ...title.font, size: 15 };
   const link = banner(2, { text: "Open Azure Pricing Calculator", hyperlink: CALCULATOR }, "FFEAF3FE", "FF005A9E", 24);
   link.font = { ...link.font, underline: true };
@@ -189,6 +190,38 @@ function comparisonSheets(book: ExcelJS.Workbook, plan: CalculatorPlan, data: Co
   details.autoFilter = `A${HEADER}:I${details.rowCount}`;
 }
 
+function addNetworkDiagram(book: ExcelJS.Workbook, plan: CalculatorPlan) {
+  const canvas = plan.canvas;
+  if (!canvas || (!canvas.networks.length && !canvas.edges.length)) return;
+  const { services, networks, edges } = canvas;
+  const tab = sheet(book, plan, "Network diagram", [8, 16, 32, 21, 20, 21, 21, 21, 10, 10, 13, 21, 21], [
+    "Row", "Type", "Name or path", "ID", "Region", "CIDR", "Parent VNet", "Parent ID", "X", "Y", "Costing line", "From ID", "To ID",
+  ], "Logical planning only. Shapes and connections add no charges and do not change billing. X and Y record canvas positions. Follow connections from the source ID to the destination ID.", false);
+  const names = new Map([...networks, ...services].map(node => [node.id, node.name]));
+  const vnets = new Map(networks.filter(box => box.kind === "vnet").map(box => [box.id, box]));
+  let row = 0;
+  for (const box of networks) {
+    const parent = box.parentId ? vnets.get(box.parentId) : undefined;
+    const region = box.region || parent?.region;
+    addLine(tab, ++row, [
+      box.kind === "vnet" ? "VNet" : "Subnet", box.name, box.id,
+      REGIONS.find(item => item.id === region)?.name ?? region ?? "", box.cidr,
+      parent?.name ?? "", box.parentId ?? "", box.x, box.y,
+    ]);
+  }
+  services.forEach((service, index) => {
+    const line = plan.lines[index];
+    addLine(tab, ++row, [
+      "Service", service.name, service.id, line?.region ?? "", "", "", "", service.x, service.y, line ? index + 1 : "",
+    ]);
+  });
+  for (const { from, to } of edges) {
+    const path = `${names.get(from) ?? from} → ${names.get(to) ?? to}`;
+    addLine(tab, ++row, ["Connection", path, "", "", "", "", "", "", "", "", from, to]);
+  }
+  tab.autoFilter = `A${HEADER}:M${tab.rowCount}`;
+}
+
 type OutcomeCase = Omit<Runway,"monthly"> & { unit: string };
 
 function addOutcomes(book: ExcelJS.Workbook, plan: CalculatorPlan, comparison: Comparison | undefined, model: OutcomeCase) {
@@ -276,5 +309,6 @@ export async function buildCalculatorWorkbook(plan: CalculatorPlan, comparison?:
     cell.numFmt = MONEY;
   }
   if (outcome) addOutcomes(book, plan, comparison, outcome);
+  addNetworkDiagram(book, plan);
   return new Uint8Array(await book.xlsx.writeBuffer());
 }

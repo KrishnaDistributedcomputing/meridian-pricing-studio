@@ -4,6 +4,7 @@ import ExcelJS from "exceljs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/ai/quotes/route";
 import { appDb } from "../estimates/app-db";
+import { refreshEstimate } from "../estimates/refresh";
 import { downloadVersion, fromVersion, openEstimate, type EstimateDb } from "../estimates/store";
 import { runInOrg } from "../tenant";
 import { AI_MODELS, aiCost, WORKLOAD_PRESETS } from "./cost";
@@ -190,6 +191,16 @@ describe("AI quotes", () => {
       const checked = await matchAiQuote(lines, currency);
       expect(checked.every(line => line.matched)).toBe(true);
       expect(Number(checked[0].monthlyCost)).toBe(charges[0] * 2);
+      if (negotiated) {
+        stubs.queryPrices.mockResolvedValue(updated);
+        const preview = await runInOrg("org-default", () => refreshEstimate(db, "owner", id, 1));
+        if (!preview.ok || !("review" in preview)) throw new Error("Expected a comparison");
+        expect(preview.review.blocked).toContain("saved 35% MACC discount");
+        expect(Number(preview.review.monthly.after)).toBeCloseTo(monthly + charges[0], 8);
+        const save = await runInOrg("org-default", () => refreshEstimate(db, "owner", id, 1, preview.review));
+        expect(save).toMatchObject({ ok: false, code: "invalid", error: preview.review.blocked });
+        expect(await runInOrg("org-default", () => openEstimate(db, "owner", id))).toMatchObject({ versions: [1] });
+      }
       expect(stubs.queryPrices).toHaveBeenLastCalledWith(expect.objectContaining({ currency }));
       const file = await runInOrg("org-default", () => downloadVersion(db, "owner", id, 1));
       if (!file.ok) throw new Error(file.error);

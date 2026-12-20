@@ -36,7 +36,7 @@ describe("architecture operational reviews", () => {
   it("keeps recovery capacity separate from a transfer allowance", () => {
     const remote = templateDrafts("data-platform", "")!.drafts.filter(draft => draft.destination === "Canada East" || draft.region === "canadaeast");
     expect(remote).toMatchObject([{ kind: "bandwidth", gb: 1000 }]);
-    expect(operations["data-platform"].dr).toContain("1 TB transfer to Canada East");
+    expect(operations["data-platform"].dr).toContain("1 TB transfer to the backup region");
     const standby = templateDrafts("canada-dr", "")!.drafts.filter(draft => draft.region === "canadaeast");
     expect(standby).toMatchObject([{ kind: "vm", quantity: 2 }, { serviceName: "SQL Database", skuEquals: "2 vCore" }]);
     expect(operations["canada-dr"].ha).toContain("two-vCore SQL standby");

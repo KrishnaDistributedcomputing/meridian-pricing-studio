@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { validInputs, withControls, modelReturnKey as returnKey } from "@/lib/cost-models/controls";
+import { ModelRegions } from "./model-regions";
+import { locate, locationQuery, moved, placement, type Placement } from "@/lib/cost-models/regions";
 import { regionLabel } from "@/lib/azure/regions";
 import { apiProfiles } from "@/lib/cost-models/serverless";
 import type { CostModel, ModelQuote, ModelResult } from "@/lib/cost-models/types";
@@ -11,20 +14,15 @@ import { api, CHANGED_EVENT } from "./api";
 import { useStartingQuotes } from "./starting-quotes";
 import s from "./model-explorer.module.css";
 
-type Draft = { name: string; values: number[]; share: boolean };
+type Draft = Partial<Placement> & { controls?: boolean; name: string; values: number[]; share: boolean };
 type Scenario = CostModel & { review?: { security: string; storage: string; ha: string; dr: string } };
 type Selection = { model: Scenario; draft?: Draft; profile?: (typeof apiProfiles)[number] };
 type ShareLink = { token: string; expiresAt: string };
-const returnKey = "meridian.model-quote-return";
-const modelUrl = (id: string, profile?: string) => "/?model=" + encodeURIComponent(id) +
-  (profile && profile !== "starter" ? "&profile=" + encodeURIComponent(profile) : "") + "#cost-models";
+
+const modelUrl = (id: string, profile?: string, query = "") => "/?model=" + encodeURIComponent(id) +
+  (profile && profile !== "starter" ? "&profile=" + encodeURIComponent(profile) : "") + query.replace("?", "&") + "#cost-models";
 const defaults = (model: CostModel) => model.inputs.map(input => input.initial);
 const same = (a: number[], b: number[]) => a.length === b.length && a.every((value, i) => value === b[i]);
-
-function validInputs(model: CostModel, values: number[]) {
-  return values.length === model.inputs.length && model.inputs.every(({ min, max, step }, i) =>
-    Number.isInteger(values[i]) && values[i] >= min && values[i] <= max && (values[i] - min) % step === 0);
-}
 
 function resume(model: CostModel): Draft | undefined {
   try {
@@ -33,7 +31,7 @@ function resume(model: CostModel): Draft | undefined {
     sessionStorage.removeItem(returnKey);
     const draft = JSON.parse(raw);
     if (draft?.id === model.id && Date.now() - draft.at < 30 * 60_000 && typeof draft.name === "string"
-      && Array.isArray(draft.values) && validInputs(model, draft.values)) return draft;
+      && Array.isArray(draft.values) && validInputs(draft.controls === true ? withControls(model) : model, draft.values)) return draft;
   } catch { /* Storage can be disabled. The standard model remains usable. */ }
 }
 
@@ -75,7 +73,7 @@ export function ModelExplorer({ models, children }: { models: Scenario[]; childr
       const model = models.find(item => item.id === id);
       const profile = id === "serverless-api" ? apiProfiles.find(item => item.id === params.get("profile")) : undefined;
       const draft = model && resume(model);
-      setActive(current => model ? current?.model.id === id && current.profile === profile ? current : { model, draft, profile } : undefined);
+      setActive(current => model ? current?.model.id === id && current.profile === profile ? current : { model: draft?.controls === true ? withControls(model) : model, draft, profile } : undefined);
     }
     navigate();
     window.addEventListener("popstate", navigate);
@@ -96,7 +94,7 @@ export function ModelExplorer({ models, children }: { models: Scenario[]; childr
   return <div className={s.container}>
     <div className={s.intro}>
       <div><h2 id="cost-models-heading">{models.length} Azure cost models</h2>
-        <p>Choose a workload to see its monthly costs, adjust the quantities and share a quote. Prices come from Microsoft’s Azure Retail Prices API in USD.</p>
+        <p>Cards show starting prices. Open a workload to choose an Azure region, adjust quantities and share a quote. Prices come from Microsoft’s Azure Retail Prices API in USD.</p>
       </div>
       <a href="/architectures">All architectures →</a>
     </div>
@@ -145,17 +143,26 @@ export function ModelExplorer({ models, children }: { models: Scenario[]; childr
   </div>;
 }
 
-function ModelDetails({ model, draft, profile, baseline, update, close, now }: Selection & {
+function ModelDetails({ model: reference, draft, profile, baseline: initial, update, close, now }: Selection & {
   now: number;
   baseline?: ModelQuote; update: (quote: ModelQuote) => void; close: () => void;
 }) {
   const { money, dateTime } = useDisplayFormat();
+  // The dialog only mounts after a client navigation or a click.
+  const [selection, setSelection] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return locate(reference, draft?.region ?? params.get("region") ?? undefined,
+      draft?.secondaryRegion ?? params.get("secondaryRegion") ?? undefined);
+  });
+  const model = selection ?? reference;
+  const query = locationQuery(reference,model);
+  const baseline = selection && !query && !model.withControls ? initial : undefined;
   const modal = useRef<HTMLDialogElement>(null);
   const linkField = useRef<HTMLInputElement>(null);
   const [fields, setFields] = useState(() => (draft?.values ?? profile?.values ?? defaults(model)).map(String));
   const [quote, setQuote] = useState(() => baseline && !expired(baseline, now) && same(baseline.values, fields.map(Number)) ? baseline : undefined);
   const [refresh, setRefresh] = useState(false);
-  const [priceError, setPriceError] = useState("");
+  const [priceError, setPriceError] = useState(selection ? "" : "Invalid Azure region. Select a region or reset the quote.");
   const [name, setName] = useState(draft?.name ?? model.title);
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState(draft ? "Your settings are restored. Review the quote before saving." : "");
@@ -164,7 +171,7 @@ function ModelDetails({ model, draft, profile, baseline, update, close, now }: S
   const [share, setShare] = useState(draft?.share ?? false);
   const [link, setLink] = useState<ShareLink>();
   const valid = fields.every(Boolean) && validInputs(model, fields.map(Number));
-  const profiles = model.id === "serverless-api" ? apiProfiles : [];
+  const profiles = !model.withControls && model.id === "serverless-api" ? apiProfiles : [];
   const selected = profiles.find(item => same(item.values, fields.map(Number)));
   const locked = Boolean(busy || saved);
   const stale = quote && !saved && expired(quote, now);
@@ -178,14 +185,14 @@ function ModelDetails({ model, draft, profile, baseline, update, close, now }: S
   }, []);
 
   useEffect(() => {
-    if (!valid || quote) return;
+    if (!valid || quote || !selection) return;
     const controller = new AbortController();
     const values = fields.map(Number);
     const timer = window.setTimeout(async () => {
       try {
         const response = await fetch("/api/cost-models", {
           method: "POST", headers: { "content-type": "application/json" },
-          signal: controller.signal, body: JSON.stringify({ id: model.id, values, refresh }),
+          signal: controller.signal, body: JSON.stringify({ id: model.id, ...placement(model), controls: model.withControls, values, refresh }),
         });
         const data: ModelResult = await response.json();
         const next = data.quote;
@@ -194,19 +201,25 @@ function ModelDetails({ model, draft, profile, baseline, update, close, now }: S
           return setPriceError(data.error || "Could not confirm current Azure prices.");
         }
         setQuote(next);
-        if (same(values, defaults(model))) update(next);
+        if (!model.withControls && !query && same(values, defaults(model))) update(next);
       } catch {
         if (!controller.signal.aborted) setPriceError("Could not reach Azure pricing. Please try again.");
       }
     }, refresh || same(values, defaults(model)) ? 0 : 350);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [fields, model, quote, refresh, update, valid]);
+  }, [fields, model, quote, refresh, update, valid, query, selection]);
 
-  function reprice(next: string[], force = false) {
+  function reprice(next: string[], force = false, site:Placement=model) {
+    const change = locate(reference,site.region,site.secondaryRegion);
+    if (!change) return;
+    if (!selection || moved(model,change)) {
+      setSelection(change);
+      if (name === model.title) setName(change.title);
+    }
     // Only published profiles belong in the URL. Custom quantities stay in this tab.
-    if (profiles.length) {
+    if (profiles.length || !selection || moved(model,change)) {
       const nextProfile = profiles.find(item => same(item.values, next.map(Number)));
-      const url = modelUrl(model.id, nextProfile?.id);
+      const url = modelUrl(model.id, nextProfile?.id, locationQuery(reference,change));
       if (url !== location.pathname + location.search + location.hash) {
         history.replaceState({ openedModel: history.state?.openedModel }, "", url);
       }
@@ -221,8 +234,8 @@ function ModelDetails({ model, draft, profile, baseline, update, close, now }: S
 
   function signIn() {
     try {
-      sessionStorage.setItem(returnKey, JSON.stringify({ id: model.id, name, values: fields.map(Number), share, at: Date.now() }));
-      window.location.assign("/login?next=" + encodeURIComponent(modelUrl(model.id, selected?.id)));
+      sessionStorage.setItem(returnKey, JSON.stringify({ id: model.id, ...placement(model), controls: model.withControls, name, values: fields.map(Number), share, at: Date.now() }));
+      window.location.assign("/login?next=" + encodeURIComponent(modelUrl(model.id, selected?.id, query)));
     } catch {
       setError("Allow storage in this tab, or sign in from another tab and return to your quote.");
     }
@@ -239,13 +252,13 @@ function ModelDetails({ model, draft, profile, baseline, update, close, now }: S
         if (!(await loadSession())) return signIn();
         const response = await fetch("/api/cost-models/save", {
           method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ id: model.id, values: quote.values, name: name.trim(), expected: quote.fingerprint }),
+          body: JSON.stringify({ id: model.id, ...placement(model), controls: model.withControls, values: quote.values, name: name.trim(), expected: quote.fingerprint }),
         });
         if (response.status === 401) { forgetSession(); return signIn(); }
         const data = await response.json();
         if (response.status === 409 && data.quote?.id === model.id && same(data.quote.values, quote.values)) {
           setQuote(data.quote);
-          if (same(quote.values, defaults(model))) update(data.quote);
+          if (!model.withControls && !query && same(quote.values, defaults(model))) update(data.quote);
         }
         if (!response.ok || !data.sheetId) return setError(data.error || "Could not verify the save. Check your sheets before retrying.");
         id = data.sheetId;
@@ -308,6 +321,7 @@ function ModelDetails({ model, draft, profile, baseline, update, close, now }: S
             <button type="button" disabled={locked} onClick={() => reprice(defaults(model).map(String))}>Reset</button>
           </div>
           <p>{model.purpose}</p>
+          <ModelRegions model={model} disabled={locked} change={site=>reprice([...fields],false,site)}/>
           {profiles.length > 0 && <div className={s.profiles} role="group" aria-label="Traffic profile">
             {profiles.map(item => <button key={item.id} type="button" aria-pressed={selected === item} disabled={locked}
               onClick={() => reprice(item.values.map(String))}>
@@ -342,8 +356,8 @@ function ModelDetails({ model, draft, profile, baseline, update, close, now }: S
               <dt>Disaster recovery</dt><dd>{model.review.dr}</dd>
             </dl>
           </details>}
-          {model.id === "avd" && <a className={s.reference} href="/avd">Compare two AVD pools in CAD →</a>}
-          <a className={s.reference} href={"/architectures/" + model.templateId} target="_blank" rel="noopener">View reference architecture →</a>
+          {model.id === "avd" && <a className={s.reference} href={"/avd"+query}>Compare two AVD pools in CAD →</a>}
+          <a className={s.reference} href={"/architectures/" + model.id + query} target="_blank" rel="noopener">Explore architecture, security and recovery →</a>
         </div>
         <div>
           <div className={s.sectionTitle}><h4>Monthly breakdown</h4>{quote && <span>{quote.lines.length} items</span>}</div>

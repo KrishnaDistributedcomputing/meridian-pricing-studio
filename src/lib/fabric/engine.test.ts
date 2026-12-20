@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { calculateFabric, pilot, scenarios, validFabricInput, type FabricRates } from "./engine";
+import { REGIONS } from "../azure/regions";
+import { calculateFabric, FABRIC_REGIONS, fabricGroups, fabricRegionFromUrl, pilot, scenarios, validFabricInput, type FabricRates } from "./engine";
 const rates: FabricRates = {
   region: "canadacentral", payg: .2, ri1: 1042, ri3: 3126, hot: .025, hotDr: .045, cool: .0138,
   cold: .005, coolDr: .041, coldDr: .0095, cache: .24, spark: .20, source: "live", pricedAt: "2026-12-20T00:00:00Z",
@@ -37,4 +38,23 @@ it("rejects invalid inputs and inconsistent regions", () => {
     expect(validFabricInput({...pilot,...patch})).toBe(false);
   }
   expect(()=>calculateFabric(pilot,{...rates,region:"westus2"})).toThrow();
+});
+
+it("lists every commercial Azure location once and preserves the original eight", () => {
+  const commercial = REGIONS.map(region => region.id).filter(id=>id!=="global").sort();
+  expect([...FABRIC_REGIONS].sort()).toEqual(commercial);
+  expect(fabricGroups.flatMap(group=>group.regions.map(r=>r.id)).sort()).toEqual(commercial);
+  expect(new Set(FABRIC_REGIONS).size).toBe(commercial.length);
+  for (const region of ["canadacentral","eastus","eastus2","westus2","westeurope","northeurope","uksouth","australiaeast"]) {
+    expect(validFabricInput({...pilot,region})).toBe(true);
+  }
+  expect(validFabricInput({...pilot,region:"global"})).toBe(false);
+});
+
+it("resolves a regional link without silently substituting the default for a bad region", () => {
+  const resolve = (query:string) => fabricRegionFromUrl(new URLSearchParams(query));
+  expect(resolve("")).toBe("canadacentral");
+  expect(resolve("region=EastUS&ref=design")).toBe("eastus");
+  for (const region of FABRIC_REGIONS) expect(resolve("region="+region)).toBe(region);
+  for (const input of ["region=", "region=global", "region=unknown", "region=eastus&region=westus"]) expect(resolve(input)).toBe("");
 });

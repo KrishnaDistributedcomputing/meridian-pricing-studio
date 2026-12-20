@@ -1,4 +1,5 @@
 import { regionLabel, REGIONS } from "./azure/regions";
+import type { NetworkBox } from "./calculator/networks";
 import { diskSizes, DISK_SERIES_LABEL } from "./disks";
 
 export type CalculatorLine = {
@@ -10,7 +11,17 @@ export type CalculatorLine = {
   settings: { label: string; value: string | number }[];
   notes: string;
 };
-export type CalculatorPlan = { name: string; currency: string; lines: CalculatorLine[] };
+export type CalculatorPlan = {
+  name: string;
+  currency: string;
+  lines: CalculatorLine[];
+  canvas?: {
+    /** One service per Costing line, in the same order. */
+    services: { id: string; x: number; y: number; name: string }[];
+    networks: NetworkBox[];
+    edges: { from: string; to: string }[];
+  };
+};
 
 export type Field = {
   key: string;

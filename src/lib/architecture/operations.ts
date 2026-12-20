@@ -25,13 +25,13 @@ export const operations: Record<string, { security: string; storage: string; ha:
     security: "Verify the standby app identity can connect to SQL after promotion. Restrict failover privileges to the recovery team.",
     storage: "Two P30 disks support the primary app. Check whether local files need replication and price SQL data storage and backup retention in both regions.",
     ha: "Each region has two app VMs. The two-vCore SQL standby has half the primary compute, so measure replication lag under peak writes.",
-    dr: "Promote Canada East, redirect clients and reconcile the last committed transaction before failing back. The 500 GB transfer allowance excludes routing and temporary scale-up.",
+    dr: "Promote the standby, redirect clients and reconcile the last committed transaction before failing back. The 500 GB transfer allowance excludes routing and temporary scale-up.",
   },
   "data-platform": {
     security: "Give the export job read access only to approved Cassandra tables and write access to its lake path. Keep analysts off the operational cluster.",
     storage: "The design allocates six P30 disks and 5 TB of Hot LRS storage. Price lake transactions and the destination for exported backups separately.",
     ha: "Three workers share the database load. Check replication and consistency settings on each keyspace, then test reads and writes with one worker unavailable.",
-    dr: "The 1 TB transfer to Canada East covers data movement only. Provision a restore target, recover a partition and compare record counts and checksums.",
+    dr: "The 1 TB transfer to the backup region covers data movement only. Provision a restore target, recover a partition and compare record counts and checksums.",
   },
   "ai-training": {
     security: "Give training jobs read access to approved data and a separate path for checkpoints. Restrict registry pushes to the image build pipeline.",
@@ -54,7 +54,7 @@ export const operations: Record<string, { security: string; storage: string; ha:
   "web-active-active": {
     security: "Apply the same firewall rules at both gateways and limit each cluster identity to its application data. Test direct access to each regional backend.",
     storage: "Each region carries 100 GB of Cosmos DB storage and 2,000 RU/s. Compare actual replication volume with the 1 TB transfer allowance.",
-    ha: "East US and West US 3 each have four AKS workers and a gateway. Add global health routing and prove either cluster can serve peak traffic alone.",
+    ha: "Both regions each have four AKS workers and a gateway. Add global health routing and prove either cluster can serve peak traffic alone.",
     dr: "Isolate one region while both receive writes, then reconnect it. Check conflict resolution and missing updates before restoring normal traffic weights.",
   },
   "ai-copilot": {
@@ -85,7 +85,7 @@ export const operations: Record<string, { security: string; storage: string; ha:
     security: "Give every device a distinct identity and test revoking a single device. Let the stream processor read telemetry and update device state without fleet administration rights.",
     storage: "The lake holds 10 TB of Hot LRS telemetry and Cosmos DB holds 100 GB of current state. Add storage operations and any longer replay history.",
     ha: "Four IoT Hub units and six streaming units describe throughput. Simulate a reconnect storm and check that late events cannot overwrite newer device state.",
-    dr: "Retain a replayable copy of readings outside East US. Rebuild state from the last checkpoint, compare device sequence numbers and price the secondary ingestion path.",
+    dr: "Retain a replayable copy of readings outside the workload region. Rebuild state from the last checkpoint, compare device sequence numbers and price the secondary ingestion path.",
   },
   "ai-mlops": {
     security: "Separate training, model approval and deployment permissions. Give the endpoint identity read access only to released model files and approved images.",
@@ -124,10 +124,10 @@ export const operations: Record<string, { security: string; storage: string; ha:
     dr: "Build a replacement host pool from a known image and attach restored profiles. Validate identity and file access before cutover, and price standby hosts and profile copies.",
   },
   "ai-rag": {
-    security: "Apply document permissions in Canada Central and obtain approval before sending context to East US. Verify that rejected passages never enter GPU prompts or logs.",
-    storage: "The Canadian corpus uses 2 TB of Hot LRS. Add the vector index, embedding jobs and transfer between regions beyond the internet egress line.",
-    ha: "Two Canadian orchestration VMs rely on a single US inference VM. Test GPU loss and return approved search results only when the fallback meets data-handling rules.",
-    dr: "Rebuild retrieval from a protected Canadian document copy. Provision a GPU in an approved location and budget for standby capacity, private DNS and weight transfers.",
+    security: "Apply document permissions at retrieval and obtain approval before sending context to the inference region. Verify that rejected passages never enter GPU prompts or logs.",
+    storage: "The source corpus uses 2 TB of Hot LRS. Add the vector index, embedding jobs and transfer between regions beyond the internet egress line.",
+    ha: "Two orchestration VMs rely on a single remote inference VM. Test GPU loss and return approved search results only when the fallback meets data-handling rules.",
+    dr: "Rebuild retrieval from a protected document copy in an approved region. Provision a GPU in an approved location and budget for standby capacity, private DNS and weight transfers.",
   },
   "aks-prod": {
     security: "Assign each namespace a workload identity and restrict access to Redis and persistent volumes by service. Limit node pool maintenance to cluster operators.",
@@ -174,7 +174,7 @@ export const operations: Record<string, { security: string; storage: string; ha:
   "sql-ag": {
     security: "Restrict replication traffic to the two SQL hosts. Allow application identities to connect through the listener and separate backup access from database administration.",
     storage: "Each replica has two P30 data disks and one P20 log disk. The baseline includes 2 TB of Cool ZRS backups, with OS disks and restore operations priced separately.",
-    ha: "Both replicas are in Canada Central on different subnets. Configure quorum and test listener reconnection after a primary failure, then reconcile acknowledged writes.",
+    ha: "Both replicas are in the same region on different subnets. Configure quorum and test listener reconnection after a primary failure, then reconcile acknowledged writes.",
     dr: "Keep a separate regional copy of the backup chain. Restore to a chosen transaction time, validate data with the application and price the recovery host and SQL licensing.",
   },
   "ai-vision": {

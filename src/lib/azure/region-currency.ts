@@ -8,7 +8,7 @@ const currencies = new Map<string, CurrencyCode>([
   ["francecentral", "EUR"], ["francesouth", "EUR"],
   ["germanynorth", "EUR"], ["germanywestcentral", "EUR"],
   ["italynorth", "EUR"], ["spaincentral", "EUR"], ["austriaeast", "EUR"], ["belgiumcentral", "EUR"],
-  ["australiaeast", "AUD"], ["australiasoutheast", "AUD"], ["australiacentral", "AUD"],
+  ["australiaeast", "AUD"], ["australiasoutheast", "AUD"], ["australiacentral", "AUD"], ["australiacentral2", "AUD"],
   ["japaneast", "JPY"], ["japanwest", "JPY"],
   ["centralindia", "INR"], ["southindia", "INR"], ["westindia", "INR"], ["indiasouthcentral", "INR"],
 ]);

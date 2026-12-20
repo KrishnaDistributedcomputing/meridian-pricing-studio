@@ -1,5 +1,6 @@
 "use client";
 
+import { CATALOG_ENTRY, CATALOG_TITLE } from "@/lib/catalog-links";
 import { forgetSession, loadSession } from "@/lib/session-client";
 
 import Link from "next/link";
@@ -68,7 +69,7 @@ export function PublicChrome({
           <nav className={`top-links${navOpen ? " open" : ""}`} aria-label="Primary">
             <Link href="/#cost-models" onClick={() => setNavOpen(false)}>Cost models</Link>
             <Link href="/architectures" onClick={() => setNavOpen(false)}>Architectures</Link>
-            <Link href="/catalog" onClick={() => setNavOpen(false)}>Azure Pricing by Service</Link>
+            <Link href={CATALOG_ENTRY} onClick={() => setNavOpen(false)}>{CATALOG_TITLE}</Link>
             <Link href="/guide" onClick={() => setNavOpen(false)}>Pricing guide</Link>
             <Link href="/docs" onClick={() => setNavOpen(false)}>Docs</Link>
             <Link className={styles.mobileStart} href="/studio" onClick={() => setNavOpen(false)}>Start an estimate</Link>

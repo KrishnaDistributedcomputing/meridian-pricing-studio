@@ -82,6 +82,7 @@ export async function matchAiQuote(lines: ParsedLine[], currency: string) {
     line.quantity !== fresh[i].quantity || line.term !== fresh[i].term || Number(line.upfrontCost) !== 0)) return hold(invalid);
   return fresh.map(line => ({
     matched: true, monthlyCost: line.monthlyCost, upfrontCost: line.upfrontCost, rates: line.rates,
+    discountPct: input.discountPct,
     reason: `${line.sku} · ${currency} ${line.rates.retailPerMillion}/million tokens · ${line.rates.batchPct}% Batch`
       + (input.discountPct ? " · Includes saved MACC discount" : ""),
   }));

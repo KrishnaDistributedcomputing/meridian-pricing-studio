@@ -40,7 +40,7 @@ export function Library({ entries, order }: { entries: Entry[]; order: { id: str
     <header className={s.libraryHeader} id="explore">
       <div>
         <h1>Azure architecture library</h1>
-        <p>Explore {entries.length} designs, trace traffic and select a service to see its charges.</p>
+        <p>Explore {entries.length} designs with live pricing, security boundaries, audit queries, governance and recovery exercises.</p>
       </div>
       <div className={s.actions}>
         <a href="#prices" className={s.link}>Compare retail estimates ↓</a>
@@ -51,6 +51,7 @@ export function Library({ entries, order }: { entries: Entry[]; order: { id: str
       <ArchitectureCatalog initialId={file.plan?.selected || current} onDesignChange={setCurrent}
         plan={file.plan} workbook={file.workbook} retail={results} />
     </ArchitectureExamples>
+    <p className={s.special}><Link href={"/architectures/"+current+"#operations"}>Explore this architecture and its operating controls →</Link></p>
     <p className={s.privacy}>Workbook data and budget edits stay in this tab. Export your changes before leaving.
       {" "}<a className={s.link} href="/docs/cost-modeling" target="_blank" rel="noopener noreferrer">Cost modeling guide ↗</a>
     </p>
@@ -59,7 +60,7 @@ export function Library({ entries, order }: { entries: Entry[]; order: { id: str
         <h2 id="prices-title">Compare retail estimates</h2>
         <a href="#explore" className={s.link}>Back to the library ↑</a>
       </div>
-      <p>These reference estimates use each design’s default sizing. Workbook amounts and local edits stay in the interactive view.</p>
+      <p>These reference estimates use each design’s default sizing. Select any design to review its operating controls and compare a change. Workbook amounts and local edits stay in the interactive view.</p>
       <div className={s.tools}>
         <div className={s.categories} role="group" aria-label="Workload">
           {[{ id: "", label: "All designs" }, ...TEMPLATE_CATEGORIES].map(({ id, label }) =>

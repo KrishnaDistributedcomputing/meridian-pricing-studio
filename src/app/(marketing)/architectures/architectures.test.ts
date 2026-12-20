@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { catalog, designBudget } from "@/lib/architecture/catalog";
+import { publicDesign } from "@/lib/architecture/public-design";
+import { costModels } from "@/lib/cost-models/catalog";
+import { catalog } from "@/lib/architecture/catalog";
 import { createDisplayFormat } from "@/lib/display-format";
 import ArchitecturesPage from "./page";
 import ArchitecturePage, { generateMetadata, generateStaticParams } from "./[id]/page";
@@ -17,15 +19,16 @@ describe("public architecture library", () => {
       expect(html).toContain(control);
     }
     expect(html).toContain('href="/calculator/private-app"');
-    expect(generateStaticParams()).toEqual(catalog.map(({ id }) => ({ id })));
-    for (const { id } of catalog) expect(html).toContain('href="/architectures/' + id + '"');
+    expect(generateStaticParams()).toEqual(costModels.map(({ id }) => ({ id })));
+    for (const { id } of costModels) expect(html).toContain('href="/architectures/' + id + '"');
   });
 
   it("serves the full public design, budget, guidance and signed-in next step for every route", async () => {
     for (const { id } of generateStaticParams()) {
       const props = { params: Promise.resolve({ id }) };
       const meta = await generateMetadata(props);
-      const design = designBudget(id);
+      const model=costModels.find(item => item.id===id)!;
+      const {design,route} = publicDesign(model);
       const html = renderToStaticMarkup(await ArchitecturePage(props));
       const total = design.lines.reduce((sum, line) => sum + line.monthly, 0);
       expect(meta.alternates?.canonical).toBe("https://pricing.azuretools.wiki/architectures/" + id);
@@ -39,7 +42,16 @@ describe("public architecture library", () => {
       expect(html).toContain("Well-Architected Framework");
       expect(html).toContain("Cloud Adoption Framework");
       expect(html).toContain('href="' + design.source.replaceAll("&", "&amp;") + '"');
-      expect(html).toContain('href="/calculator/' + id + '"');
+      expect(html).toContain((model.id===model.templateId ? 'href="/calculator/' : 'href="/architectures/') + model.templateId + '"');
+      expect(html.match(/data-ops-view=/g)).toHaveLength(5);
+      for (const anchor of ["operations","security","audit","governance","recovery","scenario","costs","control-costs"]) {
+        expect(html.match(new RegExp('id="'+anchor+'"',"g"))).toHaveLength(1);
+      }
+      expect(html).toContain("Price suggested scenario");
+      expect(html).toContain("Copy KQL");
+      expect(html).toContain("AzureActivity");
+      expect(route.steps.length).toBeGreaterThan(1);
+      for(const step of route.steps) expect(design.nodes[step.node]).toBeDefined();
       expect(html).toContain('href="/?model=' + id + '#cost-models"');
       const internal = Array.from(html.matchAll(/href="([^"]+)"/g), match => new URL(match[1], "https://pricing.azuretools.wiki"));
       for (const link of internal.filter(link => link.hostname === "pricing.azuretools.wiki")) {

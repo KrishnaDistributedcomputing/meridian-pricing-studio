@@ -5,7 +5,7 @@ import { costSheet } from "@/lib/pricing/engine";
 import { blankDocument, type BomLine, type PriceBook } from "@/lib/pricing/types";
 import { sanitizeDocument } from "@/lib/sheets";
 import {
-  calculateFabric, isFabricRegion, PLANS,
+  calculateFabric, incompleteFabricMessage, isFabricRegion, PLANS, requiredFabricMeters, validFabricPrice,
   type FabricInput, type FabricLine, type FabricRateKey, type FabricRates,
 } from "./engine";
 
@@ -31,6 +31,10 @@ const meters: Record<FabricRateKey, Meter> = {
 };
 const keys = Object.keys(meters) as FabricRateKey[];
 
+export class IncompleteFabricRates extends Error {
+  constructor(region: string) { super(incompleteFabricMessage(region)); }
+}
+
 export async function fabricRates(region: string, requireLive = false): Promise<FabricRates> {
   if (!isFabricRegion(region)) throw new Error("Unsupported Fabric region.");
   const { items, source, fetchedAt } = await queryPrices({
@@ -41,20 +45,18 @@ export async function fabricRates(region: string, requireLive = false): Promise<
       !Number.isFinite(Date.parse(fetchedAt)) || Date.parse(fetchedAt) + ttlMs <= Date.now()) {
     throw new Error("Current Fabric rates are required.");
   }
-  const rates = {} as Record<FabricRateKey, number>;
+  const rates = {} as Record<FabricRateKey, number | null>;
   for (const key of keys) {
     const meter = meters[key];
     const rows = items.filter(row => row.serviceName === serviceName && row.armRegionName === region &&
       row.currencyCode === "USD" && row.productName === meter.productName && row.meterName === meter.meterName &&
       row.unitOfMeasure === meter.unit && row.type === (meter.term ? "Reservation" : "Consumption") &&
       row.reservationTerm === meter.term);
-    if (rows.length !== 1 || rows[0].tierMinimumUnits !== 0 ||
-        !Number.isFinite(rows[0].retailPrice) || rows[0].retailPrice <= 0) {
-      throw new Error("A Fabric rate is missing or ambiguous.");
-    }
-    rates[key] = rows[0].retailPrice;
+    rates[key] = rows.length === 1 && rows[0].tierMinimumUnits === 0 && validFabricPrice(rows[0].retailPrice)
+      ? rows[0].retailPrice : null;
   }
-  return { ...rates, region, pricedAt: fetchedAt, source };
+  if (rates.payg === null) throw new IncompleteFabricRates(region);
+  return { ...rates, payg:rates.payg, region, pricedAt: fetchedAt, source };
 }
 
 // The browser's rates are only used for comparison. No rate from this object is persisted.
@@ -63,13 +65,13 @@ export function validReviewedRates(value: unknown): value is FabricRates {
   const rates = value as FabricRates;
   return isFabricRegion(rates.region) && (rates.source === "cache" || rates.source === "live") &&
     typeof rates.pricedAt === "string" && Number.isFinite(Date.parse(rates.pricedAt)) &&
-    Object.keys(rates).length === keys.length + 3 && keys.every(key => Number.isFinite(rates[key]) && rates[key] > 0);
+    Object.keys(rates).length === keys.length + 3 && validFabricPrice(rates.payg) &&
+    keys.every(key => rates[key] === null || validFabricPrice(rates[key]));
 }
 
 export function reviewedRatesMatch(input: FabricInput, expected: FabricRates, current: FabricRates) {
-  if (expected.region !== current.region) return false;
-  return calculateFabric(input, current).lines.every(({ key }) =>
-    key === "pro" || key === "extra" || expected[key] === current[key]);
+  if (input.region !== current.region || expected.region !== current.region) return false;
+  return requiredFabricMeters(input).every(key => validFabricPrice(current[key]) && expected[key] === current[key]);
 }
 
 function toSheetLine(input: FabricInput, rates: FabricRates, line: FabricLine): BomLine {

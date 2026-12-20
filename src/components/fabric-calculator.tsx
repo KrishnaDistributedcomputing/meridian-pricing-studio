@@ -2,12 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { regionLabel } from "@/lib/azure/regions";
-import { calculateFabric, FABRIC_REGIONS, limits, pilot, PLANS, scenarios, SKUS, validFabricInput, type FabricInput, type FabricLine, type FabricRates } from "@/lib/fabric/engine";
+import { calculateFabric, fabricGroups, fabricRegionFromUrl, incompleteFabricMessage, isFabricRegion, limits, missingFabricRates, pilot, planKeys, PLANS, scenarios, SKUS, validFabricInput, type FabricInput, type FabricLine, type FabricRates } from "@/lib/fabric/engine";
 import { useDisplayFormat } from "@/lib/display-client";
+import { RETAIL_LIMITS } from "@/lib/retail-limit";
 import { toCsv } from "@/lib/format";
 import type { BillingPart } from "@/lib/pricing/basis";
 import { QuoteFormula } from "./quote-display";
 import { api } from "./api";
+import { FabricControls, FabricRecovery } from "./fabric-controls";
 import { FabricDiagram } from "./fabric-diagram";
 import s from "./fabric.module.css";
 
@@ -51,11 +53,19 @@ function formulaParts({ key, quantity, rate }: FabricLine, hours: number, term: 
   }
 }
 
-type Reply = {rates?:FabricRates; error?:string; sheetId?:string};
+function updateRegionUrl(region: string) {
+  const next = new URL(window.location.href);
+  next.searchParams.set("region",region);
+  window.history.replaceState(window.history.state, "", next);
+}
+
+type Reply = {rates?:FabricRates; error?:string; code?:string; sheetId?:string};
 export function FabricCalculator() {
   const { money: formatMoney, dateTime, settings } = useDisplayFormat();
   const money = (value: number) => formatMoney(value, "USD");
   const [input, setInput] = useState<FabricInput>(pilot);
+  const [ready,setReady] = useState(false);
+  const initialized = useRef(false);
   const [name,setName] = useState("Microsoft Fabric analytics");
   const [rates,setRates] = useState<FabricRates>();
   const [previous,setPrevious] = useState<FabricRates>();
@@ -77,6 +87,11 @@ export function FabricCalculator() {
   }, [input.authors, input.viewers, input.coveredAuthors, input.coveredViewers]);
 
   useEffect(() => {
+    if (initialized.current) return;
+    initialized.current = true;
+    const requested = fabricRegionFromUrl(new URLSearchParams(window.location.search));
+    setInput({...pilot,region:requested});
+    setReady(true);
     try {
       const raw = sessionStorage.getItem(returnKey);
       if (!raw) return;
@@ -84,12 +99,19 @@ export function FabricCalculator() {
       const draft = JSON.parse(raw);
       if (validFabricInput(draft.input) && typeof draft.name === "string" && Date.now() - draft.at < 1800000) {
         setInput(draft.input); setName(draft.name);
+        updateRegionUrl(draft.input.region);
         setNotice("Your draft is back. Review the latest rates and choose Save quote when ready.");
       }
     } catch { /* A visitor can use the calculator with browser storage blocked. */ }
   }, []);
 
   useEffect(() => {
+    if (!ready) return;
+    if (!isFabricRegion(region)) {
+      setLoading(false);
+      setError("The link needs one valid Azure region. Choose a region to calculate this estimate.");
+      return;
+    }
     const controller = new AbortController();
     const refresh = currentRequest.current !== request;
     currentRequest.current = request;
@@ -101,23 +123,32 @@ export function FabricCalculator() {
     void task.then(data => {
       if (!data.rates || data.rates.region !== region) throw new Error();
       if (!controller.signal.aborted) setRates(data.rates);
-    }).catch(() => {
+    }).catch((reason: unknown) => {
       if (!controller.signal.aborted) {
         setRates(undefined);
-        setError("Azure rates are unavailable for this region. Refresh prices to try again.");
+        const message = reason instanceof Error ? reason.message : "";
+        setError(message === incompleteFabricMessage(region) || message === RETAIL_LIMITS.lookup.message ||
+          message === RETAIL_LIMITS.quote.message ? message :
+          "Azure rates are unavailable for " + regionLabel(region) + ". Refresh prices to try again.");
       }
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  },[region,request]);
+  },[region,request,ready]);
 
   const valid = validFabricInput(input);
-  const active = rates && rates.region === region && !loading && valid ? rates : undefined;
+  const regional = rates && rates.region === region && !loading ? rates : undefined;
+  const unavailable = regional ? missingFabricRates(regional) : [];
+  const missing = regional && valid ? missingFabricRates(regional,input) : [];
+  const active = valid && !missing.length ? regional : undefined;
   const q = active ? calculateFabric(input,active) : undefined;
-  const prior = previous?.region === region && valid ? calculateFabric(input,previous) : undefined;
+  const prior = previous?.region === region && valid && !missingFabricRates(previous,input).length ? calculateFabric(input,previous) : undefined;
   function clear() { setNotice(""); setPrevious(undefined); setSaved(""); setLink(""); }
   function patch(values: Partial<FabricInput>) {
     clear();
-    if (rates) setError("");
+    if (values.region !== undefined && values.region !== region) {
+      setRates(undefined); setLoading(true); setError("");
+      updateRegionUrl(values.region);
+    } else if (rates) setError("");
     setInput(prev=>({...prev,...values}));
   }
   function number(key: Numeric, label: string) {
@@ -146,6 +177,7 @@ export function FabricCalculator() {
         setNotice("Azure rates changed. Review the updated charges before saving again.");
         return;
       }
+      if (data.code === "incomplete_meters") setRates(undefined);
       if (!res.ok || !data.sheetId) throw new Error(data.error || "Check your what-if sheets before trying again.");
       setSaved(data.sheetId);setNotice("Quote saved to your private what-if sheets.");
     } catch (err) { setError(err instanceof Error ? err.message : "Unable to confirm the save."); }
@@ -177,32 +209,41 @@ export function FabricCalculator() {
     </div>
     <div className={s.workspace}>
       <section className={s.graph} aria-label="Fabric architecture">
-        <FabricDiagram sku={"F"+input.cu} region={regionLabel(region)} monthly={q?.monthly ?? null}
+        <FabricDiagram sku={"F"+input.cu} region={region ? regionLabel(region) : "Choose a region"} monthly={q?.monthly ?? null}
           capacity={q?.capacity ?? null} spark={q?.spark ?? null} storage={q?.storage ?? null} licenses={q?.licenses ?? null} dr={q?.dr ?? null} extra={q ? input.extra : null} />
         <div className={s.source}>
-          <span role="status">{loading ? "Looking up Microsoft Fabric rates…" : active ? "Azure retail · " + dateTime(active.pricedAt) : valid ? "Prices unavailable" : "Check quantities"}</span>
-          <button type="button" disabled={loading||busy} className="btn quiet" onClick={()=>{clear();setPrevious(active);setRequest(r=>r+1);}}>Refresh prices</button>
+          <span role="status">{loading ? "Looking up Microsoft Fabric rates…" : active ? "Azure retail · " + dateTime(active.pricedAt) : !region ? "Select a region" : valid ? "Prices unavailable" : "Check quantities"}</span>
+          <button type="button" disabled={loading||busy||!region} className="btn quiet" onClick={()=>{clear();setPrevious(active);setRequest(r=>r+1);}}>Refresh prices</button>
         </div>
         {error && !q && <p role="alert" className={s.error}>{error}</p>}
+        {!!missing.length && <p role="alert" className={s.error}>This estimate needs verified rates for {missing.join(", ")}. Change the workload or choose another region to see a total.</p>}
       </section>
       <fieldset disabled={busy} className={s.inputs}>
         <div className={s.row}><h2>Size the workload</h2><button className="text-btn" onClick={()=>patch(pilot)}>Reset</button></div>
         <div className={s.fields}>
           <label>Azure region<select value={region} onChange={e=>patch({region:e.target.value})}>
-            {FABRIC_REGIONS.map(id=><option key={id} value={id}>{regionLabel(id)}</option>)}</select></label>
+            {!region && <option value="" disabled>Choose a region</option>}
+            {fabricGroups.map(group=><optgroup key={group.geography} label={group.geography}>
+              {group.regions.map(item=><option key={item.id} value={item.id}>{item.name}{item.access && " · "+item.access}</option>)}
+            </optgroup>)}</select></label>
           <label>Capacity SKU<select value={input.cu} onChange={e=>patch({cu:Number(e.target.value)})}>
             {SKUS.map(cu=><option key={cu} value={cu}>F{cu} · {cu} CU</option>)}</select></label>
           <label>Purchase option<select value={input.plan} onChange={e=>patch({plan:e.target.value as FabricInput["plan"]})}>
-            {Object.entries(PLANS).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
+            {(Object.keys(PLANS) as (keyof typeof PLANS)[]).map(id=>{
+              const disabled = regional?.[planKeys[id]] === null;
+              return <option key={id} value={id} disabled={disabled}>{PLANS[id]}{disabled && " · unavailable"}</option>;
+            })}</select></label>
           {number("hours","Active hours / month")}
         </div>
+        <p>Azure retail prices vary by location. Verify <a href="https://learn.microsoft.com/en-us/fabric/admin/region-availability">Fabric workload availability</a> and your tenant’s region before deployment.</p>
+        {!!unavailable.length && <p role="status">The {regionLabel(region)} rate card is incomplete. Unavailable prices include {unavailable.join(", ")}. Only estimates with all required prices can be saved.</p>}
         <p>{Number.isFinite(input.hours) && hoursLabel(input.hours)} · <button type="button" className="text-btn" onClick={()=>patch({hours:730})}>Use 730 h</button></p>
         <div className={s.fields}>
           {number("hot","Hot storage (GB)")}
           {number("spark","Spark autoscale (CU-h)")}
         </div>
         <label className={s.check}><input type="checkbox" checked={input.bcdr} onChange={e=>patch({bcdr:e.target.checked})}/>OneLake disaster recovery (BCDR)</label>
-        <details>
+        <details id="fabric-external">
           <summary>Other storage and external services</summary>
           <div className={s.fields}>
             {number("cool","Cool storage (GB)")}{number("cold","Cold storage (GB)")}
@@ -210,7 +251,7 @@ export function FabricCalculator() {
           </div>
           <p>Use average billed volumes across all layers. Cache stays outside BCDR. Include gateways, source systems and network charges in the external budget.</p>
         </details>
-        <h3>Power BI access</h3>
+        <h3 id="fabric-access">Power BI access</h3>
         <div className={s.fields}>{number("authors","Publishers")}{number("viewers","Read-only viewers")}</div>
         <p>{input.cu>=64 ? "F64+ allows eligible internal viewers to use Fabric Free with the Viewer role." : "Below F64, internal viewers and publishers need qualifying paid licenses."}</p>
         <details ref={licenseDetails}>
@@ -220,11 +261,11 @@ export function FabricCalculator() {
           </div>
           <p>Count people once. Remove eligible Pro, PPU or E5 users from new purchases. The default is the <a href={proSource}>US Pro list price</a> paid yearly. Replace it with your own price.</p>
         </details>
-        {!valid && <p className={s.error} role="alert">Use nonnegative whole units, 0–744 hours and at most two decimals for prices. Covered seats cannot exceed the population. Check each field’s limit.</p>}
+        {!valid && region && <p className={s.error} role="alert">Use nonnegative whole units, 0–744 hours and at most two decimals for prices. Covered seats cannot exceed the population. Check each field’s limit.</p>}
       </fieldset>
     </div>
     <section className={s.budget} id="budget">
-      <div className={s.row}><h2>Cost breakdown</h2><span>USD · {regionLabel(region)}</span></div>
+      <div className={s.row}><h2>Cost breakdown</h2><span>USD · {region ? regionLabel(region) : "Choose a region"}</span></div>
       {q && active ? <>
         <div className={s.summary} aria-live="polite">
           <div><span>Monthly estimate</span><b data-monthly={q.monthly}>{money(q.monthly)}</b></div>
@@ -240,11 +281,13 @@ export function FabricCalculator() {
         <p>New Pro seats include {q.publishers.toLocaleString(settings.locale)} publishers and {q.viewers.toLocaleString(settings.locale)} viewers. Seat prices and the external budget are assumptions. Azure rates may be cached for up to six hours. Totals use unrounded charges.</p>
         <h3>Compare capacity costs</h3>
         <div className={s.plans}>
-          {(Object.keys(PLANS) as (keyof typeof PLANS)[]).map(plan=>
-            <button key={plan} type="button" aria-pressed={input.plan===plan} disabled={busy} onClick={()=>patch({plan})}>
-              {PLANS[plan]}<strong>{money(q.alternatives[plan])} / mo</strong>
-              <span>{plan==="payg" ? input.hours+" active hours" : "Break-even at "+Math.ceil(q.alternatives[plan]/(active.payg*input.cu))+" h/mo"}</span>
-            </button>)}
+          {(Object.keys(PLANS) as (keyof typeof PLANS)[]).map(plan=>{
+            const amount = q.alternatives[plan];
+            return <button key={plan} type="button" aria-pressed={input.plan===plan} disabled={busy || amount === null} onClick={()=>patch({plan})}>
+              {PLANS[plan]}<strong>{amount === null ? "Price unavailable" : money(amount)+" / mo"}</strong>
+              {amount !== null && <span>{plan==="payg" ? input.hours+" active hours" : "Break-even at "+Math.ceil(amount/(active.payg*input.cu))+" h/mo"}</span>}
+            </button>;
+          })}
         </div>
         <p>Reservations cover the entire selected CU count. Their commitment continues through pauses and is already included in the monthly total. Pausing can incur settlement charges for smoothed work. Check overages and validate capacity with measured peaks.</p>
         <div className={s.quote}>
@@ -269,5 +312,7 @@ export function FabricCalculator() {
         </div>}
       </> : <p>{loading ? "Fetching regional rates…" : "Resolve the rate or workload issue above to see the breakdown."}</p>}
     </section>
+    <FabricRecovery input={input} rates={active} busy={busy} apply={bcdr=>patch({bcdr})} />
+    <FabricControls quote={q} />
   </>;
 }

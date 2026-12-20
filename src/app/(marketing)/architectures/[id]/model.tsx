@@ -1,6 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ModelRegions } from "@/components/model-regions";
+import { locate, locationQuery, moved, placement, type Placement } from "@/lib/cost-models/regions";
+import { regionLabel } from "@/lib/azure/regions";
+import { OperationsMap } from "@/components/operations-map";
+import { ArchitectureScenario } from "@/components/architecture-scenario";
+import { extraComponents, matchesQuote } from "@/lib/architecture/comparison";
+import { controlInputs, modelReturnKey } from "@/lib/cost-models/controls";
+import type { Runbook } from "@/lib/architecture/runbooks/types";
+import type { TrafficRoute } from "@/lib/architecture/routes";
+import g from "@/components/operating-guide.module.css";
 import { DesignMap } from "@/components/design-map";
 import type { designBudget } from "@/lib/architecture/catalog";
 import type { componentCosts } from "@/lib/architecture/costs";
@@ -29,87 +39,140 @@ export function Share({ url }: { url: string }) {
 type ModelProps = {
   nodes: ReturnType<typeof componentCosts>;
   lines: ReturnType<typeof designBudget>["lines"];
+  route: TrafficRoute;
+  book: Runbook;
   model: CostModel;
   batch: number;
   url: string;
 };
 
-export function Model({ nodes, lines, model, batch, url }: ModelProps) {
+export function Model({ nodes, lines, model: reference, batch, url, book, route }: ModelProps) {
+  const [location, setLocation] = useState<CostModel>();
+  const model = location ?? reference;
+  const regional = moved(reference, model);
+  const query = locationQuery(reference, model);
   const { money, rate, date, dateTime, settings } = useDisplayFormat();
   const usd = (value: number) => money(value, "USD");
   const [selected, select] = useState<number | null>(null);
-  const [profile, setProfile] = useState(0);
-  const [request, setRequest] = useState(0);
+  const [load, setLoad] = useState(() => ({values:model.inputs.map(i=>i.initial),refresh:false}));
   const [quote, setQuote] = useState<ModelQuote>();
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const serverless = model.id === "serverless-api";
-  const values = serverless ? apiProfiles[profile].values : model.inputs.map(i => i.initial);
-  const customize = "/?model=" + model.id + (profile ? "&profile=" + apiProfiles[profile].id : "") + "#cost-models";
-  function change(next: number, refresh = false) {
+  const values = load.values;
+  const custom = values.length !== model.inputs.length || model.inputs.some((item,i)=>item.initial!==values[i]);
+  const extended = values.length > model.inputs.length;
+  const profile = serverless ? apiProfiles.findIndex(p=>!extended && p.values.every((n,i)=>n===values[i])) : -1;
+  const customize = "/?model=" + model.id + (profile > 0 ? "&profile=" + apiProfiles[profile].id : "") + "#cost-models";
+  const roles=lines.map(line=>line.role);
+  function change(quantities:number[], refresh = false) {
     setError("");
+    setNotice("");
     setQuote(undefined);
     select(null);
-    setProfile(next);
-    setRequest(refresh ? request + 1 : 0);
+    setLoad({values:quantities,refresh});
+  }
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const next = locate(reference, params.get("region") ?? undefined, params.get("secondaryRegion") ?? undefined);
+    setLocation(next ?? reference);
+    if (!next) setError("This link has an invalid Azure region. Select a region to price the design.");
+  }, [reference]);
+  function relocate({region, secondaryRegion}:Placement) {
+    const next = locate(reference, region, secondaryRegion);
+    if (!next) return;
+    change(values);
+    setLocation(next);
+    window.history.replaceState(window.history.state,"",window.location.pathname+locationQuery(reference,next)+window.location.hash);
+  }
+  function save(next: ModelQuote) {
+    try {
+      sessionStorage.setItem(modelReturnKey,JSON.stringify({id:model.id,...placement(model),name:model.title,controls:next.values.length>model.inputs.length,
+        values:next.values,share:false,at:Date.now()}));
+      window.location.assign("/?model="+model.id+query.replace("?", "&")+"#cost-models");
+    } catch { setNotice("Allow tab storage to transfer this scenario. The current CSV is also available."); }
+  }
+  function apply(next:ModelQuote) {
+    change(next.values);
+    setQuote(next);
+    setNotice("Updated the diagram and bill with your proposed quantities. Use Review to save or share to keep this quote.");
+    window.location.hash="assumptions";
   }
 
   useEffect(() => {
+    if (quote) {
+      const ttl=Date.parse(quote.pricedAt)+6*3600000-Date.now();
+      const timer=setTimeout(()=>{setQuote(undefined);setError("Prices have expired. Refresh prices to continue.");},Math.max(0,ttl));
+      return ()=>clearTimeout(timer);
+    }
+    if (!location || error) return;
     const controller = new AbortController();
     const id = model.id;
-    const quantities = profile ? apiProfiles[profile].values : model.inputs.map(i => i.initial);
-    async function load() {
+    async function request() {
       let result: ModelResult | undefined;
-      if (profile || request) {
+      if (regional || custom || load.refresh) {
         const response = await fetch("/api/cost-models", {
           method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id, values: quantities, refresh: request > 0 }),
+          body: JSON.stringify({ id, ...placement(model), values, refresh:load.refresh, ...(extended?{controls:true}:{}) }),
         });
         result = await response.json();
-      } else {
-        result = (await fetchBatch(batch)).find(item => item.id === id);
-      }
+        if (!response.ok) {
+          if (!controller.signal.aborted) setError(result?.error || "Unable to check this region. Retry or select a different region.");
+          return;
+        }
+      } else result = (await fetchBatch(batch)).find(item => item.id === id);
       if (controller.signal.aborted) return;
-      const next = result?.quote;
-      if (!next || next.id !== id || next.lines.length !== lines.length ||
-          !quantities.every((n, i) => n === next.values[i]) ||
-          !lines.every(line => next.lines.some(item => item.architectureRole === line.role))) {
-        throw new Error("Incomplete rates");
-      }
+      const next=result?.quote;
+      if (!matchesQuote(next,model,values,lines.map(l=>l.role))) throw new Error("Incomplete rates");
       setQuote(next);
     }
-    void load().catch(() => {
+    void request().catch(() => {
       if (!controller.signal.aborted) setError("Current rates unavailable. Retry before using these costs.");
     });
     return () => controller.abort();
-  }, [model, batch, profile, request, lines]);
+  }, [model, batch, load, quote, custom, extended, values, lines, error, location, regional]);
 
   const charges = new Map(quote?.lines.map(item => [item.architectureRole, item]));
-  const rows = lines.map(line => {
+  const extra=extraComponents(values,model,roles);
+  const additions=extra.map(({role,component},i)=>({
+    role,component,node:nodes.length+i,service:charges.get(role)?.service ?? "",region:charges.get(role)?.region ?? "",
+    monthly:0,group:"Protection and recovery",basis:"",pillar:component==="Recovery copy"?"Reliability":component==="Audit logs"?"Operational Excellence":"Security",
+    area:component==="Recovery copy"||component==="Audit logs"?"Management":"Security",
+  }));
+  const rows = [...lines,...additions].map(line => {
     const priced = charges.get(line.role);
-    return { ...line, priced, monthly: priced?.monthly ?? line.monthly };
+    const label = "label" in line ? String(line.label) : line.role;
+    return { ...line, label, priced, monthly: priced?.monthly ?? line.monthly };
   });
-  // Never mix the starter snapshot with the usage of a different profile.
-  const display = !!quote || !profile;
-  const liveNodes = nodes.map((node, i) => ({
-    ...node, monthly: display ? rows.reduce((sum, line) => line.node === i ? sum + line.monthly : sum, 0) : null,
+  const display = !!quote || (!regional && !custom && !error);
+  const liveNodes = [...nodes,...extra.map(item=>({label:item.component,icon:item.icon,parent:0,monthly:null}))].map((node,i)=>({
+    ...node, label: model.id==="ai-ptu" && node.label==="50 provisioned units" ? values[0]+" provisioned units" : node.label,
+    monthly:display ? rows.reduce((sum,line)=>line.node===i ? sum+line.monthly:sum,0) : null,
   }));
   const shown = selected === null ? rows : rows.filter(line => line.node === selected);
   const total = quote?.monthly ?? rows.reduce((sum, line) => sum + line.monthly, 0);
   const largest = liveNodes.reduce((a, b) => (a.monthly ?? 0) >= (b.monthly ?? 0) ? a : b);
   const checking = !error && !quote;
+  const label = quote ? (quote.source==="cache" ? "Azure retail · cached" : "Azure retail") :
+    display ? date("2026-12-20")+" snapshot · "+regionLabel(reference.region) : "Awaiting prices";
   return <>
     <header className={s.feature}>
       <div className={s.intro}>
         <h1>{model.title}</h1>
         <p>{model.purpose}</p>
+        <ModelRegions model={model} change={relocate}/>
+        {(regional || error) && <button className={s.link} type="button" onClick={()=>relocate(reference)}>Restore example regions</button>}
+        {error && <p role="alert">{error}</p>}
         <div className={s.actions}>
-          <a className="btn primary" href={customize}>Customize, save or share</a>
-          <a className="btn" href={calculatorPath(model.id)}>Open in calculator</a>
-          <Share key={model.id} url={url} />
+          {custom && profile<0 ? <button type="button" className="btn primary" disabled={!quote} onClick={()=>quote && save(quote)}>Review to save or share</button> :
+            <a className="btn primary" href={customize.replace("#",query.replace("?", "&")+"#")}>Customize, save or share</a>}
+          {model.id===model.templateId ? <a className="btn" href={calculatorPath(model.id)}>{custom || regional ? "Open reference calculator" : "Open in calculator"}</a> :
+            <a className="btn" href={"/architectures/"+model.templateId+query}>View full deployment</a>}
+          <Share key={model.id+query} url={url+query} />
         </div>
       </div>
       <aside className={s.budget} aria-live="polite">
-        <span>{quote ? "Azure retail" : display ? `${date("2026-12-20")} snapshot` : "Azure pricing"} · USD</span>
+        <span>{label} · USD</span>
         {display ? <>
           <div><b data-live-total={quote?.monthly}>{usd(total)}</b> per month</div>
           <div data-live-annual={quote?.annual}>{usd(quote?.annual ?? total * 12)} for 12 identical months</div>
@@ -118,37 +181,46 @@ export function Model({ nodes, lines, model, batch, url }: ModelProps) {
         {quote && <small>Oldest rate · {dateTime(quote.pricedAt)}</small>}
       </aside>
     </header>
-    <section className={s.inputs}>
+    <nav className={g.quick} aria-label="Architecture sections">
+      <a href="#operations">Architecture map</a><a href="#costs">Cost breakdown</a><a href="#scenario">Compare changes</a>
+      <a href="#security">Security</a><a href="#audit">Auditing</a><a href="#governance">Governance</a><a href="#recovery">HA and DR</a>
+    </nav>
+    <section id="operations" className={g.anchor} aria-label="Architecture and trust boundaries">
+      <OperationsMap model={model} book={book} route={route} nodes={liveNodes} onSelect={select} priceLabel={label}/>
+    </section>
+    <section className={s.inputs+" "+g.anchor} id="assumptions">
       <div className={s.subhead}>
         <h2>Workload assumptions</h2>
         {serverless && <div role="group" aria-label="Traffic profile" className={s.categories}>
           {apiProfiles.map(({ name }, i) => <button type="button" key={name} aria-pressed={profile === i}
-            onClick={() => { if (profile !== i) change(i); }}>{name}</button>)}
+            onClick={() => { if (profile !== i) change(apiProfiles[i].values); }}>{name}</button>)}
         </div>}
-        <button type="button" disabled={checking} className="btn" onClick={() => change(profile, true)}>
+        {custom && <button type="button" className="btn" onClick={()=>change(model.inputs.map(item=>item.initial))}>Reset design</button>}
+        <button type="button" disabled={checking} className="btn" onClick={() => change(values, true)}>
           {checking ? "Checking prices…" : "Refresh prices"}
         </button>
       </div>
-      <dl>{model.inputs.map(({ label }, i) => <div key={label}><dt>{label}</dt><dd>{values[i].toLocaleString(settings.locale)}</dd></div>)}</dl>
-      <p>{model.assumptions[0]}</p>
+      <dl>{[...model.inputs,...(extended?controlInputs:[])].map(({ label }, i) => <div key={label}><dt>{label}</dt><dd>{values[i].toLocaleString(settings.locale)}</dd></div>)}</dl>
+      {notice && <p role="status">{notice}</p>}
+      <p>{custom && <strong>Starting assumptions · </strong>}{model.assumptions[0]}</p>
+      {custom && <p>Applied quantities above and the itemized bill supersede the starting example. The public link opens the starting quantities in the selected regions. Use the quote workflow to share your changes.</p>}
       <p><strong>Scope and exclusions</strong> · {model.assumptions[1]}</p>
-      {serverless && <p>At this volume, {values[1].toLocaleString(settings.locale)}M calls generate {(values[1] * values[3]).toLocaleString(settings.locale)}M events and {(values[1] * 120000).toLocaleString(settings.locale)} GB-seconds of execution time per month. The calculator and public design link start with the Starter profile. Use <a href={customize}>Customize</a> to keep the selected traffic profile.</p>}
-      {error && <p role="alert">{error}</p>}
+      {serverless && <p>At this volume, {values[1].toLocaleString(settings.locale)}M calls generate {(values[1] * values[3]).toLocaleString(settings.locale)}M events and {(values[1] * 120000).toLocaleString(settings.locale)} GB-seconds of execution time per month. The calculator and public design link start with the Starter profile.</p>}
       {display && total > 0 && <p><strong>Largest component</strong> · {largest.label} · {usd(largest.monthly!)} per month ({(100 * largest.monthly! / total).toFixed(1)}% of the total).</p>}
-      <a className={s.link} href="#operations">Review security, storage, HA and DR</a>
+      <a className={s.link} href="#scenario">Edit quantities and price optional controls ↓</a>
     </section>
     <section>
       <p className={s.explanation}>Select a component to inspect its charges. <a href="https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices">Microsoft Azure retail rates</a> can be cached for up to six hours. Totals use unrounded amounts and exclude taxes and negotiated discounts.</p>
-      <DesignMap designId={model.id} nodes={liveNodes} selected={selected} onSelect={n => select(n === selected ? null : n)} currency="USD" />
-      <div className={s.subhead}>
-        <h2 aria-live="polite">{selected === null ? "Cost by component" : nodes[selected].label}</h2>
+      <DesignMap route={route} designId={model.id} nodes={liveNodes} selected={selected} onSelect={n => select(n === selected ? null : n)} currency="USD" />
+      <div id="costs" className={s.subhead+" "+g.anchor}>
+        <h2 aria-live="polite">{selected === null ? "Cost by component" : liveNodes[selected].label}</h2>
         {selected !== null && <button className={s.link} type="button" onClick={() => select(null)}>Show all components</button>}
       </div>
       {display && <table className={s.costs} aria-label="Monthly costs in US dollars">
         <thead><tr><th scope="col">Service, sizing and calculation</th><th scope="col">Component</th><th scope="col">WAF pillar / CAF focus</th><th scope="col">Monthly USD</th></tr></thead>
         <tbody>{shown.map(line => <tr key={line.role}>
-          <th scope="row">{line.priced?.role ?? line.role}
-            <small>{line.service} · {line.region} · {line.priced?.detail ?? line.basis}</small>
+          <th scope="row">{line.priced?.role ?? line.label}
+            <small>{line.priced?.service ?? line.service} · {line.priced ? regionLabel(line.priced.region) : line.region} · {line.priced?.detail ?? line.basis}</small>
             {line.priced && <>
               <small>{line.priced.commitment}</small>
               <small className={s.formula}><QuoteFormula parts={line.priced.usageParts} currency="USD" fallback={line.priced.usage} /></small>
@@ -162,5 +234,7 @@ export function Model({ nodes, lines, model, batch, url }: ModelProps) {
           <td>{usd(selected === null ? total : shown.reduce((sum, line) => sum + line.monthly, 0))}</td></tr></tfoot>
       </table>}
     </section>
+    <ArchitectureScenario key={quote?.fingerprint ?? "waiting"} current={quote} scenario={book.scenario}
+      model={model} roles={roles} apply={apply} save={save} />
   </>;
 }

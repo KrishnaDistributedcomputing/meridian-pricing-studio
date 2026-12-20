@@ -1,6 +1,10 @@
 import styles from "./builder.module.css";
 
 const paths: Record<string, string> = {
+  vnet: "M7 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3M17 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3 M5 12h3m3 0h2m3 0h3 M8 12l4-5 4 5-4 5z",
+  subnet: "M3 3h18v6H3zM3 15h7v6H3zM14 15h7v6h-7zM12 9v3M6.5 15v-3h11v3",
+  save: "M4 3h13l4 4v14H3V3z M8 3v6h8V3 M7 21v-8h10v8",
+  link: "M9.5 14.5l5-5M9 6l1.5-1.5a6 6 0 0 1 8.5 8.5L17 15M7 9l-2 2a6 6 0 0 0 8.5 8.5L15 18",
   vm: "M2 4h20v13H2z M9 17v3m6-3v3M6 20h12 M8 9l-2 2 2 2m8-4 2 2-2 2",
   disk: "M5 4h14l3 11v5H2v-5z M2 15h20 M6 17.5h.1m3 0h.1 M8 8h8 M7 11h10",
   sql: "M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0 M4 6v12c0 4 16 4 16 0V6 M4 12c0 4 16 4 16 0",

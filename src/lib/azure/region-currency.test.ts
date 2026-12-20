@@ -5,6 +5,9 @@ import { REGIONS } from "./regions";
 
 describe("regional pricing defaults", () => {
   it("chooses a supported currency or defaults to USD", () => {
+    for (const region of REGIONS.filter(r => r.id.startsWith("australia"))) {
+      expect(currencyForRegion(region.id), region.name).toBe("AUD");
+    }
     for (const region of REGIONS) expect(CURRENCIES).toContain(currencyForRegion(region.id));
     for (const [region, currency] of Object.entries({
       canadacentral: "CAD", canadaeast: "CAD", eastus: "USD", uksouth: "GBP", westeurope: "EUR",

@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useState } from "react";
 import { useDisplayFormat } from "@/lib/display-client";
 import { HOURS_PER_MONTH } from "@/lib/pricing/types";
-import { computeDetail, getVmSpec } from "@/lib/vm/specs";
+import { getVmSpec } from "@/lib/vm/specs";
 import { HBars } from "./charts";
-import { api } from "./api";
+import { regionLabel } from "@/lib/azure/regions";
+import { vmQuery, type VmMarket } from "@/lib/vm/market";
+import { useVmMarket, useVmRates, VmControls, VmSheetButton } from "./vm-controls";
 
 type Spec = {
   sku: string;
@@ -22,94 +24,63 @@ type Spec = {
   family: string;
 };
 type Rates = { payg?: number; sp1?: number; sp3?: number; ri1?: number; ri3?: number; spot?: number };
-type Side = { spec: Spec; regions: { name: string; linux: Rates }[]; currency: string };
+type Side = VmMarket & { spec: Spec; regions: { region: string; linux: Rates }[] };
 
-export function ComparePage({ pair }: { pair: string }) {
+export function ComparePage({ pair, initialMarket }: { pair: string; initialMarket?: VmMarket }) {
   const { money, settings } = useDisplayFormat();
   const [leftSku, rightSku] = pair.split("-vs-");
-  const [left, setLeft] = useState<Side | null>(null);
-  const [right, setRight] = useState<Side | null>(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    if (!leftSku || !rightSku) return;
-    void Promise.all([
-      api<Side>(`/api/vm/${encodeURIComponent(leftSku)}?currency=USD`),
-      api<Side>(`/api/vm/${encodeURIComponent(rightSku)}?currency=USD`),
-    ]).then(([a, b]) => { setLeft(a); setRight(b); }).catch((reason: Error) => setError(reason.message));
-  }, [leftSku, rightSku]);
-  if (!leftSku || !rightSku) return <Picker />;
-  if (!left || !right) {
-    const readyLeft = specFromSku(leftSku);
-    const readyRight = specFromSku(rightSku);
-    return (
-      <div className="page">
-        <div className="page-head">
-          <div>
-            <div className="kicker">Side by side</div>
-            <h1>{short(readyLeft)} vs {short(readyRight)}</h1>
-            <p>{computeDetail(getVmSpec(leftSku))} {computeDetail(getVmSpec(rightSku))}</p>
-            <p className="muted">Hardware is shown from the size name immediately. Linux retail prices for pay as you go, reservations, and savings plans load from the Azure Retail Prices API.</p>
-          </div>
-          <Picker compact />
-        </div>
-        {error ? <p className="warn">{error}</p> : null}
-        <div className="split">
-          <SpecCard spec={readyLeft} />
-          <SpecCard spec={readyRight} />
-        </div>
-        <section className="card pad" style={{ marginTop: 16 }}>
-          <h2>Compute, memory, and disks</h2>
-          <table className="data">
-            <thead><tr><th>Spec</th><th>{short(readyLeft)}</th><th>{short(readyRight)}</th></tr></thead>
-            <tbody>
-              <tr><td>vCPU</td><td className="num">{readyLeft.vcpus}</td><td className="num">{readyRight.vcpus}</td></tr>
-              <tr><td>Memory</td><td className="num">{readyLeft.memoryGiB} GiB</td><td className="num">{readyRight.memoryGiB} GiB</td></tr>
-              <tr><td>Data disks</td><td className="num">{readyLeft.maxDataDisks}</td><td className="num">{readyRight.maxDataDisks}</td></tr>
-              <tr><td>IOPS</td><td className="num">{readyLeft.iops.toLocaleString(settings.locale)}</td><td className="num">{readyRight.iops.toLocaleString(settings.locale)}</td></tr>
-              <tr><td>Class</td><td>{readyLeft.family}</td><td>{readyRight.family}</td></tr>
-            </tbody>
-          </table>
-        </section>
-      </div>
-    );
-  }
-  const a = left.regions.find((row) => row.linux.payg != null) ?? left.regions[0];
-  const b = right.regions.find((row) => row.name === a?.name) ?? right.regions.find((row) => row.linux.payg != null);
+  const controls = useVmMarket(initialMarket);
+  const { market } = controls;
+  const { region, currency } = market;
+  const query = vmQuery(market);
+  const { data: left, error: leftError } = useVmRates<Side>(rightSku ? leftSku : "", controls);
+  const { data: right, error: rightError } = useVmRates<Side>(leftSku ? rightSku : "", controls);
+  if (!leftSku || !rightSku) return <Picker query={query} />;
+  const first = left?.spec ?? specFromSku(leftSku);
+  const second = right?.spec ?? specFromSku(rightSku);
+  const a = left?.regions.find(row => row.region === region)?.linux;
+  const b = right?.regions.find(row => row.region === region)?.linux;
+  const prices = payRows(short(first), a ?? {}).concat(payRows(short(second), b ?? {}));
   return (
     <div className="page">
       <div className="page-head">
         <div>
           <div className="kicker">Side by side</div>
-          <h1>{left.spec.sku.replace("Standard_", "")} vs {right.spec.sku.replace("Standard_", "")}</h1>
-          <p className="muted">Hardware figures mix a published catalog and derived bands. Prices are live Linux retail in USD.</p>
+          <h1>{short(first)} vs {short(second)}</h1>
+          <p className="muted">Hardware figures mix a published catalog and derived bands. Linux retail prices use {HOURS_PER_MONTH} hours per month in {currency}.</p>
         </div>
-        <Picker compact />
+        <Picker compact left={leftSku} right={rightSku} query={query} />
       </div>
-      <div className="split">
-        <SpecCard spec={left.spec} />
-        <SpecCard spec={right.spec} />
+      <VmControls {...controls} />
+      <div className="split" style={{ marginTop: 16 }}>
+        <SpecCard spec={first} query={query} />
+        <SpecCard spec={second} query={query} />
       </div>
+      {region && (
+        <section className="card pad" style={{ marginTop: 16 }} aria-live="polite">
+          <h2>Monthly cost · {regionLabel(region)}</h2>
+          {(leftError || rightError) && <p role="alert" className="warn">{leftError || rightError}</p>}
+          {(!left && !leftError || !right && !rightError) && <p>Retrieving Azure retail prices…</p>}
+          {left && a?.payg == null && <p className="warn">No Linux pay-as-you-go rate for {short(first)} in {regionLabel(region)}.</p>}
+          {right && b?.payg == null && <p className="warn">No Linux pay-as-you-go rate for {short(second)} in {regionLabel(region)}.</p>}
+          {prices.length > 0 && <HBars rows={prices} format={value => money(value, currency)} />}
+          <div className="btn-row" style={{ marginTop: 12 }} key={query}>
+            <VmSheetButton sku={first.sku} market={market} disabled={a?.payg == null}>Add {short(first)} to a sheet</VmSheetButton>
+            <VmSheetButton sku={second.sku} market={market} disabled={b?.payg == null}>Add {short(second)} to a sheet</VmSheetButton>
+          </div>
+        </section>
+      )}
       <section className="card pad" style={{ marginTop: 16 }}>
         <h2>Compute, memory, and disks</h2>
         <HBars rows={[
-          { label: `${short(left.spec)} vCPU`, value: left.spec.vcpus },
-          { label: `${short(right.spec)} vCPU`, value: right.spec.vcpus },
-          { label: `${short(left.spec)} GiB`, value: left.spec.memoryGiB },
-          { label: `${short(right.spec)} GiB`, value: right.spec.memoryGiB },
-          { label: `${short(left.spec)} IOPS`, value: left.spec.iops },
-          { label: `${short(right.spec)} IOPS`, value: right.spec.iops },
+          { label: `${short(first)} vCPU`, value: first.vcpus },
+          { label: `${short(second)} vCPU`, value: second.vcpus },
+          { label: `${short(first)} GiB`, value: first.memoryGiB },
+          { label: `${short(second)} GiB`, value: second.memoryGiB },
+          { label: `${short(first)} IOPS`, value: first.iops },
+          { label: `${short(second)} IOPS`, value: second.iops },
         ]} format={(value) => value.toLocaleString(settings.locale)} />
       </section>
-      {a && b ? (
-        <section className="card pad" style={{ marginTop: 16 }}>
-          <h2>Monthly cost · {a.name}</h2>
-          <HBars rows={payRows(short(left.spec), a.linux).concat(payRows(short(right.spec), b.linux))} format={(value) => money(value, "USD")} />
-          <div className="btn-row" style={{ marginTop: 12 }}>
-            <AddButton sku={left.spec.sku} region="canadacentral" />
-            <AddButton sku={right.spec.sku} region="canadacentral" />
-          </div>
-        </section>
-      ) : null}
     </div>
   );
 }
@@ -142,7 +113,7 @@ function payRows(name: string, rates: Rates) {
   return rows;
 }
 
-function SpecCard({ spec }: { spec: Spec }) {
+function SpecCard({ spec, query }: { spec: Spec; query: string }) {
   const { settings } = useDisplayFormat();
   const facts = [
     ["vCPU", String(spec.vcpus)],
@@ -157,7 +128,7 @@ function SpecCard({ spec }: { spec: Spec }) {
   ];
   return (
     <section className="card pad">
-      <h2><Link href={`/vm/${encodeURIComponent(spec.sku)}`}>{short(spec)}</Link></h2>
+      <h2><Link href={`/vm/${encodeURIComponent(spec.sku)}${query}`}>{short(spec)}</Link></h2>
       <div className="stat-grid">
         {facts.map(([label, value]) => <div key={label}><span>{label}</span><b className="num">{value}</b></div>)}
       </div>
@@ -165,28 +136,13 @@ function SpecCard({ spec }: { spec: Spec }) {
   );
 }
 
-function AddButton({ sku }: { sku: string; region: string }) {
+function Picker({ compact = false, left = "Standard_D4s_v5", right = "Standard_D8s_v5", query }: { compact?: boolean; left?: string; right?: string; query: string }) {
   const router = useRouter();
-  return (
-    <button type="button" className="btn quiet" onClick={() => {
-      void api<{ lines: unknown[]; unitsPerUsd: number; fxSource: string }>("/api/prices/quote", {
-        method: "POST",
-        body: JSON.stringify({ currency: "USD", drafts: [{ kind: "vm", role: sku, sku, region: "canadacentral", os: "linux", model: "payg", quantity: 1, hoursPerMonth: 730 }] }),
-      }).then((quoted) => api<{ sheet: { id: string } }>("/api/sheets", {
-        method: "POST",
-        body: JSON.stringify({ document: { name: sku, currency: "USD", defaultRegion: "canadacentral", items: quoted.lines, unitsPerUsd: quoted.unitsPerUsd, fxSource: quoted.fxSource } }),
-      })).then((created) => router.push(`/s/${created.sheet.id}`));
-    }}>Add {short({ sku } as Spec)} to a sheet</button>
-  );
-}
-
-function Picker({ compact = false }: { compact?: boolean }) {
-  const router = useRouter();
-  const [a, setA] = useState("Standard_D4s_v5");
-  const [b, setB] = useState("Standard_D8s_v5");
+  const [a, setA] = useState(left);
+  const [b, setB] = useState(right);
   function go(event: FormEvent) {
     event.preventDefault();
-    router.push(`/compare/${encodeURIComponent(a.trim())}-vs-${encodeURIComponent(b.trim())}`);
+    router.push(`/compare/${encodeURIComponent(a.trim())}-vs-${encodeURIComponent(b.trim())}${query}`);
   }
   return (
     <form className={compact ? "btn-row" : "page stack"} onSubmit={go}>

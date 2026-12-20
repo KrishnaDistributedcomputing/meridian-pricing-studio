@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LANDING_FAQ } from "@/lib/landing-faq";
-import { designBudget, catalog } from "@/lib/architecture/catalog";
+import { costModels } from "@/lib/cost-models/catalog";
+import { designBudget } from "@/lib/architecture/catalog";
 import { createDisplayFormat } from "@/lib/display-format";
 import { Landing } from "./landing";
 
@@ -13,10 +14,10 @@ describe("public pricing studio", () => {
   it("renders the product and links to the design library, tools and workspace without JavaScript", () => {
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     for (const target of ["/fabric", "/avd", "#cost-models", "/calculator", "/studio", "/architectures", "/architectures/serverless-api", "/calculator/demo",
-      "/catalog", "/compare", "/ai", "/estimates", "/sheets", "/teams", "/capacity", "/guide", "/engines"]) {
+      "/pricing-by-service", "/compare", "/ai", "/estimates", "/sheets", "/teams", "/capacity", "/guide", "/engines"]) {
       expect(html).toContain(`href="${target}"`);
     }
-    expect(html).toContain(`${catalog.length} animated architectures`);
+    expect(html).toContain(`${costModels.length} animated architectures`);
     expect(html).toContain('href="#cost-models">40 cost models</a>');
     expect(html).toContain("Share quote");
     expect(html).toContain('id="cost-models"');

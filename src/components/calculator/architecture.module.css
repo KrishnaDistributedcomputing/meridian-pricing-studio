@@ -104,3 +104,24 @@
 
 .share { position: absolute; height: 3px; bottom: 36px; left: 0; right: 0; background: var(--accent-soft); }
 .share span { display: block; background: var(--accent); height: 100%; border-radius: 2px; }
+
+.workspace [data-kind="vnet"]:is(span) { color:#075dc2; background:#e0efff; }
+.workspace [data-kind="subnet"]:is(span) { color:#006960; background:#d8f5eb; }
+.card[data-kind="vnet"] { border-color:color-mix(in srgb, var(--accent) 65%, var(--line)); }
+.card[data-kind="subnet"] { border-color:color-mix(in srgb, #14ac8a 70%, var(--line)); }
+.card[data-kind] .sku { font-family:ui-monospace,monospace; font-size:13px; }
+.card[data-kind] .amount strong { color:var(--muted); font-size:11px; }
+.wires { --membership:color-mix(in srgb,#10b189 80%,var(--ink)); }
+.tools button { display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+.tools button.save:not(:disabled) { background:var(--accent-active); border-color:var(--accent-active); color:var(--accent-ink); }
+.tools button.save:not(:disabled):hover { background:var(--accent); color:var(--accent-ink); }
+.tools button[aria-pressed=true], .actions button.connect { color:var(--accent-active); background:var(--accent-soft); }
+.card[data-target=true] { outline:2px dashed var(--accent); outline-offset:2px; }
+.card[data-target=true]:hover { outline-style:solid; }
+.workspace .destination { position:absolute; inset:0; z-index:2; border-radius:inherit; display:flex; align-items:flex-end; text-align:center; }
+.destination span { padding:8px; line-height:18px; width:100%; border-radius:0 0 11px 11px; font-weight:650; color:var(--accent-active); background:var(--accent-soft); }
+.destination:focus-visible span,.destination:hover:not(:disabled) span { color:var(--accent-ink); background:var(--accent-active); }
+.prompt { position:sticky; top:0; left:0; z-index:4; background:var(--accent-soft); color:var(--accent-active); display:flex; justify-content:space-between; padding:6px 12px; gap:12px; font-size:12px; font-weight:600; overflow-wrap:anywhere; }
+.prompt button { color:inherit; text-decoration:underline; }
+.footer button { max-width:100%; text-align:left; overflow-wrap:anywhere; }
+.footer button svg { flex-shrink:0; }
