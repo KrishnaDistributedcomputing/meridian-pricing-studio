@@ -330,7 +330,7 @@ async function inOrganization(request: Request, slug: string, user: SessionUser)
     if (priceCheck && request.method === "POST") {
       if (!(await rateLimit(`price-check:${user.id}`, 20, 60 * 60))) return json({ error: "Prices were checked many times in the last hour. Try again later." }, 429);
       const result = await checkSheetPrices(priceCheck[1], user.id);
-      return result ? json(result) : json({ error: "That pricing sheet is not available to you." }, 404);
+      return result ? json(result) : json({ error: "That what-if sheet is not available to you." }, 404);
     }
     const clone = slug.match(/^sheets\/([^/]+)\/clone$/);
     if (clone && request.method === "POST") return cloneOne(request, clone[1], user);

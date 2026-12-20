@@ -4,7 +4,7 @@ export type AppRole = "admin" | "member" | null;
 export type NavItem = { href: string; label: string; hint?: string };
 export type NavGroup = { label: string | null; items: NavItem[] };
 
-/** The one action people come for most: a new pricing sheet. Studio is only its starting screen. */
+/** The one action people come for most: a new what-if sheet. Studio is only its starting screen. */
 export const NEW_ESTIMATE: NavItem = {
   href: "/studio",
   label: "New estimate",
