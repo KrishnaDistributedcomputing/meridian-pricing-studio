@@ -100,46 +100,41 @@ Sync scripts reside in `scripts/` and can either update static JSON snapshots in
 - OR `AZURE_ACCESS_TOKEN`
 - OR an existing pre-saved payload via `--from <file.json>`
 
-### Set up the `meridian-vm-sync` service principal
+### Refresh VM sizes and zones from Azure Cloud Shell
 
-The weekly `vm-skus.yml` workflow needs a service principal with the **Reader** role on one subscription. Until its four secrets exist, `src/lib/vm/azure-sku-specs.json` stays empty and every VM spec is derived from the size's name.
+`src/lib/vm/azure-sku-specs.json`, `azure-sku-regions.json` and `src/lib/azure/zones.json` are snapshots of Microsoft's Resource SKUs and Locations APIs. Without them, every VM spec is derived from the size's name. They can be refreshed by hand from [Azure Cloud Shell](https://shell.azure.com) (PowerShell), using your own sign-in, with no service principal and no GitHub secrets.
 
-Prerequisites: the Azure CLI signed in (`az login`) and the GitHub CLI signed in (`gh auth login`). Check that `az account show` points at the subscription you want before running.
-
-**PowerShell**
+1. In Cloud Shell, check `az account show` points at a subscription you can read, then run:
 
 ```powershell
-$repo = "KrishnaDistributedcomputing/meridian-pricing-studio"
-$sub  = az account show --query id -o tsv
-$sp   = az ad sp create-for-rbac --name "meridian-vm-sync" --role Reader --scopes "/subscriptions/$sub" | ConvertFrom-Json
+$sub   = az account show --query id -o tsv
+$token = az account get-access-token --resource https://management.azure.com --query accessToken -o tsv
+$h     = @{ Authorization = "Bearer $token" }
 
-gh secret set AZURE_TENANT_ID       --repo $repo --body $sp.tenant
-gh secret set AZURE_CLIENT_ID       --repo $repo --body $sp.appId
-gh secret set AZURE_CLIENT_SECRET   --repo $repo --body $sp.password
-gh secret set AZURE_SUBSCRIPTION_ID --repo $repo --body $sub
+# Every VM size (Resource SKUs API), following next pages
+$url  = "https://management.azure.com/subscriptions/$sub/providers/Microsoft.Compute/skus?api-version=2021-07-01"
+$rows = [System.Collections.Generic.List[object]]::new()
+while ($url) { $page = Invoke-RestMethod -Uri $url -Headers $h; $rows.AddRange(@($page.value)); $url = $page.nextLink }
+@{ value = $rows } | ConvertTo-Json -Depth 20 -Compress | Set-Content skus.json
 
-gh workflow run "Refresh VM sizes and availability zones from Microsoft" --repo $repo
+# Availability zone mappings per region
+Invoke-RestMethod -Uri "https://management.azure.com/subscriptions/$sub/locations?api-version=2022-12-01" -Headers $h |
+  ConvertTo-Json -Depth 20 -Compress | Set-Content locations.json
+
+Compress-Archive skus.json, locations.json meridian-vm-data.zip -Force
+download meridian-vm-data.zip
 ```
 
-**Bash**
+2. Turn the two downloads into the snapshots, from a checkout of this repository:
 
 ```bash
-repo="KrishnaDistributedcomputing/meridian-pricing-studio"
-sub=$(az account show --query id -o tsv)
-sp=$(az ad sp create-for-rbac --name "meridian-vm-sync" --role Reader --scopes "/subscriptions/$sub")
-
-gh secret set AZURE_TENANT_ID       --repo "$repo" --body "$(jq -r .tenant   <<<"$sp")"
-gh secret set AZURE_CLIENT_ID       --repo "$repo" --body "$(jq -r .appId    <<<"$sp")"
-gh secret set AZURE_CLIENT_SECRET   --repo "$repo" --body "$(jq -r .password <<<"$sp")"
-gh secret set AZURE_SUBSCRIPTION_ID --repo "$repo" --body "$sub"
-unset sp
-
-gh workflow run "Refresh VM sizes and availability zones from Microsoft" --repo "$repo"
+node scripts/sync-vm-skus.mjs --from skus.json
+node scripts/sync-zones.mjs --from locations.json
 ```
 
-Neither script prints the client secret. The workflow then opens a pull request with the refreshed `azure-sku-specs.json`, `azure-sku-regions.json` and `zones.json` (or, with a `DATABASE_URL` secret, writes straight to the database). It runs again every Monday at 06:17 UTC.
+Leave `DATABASE_URL` unset for this step: with it set, the scripts write to the `ref_*` tables instead, and the app reads VM specs from the bundled JSON. Commit the three changed files and deploy.
 
-These Reader credentials are separate from the `AZURE_DEPLOY_*` secrets that `provision.sh --github` sets for deploying. To rotate the secret later: `az ad sp credential reset --id <appId>`, then set `AZURE_CLIENT_SECRET` again.
+Rerun whenever Microsoft adds VM sizes. The token only needs Reader access and expires within about an hour; nothing is stored. The weekly `vm-skus.yml` workflow does the same with a service principal, but only if its `AZURE_*` secrets are set; without them it does nothing.
 
 ### GitHub Workflows
 
