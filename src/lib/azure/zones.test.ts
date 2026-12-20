@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 // @ts-expect-error: plain ESM script without type declarations
 import { collectZones } from "../../../scripts/sync-zones.mjs";
 import { regionZones } from "./regions";
@@ -19,10 +19,21 @@ describe("availability zone sync", () => {
     expect(zones.eastus.physical["2"]).toBe("eastus-az3");
   });
 
-  it("falls back to the built-in list before the first pull", () => {
-    expect(regionZones("eastus").zones).toEqual([1, 2, 3]);
-    expect(regionZones("eastus2").zones).toEqual([1, 2, 3, 4]);
-    expect(regionZones("northcentralus").zones).toEqual([1, 2, 3]);
-    expect(regionZones("canadaeast").zones).toEqual([]);
+  it("falls back to the built-in list before the first pull", async () => {
+    vi.resetModules();
+    vi.doMock("./zones.json", () => ({ default: { generatedAt: null, regions: {} } }));
+    const { regionZones: beforePull } = await import("./regions");
+    expect(beforePull("eastus").zones).toEqual([1, 2, 3]);
+    expect(beforePull("eastus2").zones).toEqual([1, 2, 3, 4]);
+    expect(beforePull("northcentralus").zones).toEqual([1, 2, 3]);
+    expect(beforePull("canadaeast").zones).toEqual([]);
+    vi.doUnmock("./zones.json");
+  });
+
+  it("uses only the pulled list once there is one", () => {
+    const pulled = regionZones("eastus");
+    expect(pulled.zones.length).toBeGreaterThan(0);
+    expect(Object.keys(pulled.physical).length).toBe(pulled.zones.length);
+    expect(regionZones("no-such-region")).toEqual({ zones: [], physical: {} });
   });
 });

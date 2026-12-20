@@ -1,1 +1,556 @@
-{ "generatedAt": null, "source": "Azure Resource Manager locations API (availabilityZoneMappings)", "regions": {} }
+{
+ "generatedAt": "2026-12-20T12:54:45.580Z",
+ "source": "Azure Resource Manager locations API (availabilityZoneMappings)",
+ "regions": {
+  "australiaeast": {
+   "displayName": "Australia East",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "australiaeast-az1",
+    "2": "australiaeast-az2",
+    "3": "australiaeast-az3"
+   }
+  },
+  "austriaeast": {
+   "displayName": "Austria East",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "austriaeast-az1",
+    "2": "austriaeast-az2",
+    "3": "austriaeast-az3"
+   }
+  },
+  "belgiumcentral": {
+   "displayName": "Belgium Central",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "belgiumcentral-az1",
+    "2": "belgiumcentral-az2",
+    "3": "belgiumcentral-az3"
+   }
+  },
+  "brazilsouth": {
+   "displayName": "Brazil South",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "brazilsouth-az1",
+    "2": "brazilsouth-az2",
+    "3": "brazilsouth-az3"
+   }
+  },
+  "canadacentral": {
+   "displayName": "Canada Central",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "canadacentral-az1",
+    "2": "canadacentral-az2",
+    "3": "canadacentral-az3"
+   }
+  },
+  "centralindia": {
+   "displayName": "Central India",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "centralindia-az1",
+    "2": "centralindia-az2",
+    "3": "centralindia-az3"
+   }
+  },
+  "centralus": {
+   "displayName": "Central US",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "centralus-az1",
+    "2": "centralus-az2",
+    "3": "centralus-az3"
+   }
+  },
+  "chilecentral": {
+   "displayName": "Chile Central",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "chilecentral-az1",
+    "2": "chilecentral-az2",
+    "3": "chilecentral-az3"
+   }
+  },
+  "denmarkeast": {
+   "displayName": "Denmark East",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "denmarkeast-az1",
+    "2": "denmarkeast-az2",
+    "3": "denmarkeast-az3"
+   }
+  },
+  "eastasia": {
+   "displayName": "East Asia",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "eastasia-az1",
+    "2": "eastasia-az2",
+    "3": "eastasia-az3"
+   }
+  },
+  "eastus": {
+   "displayName": "East US",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "eastus-az1",
+    "2": "eastus-az2",
+    "3": "eastus-az3"
+   }
+  },
+  "eastus2": {
+   "displayName": "East US 2",
+   "zones": [
+    1,
+    2,
+    3,
+    4
+   ],
+   "physical": {
+    "1": "eastus2-az1",
+    "2": "eastus2-az2",
+    "3": "eastus2-az3",
+    "4": "eastus2-az5"
+   }
+  },
+  "eastus2euap": {
+   "displayName": "East US 2 EUAP",
+   "zones": [
+    1,
+    2,
+    3,
+    4
+   ],
+   "physical": {
+    "1": "eastus2euap-az1",
+    "2": "eastus2euap-az2",
+    "3": "eastus2euap-az3",
+    "4": "eastus2euap-az4"
+   }
+  },
+  "francecentral": {
+   "displayName": "France Central",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "francecentral-az1",
+    "2": "francecentral-az2",
+    "3": "francecentral-az3"
+   }
+  },
+  "germanywestcentral": {
+   "displayName": "Germany West Central",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "germanywestcentral-az1",
+    "2": "germanywestcentral-az2",
+    "3": "germanywestcentral-az3"
+   }
+  },
+  "indiasouthcentral": {
+   "displayName": "India South Central",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "indiasouthcentral-az1",
+    "2": "indiasouthcentral-az2",
+    "3": "indiasouthcentral-az3"
+   }
+  },
+  "indonesiacentral": {
+   "displayName": "Indonesia Central",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "indonesiacentral-az1",
+    "2": "indonesiacentral-az2",
+    "3": "indonesiacentral-az3"
+   }
+  },
+  "israelcentral": {
+   "displayName": "Israel Central",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "israelcentral-az1",
+    "2": "israelcentral-az2",
+    "3": "israelcentral-az3"
+   }
+  },
+  "italynorth": {
+   "displayName": "Italy North",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "italynorth-az1",
+    "2": "italynorth-az2",
+    "3": "italynorth-az3"
+   }
+  },
+  "japaneast": {
+   "displayName": "Japan East",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "japaneast-az1",
+    "2": "japaneast-az2",
+    "3": "japaneast-az3"
+   }
+  },
+  "japanwest": {
+   "displayName": "Japan West",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "japanwest-az1",
+    "2": "japanwest-az2",
+    "3": "japanwest-az3"
+   }
+  },
+  "koreacentral": {
+   "displayName": "Korea Central",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "koreacentral-az1",
+    "2": "koreacentral-az2",
+    "3": "koreacentral-az3"
+   }
+  },
+  "malaysiawest": {
+   "displayName": "Malaysia West",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "malaysiawest-az1",
+    "2": "malaysiawest-az2",
+    "3": "malaysiawest-az3"
+   }
+  },
+  "mexicocentral": {
+   "displayName": "Mexico Central",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "mexicocentral-az1",
+    "2": "mexicocentral-az2",
+    "3": "mexicocentral-az3"
+   }
+  },
+  "newzealandnorth": {
+   "displayName": "New Zealand North",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "newzealandnorth-az1",
+    "2": "newzealandnorth-az2",
+    "3": "newzealandnorth-az3"
+   }
+  },
+  "northeurope": {
+   "displayName": "North Europe",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "northeurope-az1",
+    "2": "northeurope-az2",
+    "3": "northeurope-az3"
+   }
+  },
+  "norwayeast": {
+   "displayName": "Norway East",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "norwayeast-az1",
+    "2": "norwayeast-az2",
+    "3": "norwayeast-az3"
+   }
+  },
+  "polandcentral": {
+   "displayName": "Poland Central",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "polandcentral-az1",
+    "2": "polandcentral-az2",
+    "3": "polandcentral-az3"
+   }
+  },
+  "qatarcentral": {
+   "displayName": "Qatar Central",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "qatarcentral-az1",
+    "2": "qatarcentral-az2",
+    "3": "qatarcentral-az3"
+   }
+  },
+  "southafricanorth": {
+   "displayName": "South Africa North",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "southafricanorth-az1",
+    "2": "southafricanorth-az2",
+    "3": "southafricanorth-az3"
+   }
+  },
+  "southcentralus": {
+   "displayName": "South Central US",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "southcentralus-az1",
+    "2": "southcentralus-az2",
+    "3": "southcentralus-az3"
+   }
+  },
+  "southeastasia": {
+   "displayName": "Southeast Asia",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "southeastasia-az1",
+    "2": "southeastasia-az2",
+    "3": "southeastasia-az3"
+   }
+  },
+  "southeastasia3": {
+   "displayName": "Southeast Asia 3",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "southeastasia3-az1",
+    "2": "southeastasia3-az2",
+    "3": "southeastasia3-az3"
+   }
+  },
+  "spaincentral": {
+   "displayName": "Spain Central",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "spaincentral-az1",
+    "2": "spaincentral-az2",
+    "3": "spaincentral-az3"
+   }
+  },
+  "swedencentral": {
+   "displayName": "Sweden Central",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "swedencentral-az1",
+    "2": "swedencentral-az2",
+    "3": "swedencentral-az3"
+   }
+  },
+  "switzerlandnorth": {
+   "displayName": "Switzerland North",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "switzerlandnorth-az1",
+    "2": "switzerlandnorth-az2",
+    "3": "switzerlandnorth-az3"
+   }
+  },
+  "taiwannorth": {
+   "displayName": "Taiwan North",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "taiwannorth-az1",
+    "2": "taiwannorth-az2",
+    "3": "taiwannorth-az3"
+   }
+  },
+  "uaenorth": {
+   "displayName": "UAE North",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "uaenorth-az1",
+    "2": "uaenorth-az2",
+    "3": "uaenorth-az3"
+   }
+  },
+  "uksouth": {
+   "displayName": "UK South",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "uksouth-az1",
+    "2": "uksouth-az2",
+    "3": "uksouth-az3"
+   }
+  },
+  "westeurope": {
+   "displayName": "West Europe",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "westeurope-az1",
+    "2": "westeurope-az2",
+    "3": "westeurope-az3"
+   }
+  },
+  "westus2": {
+   "displayName": "West US 2",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "westus2-az1",
+    "2": "westus2-az2",
+    "3": "westus2-az3"
+   }
+  },
+  "westus3": {
+   "displayName": "West US 3",
+   "zones": [
+    1,
+    2,
+    3
+   ],
+   "physical": {
+    "1": "westus3-az1",
+    "2": "westus3-az2",
+    "3": "westus3-az3"
+   }
+  }
+ }
+}
