@@ -9,6 +9,7 @@ import { checkEditor } from "./editor.mjs";
 import { checkContrast } from "./contrast.mjs";
 import { checkReview } from "./review.mjs";
 import { checkImports } from "./imports.mjs";
+import { checkAvd } from "./avd.mjs";
 
 const cwd = mkdtempSync(join(tmpdir(), "meridian-browser-"));
 const env = {
@@ -52,7 +53,7 @@ async function start() {
   });
 }
 
-async function exercise(origin, check, name) {
+async function exercise(origin, check, name, {guest = false} = {}) {
   stage = name;
   const context = await browser.newContext({
     baseURL: origin, viewport, isMobile: viewport.width < 600, hasTouch: viewport.width < 600,
@@ -71,14 +72,18 @@ async function exercise(origin, check, name) {
       expect(response.ok(), path + " HTTP " + response.status()).toBeTruthy();
       return response.json();
     };
-    const password = randomBytes(18).toString("hex") + "9!aB";
-    await register("/api/auth/register", {
-      username: "tester" + randomBytes(8).toString("hex"), password, confirm: password, organization: "Browser fixtures",
-    });
-    const {sheet} = await register("/api/sheets", {
-      document: {name: "VM draft", defaultRegion: "canadacentral", currency: "CAD", items: []},
-    });
-    await check({page, origin, id: sheet.id, adminPassword: env.MERIDIAN_ACCESS_SECRET, step: label => { stage = label; }});
+    let id;
+    if (!guest) {
+      const password = randomBytes(18).toString("hex") + "9!aB";
+      await register("/api/auth/register", {
+        username: "tester" + randomBytes(8).toString("hex"), password, confirm: password, organization: "Browser fixtures",
+      });
+      const {sheet} = await register("/api/sheets", {
+        document: {name: "VM draft", defaultRegion: "canadacentral", currency: "CAD", items: []},
+      });
+      id = sheet.id;
+    }
+    await check({page, origin, id, adminPassword: env.MERIDIAN_ACCESS_SECRET, step: label => { stage = label; }});
     expect(errors, "Unhandled browser errors").toEqual([]);
     results.push({name, viewport, passed: true});
     console.log("Passed", name, viewport.width);
@@ -96,6 +101,7 @@ try {
     await exercise(origin, checkContrast, "contrast and AI presets");
     await exercise(origin, checkReview, "email and platform usage");
     await exercise(origin, checkImports, "version upload and mapping");
+    await exercise(origin, checkAvd, "AVD architecture and budget", {guest:true});
   }
 } catch (error) {
   // A fixed test stage and viewport are sufficient to reproduce a failure.
