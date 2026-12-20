@@ -90,6 +90,20 @@ export type MicrosoftSpec = {
 };
 const MICROSOFT = microsoftSnapshot as { generatedAt: string | null; fields: string[]; skus: Record<string, MicrosoftValue[]> };
 const MICROSOFT_KEYS = new Map(Object.keys(MICROSOFT.skus).map((name) => [name.toLowerCase(), name]));
+const KNOWN_NAMES = new Map(
+  [...PRICED_SKUS.skus, ...Object.keys(MICROSOFT.skus), ...SHARED_SIZE_EXAMPLES].map((name) => [name.toLowerCase(), name]),
+);
+
+/**
+ * The size's name in Azure's own casing, so `standard_d4s_v5` and `Standard_D4s_v5` are the same size.
+ * Names Meridian doesn't know keep their casing, with only the Standard/Basic prefix fixed.
+ */
+export function canonicalSku(sku: string): string {
+  const trimmed = sku.trim();
+  const known = KNOWN_NAMES.get(trimmed.toLowerCase());
+  if (known) return known;
+  return trimmed.replace(/^(standard|basic)_/i, (_, tier: string) => `${tier[0].toUpperCase()}${tier.slice(1).toLowerCase()}_`);
+}
 
 /** Published values for one size from Microsoft's Resource SKUs API, or null when the snapshot doesn't have it. */
 export function microsoftSpec(sku: string): MicrosoftSpec | null {
@@ -104,7 +118,7 @@ const POPULAR = buildPopular();
 const ALL_SPECS = buildAll();
 
 export function getVmSpec(sku: string): VmSpec {
-  const derived = derivedSpec(sku);
+  const derived = derivedSpec(canonicalSku(sku));
   const ms = microsoftSpec(derived.sku);
   return ms ? withMicrosoft(derived, ms) : derived;
 }
