@@ -180,6 +180,7 @@ export function Home() {
         </div>
         <div className="btn-row">
           <button className="btn primary" type="button" onClick={() => void blank()}>Blank sheet</button>
+          <Link className="btn quiet" href="/studio/calculator">Build calculator inputs</Link>
           <label className="btn quiet">
             Import JSON
             <input type="file" accept="application/json" hidden onChange={(event) => void importJson(event.target.files?.[0])} />

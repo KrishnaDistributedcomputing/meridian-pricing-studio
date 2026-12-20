@@ -14,6 +14,7 @@ const TITLES: Record<string, string> = {
   "/overview": "Overview",
   "/sheets": "What-if sheets",
   "/studio": "New estimate",
+  "/studio/calculator": "Configuration builder",
   "/estimates": "Calculator estimates",
   "/catalog": "Service catalog",
   "/capacity": "Capacity requests",

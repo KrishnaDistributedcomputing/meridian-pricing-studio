@@ -14,6 +14,16 @@ Each engine answers one question. The in-app page is `/engines`.
 | AI token costs | What an AI workload costs a month, by model | Retail token meters (Global Standard) | `src/lib/ai/cost.ts` — see [ai-costs.md](ai-costs.md) |
 | Showback | Who each part of the cost is for | Sheet lines and tags, team splits | `src/lib/finops/showback.ts` |
 
+## Prepare calculator inputs
+
+From **New estimate**, choose **Build calculator inputs** (`/studio/calculator`). Name the estimate, set a default region and choose the workbook currency. A change to the default region affects only new lines.
+
+1. Select a service and configure its SKU, quantity, region and usage. Use **Other Azure service** to search for a retail meter or enter one manually.
+2. Add the line. Duplicate it to compare configurations, or edit it before choosing **Review & export**. The review and workbook use the same fields from `src/lib/calculator-builder.ts`.
+3. Choose **Download Excel** before leaving. Drafts live in the current tab. The browser creates the workbook with `src/lib/calculator-workbook.ts`.
+4. Use **Configuration** to enter the settings manually in [Azure Pricing Calculator](https://azure.microsoft.com/en-us/pricing/calculator/). Verify the SKU, region, licensing, commitment eligibility, agreement and currency. The builder does not validate quota or fetch a quote.
+5. In **Costing**, enter the monthly and upfront charges for each entire line. Include a zero for a confirmed zero charge. Totals stay blank until both columns are complete. For a versioned estimate in Meridian, save the calculator's own export under **Calculator estimates**.
+
 ## What-if sheet pricing, in order
 
 1. Each line is matched to its retail meter in the chosen region.
