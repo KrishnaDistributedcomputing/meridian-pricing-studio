@@ -1942,3 +1942,5 @@ table.data th, .sheet-table th, .estimate-table th { background: var(--accent-so
 .start-tile { border-top: 3px solid var(--hue, var(--accent)); }
 .start-tile .start-step { background: color-mix(in srgb, var(--hue, var(--accent)) 14%, transparent); color: var(--hue, var(--accent)); }
 .start-tile:hover, .start-tile:focus-visible { border-color: var(--hue, var(--accent)); }
+.price-check td.price-up { color: var(--warn); font-weight: 600; }
+.price-check td.price-down { color: var(--good); font-weight: 600; }
