@@ -9,6 +9,9 @@ param name string
 @description('Azure region.')
 param location string = resourceGroup().location
 
+@description('Region for Postgres, when it differs from the app (some subscriptions restrict Postgres or App Service by region).')
+param dbLocation string = location
+
 @description('Postgres administrator login.')
 param dbAdminLogin string = 'meridianadmin'
 
@@ -47,7 +50,7 @@ resource plan 'Microsoft.Web/serverfarms@2023-12-01' = {
 
 resource db 'Microsoft.DBforPostgreSQL/flexibleServers@2022-12-01' = {
   name: dbServerName
-  location: location
+  location: dbLocation
   sku: {
     name: 'Standard_B1ms'
     tier: 'Burstable'

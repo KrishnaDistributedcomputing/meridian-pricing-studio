@@ -2,7 +2,7 @@
 # One-time setup and first deploy of Meridian to Azure. Needs: az CLI signed in (az login), node 22, zip.
 # Optional: gh CLI signed in, to wire up the GitHub deploy workflow (pass --github).
 #
-#   infra/azure/provision.sh [--name meridian-pricing] [--location canadacentral] [--resource-group rg-meridian] [--github]
+#   infra/azure/provision.sh [--name meridian-pricing] [--location canadacentral] [--db-location canadacentral] [--resource-group rg-meridian] [--github]
 #
 # Re-running is safe: existing resources are updated in place and existing secrets are kept.
 set -euo pipefail
@@ -10,12 +10,14 @@ cd "$(dirname "$0")/../.."
 
 NAME=meridian-pricing
 LOCATION=canadacentral
+DB_LOCATION=""
 RG=""
 GITHUB=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --name) NAME=$2; shift 2 ;;
     --location) LOCATION=$2; shift 2 ;;
+    --db-location) DB_LOCATION=$2; shift 2 ;;
     --resource-group) RG=$2; shift 2 ;;
     --github) GITHUB=1; shift ;;
     *) echo "Unknown option $1" >&2; exit 2 ;;
@@ -25,7 +27,9 @@ RG=${RG:-rg-$NAME}
 rand() { node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"; }
 
 az account show --query "{subscription:name, id:id}" -o table
-az group create -n "$RG" -l "$LOCATION" -o none
+DB_LOCATION=${DB_LOCATION:-$LOCATION}
+# Reuse an existing group as it is (its own region and tags); create it only when missing.
+[ "$(az group exists -n "$RG")" = true ] || az group create -n "$RG" -l "$LOCATION" -o none
 
 # Keep secrets stable across re-runs: reuse what the site already has.
 existing_site=$(az webapp list -g "$RG" --query "[0].name" -o tsv 2>/dev/null || true)
@@ -42,7 +46,7 @@ fi
 echo "Provisioning App Service and Postgres in $RG ($LOCATION). Postgres takes about 5-10 minutes the first time."
 outputs=$(az deployment group create -g "$RG" -n meridian \
   -f infra/azure/main.bicep \
-  -p name="$NAME" location="$LOCATION" dbAdminPassword="$DB_PASSWORD" accessSecret="$ACCESS_SECRET" cronSecret="$CRON_SECRET" \
+  -p name="$NAME" location="$LOCATION" dbLocation="$DB_LOCATION" dbAdminPassword="$DB_PASSWORD" accessSecret="$ACCESS_SECRET" cronSecret="$CRON_SECRET" \
   --query properties.outputs -o json)
 SITE=$(echo "$outputs" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).siteName.value))")
 URL=$(echo "$outputs" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).url.value))")
@@ -64,7 +68,13 @@ if [ "$GITHUB" = 1 ]; then
   app_id=$(az ad app list --display-name "github-$NAME" --query "[0].appId" -o tsv)
   [ -n "$app_id" ] || app_id=$(az ad app create --display-name "github-$NAME" --query appId -o tsv)
   az ad sp show --id "$app_id" -o none 2>/dev/null || az ad sp create --id "$app_id" -o none
-  az ad app federated-credential create --id "$app_id" --parameters "{\"name\":\"main\",\"issuer\":\"https://token.actions.githubusercontent.com\",\"subject\":\"repo:$repo:ref:refs/heads/main\",\"audiences\":[\"api://AzureADTokenExchange\"]}" -o none 2>/dev/null || true
+  # The deploy job runs in the "azure" environment. GitHub may send the subject with plain names or,
+  # for repos using immutable-ID subjects, as owner@ownerId/repo@repoId; register both.
+  owner_id=$(gh api "repos/$repo" --jq .owner.id); repo_id=$(gh api "repos/$repo" --jq .id)
+  fed() { az ad app federated-credential create --id "$app_id" --parameters "{\"name\":\"$1\",\"issuer\":\"https://token.actions.githubusercontent.com\",\"subject\":\"$2\",\"audiences\":[\"api://AzureADTokenExchange\"]}" -o none 2>/dev/null || true; }
+  fed main "repo:$repo:ref:refs/heads/main"
+  fed env-azure "repo:$repo:environment:azure"
+  fed env-azure-ids "repo:${repo%%/*}@$owner_id/${repo#*/}@$repo_id:environment:azure"
   site_id=$(az webapp show -g "$RG" -n "$SITE" --query id -o tsv)
   az role assignment create --assignee "$app_id" --role "Website Contributor" --scope "$site_id" -o none 2>/dev/null || true
   gh secret set AZURE_DEPLOY_CLIENT_ID -b "$app_id"
