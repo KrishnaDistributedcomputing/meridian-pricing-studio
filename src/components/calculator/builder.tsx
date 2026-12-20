@@ -93,7 +93,7 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
   const [removed, setRemoved] = useState<{ resources: Resource[]; networks: NetworkBox[]; edges: Edge[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [downloaded, setDownloaded] = useState(false);
+  const [lastSave, setLastSave] = useState<"canvas" | "excel" | null>(null);
   const panel = useRef<HTMLElement>(null);
   const serial = useRef(0);
   const region = settings.region;
@@ -132,7 +132,7 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
   const monthly = comparison?.scenarios[0].monthly;
   const missing = states.filter((item) => item.error).length;
   const stale = states.some((item) => item.quote?.source === "stale");
-  const warnOnLeave = (!downloaded && boxCount > 0) || !!selection || !!network;
+  const warnOnLeave = (!lastSave && boxCount > 0) || !!selection || !!network;
   useEffect(() => {
     const path = calculatorViewPath(window.location.pathname, mode, activeDesign);
     if (!path) return;
@@ -153,7 +153,7 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
   const update = useCallback((patch: Partial<Settings>) => {
     if (patch.customerId !== undefined) setApply(false);
     setSettings((old) => ({ ...old, ...patch }));
-    setDownloaded(false);
+    setLastSave(null);
   }, []);
   function focusPanel() {
     requestAnimationFrame(() => {
@@ -170,7 +170,7 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
   }
   function configure(item: Resource) {
     setSelection(item);
-    setDownloaded(false);
+    setLastSave(null);
     setRemoved(null);
     focusPanel();
   }
@@ -179,7 +179,7 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
     setNetworks(boxes);
     setResources(next);
     setEdges(links);
-    setDownloaded(false);
+    setLastSave(null);
     setRemoved(null);
     setError("");
   }
@@ -215,7 +215,7 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
       setApply(false);
     }
     setBooks((previous) => ({ ...previous, [model]: book }));
-    setDownloaded(false);
+    setLastSave(null);
     return null;
   }
   function removeBook(model: PlanOption) {
@@ -224,7 +224,7 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
     const next = { ...books };
     delete next[model];
     setBooks(next);
-    setDownloaded(false);
+    setLastSave(null);
   }
   function addAll() {
     if (!services || count) return;
@@ -295,7 +295,7 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
     setView("canvas");
     setSaved(record);
     setCanvasVersion(v=>v+1);
-    setDownloaded(true);
+    setLastSave("canvas");
     setFileNotice(data.workbook?"Opened design. Check price inputs against the current workbook.":"Opened design. Retail prices are recalculated for the saved regions.");
     setFile(undefined);
     return undefined;
@@ -313,7 +313,7 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
       link.href = url;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 30000);
-      setDownloaded(true);
+      setLastSave("excel");
       setFileNotice("Excel workbook exported");
     } catch {
       setError("Excel export failed. Your selections are still here. Try downloading again.");
@@ -377,7 +377,7 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
           setSettings(prev=>({...prev,name}));
           if(record) setSaved(record);
           setFileNotice(record?"Saved privately · "+name+" · revision "+record.revision:"Downloaded "+name+" as an editable design.");
-          setDownloaded(true);
+          setLastSave("canvas");
           setFile(undefined);
         }} onOpen={openCanvas}/>}
       <div className={s.top}>
@@ -394,7 +394,7 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
       <div className={s.row}>
         <h1>Azure cost modeling</h1>
         <div className={s.row}>
-          <span className={s.note}>{downloaded ? "Design · "+plan.name : saved ? "Unsaved changes · "+saved.name : "Save your design before leaving"}</span>
+          <span className={s.note}>{lastSave ? "Design · "+plan.name : saved ? "Unsaved changes · "+saved.name : "Save your design before leaving"}</span>
           {mode==="Model" && !selection && (!ready || stage!=="Design" || view!=="canvas") &&
             <button type="button" className="btn" disabled={busy} onClick={()=>setFile("open")}>Open canvas</button>}
           {mode==="Model" && !selection && !!boxCount && (stage!=="Design" || view!=="canvas") &&
@@ -435,12 +435,12 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
             <OutcomeStudio monthly={ready ? monthly ?? null : sampleAmount} currency={ready ? currency : "CAD"}
               source={!ready ? "Fictional hub budget · no customer prices" : (books.payg?.fileName ?? "Retail sandbox") + " · all canvas lines · net PAYG" + (stale ? " · stale rates" : "")}
               value={ready ? outcomeInputs : illustration}
-              onChange={ready ? (value) => { setOutcomes(value); setDownloaded(false); } : setIllustration} />
+              onChange={ready ? (value) => { setOutcomes(value); setLastSave(null); } : setIllustration} />
             {ready && count > 0 && <div className={s.terms}>
               <label className={s.check}><input type="checkbox" checked={includeOutcomes} disabled={!projection && !includeOutcomes}
-                onChange={(e) => { include(e.target.checked); setDownloaded(false); }} /> Include this outcome model in Excel and proposed changes</label>
+                onChange={(e) => { include(e.target.checked); setLastSave(null); }} /> Include this outcome model in Excel and proposed changes</label>
               {!projection && <span role="alert">Complete the pricing and outcome inputs before including the projection.</span>}
-              <button type="button" className="btn" disabled={!projection} onClick={() => { include(true); setDownloaded(false); switchMode("Change requests"); }}>Propose a change</button>
+              <button type="button" className="btn" disabled={!projection} onClick={() => { include(true); setLastSave(null); switchMode("Change requests"); }}>Propose a change</button>
             </div>}
             <button type="button" className="btn" onClick={() => switchMode("Model")}>Return to model</button>
           </> :
@@ -484,7 +484,7 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
           </div>
           {stage === "Design" && <>
             {removed && <div className={s.undo}>Removed from canvas. <button onClick={() => change(removed.resources, removed.edges,removed.networks)}>Undo</button></div>}
-            {downloaded && fileNotice && <p role="status" className={s.note}>{fileNotice}</p>}
+            {lastSave && fileNotice && <p role="status" className={s.note}>{fileNotice}</p>}
             <div className={s.view}>
               <div role="group" aria-label="Architecture view" className={s.sources}>
                 <button aria-pressed={view === "canvas"} onClick={() => setView("canvas")}>Design canvas</button>
@@ -517,9 +517,9 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
             {missing > 0 && <p className={s.error}>Open Compare costs to check the missing prices and retry.</p>}
           </>}
           {stage === "Compare" && comparison && <Pricing data={comparison} currency={currency} lines={lines} edit={edit}
-            refresh={() => { refresh(); setDownloaded(false); }} />}
+            refresh={() => { refresh(); setLastSave(null); }} />}
           {stage === "Guide & export" && comparison && <Guide plan={plan} data={comparison} edit={edit} download={() => void download()}
-            busy={busy} downloaded={downloaded} error={error} />}
+            busy={busy} downloaded={lastSave==="excel"} error={error} />}
         </>}
       </section>
     </div>

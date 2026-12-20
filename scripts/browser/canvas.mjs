@@ -61,5 +61,10 @@ export async function checkCanvas({page,step}) {
   await commit("Save changes");
   await expect(dialog).not.toBeVisible();
   await expect(page.getByText(/Saved privately.*revision 2/).first()).toBeVisible();
+  step("canvas save is distinct from a workbook export");
+  await button("Compare costs").click();
+  await button("Create costing sheet").click();
+  await expect(button("Download Excel")).toBeVisible();
+  await expect(page.getByText(/Download started/)).toHaveCount(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1)).toBe(true);
 }
