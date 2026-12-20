@@ -1,3 +1,4 @@
+import { componentFor } from "./architecture/catalog";
 import { costSheet } from "./pricing/engine";
 import type { EstimateDocument } from "./pricing/types";
 import { toCsv } from "./format";
@@ -7,8 +8,10 @@ import { regionLabel } from "./azure/regions";
 export function sheetToCsv(doc: EstimateDocument): string {
   const cost = costSheet(doc);
   const header = ["Role", "Service", "Family", "Group", "Region", "SKU", "Qty", "Hours", "Upfront", "Monthly", "Annual", "Model", "Spec", "Notes"];
+  if (doc.architectureId) header.push("Architecture ID", "Component", "Owner", "Cost centre", "Environment", "Primary WAF pillar", "CAF focus", "Price source");
   const body = doc.items.map((line, index) => {
     const row = cost.lines[index];
+    const component = doc.architectureId && componentFor(doc.architectureId, line.architectureRole);
     return [
       line.role,
       line.serviceName,
@@ -24,6 +27,10 @@ export function sheetToCsv(doc: EstimateDocument): string {
       MODEL_LABEL[line.model],
       line.spec,
       line.notes,
+      ...(doc.architectureId ? [
+        doc.architectureId, component ? component.component : "Outside design", line.owner || "", line.costCenter || "", line.environment || "",
+        component ? component.pillar : "", component ? component.area : "", line.priceSource,
+      ] : []),
     ];
   });
   const itemLast = body.length + 1;

@@ -46,9 +46,6 @@
 .world { position: relative; }
 .world > svg { display: block; }
 .platform, .service { cursor: pointer; }
-.pulse { animation: signal 1.25s linear infinite; }
-@keyframes signal { to { stroke-dashoffset: -64; } }
-.frame[data-live="false"] .pulse { animation-play-state: paused; }
 .frame .tag {
   position: absolute;
   display: flex;

@@ -70,3 +70,27 @@ main{padding-top:6px}
 .outcomes>summary span{color:#52677e;font-size:13px}
 @media(max-width:740px){.outcomes>summary{row-gap:5px}.outcomes>summary span{margin-left:26px;width:100%}}
 .demoNote{color:#355979;padding:10px 0;font-size:13px}
+
+.designs,.plans,.summary{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.designs{margin:10px 0 18px}
+.designs button,.plans button{
+  color:#39556f;background:white;border:1px solid #cbddeb;border-radius:8px;
+  padding:9px 14px;font-size:13px;font-weight:580;line-height:1.4
+}
+.designs button:hover,.plans button:hover{border-color:#2982bf}
+.designs [aria-pressed=true],.plans [aria-pressed=true]{color:#005598;background:#e0f1ff;border-color:#69acdf}
+.workload{max-width:1220px;margin:22px auto}
+.summary{justify-content:space-between;margin:0 0 10px}
+.summary h2{font-size:clamp(20px,2.4vw,28px);letter-spacing:-.035em}
+.workload p{color:var(--muted);font-size:13px}
+.budget{text-align:right}
+.budget b{font-size:23px;line-height:1.1}
+.plans button{display:grid;flex:1;gap:4px;text-align:left;font-weight:450;min-width:94px}
+.plans b{font-size:16px;font-variant-numeric:tabular-nums}
+@media(max-width:640px){
+  .designs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .designs button,.plans button{font-size:12px;padding:8px 5px}
+  .plans b{font-size:14px}
+  .budget{display:flex;align-items:baseline;gap:8px}
+  .budget b{font-size:17px}
+}

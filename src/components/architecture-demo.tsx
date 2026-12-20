@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   ARCHITECTURES,
   DEMO_STEPS,
@@ -14,6 +14,8 @@ import {
   type DemoModel,
 } from "@/lib/demo/architectures";
 import { formatMoney, formatPercent } from "@/lib/format";
+import { SampleFlow } from "./sample-flow";
+import styles from "./sample-flow.module.css";
 
 const MODELS: { id: DemoModel; label: string }[] = [
   { id: "payg", label: "Pay-As-You-Go" },
@@ -32,24 +34,11 @@ export function ArchitectureDemo({ initialIndex = 0 }: { initialIndex?: number }
   const savings = savingsAgainstPayg(architecture.lines, shownModel);
   const plan = savingsPlanTotal(architecture.lines);
 
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
-      if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
-      event.preventDefault();
-      setIndex((current) => moveDemoStep(current, event.key, DEMO_STEPS.length));
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
   return (
-    <section className="landing-section" id="demo" aria-labelledby="demo-title">
+    <section className={styles.demo} id="demo" aria-labelledby="demo-title">
       <div className="section-intro">
-        <p className="kicker">Sample architectures</p>
-        <h2 id="demo-title">Click through five Azure estates.</h2>
-        <p className="muted">Five reference designs you can walk with the mouse or the left and right arrow keys. Every dollar below is a sample reference estimate. Open a design in Studio and Meridian reloads the live regional meters.</p>
+        <h2 id="demo-title">Explore four Azure architectures</h2>
+        <p className="muted">Follow the arrows, then compare purchasing options in step five. Each design uses a sample reference estimate in USD.</p>
       </div>
       <div className="demo" aria-roledescription="carousel" aria-label="Architecture walkthrough">
         <div className="demo-progress">
@@ -58,9 +47,15 @@ export function ArchitectureDemo({ initialIndex = 0 }: { initialIndex?: number }
             <i style={{ width: `${((index + 1) / DEMO_STEPS.length) * 100}%` }} />
           </div>
         </div>
-        <div className="step-pills" role="tablist" aria-label="Walkthrough steps">
+        <div className="step-pills" role="tablist" aria-label="Walkthrough steps" onKeyDown={(event) => {
+          if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+          event.preventDefault();
+          const next = moveDemoStep(index, event.key, DEMO_STEPS.length);
+          setIndex(next);
+          event.currentTarget.querySelectorAll("button")[next].focus();
+        }}>
           {DEMO_STEPS.map((item, itemIndex) => (
-            <button key={item.id} type="button" role="tab" id={`demo-tab-${item.id}`} aria-selected={itemIndex === index} aria-controls="demo-panel" className={itemIndex === index ? "on" : ""} onClick={() => setIndex(itemIndex)}>
+            <button key={item.id} type="button" role="tab" id={`demo-tab-${item.id}`} tabIndex={itemIndex === index ? 0 : -1} aria-selected={itemIndex === index} aria-controls="demo-panel" className={itemIndex === index ? "on" : ""} onClick={() => setIndex(itemIndex)}>
               <span>{itemIndex + 1}</span>
               {item.label}
             </button>
@@ -131,6 +126,7 @@ function ArchitectureBody({
           </div>
         </>
       ) : null}
+      <SampleFlow architecture={architecture} model={active} />
       <div className="table-wrap">
         <table className="data demo-table">
           <thead>

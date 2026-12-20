@@ -33,7 +33,7 @@ ${license} -->
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>Azure hub and spoke in 3D · Meridian</title><style>${css}</style></head>
+<title>Architecture costs · Microsoft WAF and CAF · Meridian</title><style>${css}</style></head>
 <body><div id="app"></div><noscript>This interactive architecture needs JavaScript. Open this file in a web browser with JavaScript enabled.</noscript><script>${script}</script></body></html>`;
 
 writeFileSync(output,html);

@@ -4,7 +4,7 @@ import { NEW_ESTIMATE, accountNav, appNav, appNavGroups, isNavActive } from "./n
 describe("app navigation", () => {
   it("groups workspace pages by task and pins Admin and Settings to the bottom", () => {
     expect(appNavGroups("member").map((group) => group.label)).toEqual([null, "Estimates", "Capacity", "AI & cost engines", "Reference"]);
-    const hrefs = ["/overview", "/studio/calculator", "/estimates", "/sheets", "/studio/changes", "/capacity", "/ai", "/engines", "/catalog", "/guide", "/docs"];
+    const hrefs = ["/overview", "/calculator", "/estimates", "/sheets", "/studio/changes", "/capacity", "/ai", "/engines", "/catalog", "/guide", "/docs"];
     expect(appNav("member").map((item) => item.label)).toEqual(["Overview", "Cost modeling", "Calculator estimates", "What-if sheets", "Change requests", "Capacity requests", "AI costs", "Cost engines", "Service catalog", "Pricing guide", "Documentation"]);
     expect(appNav(null).map((item) => item.href)).toEqual(hrefs);
     expect(appNav("admin").map((item) => item.href)).toEqual(hrefs);
@@ -15,6 +15,8 @@ describe("app navigation", () => {
   });
 
   it("highlights the section a nested page belongs to", () => {
+    expect(isNavActive("/calculator/avd", "/calculator")).toBe(true);
+    expect(isNavActive("/studio/calculator", "/calculator")).toBe(true);
     expect(isNavActive("/overview", "/overview")).toBe(true);
     expect(isNavActive("/catalog", "/overview")).toBe(false);
     expect(isNavActive("/studio", "/studio")).toBe(true);

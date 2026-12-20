@@ -33,8 +33,8 @@ function headers(grid: Grid) {
   });
 }
 export type Estimate = { name: string; currency: string; lines: HubCostLine[]; total: number; dollar: boolean };
-export async function estimate(file: File): Promise<Estimate> {
-  const sheets = await readSheets(file);
+export async function estimate(file: File, grids?: Grid[]): Promise<Estimate> {
+  const sheets = grids ?? await readSheets(file);
   const all = sheets.flatMap(headers);
   if (!all.length) fail("Use an Azure Pricing Calculator export with Service type and Estimated monthly cost columns.");
   if (all.length !== 1) fail("Open a workbook containing one estimate at a time.");

@@ -1,5 +1,8 @@
 "use client";
 
+import { AuthPanel } from "./auth-panel";
+import { CalculatorLink } from "./calculator-link";
+import { isCalculator } from "@/lib/calculator-links";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -50,6 +53,18 @@ export function gateFor(pathname: string): Gate {
 
 export function SignInGate() {
   const pathname = usePathname() || "/studio";
+  if (isCalculator(pathname) && pathname !== "/studio/calculator") {
+    const section = pathname.split("/")[2];
+    return <div className="page sign-in-gate">
+      <section className="card pad gate-card" style={{ width: "min(100%, 485px)", margin: "0 auto" }}>
+        <div className="kicker">Meridian · Azure cost modeling</div>
+        <h1>{section === "demo" ? "Guided demo" : section ? "Architecture costs" : "Azure cost calculator"}</h1>
+        <p>Sign in to open this {section ? "example" : "calculator"} in your own workspace. Shared links leave private estimates out.</p>
+        <CalculatorLink section={section} />
+        <div id="calculator-sign-in" style={{ scrollMarginTop: 84 }}><AuthPanel next={pathname} /></div>
+      </section>
+    </div>;
+  }
   const gate = gateFor(pathname);
   const next = encodeURIComponent(pathname);
   return (

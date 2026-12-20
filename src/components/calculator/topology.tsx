@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState, useEffect, type PointerEvent, type ReactNode } from "react";
 import { clamp, home, labelPosition, projectScene, trafficSteps, zoneBounds, zoneLabels, type Zone, type Camera, type Point3, type Pixel, type Rect } from "../../lib/topology";
+import { FlowDot, useFlowMotion } from "../flow-motion";
 import s from "./topology.module.css";
 
 type Node3 = { zone?: Zone; id: string; name: string; kind: string; region: string; sku: string; price: string; x: number; y: number };
@@ -221,7 +222,9 @@ function Perimeters({ scene, data }: { scene: Scene; data: Map<string,Node3> }) 
   });
 }
 
-function LinkPath({ from, to, scene, active, telemetry }: { from: Site; to: Site; scene: Scene; active: boolean; telemetry: boolean }) {
+function LinkPath({ from, to, scene, active, telemetry, index, playing }: {
+  from: Site; to: Site; scene: Scene; active: boolean; telemetry: boolean; index: number; playing: boolean;
+}) {
   const dx = to.x - from.x, dz = to.z - from.z;
   const length = Math.hypot(dx,dz);
   if (!length) return null;
@@ -234,9 +237,9 @@ function LinkPath({ from, to, scene, active, telemetry }: { from: Site; to: Site
   return <g fill="none">
     <path d={path} stroke={color} strokeWidth={active ? 11 : 7} opacity={active ? .28 : .13} />
     <path d={path} stroke={color} strokeWidth={active ? 3.2 : 2} strokeDasharray={telemetry ? "5 4" : undefined} />
-    <path d={path} stroke={telemetry ? "#fff0b8" : "#fff"} strokeWidth={3.5} strokeLinecap="round" strokeDasharray="3 28" className={s.flow} />
     <path d="M-5 -5L1 0L-5 5" stroke={telemetry ? "#ffcf7e" : "#b9faff"} strokeWidth="2.7" strokeLinecap="round" strokeLinejoin="round"
       transform={`translate(${a.x*.4 + b.x*.6} ${a.y*.4 + b.y*.6}) rotate(${angle.toFixed(6)})`} />
+    <FlowDot d={path} index={index} color={telemetry ? "#ff9b31" : "#00c5ee"} playing={playing} radius={active ? 5 : 4}/>
   </g>;
 }
 
@@ -246,10 +249,9 @@ export function Topology({ nodes, edges, currency, selectedId, onSelect }: Props
   const uid = useId().replace(/[^a-z0-9]/gi,"");
   const [camera,setCamera] = useState(home);
   const [picked,setPicked] = useState("");
-  const [moving,setMoving] = useState(false);
+  const [moving,toggleMotion] = useFlowMotion();
   const [hop,setHop] = useState("");
   const [showZones,setShowZones] = useState(true);
-  useEffect(() => { setMoving(!window.matchMedia("(prefers-reduced-motion: reduce)").matches); }, []);
   const [size,setSize] = useState({ width: 960, height: 410 });
   const stage = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; x: number; y: number; initial: Camera; target?: string; moved: boolean } | null>(null);
@@ -321,7 +323,7 @@ export function Topology({ nodes, edges, currency, selectedId, onSelect }: Props
         3D architecture <span>{nodes.length} {nodes.length === 1 ? "node" : "nodes"}</span>
       </div>
       <div className={s.controls}>
-        {steps.length > 0 && <button type="button" className={s.motion} onClick={() => setMoving(!moving)}>{moving ? "Pause flow" : "Play flow"}</button>}
+        {steps.length > 0 && <button type="button" className={s.motion} onClick={toggleMotion}>{moving ? "Pause flow" : "Play flow"}</button>}
         <div className={s.actions}>
         <button type="button" aria-label="Rotate left" title="Rotate left" onClick={() => rotate(-18,0)}>↶</button>
         <button type="button" aria-label="Rotate right" title="Rotate right" onClick={() => rotate(18,0)}>↷</button>
@@ -364,11 +366,11 @@ export function Topology({ nodes, edges, currency, selectedId, onSelect }: Props
         </defs>
         <Floor scene={scene}/>
         {showZones && <Perimeters scene={scene} data={data} />}
-        {steps.map((step) => {
+        {steps.map((step,index) => {
           const { from,to,telemetry } = step;
           const a = positions.get(from.id), b = positions.get(to.id);
           const active = activeStep ? step === activeStep : [from.id,to.id].includes(selected?.id ?? "");
-          return a && b && <LinkPath key={from.id+":"+to.id} from={a} to={b} scene={scene} active={active} telemetry={telemetry} />;
+          return a && b && <LinkPath key={from.id+":"+to.id} from={a} to={b} scene={scene} active={active} telemetry={telemetry} index={index} playing={moving} />;
         })}
         {projected.map(({ node,site }) => <g key={node.id} data-node={node.id} className={s.model}>
           <title>{node.name}</title>

@@ -26,7 +26,7 @@ export function prefersMarkdown(accept: string | null): boolean {
 }
 
 export function isAppPath(pathname: string): boolean {
-  return pathname === "/studio" || pathname.startsWith("/studio/") || pathname === "/sheets" || pathname.startsWith("/sheets/") || pathname === "/catalog" || pathname.startsWith("/catalog/") || pathname === "/settings" || pathname.startsWith("/settings/") || pathname === "/teams" || pathname.startsWith("/teams/") || pathname === "/estimates" || pathname.startsWith("/estimates/") || pathname === "/admin" || pathname.startsWith("/admin/") || pathname.startsWith("/s/");
+  return pathname === "/calculator" || pathname.startsWith("/calculator/") || pathname === "/studio" || pathname.startsWith("/studio/") || pathname === "/sheets" || pathname.startsWith("/sheets/") || pathname === "/catalog" || pathname.startsWith("/catalog/") || pathname === "/settings" || pathname.startsWith("/settings/") || pathname === "/teams" || pathname.startsWith("/teams/") || pathname === "/estimates" || pathname.startsWith("/estimates/") || pathname === "/admin" || pathname.startsWith("/admin/") || pathname.startsWith("/s/");
 }
 
 export function isMachinePath(pathname: string): boolean {

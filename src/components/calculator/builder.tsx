@@ -4,6 +4,9 @@ import { useDisplayFormat } from "../../lib/display-client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { calculatorLine, newDraft, type Draft } from "@/lib/calculator-builder";
+import { CalculatorLink } from "../calculator-link";
+import { ArchitectureCatalog } from "../architecture-catalog";
+import { ArchitectureDemo } from "../architecture-demo";
 import { GuidedDemo } from "./guided-demo";
 import { HubExplorer } from "./hub-explorer";
 import { hubSettings, exampleCosts, hubCharges, type HubId } from "../../lib/calculator/hub";
@@ -35,20 +38,22 @@ type Edge = { from: string; to: string };
 type Stage = "Design" | "Compare" | "Guide & export";
 const stages: Stage[] = ["Design", "Compare", "Guide & export"];
 
-type Mode = "Model" | "Outcomes" | "Change requests" | "Guided demo";
-const modes: Mode[] = ["Model", "Outcomes", "Change requests", "Guided demo"];
+type Mode = "Model" | "Architectures" | "Outcomes" | "Change requests" | "Guided demo";
+const modes: Mode[] = ["Model", "Architectures", "Outcomes", "Change requests", "Guided demo"];
 const sampleAmount = hubCharges(exampleCosts).subtotal;
 
-export function CalculatorBuilder({ initialCustomer = "", startDemo = false }: { initialCustomer?: string; startDemo?: boolean }) {
+export function CalculatorBuilder({ initialCustomer = "", startDemo = false, initialDesign = "" }: { initialCustomer?: string; startDemo?: boolean; initialDesign?: string }) {
   const { money: formatMoney } = useDisplayFormat();
-  const [mode,setMode] = useState<Mode>(startDemo ? "Guided demo" : "Model");
+  const [mode,setMode] = useState<Mode>(startDemo ? "Guided demo" : initialDesign ? "Architectures" : "Model");
   const [view,setView] = useState<"canvas" | "hub" | "diagram">("canvas");
-  const [web,setWeb] = useState(false);
+  const [reference,setReference] = useState<"hub" | "web" | "samples">("hub");
   const [choice, setChoice] = useState<PlanOption>("payg");
   const [outcomeInputs, setOutcomes] = useState<OutcomeInputs>(defaultOutcome);
   const [includeOutcomes, include] = useState(false);
   const [illustration,setIllustration] = useState(defaultOutcome);
   const [workbook, setWorkbook] = useState(true);
+  const [bookVersion, bumpVersion] = useState(0);
+  const [visited, visit] = useState(!!initialDesign);
   const [books, setBooks] = useState<Books>({});
   const [apply, setApply] = useState(false);
   const [settings, setSettings] = useState(defaults);
@@ -133,6 +138,7 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false }: {
   }
   function resetModel(mode: boolean) {
     change([], []);
+    bumpVersion(v => v + 1);
     setBooks({});
     setChoice("payg");
     setOutcomes(defaultOutcome);
@@ -152,6 +158,7 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false }: {
     const book = prepareBook(model, input, books.payg);
     if (typeof book === "string") return book;
     if (model === "payg") {
+      bumpVersion(v => v + 1);
       update({ name: book.name.slice(0, 90) });
       setView("canvas");
       include(false);
@@ -244,6 +251,7 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false }: {
   } : undefined;
   function switchMode(next: Mode) {
     if (next === mode) return;
+    if (next === "Architectures") visit(true);
     setMode(next);
     document.querySelector('[aria-label="Model tools"]')?.scrollIntoView({ block: "start" });
   }
@@ -262,7 +270,10 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false }: {
       </div>
       <div className={s.row}>
         <h1>Azure cost modeling</h1>
-        <span className={s.note}>Draft in this tab · Export before leaving</span>
+        <div className={s.row}>
+          <span className={s.note}>Draft in this tab · Export before leaving</span>
+          <CalculatorLink section={mode === "Guided demo" ? "demo" : undefined} />
+        </div>
       </div>
       <div className={s.row}>
         <nav className={s.sources} aria-label="Model tools">
@@ -281,7 +292,17 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false }: {
       <div hidden={!ready || mode !== "Model"}><EstimateSettings settings={settings} initialCustomer={initialCustomer} onChange={update} locked={busy || !!selection}
         workbookCurrency={workbook ? currency : undefined} apply={apply} toggle={(enabled) => { setApply(enabled); update({ discountCommitments: false }); }} /></div>
       <section tabIndex={-1} ref={panel} className={s.panel} aria-label="Estimate workspace">
-        {mode === "Guided demo" ? <GuidedDemo close={() => switchMode("Model")} /> :
+        {visited && <div hidden={mode !== "Architectures"}>
+          <ArchitectureCatalog key={bookVersion} initialId={initialDesign}
+            context={{ customer: settings.customerId, currency }}
+            workbook={books.payg ? {
+              name: books.payg.fileName, currency, lines: books.payg.lines.map((row, i) => ({
+                id: String(i + 1), name: services?.[i].name || row.service,
+                detail: services?.[i].description || row.label, monthly: row.monthlyCost === null ? null : Number(row.monthlyCost),
+              })),
+            } : undefined} />
+        </div>}
+        {mode === "Architectures" ? null : mode === "Guided demo" ? <GuidedDemo close={() => switchMode("Model")} /> :
           mode === "Change requests" ? <ChangeRegister proposal={pcr} /> :
           mode === "Outcomes" ? <>
             <OutcomeStudio monthly={ready ? monthly ?? null : sampleAmount} currency={ready ? currency : "CAD"}
@@ -298,10 +319,11 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false }: {
           </> :
         !ready ? <>
           <div className={s.sources} role="group" aria-label="Reference designs">
-            <button aria-pressed={!web} onClick={() => setWeb(false)}>Hub and spoke</button>
-            <button aria-pressed={web} onClick={() => setWeb(true)}>Web application</button>
+            <button aria-pressed={reference === "hub"} onClick={() => setReference("hub")}>Hub and spoke</button>
+            <button aria-pressed={reference === "web"} onClick={() => setReference("web")}>Web application</button>
+            <button aria-pressed={reference === "samples"} onClick={() => setReference("samples")}>Sample workloads</button>
           </div>
-          {!web ? <HubExplorer currency="CAD" /> : <div className={s.sample}>
+          {reference === "samples" ? <ArchitectureDemo /> : reference === "hub" ? <HubExplorer currency="CAD" /> : <div className={s.sample}>
           <div className={s.row}><h2>Explore a prebuilt web application</h2><span className={s.note}>3D example · No customer prices</span></div>
           <Topology nodes={sampleNodes} edges={sampleEdges} currency="" />
         </div>}

@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
 import { hub, type HubId } from "../../lib/calculator/hub";
 import { bound, corners, homeView, hubCamera, placeTag, type Box, type Surface, type View, type XY } from "../../lib/hub-geometry";
+import { FlowDot, useFlowMotion } from "../flow-motion";
 import { hubIcons } from "./hub-icons";
 import s from "./hub-scene.module.css";
 
@@ -92,18 +93,20 @@ function Platform({ asset, camera, active, visible, uid }: {
   </g>;
 }
 
-function Route({ from,to,active,muted,size }: { from: XY; to: XY; active: boolean; muted: boolean; size: number }) {
+function Route({ from, to, active, muted, size, playing, index, color }: {
+  from: XY; to: XY; active: boolean; muted: boolean; size: number; playing: boolean; index: number; color: string;
+}) {
   const length = distance(from,to);
   if (length < size * 1.4) return null;
   const angle = Math.atan2(to.y-from.y,to.x-from.x)*180/Math.PI;
   const path = `M${size*.59},0 H${length-size*.59}`;
-  const tint = active ? "#62ffda" : "#67cbff";
+  const tint = active ? "#62ffda" : color;
   return <g transform={`translate(${xy(from)}) rotate(${angle.toFixed(6)})`} fill="none" opacity={muted ? .3 : 1} pointerEvents="none">
     <path d={path} stroke="#041323" strokeWidth={8} />
     <path d={path} stroke={tint} strokeWidth={active ? 12 : 8} opacity={active ? .2 : .12}/>
     <path d={path} stroke={tint} strokeWidth={active ? 3 : 2} />
-    {!muted && <path d={path} className={s.pulse} stroke="#ffffff" strokeWidth={active ? 4 : 3} strokeDasharray="4 28" strokeLinecap="round"/>}
     <path d="M-6 -6L1 0L-6 6" transform={`translate(${length*.55} 0)`} stroke={muted ? tint : "#e6ffff"} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>
+    {!muted && <FlowDot d={path} index={index} playing={playing} color={active ? "#00cfa2" : color} radius={active ? 5.5 : 4.5}/>}
   </g>;
 }
 
@@ -194,7 +197,7 @@ export function HubScene({ selected, onSelect, path, prices }: Props) {
   const uid = useId().replace(/[^a-z0-9]/gi,"");
   const [view,setView] = useState(homeView);
   const [size,setSize] = useState({ width: 1160, height: 550 });
-  const [motion,setMotion] = useState(false);
+  const [motion,toggleMotion] = useFlowMotion();
   const [boundaries,setBoundaries] = useState(true);
   const [pan,setPan] = useState(false);
   const [hover,setHover] = useState<string>();
@@ -205,7 +208,6 @@ export function HubScene({ selected, onSelect, path, prices }: Props) {
     const observer = new ResizeObserver(() => setSize({ width: element.clientWidth, height: element.clientHeight }));
     observer.observe(element);
     setPan(element.clientWidth < 800);
-    setMotion(!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     return () => observer.disconnect();
   }, []);
 
@@ -265,7 +267,7 @@ export function HubScene({ selected, onSelect, path, prices }: Props) {
       <label className={s.boundaries}>
         <input type="checkbox" checked={boundaries} onChange={(e) => setBoundaries(e.target.checked)} />Boundaries
       </label>
-      <button type="button" className={s.animate} onClick={() => setMotion(!motion)}>{motion ? "Pause flow" : "Play flow"}</button>
+      <button type="button" className={s.animate} onClick={toggleMotion}>{motion ? "Pause flow" : "Play flow"}</button>
     </div>
     <div tabIndex={0} ref={viewport} className={s.scene} role="group" aria-label="3D hub and spoke diagram" aria-describedby={uid+"-hint"}
       onPointerDown={(e) => {
@@ -318,11 +320,12 @@ export function HubScene({ selected, onSelect, path, prices }: Props) {
           </defs>
           <rect width="100%" height="100%" fill={`url(#${uid}-grid)`} opacity=".24" pointerEvents="none"/>
           {boundaries && networks.map((asset) => <Platform key={asset.id} asset={asset} camera={camera} active={asset.id === active} visible uid={uid}/>)}
-          {connections.map(([a,b]) => {
-            const forward = path.some((id,i) => id === a && path[i+1] === b);
-            const reverse = path.some((id,i) => id === b && path[i+1] === a);
+          {connections.map(([a,b], index) => {
+            const hop = path.findIndex((id, i) => (id === a && path[i+1] === b) || (id === b && path[i+1] === a));
+            const reverse = hop >= 0 && path[hop] === b;
             return <Route key={a+"-"+b} from={points.get(reverse ? b : a)!} to={points.get(reverse ? a : b)!}
-              active={forward || reverse} muted={path.length > 0 && !forward && !reverse} size={icon} />;
+              active={hop >= 0} muted={path.length > 0 && hop < 0} size={icon}
+              index={hop >= 0 ? hop * 2 : index} playing={motion} color={services.find(item => item.id === b)!.color} />;
           })}
           {projected.slice().sort((a,b) => a.point.y-b.point.y).map(({ asset,point }) => {
             const lit = asset.id === active;

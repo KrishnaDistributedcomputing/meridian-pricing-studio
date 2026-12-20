@@ -53,9 +53,6 @@
 .info { flex: 1; min-width: 0; gap: 10px 22px; justify-content: space-between; }
 .info strong { font-weight: 600; font-size: 14px; color: #edf8ff; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .info span:nth-child(3) strong { color: #6af0cb; }
-.flow { animation: move 1.6s linear infinite; }
-@keyframes move { to { stroke-dashoffset: -62; } }
-.viewer[data-moving="false"] .flow { animation-play-state: paused; }
 .empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
 @container (max-width: 640px) {
   .top { padding: 12px 12px 0; }

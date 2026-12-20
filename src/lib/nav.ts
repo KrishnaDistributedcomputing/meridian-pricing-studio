@@ -21,7 +21,7 @@ export function appNavGroups(_role: AppRole): NavGroup[] {
     {
       label: "Estimates",
       items: [
-        { href: "/studio/calculator", label: "Cost modeling", hint: "Model Azure Calculator exports, explore a 3D design and cost business outcomes." },
+        { href: "/calculator", label: "Cost modeling", hint: "Model Azure Calculator exports, explore a 3D design and cost business outcomes." },
         { href: "/estimates", label: "Calculator estimates", hint: "The official estimates: Azure Pricing Calculator exports you uploaded, kept read-only with versions." },
         { href: "/sheets", label: "What-if sheets", hint: "Quick drafts priced from Microsoft's list prices, to compare options before pricing in the calculator." },
         { href: "/studio/changes", label: "Change requests", hint: "Review the budget, scope and timeline of changes against a saved baseline." },
@@ -67,6 +67,7 @@ export function accountNav(_role: AppRole): NavItem[] {
 }
 
 export function isNavActive(pathname: string, href: string): boolean {
+  if (href === "/calculator" && pathname === "/studio/calculator") return true;
   if (href === "/studio") return pathname === "/studio";
   // An open sheet belongs to What-if sheets; VM size and comparison pages belong to the catalog.
   if (href === "/sheets") return pathname === "/sheets" || pathname.startsWith("/sheets/") || pathname.startsWith("/s/");

@@ -94,6 +94,8 @@ export type BomLine = {
   serviceName: string;
   serviceFamily: string;
   role: string;
+  /** Original template role. Keep the link to the architecture when the editable role changes. */
+  architectureRole?: string;
   group: string;
   notes: string;
   region: string;
@@ -216,6 +218,8 @@ export type FinopsPlan = {
 export type EstimateDocument = {
   version: 1;
   name: string;
+  /** Template whose component map is linked to this sheet. */
+  architectureId?: string;
   /** Links the sheet to a centrally configured customer; its name and terms come from that record. */
   clientId?: string;
   clientName: string;
@@ -288,6 +292,7 @@ export function blankDocument(partial?: Partial<EstimateDocument>): EstimateDocu
   return {
     version: 1,
     name: partial?.name ?? "Untitled what-if sheet",
+    ...(partial?.architectureId ? { architectureId: partial.architectureId } : {}),
     clientName: partial?.clientName ?? "",
     projectName: partial?.projectName ?? "",
     notes: partial?.notes ?? "",

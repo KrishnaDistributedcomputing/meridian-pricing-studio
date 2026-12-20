@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { oldCalculatorLogin, CALCULATOR } from "@/lib/calculator-links";
 import { gate } from "@/lib/agent/negotiate";
 
 export function isPublicPath(pathname: string): boolean {
@@ -36,6 +37,14 @@ function vary(response: NextResponse) {
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  // The old shared login URL now has a short, same-origin destination.
+  // Keep OAuth failures, other return paths and account creation intact.
+  if ((request.method === "GET" || request.method === "HEAD") && oldCalculatorLogin(pathname, request.nextUrl.searchParams)) {
+    const url = request.nextUrl.clone();
+    url.pathname = CALCULATOR;
+    url.search = "";
+    return NextResponse.redirect(url, { status: 307, headers: { "Cache-Control": "private, no-store" } });
+  }
   const decision = gate(pathname, request.headers.get("accept"), Boolean(request.cookies.get("meridian_session")));
   if (decision.action === "markdown") {
     return vary(new NextResponse(decision.body, {

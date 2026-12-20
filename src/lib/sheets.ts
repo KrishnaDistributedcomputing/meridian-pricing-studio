@@ -3,6 +3,7 @@ import "server-only";
 
 import { randomBytes, randomUUID } from "node:crypto";
 import { sql } from "./db";
+import { designFor } from "./architecture/catalog";
 import { quoteDrafts, type WorkDraft } from "./azure/resolve";
 import { costSheet, sheetWithModel } from "./pricing/engine";
 import {
@@ -37,15 +38,38 @@ export type SheetRecord = {
 const MODELS = new Set<PricingModel>(["payg", "ri-1m", "ri-1", "ri-3", "sp-1", "sp-3", "spot", "low"]);
 const SUPPORT = new Set<SupportPlan>(["basic", "developer", "standard", "professional-direct"]);
 
+/** Attach only attribution to the server quote. Sample budgets never enter the sheet. */
+export function tagTemplateQuote(
+  template: { info: { id: string }; drafts: WorkDraft[] },
+  lines: BomLine[],
+  overrides?: unknown,
+): Pick<EstimateDocument, "architectureId" | "items"> {
+  const architectureId = template.info.id;
+  const design = designFor(architectureId);
+  if (!design) return { items: lines };
+  const tags = overrides && typeof overrides === "object" ? overrides as Record<string, unknown> : {};
+  const owner = clip(tags.owner, 120) || design.owner;
+  const costCenter = clip(tags.costCenter, 80) || `AZ-${architectureId.toUpperCase()}`;
+  const environment = sanitizeEnvironment(tags.environment) ?? design.environment;
+  // quoteDrafts preserves the input order, including a placeholder for every unpriced draft.
+  const items = lines.map((line, index) => ({
+    ...line, owner, costCenter, environment,
+    architectureRole: clip(template.drafts[index]?.role, 180),
+  }));
+  return { architectureId, items };
+}
+
 export function sanitizeDocument(input: unknown, fallback?: EstimateDocument): EstimateDocument {
   const source = input && typeof input === "object" ? (input as Partial<EstimateDocument>) : {};
   const base = fallback ?? blankDocument();
   const currency = CURRENCIES.includes(source.currency as CurrencyCode) ? (source.currency as CurrencyCode) : base.currency;
   const items = Array.isArray(source.items) ? source.items.slice(0, 8000).map((item) => sanitizeLine(item)).filter((item): item is BomLine => item != null) : base.items;
   const support = SUPPORT.has(source.supportPlan as SupportPlan) ? (source.supportPlan as SupportPlan) : base.supportPlan;
+  const architectureId = clip(source.architectureId ?? base.architectureId, 80);
   return {
     version: 1,
     name: clip(source.name, 140) || base.name,
+    ...(architectureId && designFor(architectureId) ? { architectureId } : {}),
     ...(typeof source.clientId === "string" && /^cus_[a-f0-9]{24}$/.test(source.clientId) ? { clientId: source.clientId } : {}),
     clientName: clip(source.clientName, 140),
     projectName: clip(source.projectName, 140),
@@ -284,6 +308,7 @@ async function reprice(document: EstimateDocument, region?: string): Promise<{ d
   const quoted = await quoteDrafts(drafts, document.currency);
   const items = quoted.lines.map((line, index) => ({
     ...line,
+    ...finopsTags(document.items[index] ?? {}),
     id: document.items[index]?.id ?? line.id,
     role: document.items[index]?.role || line.role,
     group: document.items[index]?.group || line.group,
@@ -386,6 +411,10 @@ export async function sheetFromToken(token: string): Promise<{ name: string; doc
 
 function sheetTags(document: EstimateDocument): string[] {
   const groups = [...new Set(document.items.map((item) => item.group.trim()).filter(Boolean))];
+  if (document.architectureId) {
+    const centres = document.items.map((item) => item.costCenter ?? "").filter(Boolean);
+    return [...new Set([document.architectureId, ...centres, ...groups])].slice(0, 8);
+  }
   if (groups.length) return groups.slice(0, 8);
   return [document.clientName, document.projectName].map((value) => value.trim()).filter(Boolean);
 }
@@ -429,8 +458,12 @@ function sanitizeLine(input: unknown): BomLine | null {
   };
 }
 
-function finopsTags(line: Partial<BomLine>): Pick<BomLine, "environment" | "costCenter" | "owner" | "teamSplit"> {
-  const tags: Pick<BomLine, "environment" | "costCenter" | "owner" | "teamSplit"> = {};
+type LineTags = Pick<BomLine, "architectureRole" | "environment" | "costCenter" | "owner" | "teamSplit">;
+
+function finopsTags(line: Partial<BomLine>): LineTags {
+  const tags: LineTags = {};
+  const role = clip(line.architectureRole, 180);
+  if (role) tags.architectureRole = role;
   const split = sanitizeTeamSplit(line.teamSplit);
   if (split.length) tags.teamSplit = split;
   const environment = sanitizeEnvironment(line.environment);

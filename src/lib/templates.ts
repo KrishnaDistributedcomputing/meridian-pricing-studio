@@ -565,6 +565,53 @@ const TEMPLATES: Record<string, { info: TemplateInfo; drafts: (region: string) =
       ];
     },
   },
+  "private-app": {
+    info: {
+      id: "private-app", name: "App Service with a private backend",
+      summary: "Application Gateway screens HTTPS requests to three App Service instances. Private endpoints connect the app, Azure SQL Database and Key Vault.",
+      lines: 8, region: "canadacentral", category: "apps",
+    },
+    drafts: (region) => [
+      ...wafGateway(region),
+      meter(region, "Standard public IP", "Edge", "Virtual Network", "IP Addresses", "Standard IPv4 Static Public IP", "Networking"),
+      exact(region, "App Service P1v3 Linux", "App", "Azure App Service", "P1 v3 App", "Compute", { quantity: 3, productName: "Azure App Service Premium v3 Plan - Linux" }),
+      { ...exact("Global", "Private endpoints", "Network", "Virtual Network", "Standard Private Endpoint", "Networking", { quantity: 3, productName: "Virtual Network Private Link", skuEquals: "Standard" }), lockRegion: true },
+      { kind: "meter", role: "Azure SQL Database, GP 4 vCore", group: "Data", region, serviceName: "SQL Database", productIncludes: "General Purpose - Compute Gen5", skuEquals: "4 vCore", serviceFamily: "Databases", hoursPerMonth: 730, quantity: 1 },
+      exact(region, "Key Vault operations", "Security", "Key Vault", "Operations", "Security", { usage: 100, productIncludes: "Key Vault", skuEquals: "Standard" }),
+      logs(region, 100),
+    ],
+  },
+  "tenant-gateway": {
+    info: {
+      id: "tenant-gateway", name: "Shared AI gateway for SaaS tenants",
+      summary: "Meter shared model requests at API Management, enforce a quota per tenant and record token usage for showback.",
+      lines: 5, region: "eastus", category: "ai",
+    },
+    drafts: (region) => [
+      exact(region, "API Management Standard v2", "Gateway", "API Management", "Standard v2 Unit", "Developer Tools"),
+      tokens(region, "GPT-5 mini input (120M)", "Models", "GPT 5 Mini Inpt Glbl 1M Tokens", 120),
+      tokens(region, "GPT-5 mini output (30M)", "Models", "GPT 5 Mini outpt Glbl 1M Tokens", 30),
+      logs(region, 50),
+      { kind: "storage", role: "Usage exports, Cool LRS 100 GB", group: "Operations", region, access: "Cool", redundancy: "LRS", gb: 100 },
+    ],
+  },
+  "sql-ag": {
+    info: {
+      id: "sql-ag", name: "SQL Server Always On across two subnets",
+      summary: "Two Windows VMs host a SQL Server availability group across two subnets. Separate disks hold data and logs. Budget for backups and monitoring.",
+      lines: 8, region: "canadacentral", category: "infrastructure",
+    },
+    drafts: (region) => [
+      vm(region, "Primary SQL VM", "Primary", "Standard_E8s_v5", 1, "payg", [], "windows"),
+      vm(region, "Secondary SQL VM", "Secondary", "Standard_E8s_v5", 1, "payg", [], "windows"),
+      disk(region, "Primary data", "Primary", "premium", "P30", 2),
+      disk(region, "Primary log", "Primary", "premium", "P20", 1),
+      disk(region, "Secondary data", "Secondary", "premium", "P30", 2),
+      disk(region, "Secondary log", "Secondary", "premium", "P20", 1),
+      { kind: "storage", role: "Database backups, Cool ZRS 2 TB", group: "Backup", region, access: "Cool", redundancy: "ZRS", gb: 2000 },
+      logs(region, 100),
+    ],
+  },
   "ai-vision": {
     info: {
       id: "ai-vision",
@@ -590,7 +637,7 @@ export function templateList(): TemplateInfo[] {
 }
 
 export function templateDrafts(id: string, region: string): { info: TemplateInfo; drafts: WorkDraft[] } | null {
-  const template = TEMPLATES[id];
+  const template = Object.hasOwn(TEMPLATES, id) ? TEMPLATES[id] : undefined;
   if (!template) return null;
   return { info: template.info, drafts: template.drafts(region || template.info.region) };
 }

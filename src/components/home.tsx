@@ -168,7 +168,7 @@ export function Home() {
         </div>
         <div className="btn-row">
           <button className="btn primary" type="button" onClick={() => void blank()}>Blank sheet</button>
-          <Link className="btn quiet" href={customerId ? `/studio/calculator?customer=${customerId}` : "/studio/calculator"}>Model Azure costs</Link>
+          <Link className="btn quiet" href={customerId ? `/studio/calculator?customer=${customerId}` : "/calculator"}>Model Azure costs</Link>
           <label className="btn quiet">
             Import JSON
             <input type="file" accept="application/json" hidden onChange={(event) => void importJson(event.target.files?.[0])} />
@@ -225,7 +225,10 @@ export function Home() {
           </div>
         </section>
         <section className="card studio-templates" aria-label="Workload templates">
-          <h2>Workloads</h2>
+          <div className="studio-kicker">
+            <h2>Workloads</h2>
+            <Link href={customerId ? `/studio/calculator?design=private-app&customer=${customerId}` : "/calculator/private-app"}>Explore architecture costs ↗</Link>
+          </div>
           <div className="step-pills compact" role="group" aria-label="Workload category">
             {TEMPLATE_CATEGORIES.map((item) => {
               const count = rest.filter((template) => template.category === item.id).length;

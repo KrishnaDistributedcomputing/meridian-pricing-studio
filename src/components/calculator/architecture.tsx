@@ -7,6 +7,7 @@ import { SERVICES, type CalculatorLine, type Draft, type Service } from "@/lib/c
 import { zoneLabels, type Zone } from "@/lib/topology";
 import { origins, type Origin } from "@/lib/calculator/blueprint";
 import { sourceIcon } from "@/lib/calculator/imports";
+import { FlowDot, useFlowMotion } from "../flow-motion";
 import { Icon, ServiceIcon } from "./icons";
 import styles from "./architecture.module.css";
 
@@ -40,6 +41,8 @@ export function Architecture({ services, nodes, edges, onAdd, onEdit, onDuplicat
   const [origin, setOrigin] = useState<string | null>(null);
   const [zoom, setZoom] = useState<number | null>(null);
   const [size, setSize] = useState({ width: 800, height: 480 });
+  const [playing, toggleFlow] = useFlowMotion();
+  const entry = nodes.find((node) => node.origin);
   const marker = useId();
   const help = useId();
   const source = nodes.find((node) => node.id === origin);
@@ -155,6 +158,9 @@ export function Architecture({ services, nodes, edges, onAdd, onEdit, onDuplicat
         <div className={styles.header}>
           <h2>Architecture <span>{nodes.length}</span></h2>
           <div className={styles.tools}>
+            {(edges.length > 0 || entry) && <button type="button" onClick={toggleFlow}>
+              {playing ? "Pause flow" : "Play flow"}
+            </button>}
             <button type="button" disabled={!nodes.length} onClick={() => {
               onMove(Object.fromEntries(nodes.map((node, i) => [node.id, gridPoint(i, columns)])));
               resetView();
@@ -175,11 +181,24 @@ export function Architecture({ services, nodes, edges, onAdd, onEdit, onDuplicat
           <div className={styles.bounds} style={{ width: width * scale, height: height * scale }}>
             <div className={styles.world} style={{ width, height, transform: `scale(${scale})` }}>
               <svg className={styles.wires} width={width} height={height} aria-hidden="true">
-                <defs><marker id={marker} markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="currentColor" /></marker></defs>
-                {edges.map(({ from, to }) => {
+                <defs>
+                  {["traffic", "telemetry"].map(kind => <marker key={kind} id={marker + kind} markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                    <path d="M0 0L6 3L0 6Z" fill={kind === "telemetry" ? "var(--telemetry)" : "currentColor"}/>
+                  </marker>)}
+                </defs>
+                {edges.map(({ from, to }, index) => {
                   const a = byId.get(from);
                   const b = byId.get(to);
-                  return a && b && <path key={from + ":" + to} d={connector(a, b)} markerEnd={`url(#${marker})`} stroke="currentColor" strokeWidth={2} fill="none" />;
+                  if (!a || !b || a === b) return null;
+                  const d = connector(a, b);
+                  const telemetry = sourceIcon(b.draft.service) === "monitor";
+                  const kind = telemetry ? "telemetry" : "traffic";
+                  const color = telemetry ? "var(--telemetry)" : "currentColor";
+                  return <g key={from + ":" + to}>
+                    <path d={d} markerEnd={`url(#${marker + kind})`} stroke={color} strokeWidth={2}
+                      strokeDasharray={telemetry ? "5 4" : undefined} fill="none" />
+                    <FlowDot d={d} color={color} index={index} playing={playing}/>
+                  </g>;
                 })}
               </svg>
               {Array.from(byId.values()).map((node) => {
@@ -218,9 +237,17 @@ export function Architecture({ services, nodes, edges, onAdd, onEdit, onDuplicat
           </div>
         </div>
         <div className={styles.footer}>
+          {entry?.origin && <div className={styles.entry}>
+            <span>{origins[entry.origin]}</span>
+            <svg width="58" height="16" aria-hidden="true">
+              <path d="M2 8H55M50 3L55 8L50 13" stroke="currentColor" strokeWidth="1.75" fill="none"/>
+              <FlowDot d="M2 8H55" color="currentColor" playing={playing} index={0}/>
+            </svg>
+            <span>Entry · {entry.line.role}</span>
+          </div>}
           <p id={help} aria-live="polite">{source
             ? `Choose “To here” on another service to connect ${source.draft.role}, or press Esc to cancel.`
-            : "Drag services or move cards with the arrow keys. Connect services in traffic order. Links add no charges."}</p>
+            : "Drag services or move cards with the arrow keys. Connect services in traffic order. Dots illustrate direction. Links add no charges."}</p>
           {edges.map(({ from, to }) => {
             const a = byId.get(from);
             const b = byId.get(to);

@@ -59,6 +59,7 @@ import {
   saveSheet,
   shareSheet,
   sheetFromToken,
+  tagTemplateQuote,
   unshareSheet,
 } from "@/lib/sheets";
 import { templateDrafts, templateList } from "@/lib/templates";
@@ -80,7 +81,7 @@ import {
 import { isCapacityAction, priceOptions, quotaFamily } from "@/lib/capacity-core";
 import { createCustomer, deleteCustomer, getCustomer, listCustomers, setCustomerStatus, updateCustomer } from "@/lib/customers";
 import { addTeamMember, attachTeamEstimate, attachTeamSheet, createTeam, deleteTeam, detachTeamEstimate, detachTeamSheet, listTeams, removeTeamMember } from "@/lib/teams";
-import { CURRENCIES, blankDocument, type CurrencyCode } from "@/lib/pricing/types";
+import { CURRENCIES, ENVIRONMENT_LABEL, blankDocument, type CurrencyCode } from "@/lib/pricing/types";
 import { beginOAuth, completeOAuth, providerStatus } from "@/lib/oauth";
 import { RETAIL_LIMITS, type RetailAction } from "@/lib/retail-limit";
 import { publicOrigin } from "@/lib/origin";
@@ -888,16 +889,17 @@ async function fromTemplate(request: Request, user: SessionUser) {
   if (!template) return json({ error: "Unknown template." }, 404);
   const currency = customer ? customer.currency : currencyOf(body);
   const quoted = await quoteDrafts(template.drafts, currency);
+  const tagged = tagTemplateQuote(template, quoted.lines, (body as { architectureTags?: unknown }).architectureTags);
   const fx = await unitsPerUsd(currency);
   const document = sanitizeDocument({
     ...blankDocument({
       name: template.info.name,
       currency,
       defaultRegion: region || template.info.region,
-      projectName: "Production",
+      projectName: ENVIRONMENT_LABEL[tagged.items[0]?.environment ?? "production"],
     }),
     ...(customer ? { clientId: customer.id } : {}),
-    items: quoted.lines,
+    ...tagged,
     unitsPerUsd: fx.unitsPerUsd,
     fxSource: fx.source,
   });

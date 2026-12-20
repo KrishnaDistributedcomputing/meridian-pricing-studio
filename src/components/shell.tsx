@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { isCalculator } from "@/lib/calculator-links";
 import { SiteFooter } from "./site-footer";
 import { PageExtras } from "./page-extras";
 import { usePathname, useRouter } from "next/navigation";
@@ -30,6 +31,7 @@ const TITLES: Record<string, string> = {
 };
 
 function pageTitle(pathname: string): string {
+  if (isCalculator(pathname)) return "Cost modeling";
   if (pathname.startsWith("/s/")) return "What-if sheet";
   if (pathname.startsWith("/estimates/")) return "Azure calculator estimate";
   if (pathname.startsWith("/vm/")) return "VM size";
@@ -90,7 +92,7 @@ function NavIcon({ href }: { href: string }) {
       </svg>
     );
   }
-  if (href === "/studio" || href === "/studio/calculator") {
+  if (href === "/studio" || isCalculator(href)) {
     return (
       <svg viewBox="0 0 20 20" aria-hidden="true">
         <path d="M4 14.5l4.2-4.2 2.1 2.1L15 7.7" {...common} />
@@ -300,7 +302,7 @@ export function Shell({
           <input ref={searchRef} name="q" type="search" placeholder="Search Azure services" aria-label="Search services" aria-keyshortcuts="/" />
           <kbd aria-hidden="true">/</kbd>
         </form>
-        <span className="portal-meta">{pathname === "/studio/calculator" ? "Modeling" : pathname === "/studio/changes" ? "Review" : "Retail rates · USD"}</span>
+        <span className="portal-meta">{isCalculator(pathname) ? "Modeling" : pathname === "/studio/changes" ? "Review" : "Retail rates · USD"}</span>
         <div className="portal-account" ref={accountRef}>
           {viewer ? (
             <>
@@ -319,7 +321,7 @@ export function Shell({
               ) : null}
             </>
           ) : (
-            <Link className="portal-account-btn" href="/login">Sign in</Link>
+            <Link className="portal-account-btn" href={isCalculator(pathname) ? (pathname === "/studio/calculator" ? "/calculator" : "#calculator-sign-in") : "/login"}>Sign in</Link>
           )}
         </div>
       </header>

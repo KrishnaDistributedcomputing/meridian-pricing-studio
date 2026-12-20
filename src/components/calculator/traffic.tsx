@@ -41,7 +41,7 @@ export function Traffic({ nodes, setOrigin, setZone }: Props) {
           </select>
         </Field>
       </div>
-      <p>Use Connect on the canvas to draw each hop, then open 3D view to trace the path. Zones show intended trust boundaries. Verify access rules separately. Add network charges as services.</p>
+      <p>Use Connect on the canvas to draw each hop. Follow the dots on the canvas or in 3D view. Dashed amber lines lead to monitoring services. Zones show intended trust boundaries. Verify access rules separately. Add network charges as services.</p>
     </details>
   );
 }

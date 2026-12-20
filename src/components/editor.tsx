@@ -14,6 +14,7 @@ import { PAGE_SIZES, pageCount, sortRows, type SortState, type Sorters } from ".
 import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
 import { MoreMenu } from "./more-menu";
+import { SheetArchitecture } from "./architecture-catalog";
 import { CostDiagram } from "./cost-diagram";
 import type { PriceChange } from "@/lib/price-watch";
 import { AddPanel } from "./configurators";
@@ -193,6 +194,11 @@ export function Editor({ id }: { id: string }) {
           <input className="name-input" value={doc.name} disabled={readOnly} onChange={(event) => update({ ...doc, name: event.target.value })} />
         </label>
         <div className="btn-row sheet-actions">
+          {doc.architectureId && (
+            <button type="button" className="btn primary" onClick={() => setView(view === "diagram" ? "bom" : "diagram")}>
+              {view === "diagram" ? "View costs" : "View architecture"}
+            </button>
+          )}
           <button type="button" className="btn quiet" onClick={() => setShareOpen(true)}>Share</button>
           <MoreMenu
             items={[
@@ -232,7 +238,12 @@ export function Editor({ id }: { id: string }) {
         {view === "forecast" ? <ForecastPanel doc={doc} cost={cost} readOnly={readOnly} update={update} finops={finops} /> : null}
         {view === "showback" ? <ShowbackPanel doc={doc} cost={cost} readOnly={readOnly} update={update} /> : null}
         {view === "readiness" ? <ReadinessPanel finops={finops} /> : null}
-        {view === "diagram" ? <CostDiagram doc={doc} cost={cost} /> : null}
+        {view === "diagram" ? (
+          <>
+            {doc.architectureId && <SheetArchitecture doc={doc} cost={cost} />}
+            <CostDiagram doc={doc} cost={cost} />
+          </>
+        ) : null}
         {view === "bom" ? (<>
         <div className="bom-tools">
           {readOnly ? null : <button type="button" className="btn primary" onClick={() => setAdding(true)}>Add a service</button>}

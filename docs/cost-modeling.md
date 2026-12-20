@@ -2,9 +2,29 @@
 
 Trace a request through a 3D Azure design, link your own estimate to each service, and compare purchasing options before you export a costing sheet.
 
+## Share the calculator
+
+Open [the calculator](/calculator) and select **Copy calculator link**. To share an example, choose **Architectures** and select **Copy design link**, or use **Copy demo link** in the guided demo. After signing in, the recipient opens the example in their own workspace. The link omits customer identifiers, private sheets, rates and workbook edits. To send actual sheet values, use the sheet’s separate sharing controls.
+
+## Link an architecture to its costs
+
+[Open the architecture library](/calculator/private-app) or choose **Architectures** under Cost modeling. Search by service, region or design. Arrows show logical dependencies, including monitoring and management. Select a component to see its billable roles.
+
+1. **Explore a budget.** The library starts with example monthly USD amounts. Edit a charge to recalculate its component and the annual run rate. There is no assumed agreement discount. Annual run rate is the recurring monthly amount multiplied by twelve. Upfront purchases, support, taxes and costs called out under exclusions require separate review.
+2. **Review the decision.** Under **WAF & CAF**, compare cost by primary pillar or by adoption focus. The two breakdowns allocate the same lines. Keep them separate. The checks, thresholds and mappings are Meridian examples. They do not certify a workload.
+3. **Create a priced sheet.** Open **Tags & pricing**, set the owner, environment and cost centre, and choose **Create priced sheet**. The sheet uses the template configuration with its own purchase assumptions and Azure price lookups. Workbook overrides and sample budgets stay separate. Verify any reference prices, unpriced lines, licensing and regional availability before sharing.
+4. **Trace a real estimate.** Open the sheet and select **View architecture**. The original template role keeps a charge attached to its component if you rename a line. Review additional lines shown outside the design. Per-line tags remain editable in the bill of materials. These tags apply in Meridian and exports only.
+5. **Use an Azure export.** For a PAYG workbook, import through **Model** first and then select **Architectures**. Assign each original monthly charge to one component. Reassigning a line moves it between designs. Check the unassigned balance, then save **Assigned CSV** for each design. This view uses the original workbook charges independently of canvas copies, discounts and the 3D hub.
+
+### Microsoft guidance
+
+The [Well-Architected Framework](https://learn.microsoft.com/en-us/azure/well-architected/) guides workload decisions across reliability, security, cost optimization, operational excellence and performance efficiency. Use [CO:02](https://learn.microsoft.com/en-us/azure/well-architected/cost-optimization/cost-model) to assess ongoing spend, initial costs, scenarios and contingency. On an Application Gateway SKU, WAF means Web Application Firewall.
+
+The [Cloud Adoption Framework](https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/overview) covers strategy, planning, architecture, governance, security and management. Its adoption scenarios build on those foundations. Start with [landing zone responsibilities](https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/) and [cost allocation tags](https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/resource-tagging). Keep shared platform spend separate from individual workload charges until the team agrees on an allocation basis.
+
 ## Try the guided demo
 
-[Open the guided demo](/studio/calculator?demo=1) or sign in and choose **Cost modeling → Guided demo**. Use **Next step** to move through all seven steps without a workbook. The budget uses fictional Canadian dollar amounts. Keep them out of customer quotes.
+[Open the guided demo](/calculator/demo) or sign in and choose **Cost modeling → Guided demo**. Use **Next step** to move through all seven steps without a workbook. The budget uses fictional Canadian dollar amounts. Keep them out of customer quotes.
 
 1. **Connect a branch office** opens the **Hub and spoke** design. Follow **Site to app** from the on-premises site through the VPN gateway and firewall to the application VM.
 2. **Inspect traffic in both directions** shows the **Return path**. Select **Azure Firewall** and look for deployment, data processing and public IP charges.
@@ -15,6 +35,10 @@ Trace a request through a 3D Azure design, link your own estimate to each servic
 7. **Decide whether to expand** asks you to approve, defer or reject private invoice storage. The practice decision stays in the demo.
 
 Choose **Finish demo**. Before importing an estimate, open **Web application** to explore a browser request through the gateway to the application, its data services and monitoring. Select a traffic path to inspect both ends. The dashed amber path shows telemetry.
+
+Select **Sample workloads** to follow the paths in a web app, AKS cluster, AI workload or analytics platform. **Optimize & share** compares purchasing models for the selected workload using illustrative USD amounts.
+
+Moving dots show the direction of a connection. Their speed and spacing are illustrative. **Pause flow** freezes them, and **Play flow** resumes them. The same setting applies when you switch diagrams or demo steps. If your device requests reduced motion, diagrams start paused.
 
 In **Hub and spoke**, choose **Orbit** or **Pan**, then drag or press the arrow keys. On a phone, pan across the diagram to see additional resources. Use **Pause flow** to stop movement and **Reset view** to restore the camera. You can also tab to a resource and press Enter.
 
@@ -49,7 +73,9 @@ For **Explore retail prices**, add a service and choose its region, SKU, usage, 
 4. Review **Cost by service** and any unlinked lines. Use **Unlink** before moving a charge. The mapped subtotal includes only priced groups. Linking keeps the original estimate and reference network configuration intact.
 5. Use **Purchase option** to compare available monthly equivalents in the diagram. Check the source shown above the model.
 
-For a custom diagram, choose **Design canvas**. Use **Connect** on a service and choose its destination. Set the traffic source, entry service and logical zones under **Traffic source & security boundaries**. Open **3D view** to check the path. Add any billable network traffic explicitly.
+For a custom diagram, choose **Design canvas**. Use **Connect** on a service and choose its destination. Set the traffic source, entry service and logical zones under **Traffic source & security boundaries**. Follow the dots on the canvas or open **3D view** to check the path. Only the source and connections you define carry traffic in the drawing. Add any billable network traffic explicitly.
+
+On a what-if sheet, **Diagram** uses arrows to show how service costs add up to each group subtotal. These arrows represent cost allocation.
 
 ## Compare costs and discounts
 
