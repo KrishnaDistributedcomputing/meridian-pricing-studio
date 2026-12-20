@@ -149,7 +149,7 @@ export function OrganizationPage() {
             <div className="kicker">Organization</div>
             <h1>{org.name}</h1>
             <p>
-              Everything in Meridian (customers, pricing sheets, calculator imports, teams and roles) belongs to an organization. People only see the organizations they are members of. You are {org.role === "admin" ? "an" : "a"} <strong>{ROLE_LABEL[org.role].toLowerCase()}</strong> here.
+              Everything in Meridian (customers, what-if sheets, calculator estimates, teams and roles) belongs to an organization. People only see the organizations they are members of. You are {org.role === "admin" ? "an" : "a"} <strong>{ROLE_LABEL[org.role].toLowerCase()}</strong> here.
             </p>
           </div>
         </div>

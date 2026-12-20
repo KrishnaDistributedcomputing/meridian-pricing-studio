@@ -38,7 +38,7 @@ export function SheetTeams({ sheetId, canAttach }: { sheetId: string; canAttach:
       await api(`/api/teams/${encodeURIComponent(pick)}/sheets`, { method: "POST", body: JSON.stringify({ sheetId }) });
       await reload();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not attach this sheet");
+      setError(reason instanceof Error ? reason.message : "Could not attach this sheet.");
     }
   }
 
@@ -48,7 +48,7 @@ export function SheetTeams({ sheetId, canAttach }: { sheetId: string; canAttach:
       await api(`/api/teams/${encodeURIComponent(teamId)}/sheets/${encodeURIComponent(sheetId)}`, { method: "DELETE" });
       await reload();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not detach this sheet");
+      setError(reason instanceof Error ? reason.message : "Could not detach this sheet.");
     }
   }
 
@@ -65,7 +65,7 @@ export function SheetTeams({ sheetId, canAttach }: { sheetId: string; canAttach:
               <Link href="/admin?tab=teams">{team.name}</Link>
               {canAttach || team.myRole !== "viewer" ? (
                 <button type="button" className="text-btn" onClick={() => confirm({
-                  title: "Detach pricing sheet",
+                  title: "Detach what-if sheet",
                   item: team.name,
                   confirmLabel: "Detach",
                   detail: "The sheet stays with its owner. People on this team no longer see it here.",

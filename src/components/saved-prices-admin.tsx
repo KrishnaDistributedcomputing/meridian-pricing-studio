@@ -32,7 +32,7 @@ export function SavedPricesAdmin() {
       await api("/api/prices/refresh", { method: "POST" });
       await load();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Refresh failed");
+      setError(reason instanceof Error ? reason.message : "Refresh failed.");
     } finally {
       setBusy(false);
     }

@@ -227,7 +227,7 @@ export function emptyPrices(): PriceSet {
 export function blankDocument(partial?: Partial<EstimateDocument>): EstimateDocument {
   return {
     version: 1,
-    name: partial?.name ?? "Untitled pricing sheet",
+    name: partial?.name ?? "Untitled what-if sheet",
     clientName: partial?.clientName ?? "",
     projectName: partial?.projectName ?? "",
     notes: partial?.notes ?? "",

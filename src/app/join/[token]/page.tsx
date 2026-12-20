@@ -23,7 +23,7 @@ export default async function JoinPage({ params }: { params: Promise<{ token: st
           <>
             <h1>You&apos;re invited to {invite.orgName}.</h1>
             <ul className="login-facts">
-              <li>Work on the organization&apos;s pricing sheets, saved estimates and customers.</li>
+              <li>Work on the organization&apos;s what-if sheets, saved estimates and customers.</li>
               <li>Join as {invite.role === "admin" ? "an admin: manage people, customers and roles" : "a member: create and edit your own estimates"}.</li>
               <li>Already in other organizations? Switch between them from the sidebar.</li>
             </ul>

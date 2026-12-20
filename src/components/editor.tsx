@@ -89,7 +89,7 @@ export function Editor({ id }: { id: string }) {
 
   const cost = useMemo(() => (doc ? costSheet(doc) : null), [doc]);
   const finops = useFinops(doc ?? EMPTY_DOC, cost ?? EMPTY_COST);
-  if (!doc || !cost) return <div className="page">{error || "Loading the pricing sheet…"}</div>;
+  if (!doc || !cost) return <div className="page">{error || "Loading the what-if sheet…"}</div>;
   const sheet = doc;
   const readOnly = permission === "view";
   const needle = query.trim().toLowerCase();
@@ -136,7 +136,7 @@ export function Editor({ id }: { id: string }) {
       });
       if (quoted.warnings?.length) setError(quoted.warnings[0]);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Pricing failed");
+      setError(reason instanceof Error ? reason.message : "Pricing failed.");
     } finally {
       setBusy(false);
     }
@@ -162,7 +162,7 @@ export function Editor({ id }: { id: string }) {
       update({ ...sheet, items });
       if (quoted.warnings?.[0]) setError(quoted.warnings[0]);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not reprice that line");
+      setError(reason instanceof Error ? reason.message : "Could not reprice that line.");
     } finally {
       setBusy(false);
     }
@@ -186,7 +186,7 @@ export function Editor({ id }: { id: string }) {
       <section className="controls">
         <div className="sheet-head-row">
         <label className="field sheet-title">
-          <span className="field-label">Pricing sheet</span>
+          <span className="field-label">What-if sheet</span>
           <input className="name-input" value={doc.name} disabled={readOnly} onChange={(event) => update({ ...doc, name: event.target.value })} />
         </label>
         <div className="btn-row sheet-actions">
@@ -205,7 +205,7 @@ export function Editor({ id }: { id: string }) {
                     label: "Delete sheet…",
                     danger: true,
                     onSelect: () => confirm({
-                      title: "Delete pricing sheet",
+                      title: "Delete what-if sheet",
                       item: doc.name,
                       detail: "The sheet, its lines, and its share links are removed. This cannot be undone.",
                       onConfirm: async () => {
@@ -266,7 +266,7 @@ export function Editor({ id }: { id: string }) {
                           confirm({
                             title: "Delete group",
                             item: group.label,
-                            detail: `All ${count} line ${count === 1 ? "item" : "items"} in this group are removed from the pricing sheet.`,
+                            detail: `All ${count} line ${count === 1 ? "item" : "items"} in this group are removed from the what-if sheet.`,
                             onConfirm: () => update({ ...doc, items: doc.items.filter((line) => groupKey(line, mode) !== group.label) }),
                           });
                         }}
@@ -296,7 +296,7 @@ export function Editor({ id }: { id: string }) {
                   onDelete={() => confirm({
                     title: "Delete line",
                     item: line.role || line.serviceName || "This line",
-                    detail: "It is removed from this pricing sheet. The sheet saves without it.",
+                    detail: "It is removed from this what-if sheet. The sheet saves without it.",
                     onConfirm: () => update({ ...doc, items: doc.items.filter((_, i) => i !== index) }),
                   })}
                   onDrop={(from) => move(from, index)}
@@ -598,7 +598,7 @@ function ShareDialog({ id, open, owner, onClose }: { id: string; open: boolean; 
               title: "Revoke share link",
               item: `/shared/${link.token.slice(0, 8)}…`,
               confirmLabel: "Revoke",
-              detail: "Anyone using this read-only link loses access immediately. The pricing sheet itself stays.",
+              detail: "Anyone using this read-only link loses access immediately. The what-if sheet itself stays.",
               onConfirm: async () => {
                 await api(`/api/sheets/${id}/links/${link.token}`, { method: "DELETE" });
                 setLinks(links.map((item) => item.token === link.token ? { ...item, revoked: true } : item));

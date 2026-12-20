@@ -368,11 +368,11 @@ export default function GuidePage() {
               <li><b>It keeps approvals honest.</b> Capacity requests and showback point at one signed-off sheet, not a number that moves each time a rate is looked up again.</li>
             </ul>
             <h3>What the Retail Prices API is for</h3>
-            <p>Microsoft&apos;s Retail Prices API publishes list rates per meter. Meridian uses it to cross-check calculator figures, for quick what-if pricing sheets, and for the service catalog. It shows retail (pay-as-you-go) rates without your agreement&apos;s negotiated prices, so it never replaces the calculator&apos;s numbers.</p>
+            <p>Microsoft&apos;s Retail Prices API publishes list rates per meter. Meridian uses it to cross-check calculator figures, for quick what-if sheets, and for the service catalog. It shows retail (pay-as-you-go) rates without your agreement&apos;s negotiated prices, so it never replaces the calculator&apos;s numbers.</p>
             <h3>In practice</h3>
             <ol>
               <li>Build and price the estimate in the Azure Pricing Calculator.</li>
-              <li>Export it and upload it under <a href="/estimates">Azure calculator imports</a>.</li>
+              <li>Export it and upload it under <a href="/estimates">Calculator estimates</a>.</li>
               <li>Tag it, comment on it and use it for capacity requests and showback in Meridian.</li>
               <li>When the configuration changes, update it in the calculator and upload the new export as the next version.</li>
             </ol>

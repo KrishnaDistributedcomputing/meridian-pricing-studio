@@ -15,7 +15,7 @@ export function executiveSummary(doc: EstimateDocument, shareUrl?: string): { su
     const row = cost.lines[index];
     return `• ${line.role} — ${formatMoney(row.monthly, doc.currency)} / month`;
   });
-  const more = doc.items.length > 12 ? `\n• ${doc.items.length - 12} more lines are on the pricing sheet.` : "";
+  const more = doc.items.length > 12 ? `\n• ${doc.items.length - 12} more lines are on the what-if sheet.` : "";
   const subject = `${doc.name} — ${formatMoney(cost.monthly, doc.currency)} / month`;
   const text = [
     doc.name,

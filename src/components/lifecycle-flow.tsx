@@ -28,7 +28,7 @@ export function LifecycleFlow({ words }: { words: OrgTerms }) {
         <div className="lc-source lc-check">
           <span className="lc-badge">Validation only</span>
           <b>Microsoft Retail Prices API</b>
-          <span>Published retail rates, refreshed daily, used to cross-check calculator figures and to sanity-check what-if pricing sheets. It never replaces the calculator&apos;s numbers.</span>
+          <span>Published retail rates, refreshed daily, used to cross-check calculator figures and to sanity-check what-if what-if sheets. It never replaces the calculator&apos;s numbers.</span>
         </div>
         <svg className="lc-merge" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true">
           <path d="M30 0 V24" fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" /><path d="M80 0 V8 Q80 12 76 12 H30" fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />

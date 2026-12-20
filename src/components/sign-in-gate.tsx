@@ -23,14 +23,14 @@ export function gateFor(pathname: string): Gate {
     return {
       kicker: "Customer overview",
       title: "Sign in to see your customers' Azure costs",
-      detail: "Each customer's monthly run rate, pricing sheets and calculator imports in one place.",
+      detail: "Each customer's monthly run rate, what-if sheets and calculator estimates in one place.",
       points: ["Monthly, annual and 3-year totals per customer", "One click to a new estimate with the customer's terms", "Every customer ranked by run rate"],
     };
   }
   if (pathname === "/sheets" || pathname.startsWith("/s/")) {
     return {
       kicker: "What-if sheets",
-      title: "Sign in to open your pricing sheets",
+      title: "Sign in to open your what-if sheets",
       detail: "What-if sheets are the estimates built in Meridian. They stay private to your organization unless you share them.",
       points: ["Edit and reprice from Microsoft at any time", "Share with a team or a read-only link", "Export for your customer"],
     };
@@ -38,7 +38,7 @@ export function gateFor(pathname: string): Gate {
   if (pathname === "/estimates" || pathname.startsWith("/estimates/")) {
     return {
       kicker: "Calculator estimates",
-      title: "Sign in to open your calculator imports",
+      title: "Sign in to open your calculator estimates",
       detail: "Azure Pricing Calculator exports your organization uploaded, kept with their versions.",
       points: [],
     };

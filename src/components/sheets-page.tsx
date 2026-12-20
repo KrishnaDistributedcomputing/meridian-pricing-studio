@@ -123,7 +123,7 @@ export function SheetsPage() {
       const data = await api<{ sheet: { id: string } }>("/api/sheets/import", { method: "POST", body: JSON.stringify({ document }) });
       router.push(`/s/${data.sheet.id}`);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "That file could not be imported");
+      setError(reason instanceof Error ? reason.message : "That file could not be imported.");
     }
   }
 
@@ -138,7 +138,7 @@ export function SheetsPage() {
       setNotice(`Duplicated ${sheet.name}.`);
       await reload();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not duplicate that sheet");
+      setError(reason instanceof Error ? reason.message : "Could not duplicate that sheet.");
     }
   }
 
@@ -239,7 +239,7 @@ export function SheetsPage() {
                           label: "Delete",
                           danger: true,
                           onSelect: () => confirm({
-                            title: "Delete pricing sheet",
+                            title: "Delete what-if sheet",
                             item: sheet.name,
                             detail: "The sheet, its lines, and its share links are removed. This cannot be undone.",
                             onConfirm: async () => {
