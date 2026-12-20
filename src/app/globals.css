@@ -734,6 +734,7 @@ table.data th, .sheet-table th, .estimate-table th {
 .catalog-rate-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .catalog-rate-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 16px; align-items: center; padding: 9px 12px; border-top: 1px solid var(--line); }
 .catalog-rate-list li:first-child { border-top: 0; }
+.catalog-rate-list li.catalog-rate-sku { display: block; padding: 7px 12px; background: var(--bg); font-size: 12px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); }
 .catalog-rate-name b { display: block; font-weight: 600; overflow-wrap: anywhere; }
 .catalog-rate-name small, .catalog-rate-price small { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .catalog-rate-price { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }

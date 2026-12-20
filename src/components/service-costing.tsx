@@ -1,5 +1,6 @@
 "use client";
 
+import { meterLabel } from "@/lib/catalog-labels";
 import { useEffect, useState } from "react";
 import { DISCOUNT_LABEL, type CostGuide } from "@/lib/pricing-context/guide-types";
 import { unitLabel } from "@/lib/pricing-context/model";
@@ -117,7 +118,7 @@ export function ServiceCosting({ name, part }: { name: string; part: "levers" | 
                   {meterTable.rows.map((meter, index) => (
                     <tr key={index}>
                       <td>{meter.product}<div className="muted">{meter.sku}</div></td>
-                      <td>{meter.meter}<div className="muted">per {unitLabel(meter.unit)}{meter.region === "global" ? " · global" : ""}</div></td>
+                      <td>{meterLabel(meter.sku, meter.meter)}<div className="muted">per {unitLabel(meter.unit)}{meter.region === "global" ? " · global" : ""}</div></td>
                       <td>{meterType(meter)}</td>
                       <td className="num">{meter.tierMin ? meter.tierMin.toLocaleString() : "—"}</td>
                       <td className="num">{meter.usd.toLocaleString(undefined, { maximumFractionDigits: 6 })}</td>

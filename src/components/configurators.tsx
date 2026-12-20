@@ -1,5 +1,6 @@
 "use client";
 
+import { meterLabel } from "@/lib/catalog-labels";
 import { useEffect, useState } from "react";
 import { diskSizes, DISK_SERIES_LABEL, type DiskSeries } from "@/lib/disks";
 import { REGIONS } from "@/lib/azure/regions";
@@ -305,7 +306,7 @@ function MeterForm({ region, currency, busy, onAdd }: { region: string; currency
         {items.slice(0, 12).map((item) => (
           <button type="button" key={`${item.meterId}-${item.skuId}-${item.type}-${item.tierMinimumUnits}`} disabled={busy} onClick={() => onAdd([{
             kind: "meter",
-            role: `${item.productName}`,
+            role: [item.productName, item.skuName, meterLabel(item.skuName, item.meterName)].filter((part, index, parts) => part && parts.indexOf(part) === index).join(" · "),
             region: item.armRegionName || chosenRegion,
             serviceName: item.serviceName,
             serviceFamily: item.serviceFamily,
@@ -316,7 +317,7 @@ function MeterForm({ region, currency, busy, onAdd }: { region: string; currency
             quantity: 1,
             hoursPerMonth: 730,
           }])}>
-            {item.meterName}
+            {meterLabel(item.skuName, item.meterName)}
             <small>{item.serviceName} · {item.skuName} · {item.retailPrice} / {item.unitOfMeasure}</small>
           </button>
         ))}
