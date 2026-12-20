@@ -4,8 +4,8 @@ import { NEW_ESTIMATE, accountNav, appNav, appNavGroups, isNavActive } from "./n
 describe("app navigation", () => {
   it("groups workspace pages by task and pins Admin and Settings to the bottom", () => {
     expect(appNavGroups("member").map((group) => group.label)).toEqual([null, "Estimates", "Capacity", "AI & cost engines", "Reference"]);
-    const hrefs = ["/overview", "/estimates", "/sheets", "/capacity", "/ai", "/engines", "/catalog", "/guide"];
-    expect(appNav("member").map((item) => item.label)).toEqual(["Overview", "Calculator estimates", "What-if sheets", "Capacity requests", "AI costs", "Cost engines", "Service catalog", "Pricing guide"]);
+    const hrefs = ["/overview", "/estimates", "/sheets", "/capacity", "/ai", "/engines", "/catalog", "/guide", "/docs"];
+    expect(appNav("member").map((item) => item.label)).toEqual(["Overview", "Calculator estimates", "What-if sheets", "Capacity requests", "AI costs", "Cost engines", "Service catalog", "Pricing guide", "Documentation"]);
     expect(appNav(null).map((item) => item.href)).toEqual(hrefs);
     expect(appNav("admin").map((item) => item.href)).toEqual(hrefs);
     expect(appNav("admin").every((item) => item.hint)).toBe(true);
