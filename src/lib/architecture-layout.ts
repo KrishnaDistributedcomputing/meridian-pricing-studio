@@ -58,7 +58,7 @@ export function connector(from: Point, to: Point): string {
 
 /** Round orthogonal bends without overshooting a short segment or changing arrow direction. */
 function rounded(points: Point[]) {
-  const near = (p: Point, q: Point) => p + Math.sign(q - p) * Math.min(4, Math.abs(q - p) / 2);
+  const near = (p: number, q: number) => p + Math.sign(q - p) * Math.min(4, Math.abs(q - p) / 2);
   let path = `M${points[0].x} ${points[0].y}`;
   for (let i = 1; i < points.length - 1; i++) {
     const { x, y } = points[i], prev = points[i - 1], next = points[i + 1];
