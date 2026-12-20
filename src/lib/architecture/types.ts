@@ -11,6 +11,8 @@ export const AREAS = {
 export type Component = [
   label: string, icon: "vm" | "app" | "aks" | "sql" | "network" | "disk" | "blob" | "monitor" | "search" | "catalog",
   parent: number, roles: string[], amounts: number[], pillar: keyof typeof PILLARS, area: keyof typeof AREAS,
+  /** The child sends to its parent. Keep stable billing indexes independent of arrow direction. */
+  reverse?: boolean,
 ];
 
 export type Design = {

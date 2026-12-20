@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { catalog } from "@/lib/architecture/catalog";
 import { runbook } from "@/lib/architecture/runbooks";
 import { costModels } from "@/lib/cost-models/catalog";
-import { OperationsMap } from "./operations-map";
+import { publicDesign } from "@/lib/architecture/public-design";
+import { OperationsMap, operationsDiagram } from "./operations-map";
 
 describe("operations diagram", () => {
   it("keeps every component exactly once when the transaction order differs from the bill", () => {
@@ -31,5 +32,44 @@ describe("operations diagram", () => {
     expect(html).toContain("Example pipeline");
     expect(html).toContain("Isolated job");
     expect(html).toContain("USD 12.00");
+  });
+});
+
+describe("operating guide flow direction", () => {
+  it.each(costModels)("routes $id through the intended callers, sources and recovery stages", model => {
+    const { design, route } = publicDesign(model);
+    const book = runbook(model.id);
+    const nodes = design.nodes.map(([label, icon, parent]) => ({ label, icon, parent, monthly: 1 }));
+    const props = { model, nodes, book, route, onSelect: () => {} };
+    const map = (view: Parameters<typeof operationsDiagram>[0]) => operationsDiagram(view, props, String);
+    const workload = map("workload");
+    const sequence = ["source"];
+    for (const [i, step] of route.steps.entries()) {
+      if (step.via !== undefined) {
+        const reply = workload.first.find(item => item.id === "return-" + i);
+        expect(reply?.label).toBe(step.via === "source" ? route.source : nodes[step.via].label);
+        expect(reply?.value).toBeUndefined();
+        sequence.push("return-" + i);
+      }
+      sequence.push("cost-" + step.node);
+    }
+    expect(workload.edges.filter(edge => !edge.dependency))
+      .toEqual(sequence.slice(1).map((to, index) => ({ from: sequence[index], to })));
+    expect([...workload.first, ...workload.second].filter(p => p.value)).toHaveLength(nodes.length);
+    for (const point of workload.second) {
+      expect(workload.edges.some(edge => edge.dependency && [edge.from, edge.to].includes(point.id)), point.label).toBe(true);
+    }
+    for (const view of ["security", "audit", "governance"] as const) {
+      const diagram = map(view);
+      expect(diagram.first.map(p => p.label)).toEqual(book[view].map(([label]) => label));
+      expect(diagram.edges).toEqual(book[view].map((_, i) => ({ from: view + "-" + i, to: "scope" })));
+      expect(diagram.second[0].zone).toBe({ security: "Protected workload", governance: "Managed workload", audit: "Audit review" }[view]);
+    }
+    const recovery = map("recovery");
+    expect(recovery.first[0].label).toBe(book.availability[0]);
+    expect(recovery.second.map(p => p.body)).toEqual(book.recovery);
+    expect(recovery.edges).toEqual([
+      { from: "dr-0", to: "dr-1" }, { from: "dr-1", to: "dr-2" }, { from: "dr-2", to: "dr-3" },
+    ]);
   });
 });

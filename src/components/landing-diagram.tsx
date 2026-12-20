@@ -1,11 +1,11 @@
 "use client";
 
-import { useState, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { useDisplayFormat } from "@/lib/display-client";
 import { useStartingQuotes } from "./starting-quotes";
 import type { Component } from "@/lib/architecture/types";
-import { FlowDot, useFlowMotion } from "./flow-motion";
+import { FlowArrow, useFlowMotion } from "./flow-motion";
 import s from "./landing.module.css";
 
 // The sample uses the same dependency tree and retail quote as the design library.
@@ -18,6 +18,30 @@ const layout = [
   { x: 104, y: 244, tint: "#7bb4ff" },
   { x: 300, y: 244, tint: "#ffbc81" },
 ];
+
+const defaultSize = { width: 600, height: 336, icon: 114, labelWidth: 112, labelBottom: 76 };
+
+// Connect the visible faces of each platform. The middle service's label sits
+// below its icon, so the lower branches must clear it even when the text wraps.
+function linkPath(parent: number, child: number, size: typeof defaultSize, reverse: boolean) {
+  const { width, height, icon, labelWidth, labelBottom } = size;
+  const scale = icon / 118;
+  const point = (i: number) => ({ x: layout[i].x * width / 600, y: layout[i].y * height / 336 });
+  const a = point(parent), b = point(child);
+  const side = Math.sign(b.x - a.x);
+  const line = (start: string, end: string) => reverse ? `M${end} L${start}` : `M${start} L${end}`;
+  if (a.y === b.y) {
+    const dx = side * (53 * scale + 3);
+    const y = a.y + 9.5 * scale;
+    return line(`${a.x + dx} ${y}`, `${b.x - dx} ${y}`);
+  }
+  if (!side) return line(`${a.x} ${a.y + labelBottom + 4}`, `${b.x} ${b.y - 38.5 * scale - 4}`);
+  const start = `${a.x + side * 44 * scale} ${a.y + 22 * scale}`;
+  const end = `${b.x - side * (27 * scale + 4)} ${b.y - 20 * scale}`;
+  const bend = `${a.x + side * (labelWidth / 2 + 26)} ${a.y + 23 * scale}`;
+  const approach = `${b.x - side * 65 * scale} ${b.y - 47 * scale}`;
+  return reverse ? `M${end} C${approach} ${bend} ${start}` : `M${start} C${bend} ${approach} ${end}`;
+}
 
 const icons = [
   <path key="gateway" d="m-8-24-9 9 9 9m16-18 9 9-9 9M4-29-4-1" />,
@@ -52,6 +76,23 @@ export function LandingDiagram({ title, nodes, order }: { title: string; nodes: 
   const prices = new Map(quote?.lines.map(line => [line.architectureRole, line.monthly]));
   const charges = nodes.map(node => node[3].map((role, i) => prices.get(role) ?? node[4][i]));
   const [playing, toggle] = useFlowMotion();
+  const diagram = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState(defaultSize);
+  useLayoutEffect(() => {
+    const chart = diagram.current!;
+    const hub = chart.querySelector<HTMLElement>('[data-node="1"]');
+    const label = hub?.querySelector("span");
+    if (!hub || !label) return;
+    function measure() {
+      if (!hub || !label || !chart.clientWidth) return;
+      setSize({ width: chart.clientWidth, height: chart.clientHeight, icon: hub.offsetWidth,
+        labelWidth: label.offsetWidth, labelBottom: label.offsetTop + label.offsetHeight - hub.offsetHeight / 2 });
+    }
+    measure();
+    const observer = new ResizeObserver(measure);
+    [chart, hub, label].forEach(element => observer.observe(element));
+    return () => observer.disconnect();
+  }, []);
   const [selected, select] = useState<number | null>(null);
   const amounts = charges.map(items => items.reduce((sum, cost) => sum + cost, 0));
   const total = amounts.reduce((sum, cost) => sum + cost, 0);
@@ -61,17 +102,18 @@ export function LandingDiagram({ title, nodes, order }: { title: string; nodes: 
         <span><strong>{title}</strong>{quote ? "Azure retail" : `${date("2026-12-20")} snapshot`} · 1M calls/mo · USD</span>
         <strong>{money(total, "USD")}</strong>
       </figcaption>
-      <div className={s.diagram} role="group" aria-label="Select a service to inspect its costs">
-        <svg viewBox="0 0 600 336" preserveAspectRatio="none" className={s.edges} aria-hidden="true">
-          {nodes.map(([, , parent], i) => {
+      <div ref={diagram} className={s.diagram} role="group" aria-label="Select a service to inspect its costs">
+        <svg viewBox={`0 0 ${size.width} ${size.height}`} preserveAspectRatio="none" className={s.edges} aria-hidden="true">
+          {nodes.map((node, i) => {
+            const parent = node[2], reverse = !!node[7];
             if (parent < 0) return null;
-            const { x, y, tint } = layout[i];
-            const from = layout[parent];
-            const d = `M${from.x} ${from.y} L${x} ${y}`;
-            return <g key={i} opacity={selected === null || selected === i || selected === parent ? 1 : 0.4}>
-              <path d={d} stroke={tint} strokeWidth="8" opacity=".13" />
-              <path d={d} stroke={tint} strokeWidth="1.6" />
-              <FlowDot d={d} playing={playing} color="#fff" index={i} duration={2.6} />
+            const { tint } = layout[i];
+            const d = linkPath(parent, i, size, reverse);
+            return <g key={i} opacity={selected === null || selected === i || selected === parent ? 1 : 0.4}
+              data-flow-from={reverse ? i : parent} data-flow-to={reverse ? parent : i}>
+              <path d={d} stroke={tint} fill="none" strokeWidth="8" opacity=".13" />
+              <FlowArrow d={d} playing={playing} color={tint} dotColor="#fff" index={i} duration={2.6}
+                strokeWidth={1.8} radius={size.width < 420 ? 2.5 : 3.5} arrowSize={size.width < 420 ? 8 : 10} />
             </g>;
           })}
         </svg>

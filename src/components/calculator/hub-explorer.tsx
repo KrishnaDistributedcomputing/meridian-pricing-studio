@@ -84,6 +84,7 @@ export function HubExplorer({ lines, priceSource, currency, onAssign, options, s
       }}>⇄ Return path</button>}
     </div>
     <HubScene prices={labels} selected={selected} onSelect={inspect} path={sequence}/>
+    {!path && <div className={s.path}><p>Site requests reach the app VM through Azure Firewall. The VM starts separate requests through the firewall to SQL and Blob Storage. Select a path to trace its reply.</p></div>}
     {path && <div className={s.path} aria-live="polite">
       <div>{sequence.map((id,i) => <span key={id}>{i > 0 && <span aria-hidden="true">→</span>}
         <button type="button" onClick={() => inspect(id)} aria-pressed={selected === id}>{hub[id].short}</button></span>)}</div>

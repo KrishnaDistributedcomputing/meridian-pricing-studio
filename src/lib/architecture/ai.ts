@@ -37,7 +37,7 @@ export const ai: Record<string, Design> = {
         "GPT-5 input tokens (600M)",
         "GPT-5 output tokens (60M)",
       ], [75.0, 60.0, 750.0, 600.0], "CO", "Plan"],
-      ["Search and ranking", "search", 1, [
+      ["Search and ranking", "search", 0, [
         "Embeddings, text-embedding-3-large (100M)",
         "AI Search Standard S1 (3 search units)",
         "Semantic ranker queries (250K)",
@@ -214,7 +214,7 @@ export const ai: Record<string, Design> = {
       ["Publishing API", "app", -1, ["App Service P1v3 Linux"], [226.3], "RE", "Ready"],
       ["Draft generation", "app", 0, ["GPT-4.1 nano drafting input (500M)", "GPT-4.1 nano drafting output (100M)"], [50.0, 40.0], "CO", "Plan"],
       ["Translation", "app", 0, ["Translator text (500M characters)", "Translator documents (50M characters)"], [5000.0, 750.0], "PE", "Adopt"],
-      ["Text and image checks", "search", 2, ["Content Safety text (3M records)", "Content Safety images (500K)"], [1125.0, 375.0], "SE", "Govern"],
+      ["Text and image checks", "search", 0, ["Content Safety text (3M records)", "Content Safety images (500K)"], [1125.0, 375.0], "SE", "Govern"],
       ["Operational logs", "monitor", 0, ["Log Analytics ingestion (50 GB)"], [103.5], "OE", "Manage"],
     ],
   },

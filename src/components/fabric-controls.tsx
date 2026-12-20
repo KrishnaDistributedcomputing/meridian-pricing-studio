@@ -6,7 +6,7 @@ import { useDisplayFormat } from "@/lib/display-client";
 import { compareOneLake, drillResult, fabricQueries, pilotGoals } from "@/lib/fabric/continuity";
 import { missingFabricRates, type calculateFabric, type FabricInput, type FabricRates } from "@/lib/fabric/engine";
 import { PlatformArt } from "./fabric-diagram";
-import { FlowDot, useFlowMotion } from "./flow-motion";
+import { FlowArrow, useFlowMotion } from "./flow-motion";
 import s from "./fabric-controls.module.css";
 
 type Stop = [icon: ComponentProps<typeof PlatformArt>["icon"], boundary: string, title: string, task: string, proof: string];
@@ -78,9 +78,9 @@ export function FabricControls({quote}: {quote?: ReturnType<typeof calculateFabr
       <p>{path.summary}</p>
       <ol className={s.flow}>
         {path.stops.map(([icon,group,name],i)=><li key={name}>
-          {i>0 && <svg className={s.wire} viewBox="0 0 48 16" aria-hidden="true">
-            <path d="M3 8H44M38 2l6 6-6 6" fill="none" stroke="#9ad7ef" strokeWidth="1.6" />
-            <FlowDot d="M3 8H42" color="white" playing={playing} index={i} radius={2.6} duration={1.85}/>
+          {i>0 && <svg className={s.wire} viewBox="0 0 48 16" aria-hidden="true" data-flow-from={i-1} data-flow-to={i}>
+            <FlowArrow d="M3 8H44" color="#9ad7ef" arrowSize={11} strokeWidth={1.6} dotColor="white"
+              playing={playing} index={i} radius={2.6} duration={1.85}/>
           </svg>}
           <button type="button" data-fabric-stop={i} aria-controls="fabric-inspect" aria-pressed={step===i} onClick={()=>pick(i)}>
             <svg className={s.icon} viewBox="-60 -53 120 92" color={colors[i]} aria-hidden="true"><PlatformArt icon={icon} /></svg>

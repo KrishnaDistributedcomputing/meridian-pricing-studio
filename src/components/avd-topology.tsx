@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
-import { FlowDot, useFlowMotion } from "./flow-motion";
+import { FlowArrow, useFlowMotion } from "./flow-motion";
 import { Dialog } from "./ui";
 import s from "./avd-topology.module.css";
 
@@ -116,9 +116,9 @@ const internal = "#60ece6", external = "#c5aaff", common = "#83c9ff", optional =
 const traces: { name: string; explanation: string; edges: Edge[] }[] = [
   {
     name: "Sign-in & session",
-    explanation: "Entra ID evaluates sign-in. The client and the assigned host both connect out to the AVD gateway on TCP 443. Each host mounts only its own pool’s FSLogix share over private SMB on TCP 445.",
+    explanation: "Arrows show who initiates each request. Entra ID evaluates sign-in. The gateway asks the broker for a host. Both the client and assigned host connect out to the gateway on TCP 443. Each host mounts its own FSLogix share over private SMB on TCP 445.",
     edges: [
-      ["client", "entra", common], ["client", "gateway", common, -1],
+      ["client", "entra", common], ["client", "gateway", common, -2],
       ["gateway", "broker", common], ["staff", "gateway", internal, 1], ["commercial", "gateway", external, 2],
       ["staff", "staffFiles", internal], ["commercial", "customerFiles", external],
     ],
@@ -203,19 +203,24 @@ function route([from, to, , lane = 0]: Edge, width: number, height: number) {
     const id = order.indexOf(node);
     const row = Math.floor(id / cols);
     // A separate port per lane keeps paths with a common destination visible.
-    return { row, x: ((id % cols) + .5) * cw, y: (row + .47) * rh + lane * (cols === 4 ? 6 : 4) };
+    return { row, x: ((id % cols) + .5) * cw, y: (row + .47) * rh + lane * (cols === 4 ? 9 : 7) };
   }
   const a = point(from), b = point(to);
   const dx = Math.sign(b.x - a.x);
   const dy = Math.sign(b.y - a.y);
-  const start = `M${a.x} ${a.y}`;
-  if (!dy && Math.abs(b.x - a.x) <= cw * 1.01) return start + ` H${b.x}`;
+  // The last leg always enters from its own gutter. Clip both ends outside
+  // the illustration, including when a responsive reflow puts nodes in one column.
+  const side = Math.sign(lane) || 1;
+  const port = cols === 2 ? 36 : Math.min(114, Math.max(88, width*.098)) / 2;
+  const start = `M${a.x + (dx || side) * port} ${a.y}`;
+  const finish = `H${b.x + (-dx || side) * port}`;
+  if (!dy && Math.abs(b.x - a.x) <= cw * 1.01) return start + finish;
   const gutter = (c: number) => Math.min(width - 6, Math.max(6, c + lane * 4));
-  const first = gutter(a.x + (dx || Math.sign(lane)) * cw / 2);
-  const last = gutter(b.x + (-dx || Math.sign(lane)) * cw / 2);
-  if (Math.abs(first - last) < .1) return start + ` H${first} V${b.y} H${b.x}`;
+  const first = gutter(a.x + (dx || side) * cw / 2);
+  const last = gutter(b.x + (-dx || side) * cw / 2);
+  if (Math.abs(first - last) < .1) return start + ` H${first} V${b.y}` + finish;
   const turn = Math.min(height - 6, Math.max(6, (b.row + (dy > 0 ? 0 : 1)) * rh + lane * 3));
-  return start + ` H${first} V${turn} H${last} V${b.y} H${b.x}`;
+  return start + ` H${first} V${turn} H${last} V${b.y}` + finish;
 }
 
 export function AvdTopology({ regionName }: { regionName: string }) {
@@ -258,10 +263,11 @@ export function AvdTopology({ regionName }: { regionName: string }) {
             {current.edges.map((edge, index) => {
               const [a, b, color] = edge;
               const d = route(edge, width, height);
-              return <g key={a + b} strokeLinejoin="round" fill="none">
+              return <g key={a + b} data-flow-from={a} data-flow-to={b} strokeLinejoin="round" fill="none">
                 <path d={d} stroke={color} strokeOpacity=".12" strokeWidth="8"/>
-                <path d={d} stroke={color} strokeWidth="1.8" strokeDasharray={trace > 1 || color === optional ? "5 4" : undefined}/>
-                <FlowDot d={d} index={index} color="#fff" radius={width > 580 ? 3.7 : 2.8}
+                <FlowArrow d={d} index={index} color={color} strokeWidth={1.8} arrowSize={width>720 ? 10 : 8}
+                  strokeDasharray={trace > 1 || color === optional ? "5 4" : undefined}
+                  dotColor="#fff" radius={width > 580 ? 3.7 : 2.8}
                   duration={Math.min(5, 1.6 + Math.abs(order.indexOf(a) - order.indexOf(b)) * .23)} playing={playing && !detail}/>
               </g>;
             })}

@@ -1,10 +1,13 @@
 import { expect } from "@playwright/test";
+import { checkMotion } from "./flow.mjs";
 
 export async function checkAvd({page, step}) {
   step("AVD fallback and architecture");
   // No public pricing dependency. Exercise the dated Canadian guide and a failed lookup.
   await page.route("**/api/avd", route => route.fulfill({status:503, json:{error:"Offline test"}}));
   await page.goto("/avd");
+  await expect(page.locator(".brand strong")).toHaveText("Beta");
+  await expect(page.locator(".brand small")).toHaveText("Work in process");
   const button = name => page.getByRole("button", {name, exact:true});
   await expect(page.getByText(/Azure rates are unavailable/)).toBeVisible();
   await expect(page.locator("#avd-budget")).toContainText("9,379.95");
@@ -13,6 +16,8 @@ export async function checkAvd({page, step}) {
   for (const path of await traces.all()) {
     await path.click();
     await expect(path).toHaveAttribute("aria-pressed","true");
+    const trace = page.getByRole("group", {name:"Select a component for configuration, checks and cost inputs"});
+    await checkMotion(trace.locator("[data-flow-from]"));
   }
   const nodes = page.locator("button[data-topology-part]");
   await expect(nodes).toHaveCount(16);

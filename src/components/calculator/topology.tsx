@@ -222,24 +222,34 @@ function Perimeters({ scene, data }: { scene: Scene; data: Map<string,Node3> }) 
   });
 }
 
-function LinkPath({ from, to, scene, active, telemetry, index, playing }: {
-  from: Site; to: Site; scene: Scene; active: boolean; telemetry: boolean; index: number; playing: boolean;
+function LinkPath({ from, to, scene, active, paired, obstacles, telemetry, index, playing }: {
+  from: Site; to: Site; scene: Scene; active: boolean; paired: boolean; obstacles: Rect[];
+  telemetry: boolean; index: number; playing: boolean;
 }) {
   const dx = to.x - from.x, dz = to.z - from.z;
-  const length = Math.hypot(dx,dz);
+  // Cap trimming so closely placed endpoints never pass one another.
+  const inset = Math.min(.32, .82 / Math.max(Math.abs(dx), Math.abs(dz)));
+  const start = scene.project([from.x + dx*inset,from.z + dz*inset,.08]);
+  const end = scene.project([to.x - dx*inset,to.z - dz*inset,.08]);
+  const vx = end.x - start.x, vy = end.y - start.y;
+  const length = Math.hypot(vx, vy);
   if (!length) return null;
-  const sx = .82 / Math.max(Math.abs(dx),Math.abs(dz));
-  const a = scene.project([from.x + dx*sx,from.z + dz*sx,.08]);
-  const b = scene.project([to.x - dx*sx,to.z - dz*sx,.08]);
-  const angle = Math.atan2(b.y - a.y,b.x - a.x)*180/Math.PI;
-  const path = "M" + xy(a) + "L" + xy(b);
+  // A screen-space normal automatically changes sides when the route reverses,
+  // even after the camera orbits past the endpoints.
+  const lane = paired ? Math.min(8, scene.scale * .35) : 0;
+  const at = (t: number) => ({ x: start.x + t*vx - lane*vy/length, y: start.y + t*vy + lane*vx/length });
+  const path = "M" + xy(at(0)) + "L" + xy(at(1));
+  const angle = Math.atan2(vy, vx)*180/Math.PI;
+  // Keep the chevron visible when another model or a caption covers the midpoint.
+  const arrow = [.6, .45, .75, .3, .85, .2].map(at).find(p => !obstacles.some(r =>
+    p.x > r.x-6 && p.x < r.x+r.width+6 && p.y > r.y-6 && p.y < r.y+r.height+6)) ?? at(.6);
   const color = telemetry ? "#ffc36e" : "#35e1ff";
-  return <g fill="none">
+  return <g fill="none" data-flow-from={from.id} data-flow-to={to.id} pointerEvents="none">
     <path d={path} stroke={color} strokeWidth={active ? 11 : 7} opacity={active ? .28 : .13} />
     <path d={path} stroke={color} strokeWidth={active ? 3.2 : 2} strokeDasharray={telemetry ? "5 4" : undefined} />
-    <path d="M-5 -5L1 0L-5 5" stroke={telemetry ? "#ffcf7e" : "#b9faff"} strokeWidth="2.7" strokeLinecap="round" strokeLinejoin="round"
-      transform={`translate(${a.x*.4 + b.x*.6} ${a.y*.4 + b.y*.6}) rotate(${angle.toFixed(6)})`} />
     <FlowDot d={path} index={index} color={telemetry ? "#ff9b31" : "#00c5ee"} playing={playing} radius={active ? 5 : 4}/>
+    <path d="M-5 -5L1 0L-5 5" stroke={telemetry ? "#ffcf7e" : "#b9faff"} strokeWidth="2.7" strokeLinecap="round" strokeLinejoin="round"
+      transform={`translate(${arrow.x} ${arrow.y}) rotate(${angle.toFixed(6)})`} />
   </g>;
 }
 
@@ -269,6 +279,7 @@ export function Topology({ nodes, edges, currency, selectedId, onSelect }: Props
   const data = new Map(nodes.map((n,i) => [n.id,{ ...n, number: i+1 }]));
   const selected = data.get(selectedId ?? picked) ?? data.get(nodes[0]?.id);
   const steps = trafficSteps(nodes,edges);
+  const pairs = new Set(steps.map(({ from, to }) => from.id + ":" + to.id));
   const zones = [...new Set(nodes.map((n) => n.zone ?? "unassigned"))];
   const activeStep = steps.find(({ from,to }) => from.id + ":" + to.id === hop && selected?.id === to.id);
   const positions = new Map(scene.nodes.map((n) => [n.id,n]));
@@ -293,6 +304,8 @@ export function Topology({ nodes, edges, currency, selectedId, onSelect }: Props
       labels.push(pin);
       return { node,pin,compact,text,anchor: pin.y > bottom.y ? bottom : top };
     });
+
+  const obstacles = [...bounds, ...labels];
 
   function choose(id: string) {
     setHop("");
@@ -370,7 +383,8 @@ export function Topology({ nodes, edges, currency, selectedId, onSelect }: Props
           const { from,to,telemetry } = step;
           const a = positions.get(from.id), b = positions.get(to.id);
           const active = activeStep ? step === activeStep : [from.id,to.id].includes(selected?.id ?? "");
-          return a && b && <LinkPath key={from.id+":"+to.id} from={a} to={b} scene={scene} active={active} telemetry={telemetry} index={index} playing={moving} />;
+          return a && b && <LinkPath key={from.id+":"+to.id} from={a} to={b} scene={scene} active={active} telemetry={telemetry}
+            paired={pairs.has(to.id+":"+from.id)} obstacles={obstacles} index={index} playing={moving} />;
         })}
         {projected.map(({ node,site }) => <g key={node.id} data-node={node.id} className={s.model}>
           <title>{node.name}</title>

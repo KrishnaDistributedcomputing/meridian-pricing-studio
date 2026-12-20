@@ -145,7 +145,7 @@ export function Model({ nodes, lines, model: reference, batch, url, book, route 
     return { ...line, label, priced, monthly: priced?.monthly ?? line.monthly };
   });
   const display = !!quote || (!regional && !custom && !error);
-  const liveNodes = [...nodes,...extra.map(item=>({label:item.component,icon:item.icon,parent:0,monthly:null}))].map((node,i)=>({
+  const liveNodes = [...nodes,...extra.map(item=>({label:item.component,icon:item.icon,parent:item.parent,monthly:null}))].map((node,i)=>({
     ...node, label: model.id==="ai-ptu" && node.label==="50 provisioned units" ? values[0]+" provisioned units" : node.label,
     monthly:display ? rows.reduce((sum,line)=>line.node===i ? sum+line.monthly:sum,0) : null,
   }));

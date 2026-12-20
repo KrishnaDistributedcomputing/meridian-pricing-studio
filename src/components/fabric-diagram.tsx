@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { useDisplayFormat } from "@/lib/display-client";
-import { FlowDot, useFlowMotion } from "./flow-motion";
+import { FlowArrow, useFlowMotion } from "./flow-motion";
 import styles from "./fabric-diagram.module.css";
 
 type FabricDiagramProps = {
@@ -82,12 +82,12 @@ const previewNodes: [NodeKey, string, string, number, number][] = [
   ["bi", "Power BI", "#ffdb70", 537, 245],
 ];
 const previewRoutes = [
-  ["M103 85 320 175", "#72c4ff"],
-  ["M320 169 103 239", "#ffa579"],
-  ["M103 251 320 181", "#53f0cf"],
-  ["M320 175 537 85", "#b0a2ff"],
-  ["M537 85 614 120V210L537 245", "#ffdb70"],
-];
+  ["factory", "lake", "M147 103L230 138", "#72c4ff"],
+  ["lake", "spark", "M225 188L162 217", "#ffa579"],
+  ["spark", "lake", "M157 241L242 211", "#53f0cf"],
+  ["lake", "warehouse", "M401 142L481 109", "#b0a2ff"],
+  ["warehouse", "bi", "M578 104L614 120V210L589 221", "#ffdb70"],
+] as const;
 
 export function FabricPreview() {
   const [playing] = useFlowMotion();
@@ -99,11 +99,11 @@ export function FabricPreview() {
           <path d="M319 15 631 154M9 176l312 139" strokeOpacity=".23" strokeDasharray="4 7" />
           <ellipse cx="320" cy="185" rx="134" ry="63" strokeOpacity=".4" strokeDasharray="4 6" />
         </g>
-        {previewRoutes.map(([d, color], i) => (
-          <g key={d}>
+        {previewRoutes.map(([from, to, d, color], i) => (
+          <g key={d} data-flow-from={from} data-flow-to={to}>
             <path d={d} fill="none" stroke={color} strokeOpacity=".13" strokeWidth="10" />
-            <path d={d} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" />
-            <FlowDot d={d} color="white" index={i} playing={playing} radius={4.3} duration={2.6} />
+            <FlowArrow d={d} color={color} dotColor="white" index={i} playing={playing}
+              radius={3.8} duration={2.6} strokeWidth={2} arrowSize={14} />
           </g>
         ))}
         {previewNodes.map(([icon, label, color, x, y]) => (
@@ -136,25 +136,30 @@ function connectors(width: number, height: number) {
   const row = height / 3;
   const x = (column: number) => (column + .5) * col;
   const y = (level: number) => (level + 1 / 3) * row;
+  // Ports sit just outside the plinth. Keep the two Spark lanes distinct
+  // so a read from OneLake cannot be mistaken for the write back.
+  const port = Math.min(col * .34, Math.min(118, Math.max(63, width*.175)) / 2);
   function bend(start: number, level: number, end: number, step: number, lane: number, offset = 0, exit = offset) {
     const mid = col * lane;
     const from = y(level) + exit * row;
     const to = y(level + step) + offset * row;
-    return `M${x(start)} ${from} C${mid} ${from} ${mid} ${from} ${mid} ${(from + to) / 2} S${mid} ${to} ${x(end)} ${to}`;
+    const begin = x(start) + Math.sign(mid - x(start)) * port;
+    const finish = x(end) + Math.sign(mid - x(end)) * port;
+    return `M${begin} ${from} C${mid} ${from} ${mid} ${from} ${mid} ${(from + to) / 2} S${mid} ${to} ${finish} ${to}`;
   }
-  const flat = (column: number, level: number, step: number) =>
-    `M${x(column)} ${y(level)} h${col * step / 2} h${col * step / 2}`;
+  const flat = (column: number, level: number, step: number, offset = 0) =>
+    `M${x(column) + port * step} ${y(level) + offset*row}H${x(column + step) - port * step}`;
   const links: [NodeKey, NodeKey, string, boolean?][] = [
-    ["capacity", "factory", bend(0, 1, 1, -1, .91, .08, -.03), true],
+    ["capacity", "factory", bend(0, 1, 1, -1, .91, .01, -.03), true],
     ["capacity", "model", bend(0, 1, 1, 1, .91, -.08, .03), true],
-    ["warehouse", "governance", bend(2, 1, 2, 1, 2.94), true],
-    ["governance", "model", flat(2, 2, -1), true],
-    ["sources", "factory", flat(0, 0, 1)],
-    ["factory", "lake", bend(1, 0, 1, 1, 1.08, 0, .02)],
-    ["lake", "spark", bend(1, 1, 2, -1, 1.94, -.07, -.11)],
-    ["spark", "lake", bend(2, 0, 1, 1, 2.06, -.05, 0)],
-    ["lake", "warehouse", flat(1, 1, 1)],
-    ["warehouse", "model", bend(2, 1, 1, 1, 2, .06)],
+    ["governance", "warehouse", bend(2, 2, 2, -1, 2.94), true],
+    ["governance", "model", flat(2, 2, -1, -.045), true],
+    ["sources", "factory", flat(0, 0, 1, -.09)],
+    ["factory", "lake", bend(1, 0, 1, 1, 1.08, 0, .11)],
+    ["lake", "spark", bend(1, 1, 2, -1, 1.94, -.08, -.13)],
+    ["spark", "lake", bend(2, 0, 1, 1, 2.06, -.04, .03)],
+    ["lake", "warehouse", flat(1, 1, 1, .055)],
+    ["warehouse", "model", bend(2, 1, 1, 1, 2, .06, .14)],
     ["model", "bi", flat(1, 2, -1)],
   ];
   return links;
@@ -237,17 +242,13 @@ export function FabricDiagram({ sku, region, monthly, capacity, spark, storage, 
       </figcaption>
       <div ref={board} className={styles.board} role="group" aria-label="Data sources, ingestion, OneLake, transformation, warehouse, semantic model and reporting. Select a component for its design and cost.">
         <svg className={styles.routes} data-paused={!playing} viewBox={`0 0 ${size.width} ${size.height}`} preserveAspectRatio="none" aria-hidden="true">
-          <defs>
-            <marker id={panelId + "-arrow"} viewBox="0 0 10 10" refX="5" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
-              <path d="M2 1l5 4-5 4" fill="none" stroke="#fff" strokeWidth="2" strokeLinejoin="round" />
-            </marker>
-          </defs>
           {connectors(size.width, size.height).map(([from, to, d, control], i) => {
-            const color = nodes[to].color;
+            const color = control ? "#c4adff" : nodes[to].color;
             return (
-              <g key={from + to} opacity={!selected || selected === from || selected === to ? 1 : .25}>
-                <path d={d} fill="none" stroke={color} strokeWidth={control ? 1.5 : 1.8} markerMid={!control && !playing ? `url(#${panelId}-arrow)` : undefined} strokeDasharray={control ? "5 5" : undefined} opacity={control ? .68 : .94} />
-                {!control && <FlowDot d={d} color="#fff" index={i} radius={size.width < 430 ? 2.5 : 3.6} duration={to === "spark" ? 2.9 : 2.4} playing={playing} />}
+              <g key={from + to} data-flow-from={from} data-flow-to={to} opacity={!selected || selected === from || selected === to ? 1 : .25}>
+                <FlowArrow d={d} color={color} strokeWidth={control ? 1.5 : 1.8} arrowSize={size.width < 430 ? 7 : 9}
+                  strokeDasharray={control ? "5 5" : undefined} showDot={!control} dotColor="#fff"
+                  index={i} radius={size.width < 430 ? 2.5 : 3.6} duration={to === "spark" ? 2.9 : 2.4} playing={playing} />
               </g>
             );
           })}

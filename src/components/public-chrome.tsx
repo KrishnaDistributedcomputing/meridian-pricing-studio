@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { AuthMode } from "./auth-panel";
 import { SiteFooter } from "./site-footer";
+import { BrandName } from "./brand-name";
 import styles from "./public-chrome.module.css";
 
 type Viewer = { username: string; displayName: string } | null;
@@ -59,7 +60,7 @@ export function PublicChrome({
               <path d="M5 16.5c2.4-4.6 4.6-7 7-7s4.6 2.4 7 7" stroke="#ffffff" strokeWidth="1.5" strokeLinecap="round" fill="none" />
               <circle cx="12" cy="8.2" r="1.6" fill="#ffffff" />
             </svg>
-            <b>Meridian</b>
+            <BrandName />
           </Link>
           <button type="button" className="menu-toggle" aria-expanded={navOpen} aria-label={navOpen ? "Close menu" : "Open menu"} onClick={() => setNavOpen((open) => !open)}>
             <svg viewBox="0 0 20 20" aria-hidden="true">

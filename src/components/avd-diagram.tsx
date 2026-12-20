@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { displayAmount, MONTH, type Estimate } from "@/lib/avd/model";
 import { useDisplayFormat } from "@/lib/display-client";
-import { FlowDot, useFlowMotion } from "./flow-motion";
+import { FlowArrow, useFlowMotion } from "./flow-motion";
 import s from "./avd-diagram.module.css";
 
 type Pool = Estimate["internal"];
@@ -212,25 +212,28 @@ const points: { key: string; group?: Group; kind: Piece; x: number; y: number; p
   { key: "external-hosts", group: "external", kind: "hosts", x: 734, y: 412, phoneX: 453, phoneY: 745 },
   { key: "external-files", group: "external", kind: "files", x: 976, y: 412, phoneX: 453, phoneY: 1060 },
 ];
+// The client and host initiate separate outbound connections. The host also
+// initiates the SMB mount. Terminate on visible ports around each plinth.
 const routes = [
-  ["M144 130 H560", "M147 145H272Q288 145 288 161V410"],
-  ["M976 130 H560", "M453 145H328Q312 145 312 161V410"],
-  ["M386 412V255Q386 239 402 239H420Q436 239 436 223V146Q436 130 452 130H560", "M147 745V434Q147 410 171 410H300"],
-  ["M734 412V255Q734 239 718 239H700Q684 239 684 223V146Q684 130 668 130H560", "M453 745V434Q453 410 429 410H300"],
-  ["M386 412H144", "M147 745H245Q269 745 269 769V1036Q269 1060 245 1060H147"],
-  ["M734 412H976", "M453 745H355Q331 745 331 769V1036Q331 1060 355 1060H453"],
-];
+  ["internal-users","service","M234 130H460", "M241 145H272Q288 145 288 161V276"],
+  ["external-users","service","M886 130H660", "M359 145H328Q312 145 312 161V276"],
+  ["internal-hosts","service","M386 302V255Q386 239 402 239H420Q436 239 436 223V173Q436 157 452 157H480", "M147 613V434Q147 410 171 410H194"],
+  ["external-hosts","service","M734 302V255Q734 239 718 239H700Q684 239 684 223V173Q684 157 668 157H640", "M453 613V434Q453 410 429 410H406"],
+  ["internal-hosts","internal-files","M297 412H244", "M242 745H259Q275 745 275 761V1048Q275 1060 263 1060H251"],
+  ["external-hosts","external-files","M823 412H876", "M358 745H341Q325 745 325 761V1048Q325 1060 337 1060H349"],
+] as const;
 
 function Connections({ phone, playing, active }: { phone?: boolean; playing: boolean; active: boolean[] }) {
   return <svg viewBox={phone ? "0 0 600 1240" : "0 0 1120 558"} className={phone ? s.phone : s.desktop} aria-hidden="true">
-    {routes.map((frames, i) => {
-      const d = frames[phone ? 1 : 0];
-      const color = i % 2 ? tones.external : tones.internal;
-      const live = active[i % 2];
-      return <g key={i} opacity={live ? 1 : .18}>
+    {routes.map(([from,to,wide,narrow], i) => {
+      const d = phone ? narrow : wide;
+      const external = from.startsWith("external");
+      const color = external ? tones.external : tones.internal;
+      const live = active[external ? 1 : 0];
+      return <g key={from+to} data-flow-from={from} data-flow-to={to} opacity={live ? 1 : .18}>
         <path d={d} stroke={color} fill="none" strokeWidth="11" opacity=".11" />
-        <path d={d} stroke={color} fill="none" strokeWidth="2" opacity=".75" />
-        {live ? <FlowDot color={color} d={d} duration={i < 4 ? 2.8 : 1.8} playing={playing} index={i} radius={5} /> : null}
+        <FlowArrow color={color} d={d} strokeWidth={2.5} arrowSize={phone ? 16 : 18} showDot={live}
+          duration={to === "service" ? 2.8 : 1.8} playing={playing} index={i} radius={5} />
       </g>;
     })}
   </svg>;
@@ -259,7 +262,7 @@ function Scene({ scenario, selected, inspect, angle, afterHours, playing, detail
     {points.map(({ key, kind, group, x, y, phoneX, phoneY }, i) => {
       const pool = group ? scenario?.[group] : undefined;
       const label = kind === "people" ? (group === "internal" ? "Internal users" : "External users") :
-        kind === "broker" ? (scenario ? "AVD control plane" : "AVD broker") : kind === "files" ? "FSLogix profiles" : "Session hosts";
+        kind === "broker" ? (scenario ? "AVD control plane" : "AVD gateway") : kind === "files" ? "FSLogix profiles" : "Session hosts";
       const sub = !scenario ? "" : !pool ? "One Entra tenant" : kind === "people" ? n(pool.users) + " users" :
         kind === "hosts" ? (afterHours ? pool.business === MONTH : pool.business === 0) ? "No scheduled hours" : n(running(pool)) + " of " + n(pool.hosts) + " running" : n(pool.profiles) + " GiB";
       const style = {
@@ -289,8 +292,8 @@ export function AvdPreview() {
 function insight(model: DiagramProps, selection: number, off: boolean, cad: (value: number) => string, n: (value: number) => string) {
   const { kind, group } = points[selection];
   if (!group) return {
-    title: "Microsoft Entra ID and the AVD broker",
-    body: "Users sign in to one tenant. Application group assignments control which desktops or apps each user sees. Hosts open outbound TLS connections to the AVD service. The two subscriptions keep internal and commercial access billing separate.",
+    title: "AVD gateway and broker",
+    body: "Users sign in to one Entra tenant. The broker selects a host. Both clients and session hosts open outbound TLS connections to the AVD gateway. Each host mounts its pool’s FSLogix share. The arrows show who initiates each connection. Session traffic then travels both ways.",
     metric: n(model.internal.users + model.external.users) + " users",
     caption: "One region · " + model.regionName,
   };

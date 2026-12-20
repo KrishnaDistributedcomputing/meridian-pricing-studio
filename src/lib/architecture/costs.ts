@@ -63,10 +63,10 @@ export function workbookRows(book: Workbook, assignments: Record<string, Assignm
 export const sum = (rows: SourceRow[]) => rows.reduce((total, row) => total + (row.monthly ?? 0), 0);
 
 export function componentCosts(design: Design, rows: Row[]) {
-  return design.nodes.map(([label, icon, parent], i) => {
+  return design.nodes.map(([label, icon, parent, , , , , reverse], i) => {
     const lines = rows.filter(row => row.node === i);
     const monthly = lines.length && lines.every(row => row.monthly !== null) ? sum(lines) : null;
-    return { label, icon, parent, monthly };
+    return { label, icon, parent, monthly, ...(reverse && { reverse }) };
   });
 }
 

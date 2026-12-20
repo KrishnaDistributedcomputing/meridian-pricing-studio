@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { lineAmount, type DemoArchitecture, type DemoModel } from "@/lib/demo/architectures";
 import { useDisplayFormat } from "@/lib/display-client";
 import { Icon } from "./calculator/icons";
-import { FlowDot, useFlowMotion } from "./flow-motion";
+import { branchPath, FlowArrow, useFlowMotion } from "./flow-motion";
 import styles from "./sample-flow.module.css";
 
 const colors = {
@@ -54,23 +54,7 @@ const layouts: Record<string, Node[]> = {
   ],
 };
 
-type Wire = { d: string; x: number; y: number; color: string };
-
-function connection(source: HTMLElement, target: HTMLElement, node: Node): Wire {
-  const x = target.offsetLeft - 4;
-  const y = target.offsetTop + target.offsetHeight / 2;
-  const right = source.offsetLeft + source.offsetWidth;
-  const color = colors[node.icon];
-  if (x > right) {
-    const mid = (right + x) / 2;
-    const start = source.offsetTop + source.offsetHeight / 2 + (node.row - 2) * 10;
-    return { d: `M${right} ${start} C${mid} ${start} ${mid} ${y} ${x} ${y}`, x, y, color };
-  }
-  // When narrow, branch from the underside of the parent along the tree's left gutter.
-  const left = source.offsetLeft + 32 - node.row * 9;
-  const bottom = source.offsetTop + source.offsetHeight;
-  return { d: `M${left} ${bottom} V${y - 8} Q${left} ${y} ${left + 8} ${y} H${x}`, x, y, color };
-}
+type Wire = { d: string; from: string; to: string; color: string };
 
 export function SampleFlow({ architecture, model }: { architecture: DemoArchitecture; model: DemoModel }) {
   const { money } = useDisplayFormat();
@@ -86,9 +70,12 @@ export function SampleFlow({ architecture, model }: { architecture: DemoArchitec
     const byRole = new Map(cards.map(card => [card.dataset.role, card]));
     function draw() {
       setWires(nodes.flatMap(node => {
-        const source = node.from && byRole.get(node.from);
+        if (!node.from) return [];
+        const source = byRole.get(node.from);
         const target = byRole.get(node.role);
-        return source && target ? [connection(source, target, node)] : [];
+        return source && target ? [{
+          d: branchPath(source, target, node.row - 1, 3), from: node.from, to: node.role, color: colors[node.icon],
+        }] : [];
       }));
     }
     draw();
@@ -109,11 +96,9 @@ export function SampleFlow({ architecture, model }: { architecture: DemoArchitec
       </figcaption>
       <div className={styles.graph} ref={graph} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
         <svg className={styles.wires} aria-hidden="true">
-          {wires.map(({ d, x, y, color }, i) => (
-            <g key={i} style={{ "--route": color } as CSSProperties}>
-              <path d={d} stroke="currentColor" strokeWidth="1.6" fill="none" />
-              <path d={`M${x - 6} ${y - 4} l7 4 -7 4 Z`} fill="currentColor" />
-              <FlowDot d={d} playing={playing} color="currentColor" index={i} />
+          {wires.map(({ d, from, to, color }, i) => (
+            <g key={to} style={{ "--route": color } as CSSProperties} data-flow-from={from} data-flow-to={to}>
+              <FlowArrow d={d} playing={playing} color="currentColor" strokeWidth={1.6} index={i} />
             </g>
           ))}
         </svg>

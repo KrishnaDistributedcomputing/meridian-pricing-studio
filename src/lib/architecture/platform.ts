@@ -15,12 +15,13 @@ export const platform: Record<string, Design> = {
     source: "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/",
     nodes: [
       ["Hub firewall", "network", -1, ["Azure Firewall Standard", "Firewall data processed (5 TB)"], [912.5, 80.0], "SE", "Secure"],
-      ["Site VPN", "network", 0, ["VPN Gateway VpnGw2", "Site-to-site connections"], [357.7, 0.0], "RE", "Ready"],
-      ["DDoS protection", "network", 1, ["DDoS Network Protection plan"], [2943.54834], "SE", "Secure"],
+      // Branch ingress reaches the VPN first. Administration and security services export their own audit records.
+      ["Site VPN", "network", 0, ["VPN Gateway VpnGw2", "Site-to-site connections"], [357.7, 0.0], "RE", "Ready", true],
+      ["DDoS protection", "network", 1, ["DDoS Network Protection plan"], [2943.54834], "SE", "Secure", true],
       ["Central logs", "monitor", 0, ["Log Analytics ingestion (300 GB)"], [678.5], "OE", "Manage"],
-      ["Admin access", "vm", 0, ["Azure Bastion Standard"], [211.7], "SE", "Ready"],
-      ["Server protection", "monitor", 4, ["Defender for Servers P2 (20 servers)"], [292.0], "SE", "Secure"],
-      ["Key Vault", "catalog", 4, ["Key Vault operations"], [3.0], "SE", "Govern"],
+      ["Admin access", "network", 3, ["Azure Bastion Standard"], [211.7], "SE", "Ready", true],
+      ["Server protection", "monitor", 3, ["Defender for Servers P2 (20 servers)"], [292.0], "SE", "Secure", true],
+      ["Key Vault", "catalog", 3, ["Key Vault operations"], [3.0], "SE", "Govern", true],
     ],
   },
   avd: {
@@ -36,7 +37,7 @@ export const platform: Record<string, Design> = {
     nodes: [
       ["Session hosts", "vm", -1, ["AVD session hosts"], [1928.33333333], "PE", "Plan"],
       ["FSLogix profiles", "blob", 0, ["FSLogix profiles"], [75.0], "PE", "Ready"],
-      ["Admin via Bastion", "network", 0, ["Azure Bastion"], [211.7], "SE", "Secure"],
+      ["Admin via Bastion", "network", 0, ["Azure Bastion"], [211.7], "SE", "Secure", true],
       ["Session diagnostics", "monitor", 0, ["Log Analytics"], [1642.2], "OE", "Manage"],
     ],
   },
@@ -54,7 +55,7 @@ export const platform: Record<string, Design> = {
       ["Central app", "app", -1, ["Primary app"], [655.84], "PE", "Ready"],
       ["Central SQL", "sql", 0, ["Primary SQL"], [533.3672], "RE", "Ready"],
       ["East SQL replica", "sql", 1, ["Passive SQL"], [266.6836], "RE", "Manage"],
-      ["East standby app", "app", 0, ["Passive app"], [312.44], "RE", "Plan"],
+      ["East standby app", "app", 2, ["Passive app"], [312.44], "RE", "Plan", true],
       ["Regional transfer", "network", 0, ["Inter-region replication"], [10.0], "CO", "Govern"],
     ],
   },
@@ -71,7 +72,7 @@ export const platform: Record<string, Design> = {
     nodes: [
       ["Business app", "app", -1, ["Line-of-business app servers"], [637.26], "PE", "Plan"],
       ["Directory", "vm", 0, ["Domain controllers"], [125.92], "RE", "Ready"],
-      ["Admin access", "network", 1, ["Azure Bastion Standard"], [211.7], "SE", "Secure"],
+      ["Admin access", "network", 1, ["Azure Bastion Standard"], [211.7], "SE", "Secure", true],
       ["File servers", "vm", 0, ["File servers"], [787.4], "PE", "Ready"],
       ["Defender for 11 VMs", "monitor", 3, ["Defender for Servers P2 (11 servers)"], [160.6], "SE", "Secure"],
       ["SQL Server", "sql", 0, ["SQL Server VM"], [974.84666667], "RE", "Plan"],
@@ -168,7 +169,7 @@ export const platform: Record<string, Design> = {
       ["Secondary AKS", "aks", 0, ["Secondary: AKS app pool"], [765.35111111], "RE", "Ready"],
       ["Secondary Cosmos DB", "sql", 3, ["Secondary, Cosmos DB 2000 RU/s", "Secondary, Cosmos DB storage 100 GB"], [116.8, 25.0], "RE", "Plan"],
       ["Transfer", "network", 0, ["Inter-region replication 1 TB", "Internet egress 4 TB"], [20.0, 339.3], "CO", "Govern"],
-      ["Traffic monitoring", "monitor", 5, ["Log Analytics ingestion (150 GB)"], [333.5], "OE", "Manage"],
+      ["Traffic monitoring", "monitor", 0, ["Log Analytics ingestion (150 GB)"], [333.5], "OE", "Manage"],
     ],
   },
   "enterprise-bom": {
@@ -187,7 +188,7 @@ export const platform: Record<string, Design> = {
       ["Data and cache", "sql", 1, ["Azure Managed Instance for Apache Cassandra", "Azure Managed Redis B20", "Azure Managed Redis B10", "SQL Database GP 4 vCore", "Hot blob, 2 TB"], [8078.65, 450.72222222, 500.78, 533.3672, 40.96], "PE", "Ready"],
       ["AKS and search", "aks", 0, ["AKS: System pool", "AKS: Shared application workers", "AKS: Elasticsearch data workers", "AKS: Elasticsearch master"], [477.73133333, 1573.06133333, 1208.44, 178.55266667], "PE", "Ready"],
       ["Managed disks", "disk", 3, ["Managed disks P10", "Managed disks P20", "Managed disks P50", "Managed disks E1", "Managed disks E4", "Managed disks E6", "Managed disks E10", "Managed disks E15", "Managed disks E20", "Managed disks E40", "Managed disks S15"], [78.848, 585.728, 991.24, 3.6, 15.84, 21.12, 63.36, 84.48, 168.96, 337.92, 49.844], "CO", "Govern"],
-      ["Admin and security", "network", 0, ["Virtual Machines: Windows admin", "Key Vault operations", "Defender for Servers P2", "Azure Bastion Standard"], [248.66666667, 3.0, 14.6, 211.7], "SE", "Secure"],
+      ["Admin and security", "network", 0, ["Virtual Machines: Windows admin", "Key Vault operations", "Defender for Servers P2", "Azure Bastion Standard"], [248.66666667, 3.0, 14.6, 211.7], "SE", "Secure", true],
       ["Central logs", "monitor", 5, ["Log Analytics ingestion"], [1642.2], "OE", "Manage"],
     ],
   },
