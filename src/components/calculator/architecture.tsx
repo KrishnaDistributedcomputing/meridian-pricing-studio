@@ -87,7 +87,10 @@ export function Architecture({ services, nodes:resources, networks, onNetwork, o
   const byId = new Map(nodes.map((n, index) => [n.id, { ...n, number: index + 1 }]));
   const moving = drag.current?.node;
   const movingNode = moving && byId.get(moving.id);
-  if (movingNode && preview?.inside) Object.assign(movingNode, preview.point);
+  // A rejected drop must not temporarily flip a wire by dragging one port through another.
+  if (movingNode && preview?.inside && fits(preview.point, nodes.filter(n => n.id !== movingNode.id))) {
+    Object.assign(movingNode, preview.point);
+  }
 
   const boxes = Array.from(byId.values());
   function resetView() {
@@ -246,7 +249,7 @@ export function Architecture({ services, nodes:resources, networks, onNetwork, o
                   const telemetry = b.icon === "monitor";
                   const kind = telemetry ? "telemetry" : "traffic";
                   const color = telemetry ? "var(--telemetry)" : "currentColor";
-                  return <g key={from + ":" + to} data-connection={from+"-"+to}>
+                  return <g key={from + ":" + to} data-connection={from+"-"+to} data-flow-from={from} data-flow-to={to}>
                     <path d={d} markerEnd={`url(#${marker + kind})`} stroke={color} strokeWidth={2}
                       strokeDasharray={telemetry ? "5 4" : undefined} fill="none" />
                     <FlowDot d={d} color={color} index={index} playing={playing}/>

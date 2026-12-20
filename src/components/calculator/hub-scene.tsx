@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
-import { hub, type HubId } from "../../lib/calculator/hub";
+import { hub, paths, type HubId } from "../../lib/calculator/hub";
 import { bound, corners, homeView, hubCamera, placeTag, type Box, type Surface, type View, type XY } from "../../lib/hub-geometry";
 import { FlowDot, useFlowMotion } from "../flow-motion";
 import { hubIcons } from "./hub-icons";
@@ -45,10 +45,29 @@ const services = [
   service("blob",colors.platform,1162,563,true),
 ];
 const assets = [...networks,...services];
-const connections: [HubId,HubId][] = [
-  ["site","vpn"],["vpn","firewall"],["firewall","vm"],["firewall","sqlPe"],["firewall","blobPe"],
-  ["sqlPe","sql"],["blobPe","blob"],
-];
+function legs(nodes: HubId[]) {
+  return nodes.slice(1).map((to, i) => ({ from: nodes[i], to }));
+}
+
+// The site request ends at the VM. Separate SQL and Blob requests start there,
+// crossing the same firewall link in the other direction.
+const requests = paths.flatMap(path => legs(path.nodes));
+const directed = requests.filter((leg, i) => requests.findIndex(other => other.from === leg.from && other.to === leg.to) === i);
+const shared = (a: HubId, b: HubId) => directed.some(link => link.to === a && link.from === b);
+function connections(path: HubId[]) {
+  if (!path.length) return directed.map(({ from, to }) => ({ from, to, paired: shared(from, to), muted: false }));
+  const selected = legs(path);
+  const physical = (from: HubId, to: HubId) => [from, to].sort().join(":");
+  const used = new Set(selected.map(({ from, to }) => physical(from, to)));
+  const routes = selected.map(link => ({ ...link, paired: false, muted: false }));
+  for (const link of directed) {
+    const key = physical(link.from, link.to);
+    if (used.has(key)) continue;
+    used.add(key);
+    routes.push({ ...link, paired: false, muted: true });
+  }
+  return routes;
+}
 const xy = (p: XY) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
 const center = (box: Box) => ({ x: box.x+box.width/2, y: box.y+box.height/2 });
 const distance = (a: XY,b: XY) => Math.hypot(a.x-b.x, a.y-b.y);
@@ -93,20 +112,26 @@ function Platform({ asset, camera, active, visible, uid }: {
   </g>;
 }
 
-function Route({ from, to, active, muted, size, playing, index, color }: {
-  from: XY; to: XY; active: boolean; muted: boolean; size: number; playing: boolean; index: number; color: string;
+function Route({ from, to, active, muted, paired, size, playing, index, color, source, target }: {
+  from: XY; to: XY; active: boolean; muted: boolean; paired: boolean; size: number; playing: boolean; index: number; color: string;
+  source: HubId; target: HubId;
 }) {
   const length = distance(from,to);
-  if (length < size * 1.4) return null;
+  if (!length) return null;
   const angle = Math.atan2(to.y-from.y,to.x-from.x)*180/Math.PI;
-  const path = `M${size*.59},0 H${length-size*.59}`;
+  const lane = paired ? 8 : 0;
+  const inset = Math.min(size * .59, length * .32);
+  const path = `M${inset},${lane} H${length-inset}`;
   const tint = active ? "#62ffda" : color;
-  return <g transform={`translate(${xy(from)}) rotate(${angle.toFixed(6)})`} fill="none" opacity={muted ? .3 : 1} pointerEvents="none">
+  return <g transform={`translate(${xy(from)}) rotate(${angle.toFixed(6)})`} fill="none" opacity={muted ? .3 : 1} pointerEvents="none"
+    data-flow-from={muted ? undefined : source} data-flow-to={muted ? undefined : target}>
     <path d={path} stroke="#041323" strokeWidth={8} />
     <path d={path} stroke={tint} strokeWidth={active ? 12 : 8} opacity={active ? .2 : .12}/>
     <path d={path} stroke={tint} strokeWidth={active ? 3 : 2} />
-    <path d="M-6 -6L1 0L-6 6" transform={`translate(${length*.55} 0)`} stroke={muted ? tint : "#e6ffff"} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>
-    {!muted && <FlowDot d={path} index={index} playing={playing} color={active ? "#00cfa2" : color} radius={active ? 5.5 : 4.5}/>}
+    {!muted && <>
+      <FlowDot d={path} index={index} playing={playing} color={active ? "#00cfa2" : color} radius={active ? 5.5 : 4.5}/>
+      <path d="M-6 -6L1 0L-6 6" transform={`translate(${length*.55} ${lane})`} stroke="#e6ffff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>
+    </>}
   </g>;
 }
 
@@ -320,13 +345,11 @@ export function HubScene({ selected, onSelect, path, prices }: Props) {
           </defs>
           <rect width="100%" height="100%" fill={`url(#${uid}-grid)`} opacity=".24" pointerEvents="none"/>
           {boundaries && networks.map((asset) => <Platform key={asset.id} asset={asset} camera={camera} active={asset.id === active} visible uid={uid}/>)}
-          {connections.map(([a,b], index) => {
-            const hop = path.findIndex((id, i) => (id === a && path[i+1] === b) || (id === b && path[i+1] === a));
-            const reverse = hop >= 0 && path[hop] === b;
-            return <Route key={a+"-"+b} from={points.get(reverse ? b : a)!} to={points.get(reverse ? a : b)!}
-              active={hop >= 0} muted={path.length > 0 && hop < 0} size={icon}
-              index={hop >= 0 ? hop * 2 : index} playing={motion} color={services.find(item => item.id === b)!.color} />;
-          })}
+          {connections(path).map(({ from, to, muted, paired }, index) =>
+            <Route key={from+"-"+to} source={from} target={to} from={points.get(from)!} to={points.get(to)!}
+              active={path.length > 0 && !muted} muted={muted} paired={paired} size={icon}
+              index={path.length ? index * 2 : index} playing={motion} color={services.find(item => item.id === to)!.color} />
+          )}
           {projected.slice().sort((a,b) => a.point.y-b.point.y).map(({ asset,point }) => {
             const lit = asset.id === active;
             return <g key={asset.id} data-asset={asset.id} className={s.service}>

@@ -10,6 +10,7 @@ type Part = [label: string, icon: Component[1], parent: number, pillar: Componen
 type Scope = Pick<Design, "owner" | "environment" | "waf" | "caf" | "lever" | "source"> & {
   category: Budget["category"];
   parts: Part[];
+  reverse?: number[];
   route: TrafficRoute;
 };
 
@@ -25,15 +26,17 @@ const scopes: Record<string, Scope> = {
     parts: [
       ["Domain controllers", "vm", -1, "RE", "Ready", ["Domain controllers", 125.92, "2 D2s v5 Windows VMs · Hybrid Benefit · 1-year reservation · 2 P10 disks"]],
       ["SMB file servers", "vm", 0, "PE", "Adopt", ["File servers", 787.4, "2 D4s v5 Windows VMs · Hybrid Benefit · 1-year reservation · 4 E40 disks"]],
-      ["Azure Bastion", "network", 0, "SE", "Secure", ["Azure Bastion Standard", 211.7, "1 Standard gateway × 730 hours"]],
+      ["Azure Bastion", "network", 1, "SE", "Secure", ["Azure Bastion Standard", 211.7, "1 Standard gateway × 730 hours"]],
       ["Defender for Servers", "monitor", 1, "SE", "Secure", ["Defender for Servers P2 (11 servers)", 58.4, "Plan 2 · 2 file servers and 2 domain controllers × 730 hours"]],
       ["Log Analytics", "monitor", 1, "OE", "Manage", ["Log Analytics ingestion (100 GB)", 218.50, "100 GB ingested"]],
     ],
+    // File servers depend on domain services. Bastion initiates administration.
+    reverse: [1, 2],
     route: {
       source: "Domain-joined workstation",
       steps: [
         { node: 0, boundary: "Directory services", action: "Resolve the file server name and request a Kerberos service ticket for the share." },
-        { node: 1, boundary: "Department share", action: "Open the SMB connection and apply both share and NTFS permissions to the requested file." },
+        { node: 1, via: "source", boundary: "Department share", action: "The workstation presents the ticket to the SMB server, which checks share and NTFS permissions." },
       ],
     },
   },
@@ -44,16 +47,18 @@ const scopes: Record<string, Scope> = {
     caf: "Separate production and development access groups. Assign key expiry, memory targets and cache rebuild responsibility to each application owner.",
     lever: "Compare hit rate, evictions and peak memory by cache. Keep development usage separate when assessing a production reservation.",
     parts: [
-      ["Key Vault", "catalog", -1, "SE", "Secure", ["Key Vault operations", 3, "100 blocks of 10,000 Standard operations"]],
-      ["Production B20", "sql", 0, "RE", "Ready", ["Azure Managed Redis B20", 450.72222222222223, "1 Balanced B20 HA cache · primary and replica · 3-year reservation"]],
-      ["Development B10", "sql", 0, "CO", "Plan", ["Azure Managed Redis B10", 500.78, "2 single-instance Balanced B10 caches × 730 hours · pay as you go"]],
-      ["Log Analytics", "monitor", 1, "OE", "Manage", ["Log Analytics ingestion", 262.2, "100 GB ingested"]],
+      ["Production B20", "sql", -1, "RE", "Ready", ["Azure Managed Redis B20", 450.72222222222223, "1 Balanced B20 HA cache · primary and replica · 3-year reservation"]],
+      ["Log Analytics", "monitor", 0, "OE", "Manage", ["Log Analytics ingestion", 262.2, "100 GB ingested"]],
+      ["Development B10", "sql", 1, "CO", "Plan", ["Azure Managed Redis B10", 500.78, "2 single-instance Balanced B10 caches × 730 hours · pay as you go"]],
+      ["Key Vault", "catalog", 1, "SE", "Secure", ["Key Vault operations", 3, "100 blocks of 10,000 Standard operations"]],
     ],
+    // Capture each cache’s diagnostics and the vault audit trail in the workspace.
+    reverse: [2, 3],
     route: {
       source: "Production application",
       steps: [
-        { node: 1, boundary: "Production cache", action: "Authenticate over TLS and read an application-scoped key from B20. The development caches stay separate." },
-        { node: 3, boundary: "Operations workspace", action: "Send selected diagnostics for connection failures and resource pressure without capturing cached values." },
+        { node: 0, boundary: "Production cache", action: "Authenticate over TLS and read an application-scoped key from B20. The development caches stay separate." },
+        { node: 1, boundary: "Operations workspace", action: "Send selected diagnostics for connection failures and resource pressure without capturing cached values." },
       ],
     },
   },
@@ -146,12 +151,12 @@ const scopes: Record<string, Scope> = {
 export function publicDesign(model: CostModel): { design: Budget; route: TrafficRoute } {
   const { id, templateId, title, purpose } = model;
   if (id === templateId) return { design: designBudget(id), route: trafficRoutes[id] };
-  const { parts, route, ...meta } = scopes[id];
+  const { parts, route, reverse, ...meta } = scopes[id];
   const { drafts, labels } = modelDrafts(id, model.inputs.map(input => input.initial));
   const positions = new Map(drafts.map((draft, index) => [String(draft.role), index]));
   const parent = new Map(designBudget(templateId).lines.map(line => [line.role, line]));
-  const nodes: Component[] = parts.map(([label, icon, from, pillar, area, ...meters]) =>
-    [label, icon, from, meters.map(([role]) => role), meters.map(([, amount]) => amount), pillar, area]);
+  const nodes: Component[] = parts.map(([label, icon, from, pillar, area, ...meters], i) =>
+    [label, icon, from, meters.map(([role]) => role), meters.map(([, amount]) => amount), pillar, area, reverse?.includes(i)]);
   const lines = parts.flatMap(([component, , , pillar, area, ...meters], node) =>
     meters.map(([role, monthly, basis]) => {
       const index = positions.get(role);

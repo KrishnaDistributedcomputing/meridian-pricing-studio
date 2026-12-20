@@ -4,6 +4,7 @@ import Link from "next/link";
 import { CATALOG_ENTRY, CATALOG_PATH, CATALOG_TITLE } from "@/lib/catalog-links";
 import { isCalculator } from "@/lib/calculator-links";
 import { SiteFooter } from "./site-footer";
+import { BrandName } from "./brand-name";
 import { PageExtras } from "./page-extras";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -307,7 +308,7 @@ export function Shell({
             <path d="M8 21.5c3.2-6.4 6.2-9.6 8-9.6s4.8 3.2 8 9.6" stroke="var(--accent-ink)" strokeWidth="2" fill="none" strokeLinecap="round" />
             <circle cx="16" cy="11.2" r="2.3" fill="var(--accent-ink)" />
           </svg>
-          <b>Meridian</b>
+          <BrandName />
         </Link>
         <span className="portal-crumb">{pageTitle(pathname)}</span>
         <form className="portal-search" role="search" action={CATALOG_ENTRY} method="get">

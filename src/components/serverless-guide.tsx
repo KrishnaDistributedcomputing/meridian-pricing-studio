@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { apiProfiles } from "@/lib/cost-models/serverless";
 import { Icon } from "./calculator/icons";
-import { FlowDot, useFlowMotion } from "./flow-motion";
+import { FlowArrow, useFlowMotion } from "./flow-motion";
 import s from "./serverless-guide.module.css";
 
 const learn = "https://learn.microsoft.com/en-us/azure/";
@@ -76,7 +76,7 @@ const paths: Path[] = [
       },
       {
         label: "Cosmos DB", boundary: "Operational data", icon: "sql",
-        action: "Record the operation ID, request digest and pending event IDs in one logical partition. Publish the events and mark the operation sent. Return HTTP 202 with its ID after broker acknowledgement.",
+        action: "Store the operation ID, request digest and pending event IDs in one logical partition. The Function reads these pending records to publish events and retry interrupted sends.",
         price: "Provision throughput independently of requests. Measure request units (RU) for the initial write, state update, reads and retries. A 1 KB point read costs about one RU. Writes and queries need their own measurements.",
         test: "Interrupt the Function after the database commit. A retry should resume the pending send. Alert on stranded records and budget a repair worker if callers cannot guarantee retries.",
         docs: ["cosmos", "outbox"],
@@ -89,7 +89,7 @@ const paths: Path[] = [
     steps: [
       {
         label: "Publisher", boundary: "Same Function", icon: "app",
-        action: "Publish a compact, versioned message with operation ID, sequence number and a reference to the record. Keep each event ID stable across retries. Give the Function send access only to this hub.",
+        action: "The Function publishes each event with a stable ID, sequence number and record reference. After Event Hubs acknowledges the send, the Function marks it sent and returns HTTP 202 with the operation ID. Scope send access to this hub.",
         price: "Starter emits one event per call, Growth emits three and High traffic emits ten. All use the same HTTP invocation for the send. A separate outbox relay adds compute, database reads and checkpoint storage.",
         test: "Drop the acknowledgement after a successful send. Replaying the operation can deliver the event twice. Reconcile pending operations against the IDs that consumers processed.",
         docs: ["outbox", "replay"],
@@ -119,10 +119,10 @@ const paths: Path[] = [
   },
   {
     name: "Runtime & logs",
-    summary: "Trace runtime dependencies and diagnostic data. Keep the host account, business records and diagnostic workspace separate.",
+    summary: "Follow runtime state read from storage by the Function host, then diagnostics sent to Log Analytics and alerts delivered to the on-call team.",
     steps: [
       {
-        label: "Host storage", boundary: "Runtime state", icon: "blob",
+        label: "Host storage", boundary: "Runtime state read", icon: "blob",
         action: "Keep the Function host account in the app region. Protect the containers the runtime manages and deploy immutable application packages from a separate release repository.",
         price: "Each profile includes 5 GB of Hot LRS blob capacity. Storage operations, any Azure Files content share, queues, tables, backups and a second account require additional estimates.",
         test: "Redeploy to an isolated test account and verify startup and trigger health. A lifecycle rule that deletes host data can disable the application.",
@@ -173,8 +173,7 @@ function FlowExplorer() {
       <ol className={s.flow} aria-label={path.name}>
         {path.steps.map((node, i) => <li key={node.label}>
           {i > 0 && <svg viewBox="0 0 32 14" aria-hidden="true" className={s.wire}>
-            <path d="M0 7H30M24 2L30 7L24 12" stroke="currentColor" strokeWidth="1.5" fill="none" />
-            <FlowDot d="M0 7H29" color="#69f5d2" playing={playing} index={i} duration={1.65} radius={2.6} />
+            <FlowArrow d="M0 7H30" color="currentColor" dotColor="#69f5d2" playing={playing} index={i} duration={1.65} radius={2.6} />
           </svg>}
           <button type="button" aria-pressed={selected === i} aria-controls="api-inspector" onClick={() => setSelected(i)}>
             <span className={s.step}><Icon name={node.icon} size={20} />0{i + 1}</span>

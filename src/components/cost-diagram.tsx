@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useDisplayFormat } from "@/lib/display-client";
 import type { EstimateDocument, SheetCost } from "@/lib/pricing/types";
-import { FlowDot, useFlowMotion } from "./flow-motion";
+import { FlowArrow, useFlowMotion } from "./flow-motion";
 import styles from "./cost-diagram.module.css";
 
 const HUES = ["#0078d4", "#8764b8", "#038387", "#ca5010", "#107c10", "#c239b3", "#4f6bed", "#986f0b"];
@@ -38,7 +38,7 @@ function CostTier({ tier, index, playing, money }: {
     observer.observe(last);
     return () => observer.disconnect();
   }, [tier.nodes.at(-1)?.id]);
-  const d = `M14 ${end} V5`;
+  const d = `M14 ${end} V3`;
   return (
     <div className={styles.lines}>
       <ul ref={list}>
@@ -51,9 +51,8 @@ function CostTier({ tier, index, playing, money }: {
         ))}
       </ul>
       {end > 0 && <svg aria-hidden="true" width="28" height="100%">
-        <path d={d} stroke="currentColor" strokeWidth="1.5" opacity=".55" />
-        <path d="M9 10L14 3L19 10Z" fill="currentColor" />
-        <FlowDot d={d} color="currentColor" playing={playing} index={index} duration={Math.max(1.4, end / 65)} />
+        <FlowArrow d={d} color="currentColor" playing={playing} index={index}
+          arrowSize={9} duration={Math.max(1.4, end / 65)} />
       </svg>}
     </div>
   );

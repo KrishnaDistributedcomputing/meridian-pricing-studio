@@ -1,4 +1,5 @@
 import { expect } from "@playwright/test";
+import { checkMotion } from "./flow.mjs";
 
 // Reuse the isolated editor account. The public site and customer workspaces
 // never receive test designs, credentials or quotes.
@@ -48,6 +49,12 @@ export async function checkCanvas({page,step}) {
   await count(4);
   await links(2);
   await expect(subnet).toContainText("UK South");
+  await checkMotion(editor.locator("[data-connection]"));
+  const ids = await editor.locator("[data-box-id]").evaluateAll(nodes => nodes.map(node => node.dataset.boxId));
+  const subnetId = await subnet.getAttribute("data-box-id");
+  const directions = await editor.locator("[data-connection]").evaluateAll(groups =>
+    groups.map(g => [g.dataset.flowFrom, g.dataset.flowTo]));
+  expect(directions).toEqual(expect.arrayContaining([[ids[0], ids[1]], [subnetId, ids[0]]]));
   expect(await subnet.evaluate(el=>el.style.left)).toBe(position);
   step("canvas undo and revision");
   await button("Remove subnet snet-app").click();

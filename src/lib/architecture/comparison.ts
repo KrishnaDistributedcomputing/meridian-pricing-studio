@@ -2,9 +2,32 @@ import { controlInputs } from "../cost-models/controls";
 import type { CostModel, ModelQuote } from "../cost-models/types";
 import { toCsv } from "../format";
 
+// Each optional control needs a concrete source. The first index is the
+// workload that requests private access and emits evidence. The second
+// identifies the data or configuration that the recovery copy protects.
+// Both indexes refer to the baseline diagram, independent of the quote order.
+const controlSources: Record<string, [workload: number, recovery: number]> = {
+  "three-tier": [2, 3], avd: [0, 1], ai: [0, 1], "backup-archive": [0, 0],
+  "private-app": [1, 2], "landing-zone": [0, 0], "ai-docs": [1, 4],
+  "iot-streaming": [2, 3], "web-postgres": [1, 2], "windows-migration": [0, 5],
+  "ai-copilot": [0, 3], "data-platform": [0, 0], "aks-prod": [1, 3],
+  "dev-test": [2, 3], "ai-gpu-aks": [1, 2], "sql-ag": [0, 4],
+  "serverless-api": [1, 3], "canada-dr": [0, 1], "ai-vision": [1, 2],
+  ecommerce: [1, 4], aks: [1, 3], "hpc-batch": [1, 3], "ai-rag": [0, 3],
+  "redis-cache": [0, 0], "web-active-active": [1, 2], "file-services": [1, 1],
+  "ai-agents": [0, 4], "event-archive": [1, 2], "sap-hana": [1, 4],
+  "branch-firewall": [1, 1], "ai-ptu": [0, 0], "blob-delivery": [0, 0],
+  "build-runners": [0, 1], "ai-contact-center": [1, 4], "enterprise-bom": [0, 2],
+  "ai-training": [1, 2], "tenant-gateway": [0, 3], "ai-mlops": [3, 1],
+  "ai-content": [0, 0], "ai-search": [1, 3],
+};
+
 export function extraComponents(values: number[], model: CostModel, roles: string[]) {
-  const logsIncluded = roles.some(role => role.startsWith("Log Analytics ingestion"));
-  return controlInputs.filter((_, index) => values[model.inputs.length + index] > 0 && (index !== 2 || !logsIncluded));
+  const logsIncluded = roles.some(role => role === "Log Analytics" || role.startsWith("Log Analytics ingestion"));
+  const [workload, recovery] = controlSources[model.id];
+  return controlInputs
+    .filter((_, index) => values[model.inputs.length + index] > 0 && (index !== 2 || !logsIncluded))
+    .map(item => ({ ...item, parent: item.component === "Recovery copy" ? recovery : workload }));
 }
 
 /** Check the complete bill before changing any displayed component, including a zero-rate one. */

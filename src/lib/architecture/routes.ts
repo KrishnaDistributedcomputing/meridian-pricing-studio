@@ -3,11 +3,13 @@
  * Steps describe the logical work, including handoffs made by an orchestrator. */
 export type TrafficRoute = {
   source: string;
-  steps: { node: number; action: string; boundary: string }[];
+  // A caller may receive one result before initiating the next request.
+  // This keeps each cost component unique while making the return leg explicit.
+  steps: { node: number; action: string; boundary: string; via?: number | "source" }[];
 };
 
-function route(source: string, ...steps: [node: number, boundary: string, action: string][]): TrafficRoute {
-  return { source, steps: steps.map(([node, boundary, action]) => ({ node, boundary, action })) };
+function route(source: string, ...steps: [node: number, boundary: string, action: string, via?: number | "source"][]): TrafficRoute {
+  return { source, steps: steps.map(([node, boundary, action, via]) => ({ node, boundary, action, ...(via !== undefined && { via }) })) };
 }
 
 export const trafficRoutes: Record<string, TrafficRoute> = {
@@ -26,8 +28,8 @@ export const trafficRoutes: Record<string, TrafficRoute> = {
   "landing-zone": route("On-premises branch",
     [1, "Site-to-site tunnel", "Receive traffic from the branch through the VPN gateway."],
     [0, "Hub inspection", "Apply firewall policy before forwarding approved traffic to a spoke."]),
-  avd: route("Desktop user",
-    [0, "Host pool", "Broker an entitled user’s session to an available host through AVD."],
+  avd: route("Desktop user through AVD",
+    [0, "Host pool", "The AVD broker assigns a host. The host connects outbound to the gateway for the user’s session."],
     [1, "Profile share", "Check folder permissions and attach the user’s FSLogix profile."]),
   "canada-dr": route("Application client",
     [0, "Primary app", "Authorize a write in the primary region."],
@@ -93,7 +95,7 @@ export const trafficRoutes: Record<string, TrafficRoute> = {
     [2, "Cache access", "Read shared state with the service’s Redis permissions."]),
   "data-platform": route("Scheduled export job",
     [0, "Operational data", "Read only the Cassandra tables approved for export."],
-    [2, "Analytics storage", "Write the export to the job’s assigned lake path."]),
+    [2, "Analytics storage", "The export job writes the approved rows to its assigned lake path.", "source"]),
 
   "ai-rag": route("Employee question",
     [0, "Retrieval region", "Apply document permissions and assemble approved passages in the retrieval region."],
@@ -101,11 +103,11 @@ export const trafficRoutes: Record<string, TrafficRoute> = {
   ai: route("Pilot user",
     [0, "Chat application", "Authenticate the user and check access to the pilot collection."],
     [1, "Document access", "Return only authorized passages to the chat application."],
-    [2, "Model processing", "Generate a response from the prompt assembled by the app."]),
+    [2, "Model processing", "The app sends a prompt with the permitted passages. The model generates a response.", 0]),
   "ai-copilot": route("Employee",
     [0, "Employee identity", "Accept the question with the employee’s verified permissions."],
     [2, "Search index", "Filter the search results to documents this employee can read."],
-    [1, "Model processing", "Use the app’s authorized search results to draft an answer."]),
+    [1, "Model processing", "The app sends only authorized search results to the model to draft an answer.", 0]),
   "ai-agents": route("Task requester",
     [0, "Agent runtime", "Validate the requested task and limit the agent’s tool permissions."],
     [1, "Model gateway", "Route the planning request to an allowed model."],
@@ -117,8 +119,8 @@ export const trafficRoutes: Record<string, TrafficRoute> = {
     [0, "Intake container", "Store the source file under the uploader’s write permissions."],
     [1, "Processing identity", "Trigger the function and read the uploaded file version."],
     [2, "Extraction", "Return detected fields to the function."],
-    [3, "Model processing", "Normalize the fields supplied by the function."],
-    [4, "Results store", "Let the function save the normalized record for authorized reviewers."]),
+    [3, "Model processing", "The function sends the extracted fields to the model for normalization.", 1],
+    [4, "Results store", "The function writes the normalized record for authorized reviewers.", 1]),
   "ai-contact-center": route("Inbound caller",
     [0, "Telephony ingress", "Route the incoming call to the contact centre."],
     [1, "Audio processing", "Check consent before transcribing eligible audio."],
@@ -132,12 +134,12 @@ export const trafficRoutes: Record<string, TrafficRoute> = {
     [2, "Training storage", "Read the approved dataset version and isolate checkpoint writes."]),
   "ai-mlops": route("Release pipeline",
     [2, "Image registry", "Select the approved serving image for the model release."],
-    [3, "Serving identity", "Deploy the image with the approved model to the online endpoint."],
+    [3, "Serving identity", "The endpoint pulls the approved image by digest and starts serving the model."],
     [4, "Monitoring access", "Record endpoint health for the operations team."]),
   "ai-content": route("Content editor",
     [0, "Publishing access", "Authorize the editor and accept the source copy."],
     [2, "Translation service", "Translate the copy into the requested language."],
-    [3, "Publication review", "Screen the translated version before releasing it for approval."]),
+    [3, "Publication review", "The publishing API submits the translated content for screening before approval.", 0]),
   "ai-search": route("Shopper",
     [0, "Public edge", "Inspect the product search request at the gateway."],
     [1, "Storefront service", "Validate the search terms and apply catalogue visibility rules."],

@@ -4,10 +4,10 @@ import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "
 import { useDisplayFormat } from "@/lib/display-client";
 import { trafficRoutes, type TrafficRoute } from "@/lib/architecture/routes";
 import { Icon } from "./calculator/icons";
-import { FlowDot, useFlowMotion } from "./flow-motion";
+import { branchPath, FlowArrow, useFlowMotion } from "./flow-motion";
 import styles from "./design-map.module.css";
 
-type Component = { label: string; icon: string; parent: number; monthly: number | null };
+type Component = { label: string; icon: string; parent: number; reverse?: boolean; monthly: number | null };
 type Props = { route?: TrafficRoute; designId?: string; nodes: Component[]; selected: number | null; onSelect: (index: number) => void; currency: string };
 
 const colors: Record<string, string> = {
@@ -32,26 +32,12 @@ function layout(nodes: Component[]) {
     cell.span = row - cell.row;
   }
   nodes.forEach(({ parent }, index) => { if (parent < 0) visit(index, 0, 0, 1); });
-  return { cells, columns: 1 + Math.max(0, ...cells.map(cell => cell.level)) };
+  // Reserve a full arrowhead's width for each inbound lane on a narrow screen.
+  const clearance = Math.max(0, ...cells.map(cell => 21 + (cell.count - 1) * (nodes[cell.index].reverse ? 9 : 5)));
+  return { cells, columns: 1 + Math.max(0, ...cells.map(cell => cell.level)), clearance };
 }
 
-type Wire = { index: number; x: number; y: number; d: string };
-
-function wire(source: HTMLElement, target: HTMLElement, { index, sibling, count }: Cell): Wire {
-  const x = target.offsetLeft - 4;
-  const y = target.offsetTop + target.offsetHeight / 2;
-  const right = source.offsetLeft + source.offsetWidth;
-  if (x > right) {
-    const mid = (right + x) / 2;
-    const start = source.offsetTop + source.offsetHeight * 0.5 + (sibling - (count - 1) * 0.5) * 10;
-    return { index, x, y, d: `M${right} ${start} C${mid} ${start} ${mid} ${y} ${x} ${y}` };
-  }
-  // On phones, leave a separate lane for each sibling in the parent's gutter.
-  const step = (target.offsetLeft - source.offsetLeft - 18) / Math.max(1, count - 1);
-  const left = source.offsetLeft + 5 + (count - 1 - sibling) * step;
-  const bottom = source.offsetTop + source.offsetHeight;
-  return { index, x, y, d: `M${left} ${bottom} V${y - 5} Q${left} ${y} ${left + 5} ${y} H${x}` };
-}
+type Wire = { index: number; d: string };
 
 export function DesignMap(props: Props) {
   const { nodes, currency, designId, selected, onSelect } = props;
@@ -91,17 +77,17 @@ function TrafficPath({ route, nodes, selected, onSelect, currency, playing }: Pr
   return <div className={styles.trace}>
     <div className={styles.origin}><span>Source</span><strong>{route.source}</strong></div>
     <ol className={styles.route} aria-label="Traffic flow and security boundaries">
-      {route.steps.map(({ node, boundary, action }, i) => {
+      {route.steps.map(({ node, boundary, action, via }, i) => {
         const { label, icon, monthly } = nodes[node];
         return <li key={node} style={{ "--route": colors[icon] } as CSSProperties}>
           <svg width="26" height="14" viewBox="0 0 26 14" aria-hidden="true">
-            <path d="M0 7H25m-6-5 6 5-6 5" fill="none" stroke="currentColor" strokeWidth="1.5" />
-            <FlowDot d="M0 7H23" color="currentColor" index={i} playing={playing} radius={3.7} duration={1.8} />
+            <FlowArrow d="M0 7H25" color="currentColor" index={i} playing={playing} radius={3} duration={1.8} />
           </svg>
           <button type="button" className={styles.step} data-component={node} aria-pressed={selected === node}
             onClick={() => onSelect(node)}>
             <span className={styles.boundary}>{i + 1} · {boundary}</span>
             <span className={styles.service}><Icon name={icon} size={20} /><strong>{label}</strong></span>
+            {via !== undefined && <span>Via {via === "source" ? route.source : nodes[via].label}</span>}
             <span className={styles.action}>{action}</span>
             <b>{monthly === null ? "Needs price" : money(monthly, currency)}</b>
           </button>
@@ -114,7 +100,7 @@ function TrafficPath({ route, nodes, selected, onSelect, currency, playing }: Pr
 
 function Dependencies({ nodes, selected, onSelect, currency, playing }: Props & { playing: boolean }) {
   const { money } = useDisplayFormat();
-  const { cells, columns } = useMemo(() => layout(nodes), [nodes]);
+  const { cells, columns, clearance } = useMemo(() => layout(nodes), [nodes]);
   const graph = useRef<HTMLDivElement>(null);
   const [wires, setWires] = useState<Wire[]>([]);
   useLayoutEffect(() => {
@@ -126,7 +112,9 @@ function Dependencies({ nodes, selected, onSelect, currency, playing }: Props & 
       setWires(cells.flatMap(cell => {
         const source = cards.get(nodes[cell.index].parent);
         const target = cards.get(cell.index);
-        return source && target ? [wire(source, target, cell)] : [];
+        return source && target ? [{
+          index: cell.index, d: branchPath(source, target, cell.sibling, cell.count, nodes[cell.index].reverse),
+        }] : [];
       }));
     }
     draw();
@@ -137,24 +125,23 @@ function Dependencies({ nodes, selected, onSelect, currency, playing }: Props & 
   }, [cells, nodes]);
 
   return (
-    <div ref={graph} className={styles.graph} style={{ "--columns": columns } as CSSProperties}
+    <div ref={graph} className={styles.graph} style={{ "--columns": columns, "--clearance": clearance + "px" } as CSSProperties}
       data-columns={columns} role="group" aria-label="Select a component to view its costs">
       <svg className={styles.wires} aria-hidden="true">
-        {wires.map(({ index, x, y, d }) => {
+        {wires.map(({ index, d }) => {
           const node = nodes[index];
           if (!node) return null;
           const active = node.parent === selected || index === selected;
           return (
-            <g key={index} style={{ "--route": colors[node.icon] } as CSSProperties}>
-              <path d={d} fill="none" stroke="currentColor" strokeWidth={active ? 2.1 : 1.5} />
-              <path d={`M${x - 6} ${y - 4} l7 4 -7 4 Z`} fill="currentColor" />
-              <FlowDot d={d} playing={playing} color="currentColor" index={index} />
+            <g key={index} style={{ "--route": colors[node.icon] } as CSSProperties}
+              data-flow-from={node.reverse ? index : node.parent} data-flow-to={node.reverse ? node.parent : index}>
+              <FlowArrow d={d} playing={playing} color="currentColor" index={index} strokeWidth={active ? 2.1 : 1.5} />
             </g>
           );
         })}
       </svg>
       {cells.map(({ index, level, row, span }) => {
-        const { label, icon, monthly, parent } = nodes[index];
+        const { label, icon, monthly, parent, reverse } = nodes[index];
         return (
           <button key={index} type="button" data-component={index} className={styles.node}
             aria-pressed={selected === index} onClick={() => onSelect(index)}
@@ -163,7 +150,7 @@ function Dependencies({ nodes, selected, onSelect, currency, playing }: Props & 
             <span>
               <span className={styles.name}>{label}</span>
               <span className={styles.price}>{monthly === null ? "Needs price" : money(monthly, currency)}</span>
-              {parent >= 0 && <span className={styles.sr}>Linked from {nodes[parent].label}</span>}
+              {parent >= 0 && <span className={styles.sr}>{reverse ? "Linked to " : "Linked from "}{nodes[parent].label}</span>}
             </span>
           </button>
         );

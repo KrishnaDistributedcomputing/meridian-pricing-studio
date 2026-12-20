@@ -123,7 +123,7 @@ export const workloads: Record<string, Design> = {
     source: "https://learn.microsoft.com/en-us/azure/well-architected/service-guides/azure-kubernetes-service",
     nodes: [
       ["System pool + fee", "aks", -1, ["AKS system pool"], [761.308], "OE", "Manage"],
-      ["User pool", "vm", 0, ["AKS user pool"], [1542.624], "PE", "Plan"],
+      ["User pool", "vm", 0, ["AKS user pool"], [1542.624], "PE", "Plan", true],
       ["Managed Redis", "sql", 1, ["Managed Redis B10"], [500.78], "RE", "Adopt"],
       ["Persistent volumes", "disk", 1, ["Premium SSD persistent volumes"], [540.68], "RE", "Ready"],
       ["Internet egress", "network", 1, ["Internet egress"], [78.3], "CO", "Govern"],
