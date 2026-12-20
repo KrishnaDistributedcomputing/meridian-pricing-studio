@@ -287,7 +287,7 @@ export function Topology({ nodes, edges, currency, selectedId, onSelect }: Props
   const pins = projected.slice().sort((a,b) => Number(b.node.id === selected?.id) - Number(a.node.id === selected?.id))
     .map(({ node,rect,top,bottom }) => {
       const compact = nodes.length > 10 || (width < 540 && nodes.length > 6);
-      const text = width < 540 ? kinds[node.kind] ?? node.name : node.name;
+      const text = width < 540 && !(node.kind === "network" && !node.price) ? kinds[node.kind] ?? node.name : node.name;
       const labelWidth = compact ? 28 : Math.min(width < 540 ? 105 : 168, text.length * (width < 540 ? 6.1 : 7.15) + 41);
       const pin = labelPosition(rect,{ width: labelWidth, height: 27 },width,height,labels,bounds);
       labels.push(pin);
@@ -423,7 +423,7 @@ export function Topology({ nodes, edges, currency, selectedId, onSelect }: Props
         </select>
       </label>
       <div className={s.info} aria-live="polite">
-        <span>{selected.kind === "users" ? "Client traffic" : "SKU or meter"}<strong>{selected.sku || kinds[selected.kind]}</strong></span>
+        <span>{selected.kind === "users" ? "Client traffic" : selected.kind === "network" && !selected.price ? "Address range" : "SKU or meter"}<strong>{selected.sku || kinds[selected.kind]}</strong></span>
         <span>{selected.kind === "users" ? "Origin" : "Region"}<strong>{selected.region}</strong></span>
         <span>Trust zone<strong>{zoneLabels[selected.zone ?? "unassigned"]}</strong></span>
         {selected.price && <span>PAYG · {currency}<strong>{selected.price}</strong></span>}

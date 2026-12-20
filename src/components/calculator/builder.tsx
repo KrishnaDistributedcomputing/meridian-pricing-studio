@@ -20,7 +20,12 @@ import { PLAN_LABEL } from "../../lib/commitment-plan";
 import { Traffic } from "./traffic";
 import { zoneLabels, type Zone } from "@/lib/topology";
 import { sampleNodes, sampleEdges, origins, withSource, type Origin } from "@/lib/calculator/blueprint";
-import { gridPoint } from "@/lib/architecture-layout";
+import type { Point } from "@/lib/architecture-layout";
+import { REGIONS, regionLabel } from "@/lib/azure/regions";
+import type { CanvasDraft } from "@/lib/calculator/canvas-file";
+import { suggestNetwork, type NetworkBox } from "@/lib/calculator/networks";
+import { NetworkEditor } from "./network-editor";
+import { CanvasDialog, type SavedCanvas } from "./canvas-dialog";
 import type { PlanOption } from "@/lib/commitment-plan";
 import { importedLine, importedPrice, prepareBook, sourceIcon, sourceServices, type Books, type SourceBook } from "@/lib/calculator/imports";
 import { compare } from "@/lib/calculator/comparison";
@@ -65,14 +70,30 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
   const [books, setBooks] = useState<Books>({});
   const [apply, setApply] = useState(false);
   const [settings, setSettings] = useState(defaults);
+  useEffect(() => {
+    if (initialCustomer) return;
+    try {
+      const selected = localStorage.getItem("meridian.calculator.region");
+      if (selected && REGIONS.some(r=>r.id===selected && selected!=="global")) {
+        setSettings(current => ({...current,region:selected}));
+      }
+    } catch { /* Browser storage can be disabled. */ }
+  }, [initialCustomer]);
   const [resources, setResources] = useState<Resource[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
+  const [networks, setNetworks] = useState<NetworkBox[]>([]);
+  const [network, setNetwork] = useState<NetworkBox>();
+  const [pendingSubnet, setPendingSubnet] = useState(false);
+  const [file, setFile] = useState<"save"|"open">();
+  const [saved, setSaved] = useState<SavedCanvas>();
+  const [fileNotice, setFileNotice] = useState("");
+  const [canvasVersion, setCanvasVersion] = useState(0);
   const [selection, setSelection] = useState<Resource | null>(null);
   const [stage, setStage] = useState<Stage>("Design");
-  const [removed, setRemoved] = useState<{ resources: Resource[]; edges: Edge[] } | null>(null);
+  const [removed, setRemoved] = useState<{ resources: Resource[]; networks: NetworkBox[]; edges: Edge[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [downloaded, setDownloaded] = useState(false);
+  const [lastSave, setLastSave] = useState<"canvas" | "excel" | null>(null);
   const panel = useRef<HTMLElement>(null);
   const serial = useRef(0);
   const region = settings.region;
@@ -92,19 +113,26 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
   };
   const lines = resources.map(({ draft, id, zone, origin, hubTarget }) => {
     const line = workbook ? importedLine(books, draft) : calculatorLine(draft);
-    const links = edges.filter((edge) => edge.from === id).map((edge) => resources.findIndex((r) => r.id === edge.to) + 1);
+    const links = edges.filter(edge => edge.from === id).map(edge => {
+      const box = networks.find(n=>n.id===edge.to);
+      return box ? box.name+" ("+box.cidr+")" : String(resources.findIndex(r=>r.id===edge.to)+1);
+    });
     if (hubTarget) line.settings.push(...hubSettings(hubTarget));
     if (origin) line.settings.push({ label: "Traffic source", value: origins[origin] });
     if (zone && zone !== "unassigned") line.settings.push({ label: "Logical security zone", value: zoneLabels[zone] });
-    if (links.length) line.settings.push({ label: "Connects to service", value: links.join(", ") });
+    if (links.length) line.settings.push({ label: "Connects to", value: links.join(", ") });
     return line;
   });
-  const plan = { name: settings.name.trim(), currency, lines };
+  const plan = { name: settings.name.trim(), currency, lines, canvas:{
+    services:resources.map(({id,x,y},i)=>({id,x,y,name:lines[i].role})), networks, edges,
+  } };
+  const design:CanvasDraft = { name:plan.name, region, currency, resources, networks, edges, ...(workbook && resources.length > 0 && {workbook:true}) };
+  const boxCount = resources.length + networks.length;
   const count = resources.length;
   const monthly = comparison?.scenarios[0].monthly;
   const missing = states.filter((item) => item.error).length;
   const stale = states.some((item) => item.quote?.source === "stale");
-  const warnOnLeave = !downloaded && (count > 0 || !!selection);
+  const warnOnLeave = (!lastSave && boxCount > 0) || !!selection || !!network;
   useEffect(() => {
     const path = calculatorViewPath(window.location.pathname, mode, activeDesign);
     if (!path) return;
@@ -125,7 +153,7 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
   const update = useCallback((patch: Partial<Settings>) => {
     if (patch.customerId !== undefined) setApply(false);
     setSettings((old) => ({ ...old, ...patch }));
-    setDownloaded(false);
+    setLastSave(null);
   }, []);
   function focusPanel() {
     requestAnimationFrame(() => {
@@ -142,20 +170,24 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
   }
   function configure(item: Resource) {
     setSelection(item);
-    setDownloaded(false);
+    setLastSave(null);
     setRemoved(null);
     focusPanel();
   }
   function edit(i: number) { configure(resources[i]); }
-  function change(next: Resource[], links = edges) {
+  function change(next: Resource[], links = edges, boxes = networks) {
+    setNetworks(boxes);
     setResources(next);
     setEdges(links);
-    setDownloaded(false);
+    setLastSave(null);
     setRemoved(null);
     setError("");
   }
   function resetModel(mode: boolean) {
-    change([], []);
+    change([], [], []);
+    setSaved(undefined);
+    setFileNotice("");
+    setCanvasVersion(v=>v+1);
     bumpVersion(v => v + 1);
     setBooks({});
     setChoice("payg");
@@ -169,7 +201,7 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
   }
   function source(mode: boolean) {
     if (mode === workbook) return;
-    if ((count || books.payg) && !window.confirm("Switching the price source clears this model and its connections. Continue?")) return;
+    if ((boxCount || books.payg) && !window.confirm("Switching the price source clears this model and its connections. Continue?")) return;
     resetModel(mode);
   }
   function onImport(model: PlanOption, input: SourceBook) {
@@ -183,7 +215,7 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
       setApply(false);
     }
     setBooks((previous) => ({ ...previous, [model]: book }));
-    setDownloaded(false);
+    setLastSave(null);
     return null;
   }
   function removeBook(model: PlanOption) {
@@ -192,13 +224,16 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
     const next = { ...books };
     delete next[model];
     setBooks(next);
-    setDownloaded(false);
+    setLastSave(null);
   }
   function addAll() {
     if (!services || count) return;
-    change(services.map((service, index) => ({
-      id: String(++serial.current), draft: newDraft(service, region), ...gridPoint(index, 3),
-    })));
+    const placed: Point[] = [...networks];
+    change(services.map(service=>{
+      const position = nextPosition(placed);
+      placed.push(position);
+      return {id:String(++serial.current),draft:newDraft(service,region),...position};
+    }));
     setView("canvas");
     focusPanel();
   }
@@ -208,6 +243,62 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
     change(item.id ? resources.map((r) => r.id === item.id ? item : r) :
       [...resources, { ...item, id: String(++serial.current) }]);
     show(stage);
+  }
+  function addNetwork(kind:NetworkBox["kind"], point:Point, parentId?:string) {
+    const first = kind === "subnet" && !networks.some(box=>box.kind==="vnet");
+    setPendingSubnet(first);
+    setNetwork({...suggestNetwork(first ? "vnet" : kind, networks, region, parentId), ...point});
+  }
+  function saveNetwork(box:NetworkBox) {
+    const item = {...box, id:box.id || String(++serial.current)};
+    const boxes = box.id ? networks.map(n => n.id === item.id ? item :
+      n.parentId===item.id ? {...n,region:item.region} : n) : [...networks,item];
+    change(resources, edges, boxes);
+    setNetwork(pendingSubnet ? {...suggestNetwork("subnet",boxes,item.region,item.id), ...nextPosition([...resources,...boxes])} : undefined);
+    setPendingSubnet(false);
+  }
+  function removeBox(id:string) {
+    const children = networks.filter(n=>n.parentId===id);
+    if (children.length && !window.confirm("Remove this VNet, its "+children.length+" subnet(s) and their links? Services will stay on the canvas.")) return;
+    const removedIds = new Set([id,...children.map(n=>n.id)]);
+    change(resources.filter(r=>r.id!==id), edges.filter(edge=>!removedIds.has(edge.from)&&!removedIds.has(edge.to)),
+      networks.filter(n=>!removedIds.has(n.id)));
+    setRemoved({resources, networks, edges});
+  }
+  function openCanvas(data:CanvasDraft, record?:SavedCanvas): string | undefined {
+    const next = data.resources.slice();
+    if (data.workbook) {
+      if (!books.payg || !services) return "Load the original PAYG workbook first, then open this design.";
+      if (currency!==data.currency) return "Load the original workbook in "+data.currency+" to open this design.";
+      for (const [i,r] of next.entries()) {
+        const service = services[Number(r.draft.service.id)];
+        if (!service || service.name !== r.draft.service.name) return "The service rows differ. Load the original PAYG workbook before opening this design.";
+        next[i] = {...r,draft:{...r.draft,service}};
+      }
+    }
+    if ((warnOnLeave || (!data.workbook && books.payg)) &&
+        !window.confirm("Replace the current model with this saved design? Unsaved changes will be lost.")) return "Opening cancelled. Your current design is unchanged.";
+    if (!data.workbook) {
+      setBooks({});
+      bumpVersion(v=>v+1);
+    }
+    serial.current = Math.max(0,...[...next,...data.networks].map(n=>Number(n.id)));
+    setWorkbook(!!data.workbook);
+    setSettings({...defaults, name:data.name, region:data.region, currency:data.currency});
+    setApply(false);
+    setChoice("payg");
+    setOutcomes(defaultOutcome);
+    include(false);
+    change(next,data.edges,data.networks);
+    refresh();
+    show("Design");
+    setView("canvas");
+    setSaved(record);
+    setCanvasVersion(v=>v+1);
+    setLastSave("canvas");
+    setFileNotice(data.workbook?"Opened design. Check price inputs against the current workbook.":"Opened design. Retail prices are recalculated for the saved regions.");
+    setFile(undefined);
+    return undefined;
   }
   async function download() {
     if (!count || !plan.name || selection || busy || !comparison) return;
@@ -222,7 +313,8 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
       link.href = url;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 30000);
-      setDownloaded(true);
+      setLastSave("excel");
+      setFileNotice("Excel workbook exported");
     } catch {
       setError("Excel export failed. Your selections are still here. Try downloading again.");
     } finally {
@@ -236,9 +328,12 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
       !terms ? "Check discount" : states[index].error ? "Unpriced" : "Pricing…" };
   });
 
-  const scene = withSource(nodes.map(({ id, draft, x, y, line, price, origin, zone }) => ({
+  const scene = withSource([...nodes.map(({ id, draft, x, y, line, price, origin, zone }) => ({
     id, x, y, origin, zone, name: line.role, region: line.region, sku: line.quantity + " × " + line.sku, price, kind: sourceIcon(draft.service),
-  })), edges);
+  })), ...networks.map(box=>({
+    id:box.id,x:box.x,y:box.y,name:box.name,kind:"network",region:regionLabel(box.region),price:"",
+    sku:(box.kind==="vnet"?"VNet":"Subnet in "+networks.find(n=>n.id===box.parentId)?.name)+" · "+box.cidr,
+  }))], edges);
   const ready = !workbook || !!books.payg;
   const priceModel = comparison?.scenarios.find((option) => option.model === choice && option.monthly != null)?.model ?? "payg";
   const priceSource = workbook ? books[priceModel]?.fileName ?? "Calculator export" : "Retail sandbox";
@@ -275,9 +370,19 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
   }
   return (
     <div className={`page ${s.builder}`}>
+      {network && <NetworkEditor key={network.id+network.kind} initial={network} boxes={networks}
+        save={saveNetwork} close={()=>{setPendingSubnet(false);setNetwork(undefined);}}/>}
+      {file && <CanvasDialog mode={file} canvas={design} saved={saved} close={()=>setFile(undefined)}
+        onSaved={(name,record)=>{
+          setSettings(prev=>({...prev,name}));
+          if(record) setSaved(record);
+          setFileNotice(record?"Saved privately · "+name+" · revision "+record.revision:"Downloaded "+name+" as an editable design.");
+          setLastSave("canvas");
+          setFile(undefined);
+        }} onOpen={openCanvas}/>}
       <div className={s.top}>
         <Link href={initialCustomer ? `/studio?customer=${initialCustomer}` : "/studio"} onNavigate={(event) => {
-          if (warnOnLeave && !window.confirm("Leave this draft? Any changes since the last download will be lost.")) event.preventDefault();
+          if (warnOnLeave && !window.confirm("Leave this draft? Unsaved changes will be lost.")) event.preventDefault();
         }}><Icon name="back" size={15} /> New estimate</Link>
         {mode === "Model" && <nav className={s.steps} aria-label="Estimate steps">
           {stages.map((item, i) => (
@@ -289,7 +394,11 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
       <div className={s.row}>
         <h1>Azure cost modeling</h1>
         <div className={s.row}>
-          <span className={s.note}>Draft in this tab · Export before leaving</span>
+          <span className={s.note}>{lastSave ? "Design · "+plan.name : saved ? "Unsaved changes · "+saved.name : "Save your design before leaving"}</span>
+          {mode==="Model" && !selection && (!ready || stage!=="Design" || view!=="canvas") &&
+            <button type="button" className="btn" disabled={busy} onClick={()=>setFile("open")}>Open canvas</button>}
+          {mode==="Model" && !selection && !!boxCount && (stage!=="Design" || view!=="canvas") &&
+            <button type="button" className="btn primary" disabled={busy} onClick={()=>setFile("save")}>Save</button>}
           <CalculatorLink section={mode === "Guided demo" ? "demo" : undefined} />
         </div>
       </div>
@@ -326,12 +435,12 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
             <OutcomeStudio monthly={ready ? monthly ?? null : sampleAmount} currency={ready ? currency : "CAD"}
               source={!ready ? "Fictional hub budget · no customer prices" : (books.payg?.fileName ?? "Retail sandbox") + " · all canvas lines · net PAYG" + (stale ? " · stale rates" : "")}
               value={ready ? outcomeInputs : illustration}
-              onChange={ready ? (value) => { setOutcomes(value); setDownloaded(false); } : setIllustration} />
+              onChange={ready ? (value) => { setOutcomes(value); setLastSave(null); } : setIllustration} />
             {ready && count > 0 && <div className={s.terms}>
               <label className={s.check}><input type="checkbox" checked={includeOutcomes} disabled={!projection && !includeOutcomes}
-                onChange={(e) => { include(e.target.checked); setDownloaded(false); }} /> Include this outcome model in Excel and proposed changes</label>
+                onChange={(e) => { include(e.target.checked); setLastSave(null); }} /> Include this outcome model in Excel and proposed changes</label>
               {!projection && <span role="alert">Complete the pricing and outcome inputs before including the projection.</span>}
-              <button type="button" className="btn" disabled={!projection} onClick={() => { include(true); setDownloaded(false); switchMode("Change requests"); }}>Propose a change</button>
+              <button type="button" className="btn" disabled={!projection} onClick={() => { include(true); setLastSave(null); switchMode("Change requests"); }}>Propose a change</button>
             </div>}
             <button type="button" className="btn" onClick={() => switchMode("Model")}>Return to model</button>
           </> :
@@ -374,11 +483,12 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
             </button>}
           </div>
           {stage === "Design" && <>
-            {removed && <div className={s.undo}>Service removed. <button onClick={() => change(removed.resources, removed.edges)}>Undo</button></div>}
+            {removed && <div className={s.undo}>Removed from canvas. <button onClick={() => change(removed.resources, removed.edges,removed.networks)}>Undo</button></div>}
+            {lastSave && fileNotice && <p role="status" className={s.note}>{fileNotice}</p>}
             <div className={s.view}>
               <div role="group" aria-label="Architecture view" className={s.sources}>
                 <button aria-pressed={view === "canvas"} onClick={() => setView("canvas")}>Design canvas</button>
-                <button aria-pressed={view === "diagram"} onClick={() => setView("diagram")}>{count ? "3D view" : "3D example"}</button>
+                <button aria-pressed={view === "diagram"} onClick={() => setView("diagram")}>{boxCount ? "3D view" : "3D example"}</button>
                 <button aria-pressed={view === "hub"} onClick={() => setView("hub")}>Hub and spoke</button>
               </div>
               {workbook && !count && <button className="btn" onClick={addAll}>Add all services</button>}
@@ -386,30 +496,30 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
             {count > 0 && view !== "hub" && <Traffic nodes={nodes.map(({ id, origin, zone, line }) => ({ id, origin, zone, name: line.role }))}
               setOrigin={(id, origin) => change(resources.map((item) => ({ ...item, origin: item.id === id ? origin : undefined })))}
               setZone={(id, zone) => change(resources.map((item) => item.id === id ? { ...item, zone } : item))} />}
-            {view === "hub" ? pricedView : view === "diagram" ? <Topology nodes={count ? scene.nodes : sampleNodes} edges={count ? scene.edges : sampleEdges} currency={count ? currency : ""} /> :
-            <Architecture services={services} nodes={nodes} edges={edges}
+            {view === "hub" ? pricedView : view === "diagram" ? <Topology nodes={boxCount ? scene.nodes : sampleNodes} edges={boxCount ? scene.edges : sampleEdges} currency={count ? currency : ""} /> :
+            <Architecture key={canvasVersion} services={services} nodes={nodes} edges={edges}
+              networks={networks} onNetwork={addNetwork} onFile={setFile}
               onAdd={(service, point) => configure({ id: "", draft: newDraft(service, region), ...point })}
-              onEdit={(id) => edit(resources.findIndex((r) => r.id === id))}
+              onEdit={id=>{
+                const box=networks.find(item=>item.id===id);
+                if (box) setNetwork(box);
+                else edit(resources.findIndex(r=>r.id===id));
+              }}
               onDuplicate={(id) => {
                 const { draft, zone, hubTarget } = resources.find((item) => item.id === id)!;
-                change([...resources, { id: String(++serial.current), ...nextPosition(resources), zone, hubTarget,
+                change([...resources, { id: String(++serial.current), ...nextPosition([...resources,...networks]), zone, hubTarget,
                   draft: { ...draft, role: draft.role.trim().slice(0, 93) + " (copy)" } }]);
               }}
-              onRemove={(id) => {
-                change(resources.filter((r) => r.id !== id), edges.filter((edge) => edge.from !== id && edge.to !== id));
-                setRemoved({ resources, edges });
-              }}
-              onMove={(positions) => {
-                setResources(resources.map((item) => ({ ...item, ...positions[item.id] })));
-                setRemoved(null);
-              }}
+              onRemove={removeBox}
+              onMove={positions=>change(resources.map(item=>({...item,...positions[item.id]})), edges,
+                networks.map(box=>({...box,...positions[box.id]})))}
               onEdges={(links) => change(resources, links)} />}
             {missing > 0 && <p className={s.error}>Open Compare costs to check the missing prices and retry.</p>}
           </>}
           {stage === "Compare" && comparison && <Pricing data={comparison} currency={currency} lines={lines} edit={edit}
-            refresh={() => { refresh(); setDownloaded(false); }} />}
+            refresh={() => { refresh(); setLastSave(null); }} />}
           {stage === "Guide & export" && comparison && <Guide plan={plan} data={comparison} edit={edit} download={() => void download()}
-            busy={busy} downloaded={downloaded} error={error} />}
+            busy={busy} downloaded={lastSave==="excel"} error={error} />}
         </>}
       </section>
     </div>

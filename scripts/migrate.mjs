@@ -9,7 +9,7 @@ const pricingUrl = process.env.PRICING_DATABASE_URL?.trim() || appUrl;
 
 let ran = false;
 if (appUrl) {
-  await apply("app", appUrl, ["migrations", "db/migrations"], "schema_migrations", 7272741);
+  await apply("app", appUrl, ["migrations", "db/migrations", "db/canvas-migrations"], "schema_migrations", 7272741);
   ran = true;
 }
 if (pricingUrl) {

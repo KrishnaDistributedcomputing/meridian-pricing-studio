@@ -41,6 +41,9 @@ grant select, insert, update on auth_rate_limits, password_reset_tokens, feed_ca
   pc_guides, saved_estimate_grants, saved_estimate_costing_urls, saved_estimate_versions
   to meridian_runtime;
 
+grant select, insert, update (name, document, revision, updated_at)
+  on calculator_canvases to meridian_runtime;
+
 -- User deletion reassigns audit attribution. It never rewrites the event payload.
 grant select, insert, update (actor_id) on saved_estimate_audit, rbac_audit to meridian_runtime;
 

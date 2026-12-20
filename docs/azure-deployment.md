@@ -66,3 +66,9 @@ npm test -- src/test/azure-runtime.test.ts
 ```
 
 The first command uses a local Bicep compiler on PATH or `BICEP_PATH`. It checks the compiled ARM, invalid egress rejection and mocked deployment identity setup. The second runs the real SQL migrations and runtime access tests against isolated PostgreSQL via PGlite. Staging login, network paths, backup restore and cloud role grants need separate verification in the target subscription.
+
+## Private Design canvas storage
+
+The isolated runner also applies the additive SQL in `db/canvas-migrations` using the application migration ledger and lock. Apply it before enabling private workspace saves. No database administration privileges are granted to the web process. The runtime role can read and insert designs and update their contents and revision. Organization and owner cannot be changed by an update.
+
+Core services and portable JSON files remain usable while a restricted host awaits installation of this optional storage module. The private list and save operations require the table and the scoped grants. Confirm that a signed-in user can save and reopen a design, another user cannot retrieve it and an outdated edit returns HTTP 409. The standard application and pricing migration checks remain mandatory.

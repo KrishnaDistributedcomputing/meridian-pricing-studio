@@ -141,7 +141,20 @@ For **Explore retail prices**, add a service and choose its region, SKU, usage, 
 4. Review **Cost by service** and any unlinked lines. Use **Unlink** before moving a charge. The mapped subtotal includes only priced groups. Linking keeps the original estimate and reference network configuration intact.
 5. Use **Purchase option** to compare available monthly equivalents in the diagram. Check the source shown above the model.
 
-For a custom diagram, choose **Design canvas**. Use **Connect** on a service and choose its destination. Set the traffic source, entry service and logical zones under **Traffic source & security boundaries**. Follow the dots on the canvas or open **3D view** to check the path. Only the source and connections you define carry traffic in the drawing. Add any billable network traffic explicitly.
+### How do I add a VNet, subnet and connections?
+
+1. Open **Design canvas**. Choose **Virtual network (VNet)**, enter its name, region and IPv4 range, then choose **Add VNet**.
+2. Choose **+ Subnet** on the VNet. Check the suggested range or enter a range inside that VNet. Each subnet inherits its parent’s region. A dashed green line marks membership.
+3. Choose **Link boxes**, select the source and then select the destination. Alternatively, choose **Connect** on a card and select the target. Use **Esc** to cancel. Remove a link with the named arrow below the canvas.
+4. Drag a box by its heading or use the arrow keys. **Arrange** resets the layout. **Traffic source & security boundaries** identifies the entry service and logical security zones.
+
+The network boxes describe your design. Price peering, gateways, private endpoints and data transfer separately. Drawing a connection changes neither the Azure deployment nor the bill.
+
+### How do I save and reopen an editable design?
+
+Select **Save** above the canvas. Enter a name and choose **Save canvas** for a private workspace copy, or **Download file** for a portable Meridian JSON file. Use **Open canvas** at the top of the calculator or **Open** on the canvas toolbar. Select a saved design or **Open file**. **Save as copy** keeps your previous version separate.
+
+The design stores placements, network ranges, links and service sizing. Retail rates refresh on open. Reapply customer discounts and check the new price. For a workbook design, load the matching PAYG workbook before opening the design. Workbooks, customer terms and uploaded rates stay out of the design file. Use **Guide & export** for an Excel costing report with a Network diagram worksheet.
 
 On a what-if sheet, **Diagram** uses arrows to show how service costs add up to each group subtotal. These arrows represent cost allocation.
 
