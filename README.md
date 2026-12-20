@@ -62,3 +62,7 @@ npm run build
 ```
 
 `test:live` calls the public Retail Prices API for Canada Central and East US in USD and CAD.
+
+## Documentation
+
+See [docs/](docs/README.md): architecture, code map, API, database, operations and the cost engines.

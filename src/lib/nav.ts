@@ -41,6 +41,7 @@ export function appNavGroups(_role: AppRole): NavGroup[] {
       items: [
         { href: "/catalog", label: "Service catalog", hint: "Every Azure service and its live retail meters." },
         { href: "/guide", label: "Pricing guide", hint: "How Azure charges, reservations and savings plans, with Microsoft Learn links." },
+        { href: "/docs", label: "Documentation", hint: "How Meridian is built and how it works out every figure." },
       ],
     },
   ];
