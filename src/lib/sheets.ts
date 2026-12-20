@@ -421,8 +421,10 @@ function sanitizeLine(input: unknown): BomLine | null {
   };
 }
 
-function finopsTags(line: Partial<BomLine>): Pick<BomLine, "environment" | "costCenter" | "owner"> {
-  const tags: Pick<BomLine, "environment" | "costCenter" | "owner"> = {};
+function finopsTags(line: Partial<BomLine>): Pick<BomLine, "environment" | "costCenter" | "owner" | "teamSplit"> {
+  const tags: Pick<BomLine, "environment" | "costCenter" | "owner" | "teamSplit"> = {};
+  const split = sanitizeTeamSplit(line.teamSplit);
+  if (split.length) tags.teamSplit = split;
   const environment = sanitizeEnvironment(line.environment);
   if (environment) tags.environment = environment;
   const costCenter = clip(line.costCenter, 80);
@@ -430,6 +432,21 @@ function finopsTags(line: Partial<BomLine>): Pick<BomLine, "environment" | "cost
   const owner = clip(line.owner, 120);
   if (owner) tags.owner = owner;
   return tags;
+}
+
+/** Up to 20 teams, each 0–100%, together no more than 100%. */
+export function sanitizeTeamSplit(value: unknown): { team: string; pct: number }[] {
+  if (!Array.isArray(value)) return [];
+  const out: { team: string; pct: number }[] = [];
+  let left = 100;
+  for (const entry of value.slice(0, 20)) {
+    const team = clip((entry as { team?: unknown })?.team, 60);
+    const pct = Math.min(Math.max(Number((entry as { pct?: unknown })?.pct) || 0, 0), left);
+    if (!team || pct <= 0) continue;
+    out.push({ team, pct: Math.round(pct * 100) / 100 });
+    left -= pct;
+  }
+  return out;
 }
 
 function clip(value: unknown, max: number): string {

@@ -165,6 +165,16 @@ describe("showback", () => {
     expect(showbackCsv(doc, spread, "costCenter")).toContain("CC-200,1,876.00,219.00,1095.00");
   });
 
+  it("splits a line across teams and gives the rest to its owner", () => {
+    const doc = sheet([vm({ id: "k", owner: "platform", teamSplit: [{ team: "payments", pct: 60 }, { team: "search", pct: 25 }] }), vm({ id: "v", owner: "search" })]);
+    const rows = showback(doc, "team", false).rows;
+    const byKey = Object.fromEntries(rows.map((row) => [row.key, row.direct]));
+    const one = showback(sheet([vm()]), "owner", false).total;
+    expect(byKey.payments).toBeCloseTo(one * 0.6, 5);
+    expect(byKey.search).toBeCloseTo(one * 0.25 + one, 5);
+    expect(byKey.platform).toBeCloseTo(one * 0.15, 5);
+  });
+
   it("neutralises spreadsheet formulas in CSV", () => {
     const doc = sheet([vm({ costCenter: "=HYPERLINK(1)" })]);
     expect(showbackCsv(doc, showback(doc, "costCenter", false), "costCenter")).toContain("'=HYPERLINK(1)");

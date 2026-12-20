@@ -469,6 +469,7 @@ function BomRow({
             </Field>
             <Field label="Cost centre" hint="Use the value of your Azure costCenter tag so showback matches the invoice."><input className="text-input" disabled={readOnly} value={line.costCenter ?? ""} maxLength={80} onChange={(event) => onChange({ costCenter: event.target.value })} /></Field>
             <Field label="Owner" hint="The team or person accountable for this spend."><input className="text-input" disabled={readOnly} value={line.owner ?? ""} maxLength={120} onChange={(event) => onChange({ owner: event.target.value })} /></Field>
+            {line.kind === "aks" ? <TeamSplitField line={line} readOnly={readOnly} onChange={(teamSplit) => onChange({ teamSplit })} /> : null}
             {line.prices?.ahb ? (
               <Field label="Hybrid Benefit" hint="Bring your own Windows Server or SQL Server licences with Software Assurance.">
                 <select className="text-input" disabled={readOnly} value={line.hybridBenefit == null ? "" : line.hybridBenefit ? "on" : "off"} onChange={(event) => onChange({ hybridBenefit: event.target.value === "" ? null : event.target.value === "on" })}>
@@ -723,6 +724,22 @@ function CloneDialog({ id, open, name, onClose, onCloned }: { id: string; open: 
         <button className="btn primary" disabled={pending}>{pending ? "Repricing…" : "Create the copy"}</button>
       </form>
     </Dialog>
+  );
+}
+
+/** AKS: split the cluster's cost across teams or namespaces, one "name percent" per line. */
+function TeamSplitField({ line, readOnly, onChange }: { line: BomLine; readOnly: boolean; onChange: (split: { team: string; pct: number }[] | undefined) => void }) {
+  const toText = (split?: { team: string; pct: number }[]) => (split ?? []).map((part) => `${part.team} ${part.pct}`).join("\n");
+  const [text, setText] = useState(toText(line.teamSplit));
+  const parsed = text.split("\n").map((row) => row.trim().match(/^(.+?)[\s:=,]+(\d+(?:\.\d+)?)\s*%?$/)).filter((match): match is RegExpMatchArray => Boolean(match)).map((match) => ({ team: match[1].trim(), pct: Number(match[2]) }));
+  const total = parsed.reduce((sum, part) => sum + part.pct, 0);
+  return (
+    <>
+      <Field label="Split by team or namespace" hint="One team or namespace per line with its share, e.g. payments 40. Showback by Team / namespace splits this line's cost this way; anything left goes to the owner.">
+        <textarea className="text-input" rows={3} disabled={readOnly} value={text} placeholder={"payments 40\nsearch 35"} onChange={(event) => setText(event.target.value)} onBlur={() => onChange(parsed.length ? parsed : undefined)} />
+      </Field>
+      {total > 100 ? <p className="warn small span-all">Shares add up to {total}%; only the first 100% is used.</p> : parsed.length ? <p className="muted small span-all">{total}% split{total < 100 ? `, ${100 - total}% to the owner` : ""}.</p> : null}
+    </>
   );
 }
 
