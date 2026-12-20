@@ -9,7 +9,7 @@ import { Icon, ServiceIcon } from "./icons";
 import styles from "./builder.module.css";
 
 export function Regions({ global = false }: { global?: boolean }) {
-  return REGIONS.filter((r) => global || r.id !== "global").map((r) => <option key={r.id} value={r.id}>{r.name}</option>);
+  return REGIONS.filter((r) => global || r.id !== "global").map((r) => <option key={r.id} value={r.id}>{r.name}{r.access ? " · "+r.access : ""}</option>);
 }
 
 function MeterSearch({ region, onSelect }: { region: string; onSelect: (row: CatalogRow) => void }) {

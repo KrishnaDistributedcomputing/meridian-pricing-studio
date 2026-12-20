@@ -87,7 +87,10 @@ export function EstimateSettings({ settings, initialCustomer, onChange, locked, 
       </Field>
       {workbookCurrency ? <strong className={s.currency}>{workbookCurrency} · From calculator</strong> : <>
       <Field label="Default region for new services">
-        <select className="text-input" value={settings.region} onChange={(e) => onChange({ region: e.target.value })}><Regions /></select>
+        <select className="text-input" value={settings.region} onChange={e => {
+          onChange({ region:e.target.value });
+          try { localStorage.setItem("meridian.calculator.region",e.target.value); } catch { /* Keep the selection for this tab. */ }
+        }}><Regions /></select>
       </Field>
       <Field label="Currency">
         <select className="text-input" value={settings.currency} onChange={(e) => onChange({ currency: e.target.value })}>

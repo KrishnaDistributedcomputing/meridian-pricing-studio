@@ -19,7 +19,7 @@ describe("architecture motion", () => {
       return { id, ...gridPoint(index, 2), draft, line: calculatorLine(draft), price: "Unpriced" };
     });
     const draw = (edges: typeof sampleEdges) => renderToStaticMarkup(createElement(Architecture, {
-      nodes, edges, onAdd: noop, onEdit: noop, onDuplicate: noop, onRemove: noop, onMove: noop, onEdges: noop,
+      nodes, edges, networks:[], onFile:noop, onNetwork:noop, onAdd: noop, onEdit: noop, onDuplicate: noop, onRemove: noop, onMove: noop, onEdges: noop,
     }));
     const empty = draw([]);
     expect(empty).not.toContain("Play flow");
