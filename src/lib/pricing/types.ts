@@ -136,6 +136,64 @@ export type MigrationWave = {
   rampMonths: number;
 };
 
+/**
+ * Inputs for return on investment, laid out like a cloud migration business case:
+ * the full cost of staying (TCO by category), the one-time cost of moving, and benefits kept apart from savings.
+ * Money is in the sheet currency; monthly unless named otherwise.
+ */
+export type RoiInputs = {
+  /** Today: servers, storage and network hardware (depreciation or lease) and its maintenance. */
+  currentInfra: number;
+  /** Today: datacenter space, power, cooling and hosting fees. */
+  currentFacilities: number;
+  /** Today: software licences and vendor support. */
+  currentLicensing: number;
+  /** Today: staff time to run the estate (fully loaded). */
+  currentOps: number;
+  /** After the move: staff time to run the workload in Azure. */
+  azureOps: number;
+  /** One-time: migration work, partner fees, training and testing. */
+  oneTimeCost: number;
+  /** Months both estates run side by side while the move happens, paying for both. */
+  overlapMonths: number;
+  /** Hardware refresh the move avoids, one-time. */
+  refreshAvoided: number;
+  /** Month (1–60) in which that refresh would have been paid. */
+  refreshMonth: number;
+  /** Soft benefits a month: productivity, agility, revenue. Not savings, so they are risk-adjusted. */
+  monthlyBenefit: number;
+  /** How much of the soft benefits to count, percent. */
+  benefitConfidencePct: number;
+  /** Yearly discount rate (cost of capital) for net present value, percent. */
+  discountPct: number;
+};
+
+export const ROI_HOSTING = ["onprem", "colo", "cloud", "hosted"] as const;
+export type RoiHosting = (typeof ROI_HOSTING)[number];
+export const ROI_APPROACH = ["rehost", "replatform", "refactor"] as const;
+export type RoiApproach = (typeof ROI_APPROACH)[number];
+
+/** What people choose in the ROI calculator. The engine turns these into RoiInputs with typical figures. */
+export type RoiChoices = {
+  /** What the workload costs to run today, all in, a month. */
+  currentMonthly: number;
+  hosting: RoiHosting;
+  approach: RoiApproach;
+  /** One-time move cost typed in; null uses the typical figure for the approach. */
+  oneTimeCost: number | null;
+  overlapMonths: number;
+  /** Share of today's operations staff cost no longer needed in Azure, percent. */
+  opsSavingPct: number;
+  /** Year (1–3) a hardware refresh would fall due; 0 for none. */
+  refreshYear: number;
+  /** Refresh amount typed in; null uses the typical figure. */
+  refreshCost: number | null;
+  /** Soft benefits as a share of today's cost, percent. */
+  benefitPct: number;
+  benefitConfidencePct: number;
+  discountPct: number;
+};
+
 export type FinopsPlan = {
   /** Monthly budget in the sheet currency. 0 means no budget is set. */
   monthlyBudget: number;
@@ -147,6 +205,8 @@ export type FinopsPlan = {
   /** Expected organic growth in consumption per year, percent. */
   growthPctPerYear: number;
   waves: MigrationWave[];
+  /** Return on investment inputs; absent until someone fills them in. */
+  roi?: RoiChoices;
   /** Unit economics: the business measure cost is divided by, such as "active users" or "orders". */
   unitName: string;
   /** How many of that unit the workload serves in a month at full run rate. 0 means not set. */

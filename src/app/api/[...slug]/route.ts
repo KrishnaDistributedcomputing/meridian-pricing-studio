@@ -6,6 +6,9 @@ import { buildStatus, buildStep, listServiceContexts, serviceDetail } from "@/li
 import { priceCacheStats, priceRefreshRuns, refreshPriceCache, retailFailureMessage } from "@/lib/azure/client";
 import { getAzureNews } from "@/lib/azure-news";
 import { REGIONS } from "@/lib/azure/regions";
+import { queryPrices } from "@/lib/azure/client";
+import { escapeOData } from "@/lib/azure/url";
+import { aiMeterNames, perMillion } from "@/lib/ai/cost";
 import { quoteDrafts, searchMeters, searchMetersWithAge, prewarmCatalogPrices, unitsPerUsd, type WorkDraft } from "@/lib/azure/resolve";
 import { catalogRows } from "@/lib/azure/catalog-rows";
 import { buildVmView } from "@/lib/azure/vm-view";
@@ -150,6 +153,7 @@ async function dispatch(request: Request, ctx: Ctx) {
       if (slug === "catalog/products") return json({ products: await listProducts(param(request, "service"), param(request, "q")) });
       if (slug === "catalog/rates" || slug === "prices" || slug === "prices/search") return catalogRates(request);
       if (slug.startsWith("catalog/")) return json({ error: "Not found." }, 404);
+      if (slug === "ai/prices") return aiPrices(request);
     }
     if (slug === "pricing-context/cron" && request.method === "GET") return pricingContextCron(request);
     if (slug === "prices/refresh/cron" && request.method === "GET") return priceRefreshCron(request);
@@ -1044,6 +1048,40 @@ async function publicCatalog(request: Request) {
     .map(([name, count]) => ({ name, count }))
     .sort((a, b) => a.name.localeCompare(b.name));
   return json({ ...listed, families });
+}
+
+/** Token prices per million for the AI cost engine's models, in one lookup. */
+async function aiPrices(request: Request) {
+  if (!(await rateLimit(`ai-prices:${clientKey(request)}`, 30, 60))) return json({ error: "Too many price lookups. Wait a minute." }, 429);
+  const region = param(request, "region") || "eastus";
+  const currency = param(request, "currency") || "USD";
+  if (!REGIONS.some((item) => item.id === region)) return json({ error: "Choose a listed region." }, 400);
+  if (!CURRENCIES.includes(currency as CurrencyCode)) return json({ error: "Choose a listed currency." }, 400);
+  try {
+    const names = aiMeterNames();
+    // The price service refuses long filters, so ask for a few meters at a time.
+    const chunks: string[][] = [];
+    for (let index = 0; index < names.length; index += 6) chunks.push(names.slice(index, index + 6));
+    const results = await Promise.all(
+      chunks.map((chunk) =>
+        queryPrices({
+          filter: `serviceName eq 'Foundry Models' and armRegionName eq '${escapeOData(region)}' and (${chunk.map((name) => `meterName eq '${escapeOData(name)}'`).join(" or ")})`,
+          currency,
+          maxPages: 1,
+          ttlMs: 24 * 60 * 60 * 1000,
+        }),
+      ),
+    );
+    const rates: Record<string, number> = {};
+    for (const item of results.flatMap((result) => result.items)) {
+      if (item.tierMinimumUnits > 0 || item.type && item.type !== "Consumption") continue;
+      rates[item.meterName] = perMillion(item.retailPrice, item.unitOfMeasure);
+    }
+    const result = { fetchedAt: results.map((entry) => entry.fetchedAt).sort()[0], source: results.some((entry) => entry.source === "stale") ? "stale" : results[0]?.source };
+    return json({ rates, region, currency, fetchedAt: result.fetchedAt, source: result.source }, 200, { "cache-control": "public, s-maxage=3600, stale-while-revalidate=86400" });
+  } catch (error) {
+    return json({ error: error instanceof Error ? error.message : "Microsoft's price list did not answer." }, 502);
+  }
 }
 
 async function catalogRates(request: Request) {
