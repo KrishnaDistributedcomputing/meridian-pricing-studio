@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RetailItem } from "./client";
+import { costLine } from "../pricing/engine";
+import { templateDrafts } from "../templates";
 
 vi.mock("server-only", () => ({}));
 
 type Query = { filter?: string; currency: string };
-type Answer = { items: RetailItem[]; source: "live"; fetchedAt: string };
+type Answer = { items: RetailItem[]; source: "live" | "cache" | "stale"; fetchedAt: string };
 /** Each test sets how the Retail Prices API answers; calls are recorded in `calls`. */
 let respond: (query: Query) => Promise<Answer> = async () => answer([]);
 const calls: Query[] = [];
@@ -156,5 +158,98 @@ describe("unitsPerUsd", () => {
       throw new Error("down");
     };
     expect(await unitsPerUsd("EUR")).toEqual({ unitsPerUsd: 1, source: "unavailable" });
+  });
+});
+
+describe("architecture pricing", () => {
+  const terms = { eaDiscountPct: 0, hybridBenefit: false, devTest: false };
+  function role(id: string, name: string) {
+    return templateDrafts(id, "")!.drafts.find(draft => draft.role === name)!;
+  }
+
+  it("uses Azure Files for FSLogix, counts only billable tunnels, and pins Defender P2", () => {
+    expect(role("avd", "FSLogix profiles")).toMatchObject({ productName: "Files v2", skuEquals: "Hot ZRS", usage: 2000 });
+    expect(role("landing-zone", "Site-to-site connections")).toMatchObject({ skuEquals: "VpnGw2", quantity: 0 });
+    for (const id of ["landing-zone", "windows-migration", "enterprise-bom"]) {
+      const defender = templateDrafts(id, "")!.drafts.find(d => d.serviceName === "Microsoft Defender for Cloud");
+      expect(defender).toMatchObject({ skuEquals: "Standard P2", meterName: "Standard P2 Node" });
+    }
+  });
+
+  it("uses the base compute plus the zone surcharge only for a bundled SQL database", async () => {
+    const draft = role("three-tier", "SQL Database HA");
+    const service = { serviceName: "SQL Database", productName: "General Purpose - Compute Gen5" };
+    const zone = item({ ...service, skuName: "4 vCore Zone Redundancy", meterName: "Zone Redundancy vCore", retailPrice: 0.438384 });
+    const base = item({ ...service, skuName: "4 vCore", meterName: "vCore", retailPrice: 0.73064 });
+    respond = async ({ filter }) => answer(filter?.includes("priceType eq 'Reservation'") ? [] : [filter?.includes("skuName eq '4 vCore'") ? base : zone]);
+    const { lines } = await quoteDrafts([draft, { ...draft, includeBaseCompute: false }], "USD");
+    expect(costLine(lines[0], terms).monthly).toBeCloseTo(853.38752, 5);
+    expect(costLine(lines[1], terms).monthly).toBeCloseTo(320.02032, 5);
+    respond = async () => answer([zone]);
+    const partial = await quoteDrafts([draft], "USD");
+    expect(costLine(partial.lines[0], terms).unpriced).toBe(true);
+    expect(partial.warnings.join(" ")).toContain("incomplete");
+  });
+
+  it("does not price the Free AKS control plane from the paid FreeTierInfrastructureCost meter", async () => {
+    const disk = item({ meterName: "P20 LRS Disk", retailPrice: 10 });
+    respond = async ({ filter }) => answer(filter?.includes("Storage") ? [disk] : D4S_V5);
+    const { lines } = await quoteDrafts([role("dev-test", "AKS: Test cluster")], "USD");
+    expect(lines[0].components.map(c => c.label)).not.toContain("AKS cluster");
+    expect(costLine(lines[0], terms).monthly).toBeCloseTo(3 * (2000 / 36 + 10));
+  });
+
+  it("covers the vision CPU pool with PAYG when there is no reservation in the region", async () => {
+    const draft = role("ai-vision", "AKS: Pre-processing");
+    respond = async ({ filter }) => answer([filter?.includes("Storage")
+      ? item({ meterName: "P20 LRS Disk", retailPrice: 73.22 })
+      : item({ retailPrice: 0.677 })]);
+    const { lines, warnings } = await quoteDrafts([draft, { ...draft, model: "ri-3" }], "USD");
+    expect(costLine(lines[0], terms).monthly).toBeCloseTo(2269.72);
+    expect(costLine(lines[1], terms).unpriced).toBe(true);
+    expect(warnings.join(" ")).toContain("ri-3 price is incomplete");
+  });
+
+  it("distinguishes the Microsoft network, public routing and intercontinental brackets", async () => {
+    const transfer = { serviceName: "Bandwidth", meterName: "Standard Data Transfer Out", unitOfMeasure: "1 GB" };
+    const mgn = { ...transfer, productName: "Rtn Preference: MGN" };
+    const inter = { ...transfer, productName: "Bandwidth Inter-Region", meterName: "Inter Continent Data Transfer Out - NAM or EU To Any" };
+    respond = async () => answer([
+      item({ ...transfer, productName: "Bandwidth - Routing Preference: Internet", retailPrice: 0.08 }),
+      item(mgn), item({ ...mgn, retailPrice: 0.087, tierMinimumUnits: 100 }),
+      item(inter), item({ ...inter, retailPrice: 0.05, tierMinimumUnits: 5 }),
+    ]);
+    const { lines } = await quoteDrafts([
+      role("web-postgres", "Internet egress"),
+      { kind: "bandwidth", region: "canadacentral", mode: "inter-region", destination: "East Asia", gb: 15 },
+    ], "USD");
+    expect(costLine(lines[0], terms).monthly).toBeCloseTo(34.8);
+    expect(costLine(lines[1], terms).monthly).toBeCloseTo(0.5);
+    expect(calls[1].filter).toContain("Intercontinental");
+  });
+
+  it("keeps Dev/Test rates out of the standard book even when they appear first", async () => {
+    respond = async () => answer([item({ type: "DevTestConsumption", retailPrice: 1 }), item({ retailPrice: 3 })]);
+    const { lines } = await quoteDrafts([{ kind: "meter", serviceName: "Example" }], "USD");
+    expect(lines[0].prices.standard.payg).toBe(3);
+    expect(lines[0].prices.devtest?.payg).toBe(1);
+  });
+
+  it("does not substitute Linux for a missing Windows license", async () => {
+    respond = async () => answer([item({ retailPrice: 0.20 })]);
+    const { lines } = await quoteDrafts([{ kind: "vm", os: "windows" }, { kind: "vm", os: "windows-ahb" }], "USD");
+    expect(costLine(lines[0], terms).unpriced).toBe(true);
+    expect(costLine(lines[1], terms).monthly).toBeCloseTo(146);
+  });
+
+  it("keeps the original fetch date on cached or stale rates, including multi-meter lines", async () => {
+    const old = "2026-03-01T00:00:00.000Z";
+    respond = async ({ filter }) => filter?.includes("Storage")
+      ? { items: [item({ meterName: "P20 LRS Disk", retailPrice: 10 })], source: "stale", fetchedAt: old }
+      : { items: D4S_V5, source: "cache", fetchedAt: "2026-03-02T00:00:00.000Z" };
+    const { lines, warnings } = await quoteDrafts([role("three-tier", "Web tier"), role("three-tier", "Application tier")], "USD");
+    expect(lines[0].priceSource).toBe("cache");
+    expect(lines[1]).toMatchObject({ priceSource: "stale", pricedAt: old });
+    expect(warnings.join(" ")).toContain("stale");
   });
 });

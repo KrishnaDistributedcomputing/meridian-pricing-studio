@@ -26,7 +26,8 @@ describe("WAF and CAF costing library", () => {
       });
       for (const l of model.lines) {
         expect(componentFor(id, l.role)).toEqual({ pillar: l.pillar, area: l.area, component: l.component });
-        expect(l.monthly).toBeGreaterThan(0);
+        if (id === "landing-zone" && l.role === "Site-to-site connections") expect(l.monthly).toBe(0);
+        else expect(l.monthly).toBeGreaterThan(0);
         expect([l.region, l.service, l.basis, l.group, l.area, l.pillar].every(v => !!v && !v.includes("undefined"))).toBe(true);
       }
       const rows = model.lines.map(l => ({ ...l, name: l.role, detail: l.basis, id: l.role }));

@@ -6,7 +6,19 @@ export function calculatorPath(section?: string) {
 }
 
 export function isCalculator(path: string) {
-  return path === "/studio/calculator" || path === CALCULATOR || path.startsWith(CALCULATOR + "/");
+  return path === "/studio/calculator" || calculatorSection(path) !== null;
+}
+
+export function calculatorSection(pathname: string) {
+  if (pathname === CALCULATOR) return "";
+  return pathname.startsWith(CALCULATOR + "/") ? pathname.slice(CALCULATOR.length + 1) : null;
+}
+
+// Only the vanity routes mirror the active reference. Studio has its own
+// customer and draft context and must keep its original location.
+export function calculatorViewPath(pathname: string, mode: string, designId: string) {
+  if (calculatorSection(pathname) === null) return null;
+  return calculatorPath(mode === "Architectures" ? designId : mode === "Guided demo" ? "demo" : undefined);
 }
 
 export function oldCalculatorLogin(path: string, search: URLSearchParams) {

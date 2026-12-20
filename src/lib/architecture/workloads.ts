@@ -11,13 +11,13 @@ export const workloads: Record<string, Design> = {
     waf: "Take one web VM offline at peak load. Aim for 99.9% successful requests and check that the web subnet cannot reach SQL directly.",
     caf: "Have the network team approve subnet boundaries and the application team own gateway health probes before cutover.",
     lever: "Use peak gateway capacity and per-tier CPU history to size each tier independently. Commit only the steady VM load.",
-    exclusions: "Check the base SQL compute charge separately from the zone redundancy meter. Allow for SQL storage, backups, internal load balancing and logs.",
+    exclusions: "The SQL price includes base compute and the zone redundancy charge. Allow for SQL storage, backups, internal load balancing and logs.",
     source: "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/n-tier",
     nodes: [
       ["Gateway + web firewall", "network", -1, ["Application Gateway WAF v2", "WAF v2 capacity units (10)", "Standard public IP"], [325, 105, 5], "SE", "Secure"],
       ["Web VMs", "vm", 0, ["Web tier"], [155], "RE", "Ready"],
       ["Application VMs", "app", 1, ["Application tier"], [360], "PE", "Adopt"],
-      ["Azure SQL HA", "sql", 2, ["SQL Database HA"], [175], "RE", "Manage"],
+      ["Azure SQL HA", "sql", 2, ["SQL Database HA"], [853.39], "RE", "Manage"],
       ["VM data disks", "disk", 2, ["Data disks"], [270], "CO", "Plan"],
     ],
   },
@@ -107,7 +107,7 @@ export const workloads: Record<string, Design> = {
       ["Load balancer", "network", -1, ["Standard load balancer"], [18.25], "RE", "Ready"],
       ["App VMs + disks", "vm", 0, ["App tier"], [357.67], "PE", "Adopt"],
       ["PostgreSQL", "sql", 1, ["PostgreSQL Flexible Server"], [289.08], "RE", "Manage"],
-      ["Internet egress", "network", 1, ["Internet egress"], [32], "CO", "Govern"],
+      ["Internet egress", "network", 1, ["Internet egress"], [34.8], "CO", "Govern"],
     ],
   },
   "aks-prod": {
@@ -125,7 +125,7 @@ export const workloads: Record<string, Design> = {
       ["User pool", "vm", 0, ["AKS user pool"], [1249.76], "PE", "Plan"],
       ["Managed Redis", "sql", 1, ["Managed Redis B10"], [500.78], "RE", "Adopt"],
       ["Persistent volumes", "disk", 1, ["Premium SSD persistent volumes"], [540.68], "RE", "Ready"],
-      ["Internet egress", "network", 1, ["Internet egress"], [72], "CO", "Govern"],
+      ["Internet egress", "network", 1, ["Internet egress"], [78.3], "CO", "Govern"],
     ],
   },
   "data-platform": {
@@ -160,7 +160,7 @@ export const workloads: Record<string, Design> = {
       ["GPU in East US", "vm", 0, ["GPU inference"], [383.98], "PE", "Plan"],
       ["Private endpoints", "network", 0, ["Private endpoints"], [14.6], "SE", "Secure"],
       ["Document corpus", "blob", 2, ["Document corpus"], [46], "SE", "Govern"],
-      ["Internet egress", "network", 0, ["Internet egress"], [8], "CO", "Ready"],
+      ["Internet egress", "network", 0, ["Internet egress"], [8.7], "CO", "Ready"],
     ],
   },
 };

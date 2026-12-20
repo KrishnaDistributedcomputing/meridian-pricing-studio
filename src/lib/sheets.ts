@@ -5,7 +5,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { sql } from "./db";
 import { designFor } from "./architecture/catalog";
 import { quoteDrafts, type WorkDraft } from "./azure/resolve";
-import { costSheet, sheetWithModel } from "./pricing/engine";
+import { costLine, costSheet, sheetWithModel } from "./pricing/engine";
 import {
   CURRENCIES,
   blankDocument,
@@ -288,7 +288,26 @@ export async function checkSheetPrices(id: string, userId: string): Promise<{ ch
   if (!current) return null;
   const saved = sanitizeDocument(current.document);
   const fresh = await reprice(saved);
+  // A partial refresh must never replace a priced line with a failed lookup.
+  // This guard applies only to updates of the same sheet, region and currency.
+  fresh.document.items = fresh.document.items.map((line, index) =>
+    costLine(line, saved).unpriced || line.priceSource === "stale" || line.priceSource === "reference"
+      ? saved.items[index] : line);
   return { changes: priceChanges(saved, fresh.document.items), document: fresh.document, warnings: fresh.warnings };
+}
+
+// Some quotes expand a logical unit into multiple billable units. Rebuild
+// their input quantities before asking for new rates, including on clones.
+function quantityForReprice(line: BomLine) {
+  if (line.kind === "cassandra") return line.draft.quantity ?? line.components[0]?.quantity ?? line.quantity;
+  if (line.kind === "redis" && line.draft.ha) {
+    // Older sheets stored only the original requested count and the billed pair.
+    const paired = line.draft.unitsPerInstance === 2 ||
+      (line.draft.unitsPerInstance == null && line.quantity === 2 * Number(line.draft.quantity ?? 1));
+    return paired ? line.quantity / 2 : line.quantity;
+  }
+  if (line.kind === "disk") return line.draft.quantity ?? line.quantity;
+  return line.quantity;
 }
 
 async function reprice(document: EstimateDocument, region?: string): Promise<{ document: EstimateDocument; warnings: string[] }> {
@@ -298,10 +317,10 @@ async function reprice(document: EstimateDocument, region?: string): Promise<{ d
     role: line.role,
     group: line.group,
     notes: line.notes,
-    region: line.draft.lockRegion === true ? line.region : region || line.region,
+    region: line.region === "global" ? "Global" : line.draft.lockRegion === true ? line.region : region || line.region,
     model: line.model,
     riBilling: line.riBilling,
-    quantity: line.kind === "vm" || line.kind === "redis" || line.kind === "cassandra" ? line.quantity : line.draft.quantity ?? line.quantity,
+    quantity: quantityForReprice(line),
     hoursPerMonth: line.hoursPerMonth,
     hybridBenefit: line.hybridBenefit,
   }));
@@ -451,7 +470,7 @@ function sanitizeLine(input: unknown): BomLine | null {
     prices: line.prices && typeof line.prices === "object" ? line.prices : { standard: { unit: "hour" } },
     components: Array.isArray(line.components) ? line.components.slice(0, 40) : [],
     pricedCurrency: clip(line.pricedCurrency, 8) || "USD",
-    priceSource: line.priceSource === "live" || line.priceSource === "reference" || line.priceSource === "snapshot" || line.priceSource === "unpriced" ? line.priceSource : "snapshot",
+    priceSource: line.priceSource === "live" || line.priceSource === "cache" || line.priceSource === "stale" || line.priceSource === "reference" || line.priceSource === "snapshot" || line.priceSource === "unpriced" ? line.priceSource : "snapshot",
     pricedAt: typeof line.pricedAt === "string" ? line.pricedAt.slice(0, 40) : null,
     draft: line.draft && typeof line.draft === "object" ? (line.draft as BomLine["draft"]) : {},
     ...finopsTags(line),

@@ -25,9 +25,9 @@ import { environmentOf } from "@/lib/finops/plan";
 import { FinopsSummary, FinopsTabs, ForecastPanel, OptimizePanel, ReadinessPanel, ShowbackPanel, useFinops, type FinopsView } from "./finops-panels";
 
 /** Reservation terms a pay-as-you-go line could move to, for the "Reservation available" hint. */
-function reservable(line: BomLine): string {
+function reservable(line: BomLine, sheetHybridBenefit: boolean): string {
   if (line.model !== "payg") return "";
-  const terms = (["ri-1m", "ri-1", "ri-3"] as const).filter((model) => lineSupportsModel(line, model));
+  const terms = (["ri-1m", "ri-1", "ri-3"] as const).filter((model) => lineSupportsModel(line, model, sheetHybridBenefit));
   return terms.map((model) => MODEL_SHORT[model]).join(", ");
 }
 
@@ -437,6 +437,7 @@ function BomRow({
   onDelete: () => void;
   onDrop: (from: number) => void;
 }) {
+  const terms = reservable(line, sheetTerms.hybridBenefit);
   return (
     <article
       className="bom-row"
@@ -453,7 +454,8 @@ function BomRow({
           <span className="pill">{line.serviceFamily}</span>
           {line.priceSource === "unpriced" || cost.unpriced ? <span className="pill warn">Price unavailable</span> : null}
           {line.priceSource === "reference" ? <span className="pill warn">Reference rate</span> : null}
-          {reservable(line) ? <span className="pill" title={`Reservations published for this meter: ${reservable(line)}. Change the commitment under Edit.`}>Reservation available</span> : null}
+          {line.priceSource === "stale" ? <span className="pill warn" title="Azure prices could not be refreshed. Verify this rate before sharing.">Stale rate</span> : null}
+          {terms ? <span className="pill" title={`Reservations published for this meter: ${terms}. Change the commitment under Edit.`}>Reservation available</span> : null}
         </header>
         <p className="spec">
           {line.spec} <Tip label={line.spec} />
@@ -470,7 +472,7 @@ function BomRow({
             <Field label="Quantity"><input className="text-input" type="number" disabled={readOnly} value={line.quantity} onChange={(event) => onChange({ quantity: Number(event.target.value) })} /></Field>
             <Field label="Commitment">
               <select className="text-input" disabled={readOnly} value={line.model} onChange={(event) => onChange({ model: event.target.value as PricingModel })}>
-                {MODELS.filter((model) => model === "payg" || model === line.model || lineSupportsModel(line, model)).map((model) => <option key={model} value={model}>{MODEL_SHORT[model]}</option>)}
+                {MODELS.filter((model) => model === "payg" || model === line.model || lineSupportsModel(line, model, sheetTerms.hybridBenefit)).map((model) => <option key={model} value={model}>{MODEL_SHORT[model]}</option>)}
               </select>
             </Field>
             {line.kind === "vm" ? <SiteRecoveryFields line={line} readOnly={readOnly} onRequote={onRequote} /> : null}
@@ -676,7 +678,8 @@ function PriceCheckDialog({ id, currency, onClose, onApply }: { id: string; curr
       <div className="stack">
         {error ? <p className="warn">{error}</p> : null}
         {!result && !error ? <p className="muted">Pricing every line again from Microsoft&apos;s current list prices…</p> : null}
-        {result && result.changes.length === 0 ? <p>No line has moved by 1% or more since it was priced.</p> : null}
+        {result?.warnings.length ? <p className="warn" role="alert">Some rates could not be refreshed. Their saved prices are preserved. {result.warnings[0]}</p> : null}
+        {result && result.changes.length === 0 ? <p>No refreshed line changed by 1% or more.</p> : null}
         {result && result.changes.length ? (
           <>
             <p>{result.changes.length} {result.changes.length === 1 ? "line has" : "lines have"} a different monthly cost at today&apos;s list prices ({formatMoney(after - before, currency)} a month in total).</p>
@@ -693,7 +696,6 @@ function PriceCheckDialog({ id, currency, onClose, onApply }: { id: string; curr
                 ))}
               </tbody>
             </table>
-            {result.warnings.length ? <p className="muted small">{result.warnings.length} {result.warnings.length === 1 ? "line" : "lines"} could not be priced just now and keep their saved price.</p> : null}
             <div className="btn-row">
               <button type="button" className="btn primary" onClick={() => onApply(result.document)}>Apply current prices</button>
               <button type="button" className="btn quiet" onClick={onClose}>Keep saved prices</button>

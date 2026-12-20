@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CURRENCIES, ENVIRONMENTS, ENVIRONMENT_LABEL, type EstimateDocument, type SheetCost } from "@/lib/pricing/types";
 import { regionLabel } from "@/lib/azure/regions";
 import { TEMPLATE_CATEGORIES } from "@/lib/template-categories";
@@ -210,7 +210,7 @@ function Viewer({ id, design, rows, currency, source, tags, update, amounts, con
   </section>;
 }
 
-type CatalogProps = { plan?: { name: string; data: Record<string, Changes> }; workbook?: Workbook; initialId?: string; context?: CreateContext };
+type CatalogProps = { plan?: { name: string; data: Record<string, Changes> }; workbook?: Workbook; initialId?: string; context?: CreateContext; onDesignChange?: (id: string) => void };
 const entries = catalog.map(item => {
   const design = designBudget(item.id);
   return {
@@ -221,7 +221,7 @@ const entries = catalog.map(item => {
 });
 const fallback = entries.find(item => item.id === "private-app")!;
 
-export function ArchitectureCatalog({ workbook, initialId, context, plan }: CatalogProps) {
+export function ArchitectureCatalog({ workbook, initialId, context, plan, onDesignChange }: CatalogProps) {
   const [choice, choose] = useState(initialId || fallback.id);
   const [filter, query] = useState("");
   const [category, setCategory] = useState("");
@@ -230,6 +230,8 @@ export function ArchitectureCatalog({ workbook, initialId, context, plan }: Cata
   const shown = entries.filter(entry => (!category || entry.category === category) &&
     filter.toLowerCase().trim().split(/\s+/).every(word => entry.search.includes(word)));
   const { id, design } = shown.find(item => item.id === choice) || shown[0] || fallback;
+  const visibleId = shown.length ? id : "";
+  useEffect(() => { onDesignChange?.(visibleId); }, [visibleId, onDesignChange]);
   const { tags = { owner: design.owner, costCenter: design.costCenter, environment: design.environment }, amounts = {} } = { tags: plan?.data[id]?.tags, ...edits[id] };
   const rows: Row[] = workbook ? workbookRows(workbook, assignments, id) :
     design.lines.map(line => ({ ...line, id: line.role, name: line.role, detail: line.basis,

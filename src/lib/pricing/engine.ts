@@ -236,12 +236,16 @@ function componentModel(line: BomLine, component: BomComponent): { model: Pricin
   return { model: line.model, riBilling: line.riBilling };
 }
 
+// These resolvers put the entire bill in components. A VM always needs its own
+// compute rate, even if the disks and network charges were quoted successfully.
+function componentOnly(line: BomLine): boolean {
+  return line.components.length > 0 && ["aks", "bandwidth", "cassandra", "disk"].includes(line.kind);
+}
+
 export function costLine(line: BomLine, doc: Pick<EstimateDocument, "eaDiscountPct" | "devTest" | "hybridBenefit">): LineCost {
   const factor = discountFactor(doc.eaDiscountPct);
   const hybrid = wantsHybridBenefit(doc.hybridBenefit, line.hybridBenefit);
-  const parentBook = pickBook(line.prices, hybrid, doc.devTest, line.model);
-  const parentEmpty = !bookHas(parentBook, line.model) && line.components.length > 0;
-  let total = parentEmpty
+  let total = componentOnly(line)
     ? zeroLine()
     : costOne(line.prices, line.model, line.riBilling, line.hoursPerMonth, line.quantity, hybrid, doc.devTest, factor);
   for (const component of line.components) {
@@ -258,6 +262,9 @@ export function costLine(line: BomLine, doc: Pick<EstimateDocument, "eaDiscountP
     );
     total = addCost(total, part);
   }
+  // The quote and architecture export omit incomplete lines. Keep their
+  // subtotals out of every rollup, including the PAYG comparison.
+  if (total.unpriced || line.priceSource === "unpriced") return { ...zeroLine(), unpriced: true };
   const compare = total.amortizedMonthly > 0 ? total.amortizedMonthly : total.monthly;
   total.savingsPct = total.paygMonthly > 0 ? (total.paygMonthly - compare) / total.paygMonthly : null;
   return total;
@@ -275,9 +282,14 @@ export function costSheet(doc: EstimateDocument): SheetCost {
   let annual = 0;
   let tco3y = 0;
   let paygMonthly = 0;
+  let amortizedMonthly = 0;
   let unpricedCount = 0;
   doc.items.forEach((line, index) => {
     const cost = lines[index];
+    if (cost.unpriced) {
+      unpricedCount += 1;
+      return;
+    }
     listMonthly += cost.listMonthly;
     listUpfront += cost.listUpfront;
     listAnnual += cost.listAnnual;
@@ -286,7 +298,7 @@ export function costSheet(doc: EstimateDocument): SheetCost {
     annual += cost.annual;
     tco3y += cost.tco3y;
     paygMonthly += cost.paygMonthly;
-    if (cost.unpriced) unpricedCount += 1;
+    amortizedMonthly += cost.amortizedMonthly;
     const bucket = families.get(line.serviceFamily) ?? {
       family: line.serviceFamily || "Other",
       monthly: 0,
@@ -304,7 +316,7 @@ export function costSheet(doc: EstimateDocument): SheetCost {
   const netMonthly = monthly + supportMonthly;
   const netAnnual = annual + supportMonthly * 12;
   const netTco = tco3y + supportMonthly * 36;
-  const savingsVsPaygPct = paygMonthly > 0 ? (paygMonthly - monthly) / paygMonthly : null;
+  const savingsVsPaygPct = savings(paygMonthly, amortizedMonthly, unpricedCount > 0);
   return {
     upfront,
     monthly: netMonthly,
@@ -324,10 +336,12 @@ export function costSheet(doc: EstimateDocument): SheetCost {
   };
 }
 
-export function lineSupportsModel(line: BomLine, model: PricingModel): boolean {
-  if (bookHas(pickBook(line.prices, line.hybridBenefit === true, false, model), model)) return true;
-  if (bookHas(line.prices.standard, model) || bookHas(line.prices.ahb, model)) return true;
-  return line.components.some((component) => component.followParent && bookHas(component.prices.standard, model));
+export function lineSupportsModel(line: BomLine, model: PricingModel, sheetHybridBenefit = false): boolean {
+  const followers = line.components.filter((component) => component.followParent);
+  if (!followers.every((component) => bookHas(component.prices.standard, model))) return false;
+  if (componentOnly(line)) return followers.length > 0;
+  const hybrid = wantsHybridBenefit(sheetHybridBenefit, line.hybridBenefit);
+  return bookHas(pickBook(line.prices, hybrid, false, model), model);
 }
 
 /** Copy of the sheet with a commitment applied where that rate exists. Usage meters stay put. */
@@ -335,13 +349,13 @@ export function sheetWithModel(doc: EstimateDocument, model: PricingModel, riBil
   return {
     ...doc,
     items: doc.items.map((line) => {
-      const next = lineSupportsModel(line, model) ? model : line.model;
+      if (!lineSupportsModel(line, model, doc.hybridBenefit)) return line;
       return {
         ...line,
-        model: next,
-        riBilling: next.startsWith("ri-") ? riBilling : line.riBilling,
+        model,
+        riBilling: model.startsWith("ri-") ? riBilling : line.riBilling,
         components: line.components.map((component) =>
-          component.followParent && bookHas(component.prices.standard, model)
+          component.followParent
             ? { ...component, model, riBilling: model.startsWith("ri-") ? riBilling : component.riBilling }
             : component,
         ),

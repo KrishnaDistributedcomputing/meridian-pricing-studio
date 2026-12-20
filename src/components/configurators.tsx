@@ -244,14 +244,18 @@ function StorageForm({ region, busy, onAdd }: { region: string; busy: boolean; o
 function BandwidthForm({ region, busy, onAdd }: { region: string; busy: boolean; onAdd: (drafts: WorkDraft[]) => void }) {
   const [mode, setMode] = useState("internet");
   const [gb, setGb] = useState(1000);
-  const [destination, setDestination] = useState("East Asia");
+  const [destination, setDestination] = useState(region === "eastasia" ? "East US" : "East Asia");
   return (
     <form className="stack" onSubmit={(event) => { event.preventDefault(); onAdd([{ kind: "bandwidth", role: mode === "internet" ? "Internet egress" : "Inter-region transfer", region, mode, gb, destination: mode === "inter-region" ? destination : "", group: "Network" }]); }}>
-      <Field label="Path" hint="Internet egress uses Microsoft's tiered data-transfer-out meters. Inter-region uses the inter-region meter and keeps your destination in the description.">
+      <Field label="Path" hint="Internet egress uses the Microsoft global network. For transfers between Azure regions, the destination determines the rate.">
         <Segmented value={mode} onChange={setMode} label="Path" options={[{ value: "internet", label: "Internet" }, { value: "inter-region", label: "Inter-region" }]} />
       </Field>
       <Field label="Gigabytes / month"><input className="text-input" type="number" min={0} value={gb} onChange={(event) => setGb(Number(event.target.value))} /></Field>
-      {mode === "inter-region" ? <Field label="Destination"><input className="text-input" value={destination} onChange={(event) => setDestination(event.target.value)} /></Field> : null}
+      {mode === "inter-region" ? <Field label="Destination">
+        <select className="text-input" value={destination} onChange={event => setDestination(event.target.value)}>
+          {REGIONS.filter(r => r.id !== "global" && r.id !== region).map(r => <option key={r.id}>{r.name}</option>)}
+        </select>
+      </Field> : null}
       <button className="btn primary" disabled={busy}>Add transfer</button>
     </form>
   );
@@ -260,7 +264,7 @@ function BandwidthForm({ region, busy, onAdd }: { region: string; busy: boolean;
 function SqlForm({ region, busy, onAdd }: { region: string; busy: boolean; onAdd: (drafts: WorkDraft[]) => void }) {
   const [cores, setCores] = useState("4 vCore");
   return (
-    <form className="stack" onSubmit={(event) => { event.preventDefault(); onAdd([{ kind: "meter", role: `SQL ${cores}`, region, serviceName: "SQL Database", productIncludes: "General Purpose - Compute Gen5", skuEquals: cores, serviceFamily: "Databases", hoursPerMonth: 730, quantity: 1, group: "Data" }]); }}>
+    <form className="stack" onSubmit={(event) => { event.preventDefault(); onAdd([{ kind: "meter", role: `SQL ${cores}`, region, serviceName: "SQL Database", productIncludes: "General Purpose - Compute Gen5", skuEquals: cores, includeBaseCompute: / zone redundancy$/i.test(cores.trim()), serviceFamily: "Databases", hoursPerMonth: 730, quantity: 1, group: "Data" }]); }}>
       <Field label="SKU" hint="Try 2 vCore, 4 vCore, or 4 vCore Zone Redundancy for high availability."><input className="text-input" value={cores} onChange={(event) => setCores(event.target.value)} /></Field>
       <button className="btn primary" disabled={busy}>Add SQL</button>
     </form>

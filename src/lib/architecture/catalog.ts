@@ -28,14 +28,17 @@ const number = (value: unknown) => Number(value).toLocaleString("en-US");
 function basis(d: Draft) {
   const capacity = d.sku ? [d.nodes ?? d.quantity, "×", d.sku, d.os, d.hoursPerMonth && d.hoursPerMonth + " h", d.model].filter(Boolean).join(" ") : "";
   const disks = Array.isArray(d.disks) ? d.disks.map(item => [item.count, "×", item.size, item.series].join(" ")) : [];
+  if (d.quantity === 0 && d.notes) return String(d.notes);
+  if (d.includeBaseCompute) return d.skuEquals + " · base compute plus zone redundancy · " + d.hoursPerMonth + " h";
+  if (d.productName === "Files v2") return "Azure Files · " + d.skuEquals + " · " + number(d.usage) + " GB";
   switch (d.kind) {
     case "vm": return [capacity, ...disks].join(" · ");
-    case "aks": return [capacity, String(d.tier), d.includeClusterFee && "cluster fee"].filter(Boolean).join(" · ");
+    case "aks": return [capacity, String(d.tier), d.includeClusterFee && d.tier !== "free" && "cluster fee"].filter(Boolean).join(" · ");
     case "disk": return [d.count, "×", d.size, d.series, d.redundancy].join(" ");
     case "redis": return [capacity, d.ha && "HA"].filter(Boolean).join(" · ");
     case "cassandra": return capacity;
     case "storage": return [number(d.gb), "GB", d.access, d.redundancy].join(" ");
-    case "bandwidth": return [number(d.gb), "GB", d.mode, d.destination].filter(Boolean).join(" ");
+    case "bandwidth": return [number(d.gb), "GB", d.mode === "internet" ? "internet via Microsoft network" : d.mode, d.destination].filter(Boolean).join(" ");
     default: return [
       d.meterName || d.meterIncludes || d.productIncludes, d.skuEquals,
       Number(d.usage) > 1 ? number(d.usage) + " meter units" : (d.quantity || 1) + " × " + (d.hoursPerMonth || 730) + " h if hourly",

@@ -36,10 +36,10 @@ const TEMPLATES: Record<string, { info: TemplateInfo; drafts: (region: string) =
     drafts: (region) => [
       vm(region, "Web tier", "Web", "Standard_D2s_v5", 2, "payg", []),
       vm(region, "Application tier", "App", "Standard_D4s_v5", 2, "sp-1", [{ series: "premium", size: "P20", redundancy: "LRS", count: 2 }]),
-      { kind: "meter", role: "SQL Database HA", group: "Data", region, serviceName: "SQL Database", productIncludes: "General Purpose - Compute Gen5", skuEquals: "4 vCore Zone Redundancy", serviceFamily: "Databases", hoursPerMonth: 730, quantity: 1 },
+      { kind: "meter", role: "SQL Database HA", group: "Data", region, serviceName: "SQL Database", productIncludes: "General Purpose - Compute Gen5", skuEquals: "4 vCore Zone Redundancy", includeBaseCompute: true, serviceFamily: "Databases", hoursPerMonth: 730, quantity: 1 },
       disk(region, "Data disks", "Data", "premium", "P30", 2),
       ...wafGateway(region),
-      meter(region, "Standard public IP", "Edge", "Virtual Network", "IP Addresses", "Standard IPv4 Static Public IP", "Networking"),
+      exact(region, "Standard public IP", "Edge", "Virtual Network", "Standard IPv4 Static Public IP", "Networking", { productName: "IP Addresses" }),
     ],
   },
   aks: {
@@ -102,9 +102,9 @@ const TEMPLATES: Record<string, { info: TemplateInfo; drafts: (region: string) =
     },
     drafts: (region) => [
       vm(region, "AVD session hosts", "Desktop", "Standard_D4s_v5", 20, "ri-1", [], "windows-ahb"),
-      { kind: "storage", role: "FSLogix profiles", group: "Desktop", region, access: "Hot", redundancy: "ZRS", gb: 2000 },
-      meter(region, "Azure Bastion", "Access", "Azure Bastion", "", "Standard Gateway", "Networking"),
-      meter(region, "Log Analytics", "Operations", "Log Analytics", "", "Analytics Logs Data Ingestion", "Management and Governance", "", 600),
+      exact(region, "FSLogix profiles", "Desktop", "Storage", "Hot ZRS Data Stored", "Storage", { productName: "Files v2", skuEquals: "Hot ZRS", usage: 2000 }),
+      exact(region, "Azure Bastion", "Access", "Azure Bastion", "Standard Gateway", "Networking"),
+      exact(region, "Log Analytics", "Operations", "Log Analytics", "Analytics Logs Data Ingestion", "Management and Governance", { usage: 600 }),
     ],
   },
   "web-postgres": {
@@ -420,10 +420,10 @@ const TEMPLATES: Record<string, { info: TemplateInfo; drafts: (region: string) =
       exact(region, "Azure Firewall Standard", "Hub", "Azure Firewall", "Standard Deployment", "Networking"),
       exact(region, "Firewall data processed (5 TB)", "Hub", "Azure Firewall", "Standard Data Processed", "Networking", { usage: 5000 }),
       exact(region, "VPN Gateway VpnGw2", "Hub", "VPN Gateway", "VpnGw2", "Networking", { skuEquals: "VpnGw2" }),
-      exact(region, "Site-to-site connections", "Hub", "VPN Gateway", "S2S Connection", "Networking", { quantity: 2, skuEquals: "VpnGw2" }),
+      { ...exact(region, "Site-to-site connections", "Hub", "VPN Gateway", "S2S Connection", "Networking", { quantity: 0, skuEquals: "VpnGw2" }), notes: "Two tunnels are included in VpnGw2. Enter only additional tunnels above the first ten as the billable quantity." },
       exact(region, "DDoS Network Protection plan", "Hub", "Azure DDOS Protection", "Network Protection Plan", "Networking"),
-      meter(region, "Azure Bastion Standard", "Access", "Azure Bastion", "", "Standard Gateway", "Networking"),
-      { ...meter(region, "Defender for Servers P2 (20 servers)", "Security", "Microsoft Defender for Cloud", "Microsoft Defender for Servers", "Standard P2", "Security"), quantity: 20 },
+      exact(region, "Azure Bastion Standard", "Access", "Azure Bastion", "Standard Gateway", "Networking"),
+      { ...exact(region, "Defender for Servers P2 (20 servers)", "Security", "Microsoft Defender for Cloud", "Standard P2 Node", "Security", { productName: "Microsoft Defender for Servers", skuEquals: "Standard P2" }), quantity: 20 },
       exact(region, "Key Vault operations", "Security", "Key Vault", "Operations", "Security", { usage: 100, productIncludes: "Key Vault", skuEquals: "Standard" }),
       logs(region, 300),
     ],
@@ -483,8 +483,8 @@ const TEMPLATES: Record<string, { info: TemplateInfo; drafts: (region: string) =
       vm(region, "File servers", "Files", "Standard_D4s_v5", 2, "ri-1", [{ series: "standard-ssd", size: "E40", redundancy: "LRS", count: 4 }], "windows-ahb"),
       vm(region, "Line-of-business app servers", "App", "Standard_D4s_v5", 6, "ri-1", [{ series: "premium", size: "P10", redundancy: "LRS", count: 6 }], "windows-ahb"),
       vm(region, "SQL Server VM", "Data", "Standard_E16s_v5", 1, "ri-1", [{ series: "premium", size: "P30", redundancy: "LRS", count: 4 }], "windows-ahb"),
-      meter(region, "Azure Bastion Standard", "Access", "Azure Bastion", "", "Standard Gateway", "Networking"),
-      { ...meter(region, "Defender for Servers P2 (11 servers)", "Security", "Microsoft Defender for Cloud", "Microsoft Defender for Servers", "Standard P2", "Security"), quantity: 11 },
+      exact(region, "Azure Bastion Standard", "Access", "Azure Bastion", "Standard Gateway", "Networking"),
+      { ...exact(region, "Defender for Servers P2 (11 servers)", "Security", "Microsoft Defender for Cloud", "Standard P2 Node", "Security", { productName: "Microsoft Defender for Servers", skuEquals: "Standard P2" }), quantity: 11 },
       logs(region, 100),
     ],
   },
@@ -573,7 +573,7 @@ const TEMPLATES: Record<string, { info: TemplateInfo; drafts: (region: string) =
     },
     drafts: (region) => [
       ...wafGateway(region),
-      meter(region, "Standard public IP", "Edge", "Virtual Network", "IP Addresses", "Standard IPv4 Static Public IP", "Networking"),
+      exact(region, "Standard public IP", "Edge", "Virtual Network", "Standard IPv4 Static Public IP", "Networking", { productName: "IP Addresses" }),
       exact(region, "App Service P1v3 Linux", "App", "Azure App Service", "P1 v3 App", "Compute", { quantity: 3, productName: "Azure App Service Premium v3 Plan - Linux" }),
       { ...exact("Global", "Private endpoints", "Network", "Virtual Network", "Standard Private Endpoint", "Networking", { quantity: 3, productName: "Virtual Network Private Link", skuEquals: "Standard" }), lockRegion: true },
       { kind: "meter", role: "Azure SQL Database, GP 4 vCore", group: "Data", region, serviceName: "SQL Database", productIncludes: "General Purpose - Compute Gen5", skuEquals: "4 vCore", serviceFamily: "Databases", hoursPerMonth: 730, quantity: 1 },
@@ -624,7 +624,7 @@ const TEMPLATES: Record<string, { info: TemplateInfo; drafts: (region: string) =
     drafts: (region) => [
       aks(region, "AKS: System pool", "Platform", "Standard_D4s_v5", 3, "standard"),
       aks(region, "AKS: GPU inference (A100)", "Inference", "Standard_NC24ads_A100_v4", 2, "standard", false),
-      aks(region, "AKS: Pre-processing", "Inference", "Standard_F16s_v2", 4, "standard", false),
+      { ...aks(region, "AKS: Pre-processing", "Inference", "Standard_F16s_v2", 4, "standard", false), model: "payg" },
       exact(region, "Event Hubs Standard (2 throughput units)", "Ingest", "Event Hubs", "Standard Throughput Unit", "Internet of Things", { quantity: 2 }),
       { kind: "storage", role: "Image and video lake, Hot LRS 20 TB", group: "Data", region, access: "Hot", redundancy: "LRS", gb: 20000 },
       logs(region, 50),
@@ -676,10 +676,10 @@ function enterprise(region: string): WorkDraft[] {
     { kind: "meter", role: "SQL Database GP 4 vCore", group: "Data", region, serviceName: "SQL Database", productIncludes: "General Purpose - Compute Gen5", skuEquals: "4 vCore", serviceFamily: "Databases", hoursPerMonth: 730, quantity: 1 },
     { kind: "storage", role: "Hot blob, 2 TB", group: "Storage", region, access: "Hot", redundancy: "LRS", gb: 2048 },
     { kind: "bandwidth", role: "Internet egress 2 TB", group: "Network", region, mode: "internet", gb: 2048 },
-    meter(region, "Key Vault operations", "Security", "Key Vault", "", "Operations", "Security", "", 100),
-    meter(region, "Defender for Servers P2", "Security", "Microsoft Defender for Cloud", "Microsoft Defender for Servers", "Standard P2", "Security"),
-    meter(region, "Azure Bastion Standard", "Access", "Azure Bastion", "", "Standard Gateway", "Networking"),
-    meter(region, "Log Analytics ingestion", "Operations", "Log Analytics", "", "Data Ingestion", "Management and Governance", "", 600),
+    exact(region, "Key Vault operations", "Security", "Key Vault", "Operations", "Security", { usage: 100, productName: "Key Vault", skuEquals: "Standard" }),
+    exact(region, "Defender for Servers P2", "Security", "Microsoft Defender for Cloud", "Standard P2 Node", "Security", { productName: "Microsoft Defender for Servers", skuEquals: "Standard P2" }),
+    exact(region, "Azure Bastion Standard", "Access", "Azure Bastion", "Standard Gateway", "Networking"),
+    exact(region, "Log Analytics ingestion", "Operations", "Log Analytics", "Analytics Logs Data Ingestion", "Management and Governance", { usage: 600 }),
   ];
 }
 
@@ -718,33 +718,6 @@ function aks(region: string, role: string, group: string, sku: string, nodes: nu
 
 function disk(region: string, role: string, group: string, series: "premium" | "standard-ssd" | "standard-hdd", size: string, count: number): WorkDraft {
   return { kind: "disk", role, group, region, series, size, redundancy: "LRS", count, quantity: count };
-}
-
-function meter(
-  region: string,
-  role: string,
-  group: string,
-  serviceName: string,
-  productIncludes: string,
-  meterIncludes: string,
-  serviceFamily: string,
-  skuIncludes = "",
-  usage = 1,
-): WorkDraft {
-  return {
-    kind: "meter",
-    role,
-    group,
-    region,
-    serviceName,
-    productIncludes,
-    meterIncludes,
-    skuIncludes,
-    serviceFamily,
-    usage,
-    quantity: 1,
-    hoursPerMonth: 730,
-  };
 }
 
 type ExactOptions = {

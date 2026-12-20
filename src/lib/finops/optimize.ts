@@ -85,11 +85,11 @@ export function recommendations(doc: EstimateDocument, costs?: LineCost[]): Reco
       }
     }
 
-    const spotCandidate = line.model === "payg" && hourly && env !== "production" && BURSTY.test(`${line.role} ${line.group} ${line.notes}`) && lineSupportsModel(line, "spot");
+    const spotCandidate = line.model === "payg" && hourly && env !== "production" && BURSTY.test(`${line.role} ${line.group} ${line.notes}`) && lineSupportsModel(line, "spot", doc.hybridBenefit);
 
     // 2. Steady pay-as-you-go compute: commit, following Microsoft's guidance on the instrument.
     if (line.model === "payg" && hourly && line.hoursPerMonth >= STEADY_HOURS && env !== "nonproduction" && !spotCandidate) {
-      const options = COMMITMENTS.filter((model) => lineSupportsModel(line, model) && credibleRate(line, model))
+      const options = COMMITMENTS.filter((model) => lineSupportsModel(line, model, doc.hybridBenefit) && credibleRate(line, model))
         .map((model) => ({ model, monthly: priced({ ...line, model, riBilling: "monthly" }, doc) }))
         .filter((option) => option.monthly > 0 && option.monthly < current);
       const choice = chooseCommitment(options, env === "production");

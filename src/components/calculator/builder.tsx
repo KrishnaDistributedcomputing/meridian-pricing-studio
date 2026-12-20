@@ -2,8 +2,11 @@
 
 import { useDisplayFormat } from "../../lib/display-client";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { calculatorLine, newDraft, type Draft } from "@/lib/calculator-builder";
+import { calculatorSection, calculatorViewPath } from "@/lib/calculator-links";
+import { designFor } from "@/lib/architecture/catalog";
 import { CalculatorLink } from "../calculator-link";
 import { ArchitectureCatalog } from "../architecture-catalog";
 import { ArchitectureDemo } from "../architecture-demo";
@@ -44,7 +47,11 @@ const sampleAmount = hubCharges(exampleCosts).subtotal;
 
 export function CalculatorBuilder({ initialCustomer = "", startDemo = false, initialDesign = "" }: { initialCustomer?: string; startDemo?: boolean; initialDesign?: string }) {
   const { money: formatMoney } = useDisplayFormat();
-  const [mode,setMode] = useState<Mode>(startDemo ? "Guided demo" : initialDesign ? "Architectures" : "Model");
+  // On Back, Next can restore the original server props after a local design switch.
+  const section = calculatorSection(usePathname());
+  const firstDesign = section === null ? initialDesign : section === "demo" ? "" : section;
+  const demo = section === null ? startDemo : section === "demo";
+  const [mode,setMode] = useState<Mode>(demo ? "Guided demo" : firstDesign ? "Architectures" : "Model");
   const [view,setView] = useState<"canvas" | "hub" | "diagram">("canvas");
   const [reference,setReference] = useState<"hub" | "web" | "samples">("hub");
   const [choice, setChoice] = useState<PlanOption>("payg");
@@ -53,7 +60,8 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
   const [illustration,setIllustration] = useState(defaultOutcome);
   const [workbook, setWorkbook] = useState(true);
   const [bookVersion, bumpVersion] = useState(0);
-  const [visited, visit] = useState(!!initialDesign);
+  const [visited, visit] = useState(!!firstDesign);
+  const [activeDesign, setActiveDesign] = useState(firstDesign);
   const [books, setBooks] = useState<Books>({});
   const [apply, setApply] = useState(false);
   const [settings, setSettings] = useState(defaults);
@@ -97,6 +105,16 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
   const missing = states.filter((item) => item.error).length;
   const stale = states.some((item) => item.quote?.source === "stale");
   const warnOnLeave = !downloaded && (count > 0 || !!selection);
+  useEffect(() => {
+    const path = calculatorViewPath(window.location.pathname, mode, activeDesign);
+    if (!path) return;
+    // Change the address without remounting the editor or losing workbook assignments.
+    if (window.location.pathname !== path || window.location.search || window.location.hash) {
+      window.history.replaceState(null, "", path);
+    }
+    const title = mode === "Architectures" ? designFor(activeDesign)?.title : mode === "Guided demo" ? mode : undefined;
+    document.title = (title || "Azure cost calculator") + " · Meridian";
+  }, [mode, activeDesign]);
   useEffect(() => {
     if (!warnOnLeave) return;
     function warn(event: BeforeUnloadEvent) { event.preventDefault(); event.returnValue = true; }
@@ -293,7 +311,7 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
         workbookCurrency={workbook ? currency : undefined} apply={apply} toggle={(enabled) => { setApply(enabled); update({ discountCommitments: false }); }} /></div>
       <section tabIndex={-1} ref={panel} className={s.panel} aria-label="Estimate workspace">
         {visited && <div hidden={mode !== "Architectures"}>
-          <ArchitectureCatalog key={bookVersion} initialId={initialDesign}
+          <ArchitectureCatalog key={bookVersion} initialId={activeDesign} onDesignChange={setActiveDesign}
             context={{ customer: settings.customerId, currency }}
             workbook={books.payg ? {
               name: books.payg.fileName, currency, lines: books.payg.lines.map((row, i) => ({

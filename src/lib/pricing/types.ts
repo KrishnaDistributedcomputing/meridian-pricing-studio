@@ -8,7 +8,7 @@ export type CurrencyCode = (typeof CURRENCIES)[number];
 export type PricingModel = "payg" | "ri-1m" | "ri-1" | "ri-3" | "sp-1" | "sp-3" | "spot" | "low";
 export type RiBilling = "monthly" | "upfront";
 export type SupportPlan = "basic" | "developer" | "standard" | "professional-direct";
-export type PriceSource = "live" | "reference" | "snapshot" | "unpriced";
+export type PriceSource = "live" | "cache" | "stale" | "reference" | "snapshot" | "unpriced";
 export type FxSource = "live" | "identity" | "unavailable";
 
 export const SUPPORT_MONTHLY_USD: Record<SupportPlan, number> = {

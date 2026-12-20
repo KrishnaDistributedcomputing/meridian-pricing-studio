@@ -1,5 +1,5 @@
 import { componentFor } from "./architecture/catalog";
-import { costSheet } from "./pricing/engine";
+import { clampEa, costSheet } from "./pricing/engine";
 import type { EstimateDocument } from "./pricing/types";
 import { toCsv } from "./format";
 import { MODEL_LABEL } from "./pricing/types";
@@ -21,31 +21,29 @@ export function sheetToCsv(doc: EstimateDocument): string {
       line.sku ?? "",
       line.quantity,
       line.hoursPerMonth,
-      round(row.upfront),
-      round(row.monthly),
-      round(row.annual),
+      row.unpriced ? "" : round(row.upfront),
+      row.unpriced ? "" : round(row.monthly),
+      row.unpriced ? "" : round(row.annual),
       MODEL_LABEL[line.model],
       line.spec,
-      line.notes,
+      row.unpriced ? [line.notes, "Price unavailable. Excluded from totals."].filter(Boolean).join(" ") : line.notes,
       ...(doc.architectureId ? [
         doc.architectureId, component ? component.component : "Outside design", line.owner || "", line.costCenter || "", line.environment || "",
-        component ? component.pillar : "", component ? component.area : "", line.priceSource,
+        component ? component.pillar : "", component ? component.area : "", row.unpriced ? "unpriced" : line.priceSource,
       ] : []),
     ];
   });
-  const itemLast = body.length + 1;
   const rows: (string | number)[][] = [header, ...body, []];
   if (body.length) {
-    const listMonthlyRow = rows.length + 1;
-    rows.push(["List monthly", `=SUM(J2:J${itemLast})`]);
-    const listUpfrontRow = rows.length + 1;
-    rows.push(["List upfront", `=SUM(I2:I${itemLast})`]);
-    const discountRow = rows.length + 1;
-    rows.push(["Enterprise discount %", doc.eaDiscountPct]);
-    const supportRow = rows.length + 1;
+    // Detail amounts already include the discount. Export the engine's totals
+    // directly so spreadsheets and plain CSV readers see the same figures.
+    rows.push(["List monthly", round(cost.listMonthly)]);
+    rows.push(["List upfront", round(cost.listUpfront)]);
+    rows.push(["Enterprise discount %", clampEa(doc.eaDiscountPct)]);
     rows.push(["Support / month", round(cost.supportMonthly)]);
-    rows.push(["Net monthly", `=B${listMonthlyRow}*(1-B${discountRow}/100)+B${supportRow}`]);
-    rows.push(["Net upfront", `=B${listUpfrontRow}*(1-B${discountRow}/100)`]);
+    rows.push(["Net monthly", round(cost.monthly)]);
+    rows.push(["Net upfront", round(cost.upfront)]);
+    if (cost.unpricedCount) rows.push(["Unpriced lines excluded from totals", cost.unpricedCount]);
   }
   rows.push([]);
   rows.push(["Currency", doc.currency]);

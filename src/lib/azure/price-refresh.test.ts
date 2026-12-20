@@ -79,3 +79,15 @@ describe("scheduled price refresh", () => {
     expect(JSON.parse(storage.payload)[0].retailPrice).toBe(0.02);
   }, 30_000);
 });
+
+describe("effective retail dates", () => {
+  it("does not substitute an expired or future rate when there is no current rate", async () => {
+    const { selectCurrent } = await import("./client");
+    const rows = [
+      { ...item(1), effectiveEndDate: "2026-04-01T00:00:00Z" },
+      { ...item(4), effectiveStartDate: "2026-12-01T00:00:00Z" },
+    ];
+    expect(selectCurrent(rows, Date.parse("2026-09-01"))).toEqual([]);
+    expect(selectCurrent([...rows, item(2)], Date.parse("2026-09-01"))).toEqual([item(2)]);
+  });
+});

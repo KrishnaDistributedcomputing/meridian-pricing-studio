@@ -1,5 +1,5 @@
 import type { RetailItem } from "../azure/client";
-import { REGIONS, regionById, type AzureRegion } from "../azure/regions";
+import { transferMeter } from "../azure/transfer";
 import type { Draft } from "../calculator-builder";
 import { tieredCost } from "../pricing/engine";
 import { RateError, type Lookup, type RatePart } from "./types";
@@ -72,30 +72,13 @@ async function monitor({ values, quantity }: Draft, lookup: Lookup): Promise<Rat
   return parts;
 }
 
-function continent(region: AzureRegion) {
-  if (region.geography === "Asia Pacific") return /^(australia|newzealand)/.test(region.id) ? "OCEANIA" : "ASIA";
-  if (region.geography === "Middle East & Africa") return "MEA";
-  if (region.geography === "South America") return "LATAM";
-  return region.geography;
-}
-
 async function bandwidth({ region, values, quantity }: Draft, lookup: Lookup): Promise<RatePart[]> {
   // Pool the paths before filling each volume tier so the free bracket is used once per line.
   const volume = Number(values.traffic) * Number(quantity);
-  let meterName = "Standard Data Transfer Out";
-  if (values.sku === "Inter-region transfer") {
-    const target = REGIONS.find((r) => r.name === values.destination && r.id !== "global");
-    if (!target || target.id === region) throw new RateError("Choose a different destination region.");
-    const source = continent(regionById(region));
-    if (source !== continent(target)) {
-      const zone = source === "North America" || source === "Europe" ? "NAM or EU" : source;
-      meterName = `Inter Continent Data Transfer Out - ${zone} To Any`;
-      const items = await lookup("Bandwidth", { productName: "Bandwidth Inter-Region", meterName }, "Intercontinental");
-      return [usagePart(items.filter((item) => GB.test(item.unitOfMeasure)), meterName, volume)];
-    }
-    meterName = "Standard Inter-Region Data Transfer";
-  }
-  const items = await lookup("Bandwidth", { productName: "Rtn Preference: MGN", meterName });
+  const meter = transferMeter(region, values.sku === "Inter-region transfer" ? values.destination || "" : undefined);
+  if (!meter) throw new RateError("Choose a different destination region.");
+  const { productName, meterName, scope } = meter;
+  const items = await lookup("Bandwidth", { productName, meterName }, scope);
   return [usagePart(items.filter((item) => GB.test(item.unitOfMeasure)), meterName, volume)];
 }
 

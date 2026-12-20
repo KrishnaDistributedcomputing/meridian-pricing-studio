@@ -64,7 +64,7 @@ export async function queryPrices(query: PriceQuery): Promise<{ items: RetailIte
 
   const dbHit = await readDbCache(key);
   if (dbHit && Date.parse(dbHit.freshUntil) > now) {
-    remember(key, dbHit.items, dbHit.fetchedAt, ttlMs);
+    remember(key, dbHit.items, dbHit.fetchedAt, Math.min(ttlMs, Date.parse(dbHit.freshUntil) - now));
     return { items: dbHit.items, source: "cache", fetchedAt: dbHit.fetchedAt };
   }
 
@@ -75,8 +75,8 @@ export async function queryPrices(query: PriceQuery): Promise<{ items: RetailIte
     await writeDbCache(key, picked, ttlMs);
     return { items: picked, source: "live", fetchedAt };
   } catch (error) {
-    if (hit) return { items: hit.items, source: "stale", fetchedAt: hit.fetchedAt };
-    if (dbHit) return { items: dbHit.items, source: "stale", fetchedAt: dbHit.fetchedAt };
+    if (hit && hit.staleUntil > now) return { items: hit.items, source: "stale", fetchedAt: hit.fetchedAt };
+    if (dbHit && Date.parse(dbHit.fetchedAt) + 7 * 24 * 60 * 60 * 1000 > now) return { items: dbHit.items, source: "stale", fetchedAt: dbHit.fetchedAt };
     if (error instanceof RetailError) throw error;
     throw new RetailError(error instanceof Error ? error.message : "Price request failed", "upstream");
   }
@@ -147,7 +147,7 @@ function parsePage(body: unknown): { items: RetailItem[]; next: string | null } 
 }
 
 function noteRateLimit(response: Response) {
-  const remaining = Number(response.headers.get("x-ms-ratelimit-remaining-retailprices-requests"));
+  const remaining = Number(response.headers.get("x-ms-ratelimit-remaining-retailprices-requests") ?? NaN);
   const retryAfter = Number(response.headers.get("x-ms-ratelimit-retailprices-retry-after"));
   if (Number.isFinite(remaining) && remaining <= 2) {
     const seconds = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 5;
@@ -168,9 +168,9 @@ export function selectCurrent(items: RetailItem[], now = Date.now()): RetailItem
     const end = item.effectiveEndDate ? Date.parse(item.effectiveEndDate) : Number.POSITIVE_INFINITY;
     return (Number.isNaN(start) || start <= now) && (Number.isNaN(end) || end >= now);
   });
-  const pool = current.length ? current : items;
+
   const best = new Map<string, RetailItem>();
-  for (const item of pool) {
+  for (const item of current) {
     const key = [item.meterId, item.skuId, item.type, item.reservationTerm ?? "", item.tierMinimumUnits, item.meterName].join("|");
     const previous = best.get(key);
     const started = Date.parse(item.effectiveStartDate ?? "") || 0;
@@ -185,7 +185,7 @@ function remember(key: string, items: RetailItem[], fetchedAt: string, ttlMs: nu
     items,
     fetchedAt,
     expires: Date.now() + ttlMs,
-    staleUntil: Date.now() + 7 * 24 * 60 * 60 * 1000,
+    staleUntil: Date.parse(fetchedAt) + 7 * 24 * 60 * 60 * 1000,
   });
   if (memory.size > 400) {
     const oldest = memory.keys().next().value;

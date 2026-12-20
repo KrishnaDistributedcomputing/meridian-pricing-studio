@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { costBook, costLine, costSheet, sheetWithModel, tieredCost } from "./engine";
-import { blankDocument, emptyBook, type BomLine, type PriceSet } from "./types";
+import { blankDocument, emptyBook, emptyPrices, type BomComponent, type BomLine, type PriceSet } from "./types";
 
 function vmLine(overrides: Partial<BomLine> = {}): BomLine {
   const prices: PriceSet = {
@@ -58,6 +58,70 @@ describe("tiered meters", () => {
     expect(tieredCost(50, tiers)).toBe(0);
     const expected = 10140 * 0.087 + 4760 * 0.083;
     expect(tieredCost(15000, tiers)).toBeCloseTo(expected, 8);
+  });
+});
+
+describe("component pricing and incomplete quotes", () => {
+  const disk: BomComponent = {
+    id: "disk", label: "P30", serviceName: "Storage", spec: "P30 LRS",
+    prices: { standard: { unit: "month", payg: 135 } },
+    quantity: 2, hoursPerMonth: 730, model: "payg", riBilling: "monthly", followParent: false,
+  };
+
+  it.each(["aks", "disk", "bandwidth", "cassandra"])("prices a %s bundle from its components", (kind) => {
+    const line = vmLine({ kind, prices: emptyPrices(), components: [disk] });
+    expect(costLine(line, blankDocument())).toMatchObject({ monthly: 270, unpriced: false });
+    expect(costLine({ ...line, components: [] }, blankDocument()).unpriced).toBe(true);
+  });
+
+  it("requires the VM's own compute rate even with priced disks", () => {
+    const vm = vmLine({ prices: emptyPrices(), components: [disk] });
+    const cost = costSheet(blankDocument({ items: [vm] }));
+    expect(cost).toMatchObject({ unpricedCount: 1, monthly: 0, byFamily: [], savingsVsPaygPct: null });
+    expect(cost.lines[0]).toMatchObject({ unpriced: true, savingsPct: null });
+  });
+
+  it("excludes a partially quoted line from the list, net, upfront, and PAYG totals", () => {
+    const complete = vmLine({ quantity: 1 });
+    const missing = vmLine({
+      id: "missing", model: "ri-1", riBilling: "upfront",
+      components: [disk, { ...disk, id: "missing-disk", prices: emptyPrices() }],
+    });
+    const doc = blankDocument({ eaDiscountPct: 10, items: [complete, missing] });
+    const cost = costSheet(doc);
+    const quoted = costSheet({ ...doc, items: [complete] });
+    expect(cost).toMatchObject({ ...quoted, unpricedCount: 1, savingsVsPaygPct: null, lines: [quoted.lines[0], {
+      unpriced: true, monthly: 0, upfront: 0, paygMonthly: 0, savingsPct: null,
+    }] });
+    expect(costLine({ ...complete, priceSource: "unpriced" }, doc).unpriced).toBe(true);
+  });
+
+  it("keeps a free AKS fee distinct from a missing node reservation", () => {
+    const node = { ...disk, id: "node", followParent: true, prices: { standard: { unit: "hour" as const, payg: 0.2 } } };
+    const fee = { ...disk, id: "fee", prices: { standard: { unit: "hour" as const, payg: 0 } } };
+    const pool = vmLine({ kind: "aks", prices: emptyPrices(), components: [node, disk, fee] });
+    const doc = blankDocument({ items: [pool] });
+    expect(costLine(pool, doc)).toMatchObject({ monthly: 562, unpriced: false });
+    expect(costLine({ ...pool, model: "ri-3" }, doc).unpriced).toBe(true);
+    expect(sheetWithModel(doc, "ri-3").items[0].model).toBe("payg");
+  });
+
+  it("does not apply an AHB-only reservation when Hybrid Benefit is off", () => {
+    const line = vmLine({ prices: { standard: { unit: "hour", payg: 0.4 }, ahb: { unit: "hour", ri1: 1000 } }, components: [disk] });
+    const doc = blankDocument({ items: [line] });
+    expect(sheetWithModel(doc, "ri-1").items[0].model).toBe("payg");
+    expect(costLine({ ...line, model: "ri-1" }, doc).unpriced).toBe(true);
+    expect(sheetWithModel({ ...doc, hybridBenefit: true }, "ri-1").items[0].model).toBe("ri-1");
+  });
+
+  it("only switches a commitment when every dependent meter has a rate", () => {
+    const dependent = { ...disk, followParent: true };
+    const doc = blankDocument({ items: [vmLine({ components: [dependent] })] });
+    expect(sheetWithModel(doc, "ri-3").items[0].model).toBe("payg");
+    const rated = { ...dependent, prices: { standard: { ...dependent.prices.standard, ri3: 3600 } } };
+    const changed = sheetWithModel(blankDocument({ items: [vmLine({ components: [rated] })] }), "ri-3");
+    expect(changed.items[0].model).toBe("ri-3");
+    expect(costSheet(changed).monthly).toBeCloseTo((2221 + 3600) * 2 / 36);
   });
 });
 
@@ -134,6 +198,7 @@ describe("consumption, reservations, and savings plans", () => {
     expect(cost.upfront).toBeCloseTo(1157, 6);
     expect(cost.monthly).toBe(0);
     expect(cost.tco3y).toBeCloseTo(1157 * 3, 6);
+    expect(cost.savingsVsPaygPct).toBeCloseTo(1 - 1157 / 12 / (730 * 0.214), 6);
   });
 
   it("switches a cloned sheet onto savings-plan rates when they exist", () => {
