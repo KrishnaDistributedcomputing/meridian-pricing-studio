@@ -155,8 +155,10 @@ export function createDisplayFormat(settings = defaultDisplay, deviceZone = "UTC
   // Whole-dollar total preferences should never round a small meter rate down to zero.
   function rate(value: string | number | null | undefined, currency: string, minimumDigits: number) {
     const magnitude = Math.abs(Number(value));
-    // Keep at least two significant digits on fractional rates, including prices per request.
-    const tiny = magnitude > 0 && magnitude < 1 ? Math.min(20, 1 - Math.floor(Math.log10(magnitude))) : 0;
+    // Preserve up to two significant digits for tiny prices without adding a
+    // spurious zero to exact cent-denominated rates such as 0.05.
+    const [digits, exponent] = magnitude.toExponential().split("e");
+    const tiny = magnitude > 0 && magnitude < 1 ? Math.min(20, (digits.length > 1 ? 1 : 0) - Number(exponent)) : 0;
     const places = Math.max(minimumDigits, tiny, precision === "auto" ? 0 : Number(precision));
     return money(value, currency, places);
   }
