@@ -20,7 +20,7 @@ export type AiModel = {
 };
 
 export const AI_MODELS: AiModel[] = [
-  { id: "gpt-5.2", label: "GPT-5.2", kind: "chat", note: "Newest flagship model; best for hard reasoning and agents.", meters: { input: "GPT 5.2 inp Gl 1M Tokens", cached: "GPT 5.2 cd inp Gl 1M Tokens", output: "GPT 5.2 opt Gl 1M Tokens" } },
+  { id: "gpt-5.2", label: "GPT-5.2", kind: "chat", note: "Complex reasoning and agent workflows.", meters: { input: "GPT 5.2 inp Gl 1M Tokens", cached: "GPT 5.2 cd inp Gl 1M Tokens", output: "GPT 5.2 opt Gl 1M Tokens" } },
   { id: "gpt-5.1", label: "GPT-5.1", kind: "chat", note: "Flagship reasoning model.", meters: { input: "GPT 5.1 inp Gl 1M Tokens", cached: "GPT 5.1 cd inp Gl 1M Tokens", output: "GPT 5.1 opt Gl 1M Tokens" } },
   { id: "gpt-5", label: "GPT-5", kind: "chat", note: "Reasoning model for complex tasks.", meters: { input: "GPT 5 Inpt Glbl 1M Tokens", cached: "GPT 5 cchd Inpt Glbl 1M Tokens", output: "GPT 5 outpt Glbl 1M Tokens" } },
   { id: "gpt-5-mini", label: "GPT-5 mini", kind: "chat", note: "Most everyday chat, extraction and RAG at a fraction of the cost.", meters: { input: "GPT 5 Mini Inpt Glbl 1M Tokens", cached: "GPT 5 Mini cchd Inpt Glbl 1M Tokens", output: "GPT 5 Mini outpt Glbl 1M Tokens" } },
@@ -84,7 +84,7 @@ export type AiCost = {
   saved: number;
 };
 
-const BATCH_DISCOUNT = 0.5;
+export const BATCH_DISCOUNT = 0.5;
 
 /** Monthly cost of a workload on one model. Embeddings, if any, are priced on the chosen embedding model. */
 export function aiCost(model: AiModel, workload: AiWorkload, rates: TokenRates, embeddingModel?: AiModel): AiCost {
@@ -92,16 +92,18 @@ export function aiCost(model: AiModel, workload: AiWorkload, rates: TokenRates, 
   const millions = (tokens: number) => (tokens * requests) / 1_000_000;
   const inputRate = rates[model.meters.input];
   const outputRate = model.meters.output ? rates[model.meters.output] : 0;
-  const cachedRate = model.meters.cached ? rates[model.meters.cached] ?? inputRate : inputRate;
-  const priced = inputRate != null && (model.kind === "embedding" || outputRate != null);
+  const cachedRate = model.meters.cached ? rates[model.meters.cached] : undefined;
+  const embeddingRate = embeddingModel ? rates[embeddingModel.meters.input] : undefined;
+  const valid = (price?: number) => price != null && Number.isFinite(price) && price > 0;
+  const priced = valid(inputRate) && (model.kind === "embedding" || (valid(outputRate)
+    && (!workload.cachedPct || valid(cachedRate)) && (!workload.embeddingTokens || valid(embeddingRate))));
   const cachedShare = model.kind === "embedding" ? 0 : Math.min(100, Math.max(0, workload.cachedPct)) / 100;
   const batchFactor = 1 - (Math.min(100, Math.max(0, workload.batchPct)) / 100) * BATCH_DISCOUNT;
   const inputTokens = workload.inputTokens;
   const input = millions(inputTokens * (1 - cachedShare)) * (inputRate ?? 0) * batchFactor;
   const cached = millions(inputTokens * cachedShare) * (cachedRate ?? 0) * batchFactor;
   const output = model.kind === "embedding" ? 0 : millions(workload.outputTokens) * (outputRate ?? 0) * batchFactor;
-  const embedRate = embeddingModel ? rates[embeddingModel.meters.input] ?? 0 : 0;
-  const embedding = model.kind === "embedding" ? 0 : millions(workload.embeddingTokens) * embedRate;
+  const embedding = model.kind === "embedding" ? 0 : millions(workload.embeddingTokens) * (embeddingRate ?? 0);
   const monthly = input + cached + output + embedding;
   const standard = millions(inputTokens) * (inputRate ?? 0) + (model.kind === "embedding" ? 0 : millions(workload.outputTokens) * (outputRate ?? 0)) + embedding;
   return {

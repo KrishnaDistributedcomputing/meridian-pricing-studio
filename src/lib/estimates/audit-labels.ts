@@ -2,6 +2,7 @@ const LABELS: Record<string, string> = {
   created: "Estimate created",
   imported: "Imported from Excel",
   tagged: "Tags changed",
+  pricing_refreshed: "Azure pricing refreshed",
   version_added: "New version uploaded",
   version_conflict: "Version conflict",
   url_set: "Costing URL updated",

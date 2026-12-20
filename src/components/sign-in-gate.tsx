@@ -13,7 +13,7 @@ const STUDIO: Gate = {
   title: "Sign in to start an Azure estimate",
   detail: "Build an estimate for a customer from a sample architecture or a blank sheet, priced live from Microsoft's Retail Prices API.",
   points: [
-    "Start from 20+ sample architectures, including AI, data and enterprise workloads",
+    "Explore animated architectures for AI, apps, data and infrastructure",
     "Prices in the customer's currency and region, with their agreement discount applied",
     "Compare pay-as-you-go, reservations and savings plans line by line",
   ],
@@ -35,15 +35,19 @@ export function gateFor(pathname: string): Gate {
       kicker: "What-if sheets",
       title: "Sign in to open your what-if sheets",
       detail: "What-if sheets are the estimates built in Meridian. They stay private to your organization unless you share them.",
-      points: ["Edit and reprice from Microsoft at any time", "Share with a team or a read-only link", "Export for your customer"],
+      points: ["Review Azure price changes before updating the sheet", "Share with a team or a read-only link", "Export for your customer"],
     };
   }
   if (pathname === "/estimates" || pathname.startsWith("/estimates/")) {
     return {
       kicker: "Calculator estimates",
       title: "Sign in to open your calculator estimates",
-      detail: "Azure Pricing Calculator exports your organization uploaded, kept with their versions.",
-      points: [],
+      detail: "Open your organization’s Azure Pricing Calculator exports and review their history.",
+      points: [
+        "Preview current retail prices for eligible itemized estimates",
+        "Compare costs before saving a new version",
+        "Reopen the original upload under Versions",
+      ],
     };
   }
   if (pathname === "/customers") return { kicker: "Customers", title: "Sign in to manage customers", detail: "Each customer's agreement, discount, currency and region, set once for every estimate.", points: [] };

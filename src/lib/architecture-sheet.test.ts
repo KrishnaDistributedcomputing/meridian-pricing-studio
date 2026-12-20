@@ -53,7 +53,52 @@ describe("architecture links on what-if sheets", () => {
     });
     const refreshed = await runInOrg("test-org", () => checkSheetPrices("sheet", "user"));
     expect(refreshed?.changes.map(change => change.id)).toEqual([changed.id]);
+    expect(refreshed?.kept).toEqual({ 0: "No matching Azure rate", 1: "Live rate unavailable" });
+    expect(vi.mocked(sql).mock.calls.some(([query]) => /update sheets/i.test(query))).toBe(false);
     expect(refreshed?.document.items.map(line => line.prices.standard.payg)).toEqual([11, 11, 50]);
+  });
+
+  it("does not fetch live rates for view-only users", async () => {
+    vi.mocked(sql).mockResolvedValueOnce([{ document: JSON.stringify({ items: lines }), permission: "view", created_at: 0, updated_at: 0 }]);
+    const count = vi.mocked(quoteDrafts).mock.calls.length;
+    expect(await runInOrg("test-org", () => checkSheetPrices("sheet", "viewer"))).toBeNull();
+    expect(vi.mocked(quoteDrafts).mock.calls).toHaveLength(count);
+  });
+
+  it("retains the support exchange rate and user choices when only some rates are available", async () => {
+    const saved = sanitizeDocument({
+      currency: "CAD", supportPlan: "standard", fxSource: "live", unitsPerUsd: 1.4,
+      items: [{ ...lines[1], hybridBenefit: true }, lines[2], lines[3], lines[4]],
+    });
+    vi.mocked(sql).mockResolvedValueOnce([{ document: JSON.stringify(saved), permission: "edit", revision: "998.23", created_at: 0, updated_at: 0 }]);
+    vi.mocked(quoteDrafts).mockResolvedValueOnce({
+      lines: [
+        { ...lines[1], pricedCurrency: "CAD", hybridBenefit: false },
+        { ...lines[2], pricedCurrency: "CAD", priceSource: "reference" },
+        { ...lines[3], pricedCurrency: "USD" },
+      ], warnings: [], unitsPerUsd: 1, fxSource: "unavailable",
+    });
+    const preview = await runInOrg("test-org", () => checkSheetPrices("sheet", "editor"));
+    expect(preview?.revision).toBe("998.23");
+    expect(preview?.document).toMatchObject({ unitsPerUsd: 1.4, fxSource: "live" });
+    expect(preview?.document.items[0].hybridBenefit).toBe(true);
+    expect(preview?.document.items.slice(1)).toEqual(saved.items.slice(1));
+    expect(preview?.kept).toEqual({ 1: "Live rate unavailable", 2: "Configuration differs", 3: "No matching Azure rate" });
+    expect(preview?.warnings[0]).toMatch(/exchange rate/);
+  });
+
+  it("keeps a saved Hybrid Benefit rate if only standard retail pricing was returned", async () => {
+    const vm = { ...lines[1], kind: "vm", sku: "Standard_D2s_v5", draft: { sku: "Standard_D2s_v5", os: "windows" } };
+    const saved = sanitizeDocument({ items: [
+      { ...vm, hybridBenefit: true, prices: { ...vm.prices, ahb: { unit: "month", payg: 7 } } },
+      { ...lines[2], draft: {} },
+    ] });
+    vi.mocked(sql).mockResolvedValueOnce([{ document: JSON.stringify(saved), permission: "owner", created_at: 0, updated_at: 0 }]);
+    vi.mocked(quoteDrafts).mockResolvedValueOnce({ lines: [vm, lines[2]], warnings: [], unitsPerUsd: 1, fxSource: "identity" });
+    const preview = await runInOrg("test-org", () => checkSheetPrices("sheet", "owner"));
+    expect(preview?.document).toEqual(saved);
+    expect(preview?.kept).toEqual({ 0: "Hybrid Benefit rate unavailable", 1: "Missing Azure configuration" });
+    expect(preview?.changes).toEqual([]);
   });
 
   it("reprices original node counts, Redis pairs and global meters without changing the estate", async () => {

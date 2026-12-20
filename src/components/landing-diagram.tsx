@@ -1,0 +1,94 @@
+"use client";
+
+import { useState, type CSSProperties } from "react";
+import Link from "next/link";
+import type { Component } from "@/lib/architecture/types";
+import { FlowDot, useFlowMotion } from "./flow-motion";
+import s from "./landing.module.css";
+
+// The sample uses the same dependency tree and editable budget as the design library.
+// Coordinates mark platform centres in the 600 × 336 diagram.
+const layout = [
+  { x: 104, y: 75, tint: "#42dbec" },
+  { x: 300, y: 159, tint: "#58b7ff" },
+  { x: 496, y: 75, tint: "#a998ff" },
+  { x: 496, y: 244, tint: "#44e2c1" },
+  { x: 104, y: 244, tint: "#7bb4ff" },
+];
+
+const icons = [
+  <path key="gateway" d="m-8-24-9 9 9 9m16-18 9 9-9 9M4-29-4-1" />,
+  <path key="function" d="M-3-37h16L2-21h13L-8 3l6-18h-12z" fill="#ffdf81" stroke="#ffdf81" />,
+  <g key="events"><path d="M0-28v26M-6-21v12M6-21v12M-12-26v22M12-26v22M-18-18v6M18-18v6" /></g>,
+  <g key="data"><ellipse cy="-25" rx="14" ry="5" /><path d="M-14-25v20c0 7 28 7 28 0v-20M-14-15c0 7 28 7 28 0" /></g>,
+  <path key="logs" d="M-16-28V-1H16M-9-8v-6m8 6v-15M7-8v-9M15-8v-21" />,
+];
+
+function Platform({ index }: { index: number }) {
+  return (
+    <svg viewBox="-59 -53 118 91" aria-hidden="true">
+      <path d="M-53 2v9L0 36l53-25V2L0-22z" fill="#071c40" stroke="currentColor" strokeOpacity=".65" />
+      <path d="M-53 2 0 27 53 2 0-23z" fill="#143762" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M-43 2 0 22 43 2 0-18z" fill="currentColor" opacity=".24" />
+      <path d="M-53 6 0 31 53 6" fill="none" stroke="currentColor" strokeOpacity=".8" />
+      <path d="M-27-32 0-46l27 14v33L0 15-27 1z" fill="#0d2647" stroke="currentColor" strokeOpacity=".55"/>
+      <path d="M-27-32 0-46l27 14v33L0 15-27 1z" fill="currentColor" fillOpacity=".36" />
+      <path d="M-27-32 0-46l27 14L0-18z" fill="currentColor" fillOpacity=".41" />
+      <path d="M0-18 27-32V1L0 15z" fill="#001946" fillOpacity=".36" />
+      <g fill="none" stroke="white" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">{icons[index]}</g>
+    </svg>
+  );
+}
+
+export function LandingDiagram({ title, nodes }: { title: string; nodes: Component[] }) {
+  const [playing, toggle] = useFlowMotion();
+  const [selected, select] = useState<number | null>(null);
+  const amounts = nodes.map(node => node[4].reduce((sum, cost) => sum + cost, 0));
+  const total = amounts.reduce((sum, cost) => sum + cost, 0);
+  return (
+    <figure className={s.sample}>
+      <figcaption>
+        <span><strong>{title}</strong>Sample budget · USD per month</span>
+        <strong>${total.toLocaleString("en-US")}</strong>
+      </figcaption>
+      <div className={s.diagram} role="group" aria-label="Select a service to inspect its costs">
+        <svg viewBox="0 0 600 336" preserveAspectRatio="none" className={s.edges} aria-hidden="true">
+          {nodes.map(([, , parent], i) => {
+            if (parent < 0) return null;
+            const { x, y, tint } = layout[i];
+            const from = layout[parent];
+            const d = `M${from.x} ${from.y} L${x} ${y}`;
+            return <g key={i} opacity={selected === null || selected === i || selected === parent ? 1 : 0.4}>
+              <path d={d} stroke={tint} strokeWidth="8" opacity=".13" />
+              <path d={d} stroke={tint} strokeWidth="1.6" />
+              <FlowDot d={d} playing={playing} color="#fff" index={i} duration={2.6} />
+            </g>;
+          })}
+        </svg>
+        {nodes.map(([label], i) => (
+          <button type="button" key={label} aria-pressed={selected === i}
+            aria-label={label + ", " + amounts[i] + " USD per month"} aria-controls="service-costs"
+            data-node={i}
+            onClick={() => select(selected === i ? null : i)}
+            style={{ left: layout[i].x / 6 + "%", top: layout[i].y / 3.36 + "%", "--tint": layout[i].tint } as CSSProperties}>
+            <Platform index={i} />
+            <span>{label}<b>${amounts[i]}</b></span>
+          </button>
+        ))}
+      </div>
+      <div className={s.sampleBar}>
+        <div aria-live="polite" id="service-costs">
+          {selected === null
+            ? <>Select a service for details. <Link href="/architectures/serverless-api">View design</Link></>
+            : nodes[selected][3].map((role, i) => <span key={role}>{role} · ${nodes[selected][4][i]}</span>)}
+        </div>
+        <button type="button" onClick={toggle} aria-label={playing ? "Pause flow" : "Play flow"}>
+          <svg aria-hidden="true" viewBox="0 0 12 12" width="11" height="11" fill="currentColor">
+            <path d={playing ? "M2 1h3v10H2zM7 1h3v10H7z" : "M2 1l9 5-9 5z"} />
+          </svg>
+          {playing ? "Pause" : "Play"}
+        </button>
+      </div>
+    </figure>
+  );
+}

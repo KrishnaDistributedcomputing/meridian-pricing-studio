@@ -14,6 +14,8 @@ type ListItem = {
   id: string;
   name: string;
   category: string;
+  refreshable: boolean;
+  currentVersion: number;
   customer: string;
   businessUnit: string;
   department: string;
@@ -79,7 +81,7 @@ export function EstimatesPage() {
         <div>
           <div className="kicker">Estimates</div>
           <h1>Calculator estimates</h1>
-          <p>The official estimates: Azure Pricing Calculator exports you uploaded, each kept read-only with its versions, original file and share link. For quick drafts priced in Meridian, use <Link href="/sheets">What-if sheets</Link>.</p>
+          <p>Open an Azure Calculator export or a saved AI quote. Refresh Azure pricing to compare costs before saving a new version. Original files and links stay with their versions. For editable scenarios, use <Link href="/sheets">What-if sheets</Link>.</p>
         </div>
         <Link className="btn quiet" href="/settings#formats">Display formats</Link>
       </header>
@@ -122,7 +124,7 @@ export function EstimatesPage() {
                 <SortTh table={importTable} sortKey="monthly" numeric>Monthly cost</SortTh>
                 <SortTh table={importTable} sortKey="upfront" numeric>Upfront cost</SortTh>
                 <SortTh table={importTable} sortKey="updated">Updated</SortTh>
-                <th>View</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -134,7 +136,9 @@ export function EstimatesPage() {
                   <td className="num">{money(item.monthlyTotal, item.currency)}</td>
                   <td className="num">{money(item.upfrontTotal, item.currency)}</td>
                   <td>{dateTime(item.updatedAt)}</td>
-                  <td><Link className="btn quiet" href={`/estimates/${item.id}`}>View</Link></td>
+                  <td><div className="btn-row"><Link className="btn quiet" href={`/estimates/${item.id}`}>View</Link>
+                    {item.refreshable && <Link className="btn quiet" href={`/estimates/${item.id}?refresh=${item.currentVersion}`}>Refresh Azure pricing</Link>}
+                  </div></td>
                 </tr>
               ))}
             </tbody>

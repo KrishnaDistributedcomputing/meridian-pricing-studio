@@ -7,15 +7,12 @@ import { REGIONS } from "@/lib/azure/regions";
 import { useDisplayFormat } from "@/lib/display-client";
 import { LEARN } from "@/lib/learn-links";
 import { Field } from "./ui";
+import { OPTIONS } from "@/lib/ai/quote-input";
+import { AiSaveQuote, resumeAiQuote } from "./ai-save-quote";
 
-const REQUESTS = [100, 500, 1000, 5000, 10000, 50000, 100000, 500000, 1000000];
-const PROMPT = [250, 500, 1000, 1500, 2000, 4000, 8000, 12000, 16000, 32000, 64000];
-const ANSWER = [60, 100, 250, 400, 500, 600, 1000, 1500, 2000, 4000];
-const CACHED = [0, 10, 20, 30, 40, 50, 70];
-const BATCH = [0, 25, 30, 50, 75, 100];
+const { requestsPerDay: REQUESTS, inputTokens: PROMPT, outputTokens: ANSWER, cachedPct: CACHED, batchPct: BATCH } = OPTIONS;
 const CHAT_MODELS = AI_MODELS.filter((model) => model.kind === "chat");
 const EMBED_MODELS = AI_MODELS.filter((model) => model.kind === "embedding");
-const closest = (options: number[], value: number) => options.reduce((best, option) => (Math.abs(option - value) < Math.abs(best - value) ? option : best), options[0]);
 
 const PRACTICES: { title: string; body: string; link?: (typeof LEARN)[keyof typeof LEARN] }[] = [
   { title: "Pick the smallest model that does the job", body: "Mini and nano models cost a tenth or less of the flagship. Test quality on your own prompts, and route only the hard requests to a large model.", link: LEARN.aiCosts },
@@ -36,20 +33,36 @@ export function AiCosts() {
   const [embeddingId, setEmbeddingId] = useState("embed-3-small");
   const [region, setRegion] = useState("eastus");
   const [workload, setWorkload] = useState<AiWorkload>({ requestsPerDay: 5000, daysPerMonth: 30, ...WORKLOAD_PRESETS[0].workload });
-  const [rates, setRates] = useState<TokenRates | null>(null);
+  const [prices, setPrices] = useState<{ region: string; rates: TokenRates } | null>(null);
+  const rates = prices?.region === region ? prices.rates : null;
+  const [quoteName, setQuoteName] = useState<string | null>(null);
+  useEffect(() => {
+    const draft = resumeAiQuote();
+    if (!draft) return;
+    setPresetId(draft.input.presetId);
+    setModelId(draft.input.modelId);
+    setEmbeddingId(draft.input.embeddingId);
+    setRegion(draft.input.region);
+    setWorkload(draft.input.workload);
+    setQuoteName(draft.name);
+  }, []);
+
   const [fetchedAt, setFetchedAt] = useState<string | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
     let live = true;
-    setRates(null);
+    setPrices(null);
     setError("");
     fetch(`/api/ai/prices?region=${region}&currency=USD`)
       .then(async (response) => {
         const body = await response.json();
         if (!response.ok) throw new Error(body.error || "Prices could not be loaded.");
+        if (body.region !== region || body.currency !== "USD" || !body.rates || body.source === "stale") {
+          throw new Error("Current token prices are unavailable for this region. Select another region or try again later.");
+        }
         if (live) {
-          setRates(body.rates);
+          setPrices({ region, rates: body.rates });
           setFetchedAt(body.fetchedAt ?? null);
         }
       })
@@ -77,7 +90,7 @@ export function AiCosts() {
   const cheapest = comparison[0]?.cost.monthly ?? 0;
   const preset = WORKLOAD_PRESETS.find((item) => item.id === presetId)!;
   const select = (value: number, options: number[], format: (value: number) => string, onPick: (value: number) => void) => (
-    <select className="text-input" value={closest(options, value)} onChange={(event) => onPick(Number(event.target.value))}>
+    <select className="text-input" value={value} onChange={(event) => onPick(Number(event.target.value))}>
       {options.map((option) => <option key={option} value={option}>{format(option)}</option>)}
     </select>
   );
@@ -90,7 +103,14 @@ export function AiCosts() {
           <h1>AI costs</h1>
           <p>What a generative AI workload costs a month on Azure OpenAI. Describe the work, and every model is priced on it from Microsoft&apos;s live list prices, with prompt caching and the Batch API taken into account.</p>
         </div>
+        <button className="btn primary" type="button" disabled={!cost?.priced || cost.monthly <= 0}
+          onClick={() => setQuoteName(preset.label + " · " + model.label)}>Save quote</button>
       </header>
+      {quoteName !== null && cost?.priced && <AiSaveQuote
+        input={{ presetId, modelId, embeddingId, region, workload }} cost={cost} initialName={quoteName}
+        close={() => setQuoteName(null)}
+        updateRates={next => setPrices({ region, rates: { ...rates, ...next } })}
+      />}
 
       <section className="card pad ai-form" aria-labelledby="ai-form-title">
         <h2 id="ai-form-title" className="sr-only">Describe the workload</h2>
@@ -144,7 +164,7 @@ export function AiCosts() {
 
       {cost ? (
         <>
-          {!cost.priced ? <p className="warn">Microsoft does not list {model.label} in this region. Pick another region or model.</p> : null}
+          {!cost.priced ? <p className="warn" role="alert">One or more required rates for {model.label}, cached input or embeddings are unavailable. Check the model and region.</p> : <>
           <dl className="roi-kpis ai-kpis">
             <div><dt>A month</dt><dd>{money(cost.monthly, "USD")}</dd></div>
             <div><dt>A year</dt><dd>{money(cost.monthly * 12, "USD")}</dd></div>
@@ -169,6 +189,7 @@ export function AiCosts() {
               ))}
             </div>
           </section>
+          </>}
           <section className="card pad" aria-labelledby="ai-compare-title">
             <h3 id="ai-compare-title">The same workload on every model</h3>
             <p className="muted small">Cheapest first. Quality differs between models, so test the cheaper ones on your own prompts before switching. Choose a row to price it above.</p>
@@ -189,7 +210,7 @@ export function AiCosts() {
               </table>
             </div>
             <p className="muted small">
-              Microsoft retail list prices for Global Standard deployments in USD{fetchedAt ? `, fetched ${date(fetchedAt)}` : ""}. Agreement discounts and provisioned throughput are not included; for the official figure, price the deployment in the Azure calculator and upload it under <Link href="/estimates">Calculator estimates</Link>.
+              Microsoft retail list prices for Global Standard deployments in USD{fetchedAt ? `, fetched ${date(fetchedAt)}` : ""}. Save a retail quote under <Link href="/estimates">Calculator estimates</Link>. For agreement pricing or provisioned throughput, upload an Azure Pricing Calculator export.
             </p>
           </section>
         </>

@@ -1,0 +1,44 @@
+.dialog {
+  width: min(890px, 96vw);
+  max-width: none;
+  max-height: 92dvh;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  box-shadow: var(--shadow-lg);
+  background: var(--bg-elev);
+  color: var(--ink);
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.dialog[open] { display: flex; flex-direction: column; }
+.dialog::backdrop { background: rgb(8 20 38 / 48%); }
+.dialog header, .dialog footer, .body { padding: 16px 22px; }
+.dialog header, .toolbar { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
+.dialog header { border-bottom: 1px solid var(--line); }
+.dialog h2 { font-size: 20px; }
+.dialog footer { border-top: 1px solid var(--line); }
+.dialog footer > div { justify-content: flex-end; }
+.dialog footer p { font-size: 13px; margin: 0 0 10px; }
+.body { overflow: auto; overscroll-behavior: contain; }
+.body p { margin: 0 0 10px; }
+.body summary { cursor: pointer; }
+.toolbar { margin: 22px 0 10px; }
+.toolbar select { width: auto; }
+.table { width: 100%; border-spacing: 0; font-size: 13px; margin-bottom: 12px; }
+.table th, .table td { text-align: right; padding: 9px 10px; border-bottom: 1px solid var(--line); }
+.table th:first-child { text-align: left; max-width: 230px; }
+.table thead th { background: var(--bg); color: var(--muted); }
+.table small { display: block; font-size: 12px; font-weight: 400; }
+.table small:first-child { color: var(--muted); }
+.table tbody tr:hover { background: var(--bg-hover); }
+.table:first-of-type tbody tr:first-child { background: var(--accent-soft); font-weight: 650; }
+@media (max-width: 720px) {
+  .dialog header, .dialog footer, .body { padding: 12px; }
+  .dialog h2 { font-size: 17px; }
+  .table, .table tbody { display: block; }
+  .table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-bottom: 1px solid var(--line); padding: 8px 0; }
+  .table tbody th:first-child { grid-column: 1 / -1; max-width: none; }
+  .table th, .table td { text-align: left; padding: 3px 6px; border: none; }
+  .table td::before { display: block; content: attr(data-label); font-size: 11px; color: var(--muted); font-weight: 400; }
+}

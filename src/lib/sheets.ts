@@ -1,11 +1,12 @@
-import { priceChanges, type PriceChange } from "./price-watch";
 import "server-only";
 
 import { randomBytes, randomUUID } from "node:crypto";
+import { priceChanges, type PricePreview } from "./price-watch";
+import { withLivePrices } from "./azure/client";
 import { sql } from "./db";
 import { designFor } from "./architecture/catalog";
 import { quoteDrafts, type WorkDraft } from "./azure/resolve";
-import { costLine, costSheet, sheetWithModel } from "./pricing/engine";
+import { costLine, costSheet, pickBook, sheetWithModel, wantsHybridBenefit } from "./pricing/engine";
 import {
   CURRENCIES,
   blankDocument,
@@ -32,6 +33,7 @@ export type SheetRecord = {
   owner: string;
   createdAt: string;
   updatedAt: string;
+  revision: string;
   document: EstimateDocument;
 };
 
@@ -89,7 +91,7 @@ export function sanitizeDocument(input: unknown, fallback?: EstimateDocument): E
   };
 }
 
-export type SheetSummary = Omit<SheetRecord, "document"> & {
+export type SheetSummary = Omit<SheetRecord, "document" | "revision"> & {
   items: number;
   monthly: number;
   annual: number;
@@ -202,8 +204,8 @@ export async function listSheets(userId: string): Promise<SheetSummary[]> {
 
 export async function getSheet(id: string, userId: string): Promise<SheetRecord | null> {
   const access = await sheetAccess("$2", "$3");
-  const rows = await sql<{ id: string; name: string; document: string; created_at: string; updated_at: string; owner: string; permission: SheetAccess }>(
-    `select s.id, s.name, s.document, s.created_at, s.updated_at, u.username as owner,
+  const rows = await sql<{ id: string; name: string; document: string; created_at: string; updated_at: string; revision: string; owner: string; permission: SheetAccess }>(
+    `select s.id, s.name, s.document, s.created_at, s.updated_at, extract(epoch from s.updated_at)::text as revision, u.username as owner,
             ${access.permission} as permission
      from sheets s
      join users u on u.id = s.owner_id
@@ -226,6 +228,7 @@ export async function getSheet(id: string, userId: string): Promise<SheetRecord 
     owner: row.owner,
     createdAt: new Date(row.created_at).toISOString(),
     updatedAt: new Date(row.updated_at).toISOString(),
+    revision: row.revision,
     document: parseDocument(row.document),
   };
 }
@@ -237,20 +240,24 @@ export async function createSheet(user: SessionUser, document: EstimateDocument)
   return (await getSheet(id, user.id)) as SheetRecord;
 }
 
-export async function saveSheet(id: string, userId: string, input: unknown): Promise<SheetRecord | null> {
+export async function saveSheet(id: string, userId: string, input: unknown, expectedRevision?: string): Promise<SheetRecord | null> {
   const current = await getSheet(id, userId);
   if (!current || current.permission === "view") return null;
   const document = await withCustomerTerms(sanitizeDocument(input, current.document));
   // The private register belongs to the changes API. Preserve the latest row's copy even on a delayed autosave.
-  await sql(
+  // Compare in Postgres, keeping full timestamp precision even for two writes in one millisecond.
+  const [saved] = await sql<{ updated_at: string; revision: string }>(
     `update sheets set name = $1, updated_at = now(),
        document = case when document::jsonb ? 'projectChanges'
          then jsonb_set($2::text::jsonb, '{projectChanges}', document::jsonb -> 'projectChanges')::text
          else $2::text end
-     where id = $3 and org_id = $4`,
-    [document.name, JSON.stringify(document), id, orgId()],
+     where id = $3 and org_id = $4
+       and ($5::text is null or extract(epoch from updated_at)::text = $5)
+     returning updated_at, extract(epoch from updated_at)::text as revision`,
+    [document.name, JSON.stringify(document), id, orgId(), expectedRevision ?? null],
   );
-  return getSheet(id, userId);
+  if (!saved) throw Object.assign(new Error("The sheet changed since you opened it. Reload the sheet and review the latest costs before saving."), { status: 409 });
+  return { ...current, name: document.name, document, updatedAt: new Date(saved.updated_at).toISOString(), revision: saved.revision };
 }
 
 export async function deleteSheet(id: string, userId: string): Promise<boolean> {
@@ -282,18 +289,67 @@ export async function cloneSheet(
   return { sheet, warnings };
 }
 
-/** Prices the sheet again from Microsoft's current list prices and reports the lines that moved. */
-export async function checkSheetPrices(id: string, userId: string): Promise<{ changes: PriceChange[]; document: EstimateDocument; warnings: string[] } | null> {
+// Some snapshots contain just an amount. Avoid asking a resolver to use
+// its new-resource defaults (for example a D4s VM) for an unknown SKU.
+function hasPricingInputs({ kind, draft }: BomLine): boolean {
+  switch (kind) {
+    case "vm":
+    case "redis":
+    case "cassandra": return Boolean(draft.sku);
+    case "aks": return Boolean(draft.sku && draft.nodes);
+    case "disk": return Boolean(draft.series && draft.size);
+    case "storage": return Boolean(draft.access && draft.redundancy && draft.gb != null);
+    case "bandwidth": return (draft.gb ?? draft.usage) != null;
+    default: return Boolean(draft.meterId || (draft.serviceName && (draft.meterName || draft.meterIncludes || draft.skuEquals || draft.sku || draft.skuIncludes)));
+  }
+}
+
+function selectedRate(line: BomLine, saved: EstimateDocument) {
+  const book = pickBook(line.prices, wantsHybridBenefit(saved.hybridBenefit, line.hybridBenefit), saved.devTest, line.model);
+  return book === line.prices.ahb ? "Hybrid Benefit" : book === line.prices.devtest ? "Dev/Test" : "standard";
+}
+
+/** A preview is read-only. For incomplete quotes, retain the entire saved line and explain why. */
+export async function checkSheetPrices(id: string, userId: string): Promise<PricePreview | null> {
   const current = await getSheet(id, userId);
-  if (!current) return null;
-  const saved = sanitizeDocument(current.document);
-  const fresh = await reprice(saved);
-  // A partial refresh must never replace a priced line with a failed lookup.
-  // This guard applies only to updates of the same sheet, region and currency.
-  fresh.document.items = fresh.document.items.map((line, index) =>
-    costLine(line, saved).unpriced || line.priceSource === "stale" || line.priceSource === "reference"
-      ? saved.items[index] : line);
-  return { changes: priceChanges(saved, fresh.document.items), document: fresh.document, warnings: fresh.warnings };
+  if (!current || current.permission === "view") return null;
+  const saved = current.document;
+  const fresh = await withLivePrices(() => reprice(saved));
+  const kept: Record<number, string> = {};
+  const items = saved.items.map((line, index) => {
+    const next = fresh.document.items[index];
+    if (!hasPricingInputs(line)) kept[index] = "Missing Azure configuration";
+    else if (!next || next.priceSource === "unpriced") kept[index] = "No matching Azure rate";
+    else if (next.priceSource !== "live") kept[index] = "Live rate unavailable";
+    else if (next.pricedCurrency !== saved.currency || next.model !== line.model || next.kind !== line.kind ||
+      (line.sku && next.sku !== line.sku)) kept[index] = "Configuration differs";
+    else {
+      // Resolvers may set their own defaults. Keep the sheet's billing and licence choices.
+      const candidate = {
+        ...next, group: line.group, notes: line.notes, region: line.region,
+        hybridBenefit: line.hybridBenefit, riBilling: line.riBilling, hoursPerMonth: line.hoursPerMonth,
+        quantity: line.kind === "redis" ? next.quantity : line.quantity,
+      };
+      const previousRate = selectedRate(line, saved);
+      if (previousRate !== "standard" && previousRate !== selectedRate(candidate, saved)) {
+        kept[index] = `${previousRate} rate unavailable`;
+      } else if (costLine(candidate, saved).unpriced) {
+        kept[index] = "Incomplete price for this configuration";
+      } else return candidate;
+    }
+    return line;
+  });
+  const warnings = new Set(fresh.warnings);
+  const document = { ...fresh.document, items };
+  if (document.fxSource === "unavailable" || Object.keys(kept).length === items.length) {
+    if (document.fxSource === "unavailable" && saved.supportPlan !== "basic") warnings.add("The exchange rate is unavailable. Support keeps the saved rate.");
+    document.unitsPerUsd = saved.unitsPerUsd;
+    document.fxSource = saved.fxSource;
+  }
+  return {
+    revision: current.revision, checkedAt: new Date().toISOString(), document,
+    changes: priceChanges(saved, items), kept, warnings: [...warnings],
+  };
 }
 
 // Some quotes expand a logical unit into multiple billable units. Rebuild

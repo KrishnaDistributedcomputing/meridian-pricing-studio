@@ -1,5 +1,6 @@
 import "server-only";
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { sql } from "../db";
 import { assertRetailUrl, buildRetailUrl } from "./url";
 
@@ -53,12 +54,37 @@ class RetailError extends Error {
   }
 }
 
-export async function queryPrices(query: PriceQuery): Promise<{ items: RetailItem[]; source: "live" | "cache" | "stale"; fetchedAt: string }> {
+type RetailResult = { items: RetailItem[]; source: "live" | "cache" | "stale"; fetchedAt: string };
+const refreshScope = new AsyncLocalStorage<{ pending: Map<string, Promise<RetailResult>>; deadline: number }>();
+
+/** Manual reviews bypass cached rates, but share identical lookups within that review.
+ * A failed live lookup must not substitute an old price for a reviewed rate. */
+export function withLivePrices<T>(fn: () => Promise<T>): Promise<T> {
+  return refreshScope.run({ pending: new Map(), deadline: Date.now() + 45_000 }, fn);
+}
+
+export async function queryPrices(query: PriceQuery): Promise<RetailResult> {
   const currency = query.currency || "USD";
   const maxPages = Math.min(query.maxPages ?? 4, 8);
   const ttlMs = query.ttlMs ?? 6 * 60 * 60 * 1000;
   const key = `${currency}|${maxPages}|${query.filter ?? ""}`;
   const now = Date.now();
+  const refresh = refreshScope.getStore();
+  if (refresh) {
+    const existing = refresh.pending.get(key);
+    if (existing) return existing;
+    if (now >= refresh.deadline) throw new RetailError("Price review timed out", "timeout");
+    const live = fetchLive(query.filter, currency, maxPages).then(async (items) => {
+      const fetchedAt = new Date().toISOString();
+      if (items.length) {
+        remember(key, items, fetchedAt, ttlMs);
+        await writeDbCache(key, items, ttlMs);
+      }
+      return { items, source: "live" as const, fetchedAt };
+    });
+    refresh.pending.set(key, live);
+    return live;
+  }
   const hit = memory.get(key);
   if (hit && hit.expires > now) return { items: hit.items, source: "cache", fetchedAt: hit.fetchedAt };
 
@@ -102,13 +128,15 @@ export async function fetchPage(url: string): Promise<{ items: RetailItem[]; nex
 }
 
 async function fetchPageAttempt(url: string, attempt: number): Promise<{ items: RetailItem[]; next: string | null }> {
+  const deadline = refreshScope.getStore()?.deadline ?? Infinity;
+  if (Date.now() >= deadline) throw new RetailError("Price review timed out", "timeout");
   if (Date.now() < pauseUntil) {
     const wait = pauseUntil - Date.now();
-    if (wait > 20_000) throw new RetailError("Microsoft's price service asked us to slow down", "rate");
+    if (wait > 20_000 || pauseUntil >= deadline) throw new RetailError("Microsoft's price service asked us to slow down", "rate");
     await sleep(wait);
   }
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20_000);
+  const timer = setTimeout(() => controller.abort(), Math.min(20_000, deadline - Date.now()));
   try {
     const response = await fetch(url, {
       signal: controller.signal,
@@ -119,6 +147,7 @@ async function fetchPageAttempt(url: string, attempt: number): Promise<{ items: 
     if ((response.status === 429 || response.status >= 500) && attempt < 4) {
       const wait = Math.min(retryMs(response, attempt), 15_000);
       pauseUntil = Math.max(pauseUntil, Date.now() + wait);
+      if (pauseUntil >= deadline) throw new RetailError("Price review timed out", "timeout");
       await sleep(wait);
       return fetchPageAttempt(url, attempt + 1);
     }
@@ -127,7 +156,7 @@ async function fetchPageAttempt(url: string, attempt: number): Promise<{ items: 
     return parsePage(await response.json());
   } catch (error) {
     const timedOut = error instanceof Error && error.name === "AbortError";
-    if (attempt < 4 && (timedOut || (error instanceof RetailError && error.code !== "upstream"))) {
+    if (attempt < 4 && Date.now() + 1_000 * (attempt + 1) < deadline && (timedOut || (error instanceof RetailError && error.code !== "upstream"))) {
       await sleep(1_000 * (attempt + 1));
       return fetchPageAttempt(url, attempt + 1);
     }

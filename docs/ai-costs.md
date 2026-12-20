@@ -1,7 +1,15 @@
 # AI cost engine
 
-Code: `src/lib/ai/cost.ts` (engine), `src/components/ai-costs.tsx` (page `/ai`), price lookup `GET /api/ai/prices?region=&currency=`.
-Tests: `src/lib/ai/cost.test.ts`.
+Use [AI costs](/ai) to estimate Azure OpenAI token charges in USD, compare models and save an itemized quote.
+
+## How do I save an AI quote?
+
+1. Select a workload, model and region. Set daily requests, days per month, prompt and answer sizes, cache percentage and Batch share. For document search, choose the embedding model too.
+2. Choose **Save quote** and enter a name. If you need to sign in, return in the same tab to review your selections.
+3. Check the workspace, monthly cost and annual cost. Confirm **Save quote**. Meridian checks the required regional meters again. A rate change requires another review. Missing rates prevent a save.
+4. Choose **Open saved quote** or **Download Excel**. The workbook includes a cost breakdown, token rates and workload assumptions.
+
+Find the quote later in [Calculator estimates](/estimates). To check prices for the same workload, open its latest version and [refresh Azure pricing](cost-modeling.md#refresh-azure-pricing). Saving a changed quote creates a new version.
 
 ## Calculation
 
@@ -18,7 +26,7 @@ Rates are Microsoft retail list prices for **Global Standard** deployments, conv
 (some meters are per 1K). Each model maps to exact meter names in `AI_MODELS`. The lookup asks for a few meters at a
 time because the price service refuses long filters, and caches answers for a day.
 
-The same workload is priced on every chat model and listed cheapest first.
+The comparison lists chat models with complete rates for the workload, cheapest first. The annual charge assumes twelve identical months. Batch savings apply to the selected share of chat tokens. Embeddings are priced separately.
 
 ## Workload presets
 

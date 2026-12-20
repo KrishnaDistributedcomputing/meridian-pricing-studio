@@ -136,6 +136,17 @@ describe("project change requests", () => {
     expect(results.map((item) => item.status).sort()).toEqual([200, 409]);
   }), 30_000);
 
+  it("does not let a stale pricing preview overwrite another editor's changes", () => runInOrg(org, async () => {
+    const { sheetId } = await setup();
+    const original = (await getSheet(sheetId, users.owner.id))!;
+    const proposed = { ...original.document, items: [{ ...line, prices: { standard: { unit: "month", payg: 95 } } }] };
+    const edit = await saveSheet(sheetId, users.editor.id, { ...original.document, name: "Updated" }, original.revision);
+    expect(edit?.revision).not.toBe(original.revision);
+    await expect(saveSheet(sheetId, users.owner.id, proposed, original.revision)).rejects.toMatchObject({ status: 409 });
+    expect((await getSheet(sheetId, users.owner.id))?.name).toBe("Updated");
+    expect(await saveSheet(sheetId, users.viewer.id, proposed, edit?.revision)).toBeNull();
+  }), 30_000);
+
   it("retains both the document edit and the decision when they race", () => runInOrg(org, async () => {
     const register = await setup();
     const { sheetId } = register;

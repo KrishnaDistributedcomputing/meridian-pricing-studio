@@ -91,3 +91,21 @@ describe("effective retail dates", () => {
     expect(selectCurrent([...rows, item(2)], Date.parse("2026-09-01"))).toEqual([item(2)]);
   });
 });
+
+describe("manual Azure price reviews", () => {
+  it("bypasses a warm cache, coalesces repeats per review and fails closed without replacing good rates", async () => {
+    const { queryPrices, withLivePrices } = await import("./client");
+    const query = { currency: "USD", filter: "serviceName eq 'manual-review-test'" };
+    const fetch = vi.fn(async () => Response.json({ Items: [item(0.21)] }));
+    vi.stubGlobal("fetch", fetch);
+    expect((await queryPrices(query)).source).toBe("live");
+    fetch.mockImplementation(async () => Response.json({ Items: [item(0.18)] }));
+    const batch = await withLivePrices(() => Promise.all([queryPrices(query), queryPrices(query)]));
+    expect(batch.map(x => [x.source, x.items[0].retailPrice])).toEqual([["live", 0.18], ["live", 0.18]]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    fetch.mockImplementation(async () => new Response("", { status: 400 }));
+    await expect(withLivePrices(() => queryPrices(query))).rejects.toThrow();
+    expect((await queryPrices(query)).items[0].retailPrice).toBe(0.18);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+});

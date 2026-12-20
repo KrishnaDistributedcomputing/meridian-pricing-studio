@@ -1,7 +1,10 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PrintButton } from "@/components/print-button";
 import { QuoteView } from "@/components/quote";
 import { sheetFromToken } from "@/lib/sheets";
+
+export const metadata: Metadata = { robots: { index: false, follow: false }, referrer: "no-referrer" };
 
 export const dynamic = "force-dynamic";
 

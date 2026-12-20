@@ -1,5 +1,9 @@
 import { contactParagraphs, privacyParagraphs } from "./copy";
-import { ABOUT_FAQS, GUIDE_FAQS, POPULAR_COMPARE_PAIRS, POPULAR_VM_SKUS, SITE_URL, SUPPORT_EMAIL } from "./site";
+import { ABOUT_FAQS, GUIDE_FAQS, POPULAR_COMPARE_PAIRS, POPULAR_VM_SKUS, SITE_URL, SUPPORT_EMAIL, isPrivatePath } from "./site";
+import { catalog, designBudget, designFor } from "@/lib/architecture/catalog";
+import { DOCS } from "@/lib/docs-index";
+import { LANDING_FAQ } from "@/lib/landing-faq";
+import { LEARN } from "@/lib/learn-links";
 import { computeDetail, getVmSpec } from "@/lib/vm/specs";
 
 export function mediaQuality(accept: string, type: string): number | null {
@@ -25,31 +29,28 @@ export function prefersMarkdown(accept: string | null): boolean {
   return markdown >= html;
 }
 
-export function isAppPath(pathname: string): boolean {
-  return pathname === "/calculator" || pathname.startsWith("/calculator/") || pathname === "/studio" || pathname.startsWith("/studio/") || pathname === "/sheets" || pathname.startsWith("/sheets/") || pathname === "/catalog" || pathname.startsWith("/catalog/") || pathname === "/settings" || pathname.startsWith("/settings/") || pathname === "/teams" || pathname.startsWith("/teams/") || pathname === "/estimates" || pathname.startsWith("/estimates/") || pathname === "/admin" || pathname.startsWith("/admin/") || pathname.startsWith("/s/");
-}
-
 export function isMachinePath(pathname: string): boolean {
   return pathname === "/sitemap.xml" || pathname === "/robots.txt" || pathname === "/llms.txt" || pathname === "/llms-full.txt" || pathname === "/index.md" || pathname.startsWith("/opengraph-image") || pathname === "/icon.svg" || pathname === "/favicon.ico";
 }
 
 export function markdownDocument(pathname: string): string | null {
   if (pathname === "/") return homeMarkdown();
-  if (pathname === "/overview") return overviewMarkdown();
+  if (pathname === "/catalog") return catalogMarkdown();
+  if (pathname === "/ai") return aiMarkdown();
+  if (pathname === "/engines") return enginesMarkdown();
+  if (pathname === "/docs") return ["# Meridian documentation", "",
+    ...DOCS.map(doc => mdLink(doc.label, "/docs/" + doc.slug) + " — " + doc.blurb), ""].join("\n");
+  if (pathname === "/architectures") return ["# Azure reference architectures", "", budgetNote, "", ...architectureLinks(), ""].join("\n");
+  if (pathname.startsWith("/architectures/")) return designMarkdown(pathname.slice("/architectures/".length));
   if (pathname === "/about") return aboutMarkdown();
   if (pathname === "/guide") return guideMarkdown();
   if (pathname === "/contact") return contactMarkdown();
   if (pathname === "/privacy") return privacyMarkdown();
-  if (pathname === "/login") return loginMarkdown();
-  if (pathname === "/reset-password") return resetMarkdown();
   if (pathname === "/llms.txt") return llmsTxt();
   if (pathname === "/llms-full.txt") return llmsFullTxt();
   if (pathname === "/compare") return compareMarkdown("Standard_D4s_v5-vs-Standard_D8s_v5");
-  if (pathname.startsWith("/vm/")) return vmMarkdown(decodeURIComponent(pathname.slice("/vm/".length)));
-  if (pathname.startsWith("/compare/")) {
-    const pair = decodeURIComponent(pathname.slice("/compare/".length));
-    return compareMarkdown(pair) ?? `# Compare sizes\n\n\`${pair}\` is not a pair of the form Standard_D4s_v5-vs-Standard_D8s_v5.\n\nTry ${SITE_URL}/compare/Standard_D4s_v5-vs-Standard_D8s_v5.\n`;
-  }
+  if (pathname.startsWith("/vm/")) return vmMarkdown(pathname.slice("/vm/".length));
+  if (pathname.startsWith("/compare/")) return compareMarkdown(pathname.slice("/compare/".length));
   return null;
 }
 
@@ -74,13 +75,19 @@ export function markdownNotFound(pathname: string): string {
 export type Gate =
   | { action: "markdown"; status: number; body: string }
   | { action: "next" }
-  | { action: "login" };
+  | { action: "document"; slug: string };
 
 export function gate(pathname: string, accept: string | null, _hasSession: boolean): Gate {
-  if (prefersMarkdown(accept) && !pathname.startsWith("/api") && !pathname.startsWith("/_next") && !isMachinePath(pathname)) {
+  if (prefersMarkdown(accept) && !isPrivatePath(pathname) && !pathname.startsWith("/_next") && !isMachinePath(pathname)) {
+    // These static responses come from the same checked-in Markdown as the docs pages.
+    if (pathname.startsWith("/docs/")) {
+      const doc = DOCS.find(doc => pathname === "/docs/" + doc.slug);
+      if (doc) return { action: "document", slug: doc.slug };
+    }
+    if (pathname.startsWith("/markdown/")) return { action: "next" };
     const body = markdownDocument(pathname);
     if (body) return { action: "markdown", status: 200, body };
-    if (!isAppPath(pathname)) return { action: "markdown", status: 404, body: markdownNotFound(pathname) };
+    return { action: "markdown", status: 404, body: markdownNotFound(pathname) };
   }
   return { action: "next" };
 }
@@ -89,94 +96,134 @@ function mdLink(title: string, path: string): string {
   return `- [${title}](${SITE_URL}${path})`;
 }
 
+const budgetNote = "The sample budgets are illustrative USD amounts. Annual run rate equals 12 monthly budgets. Check the configuration and exclusions, then request current Azure rates for your own estimate.";
+const refreshNote = "On an eligible saved estimate, choose Refresh Azure pricing. Review the old and proposed monthly, annual and upfront amounts. Unmatched lines keep their saved values. Confirm to save a new version, or cancel to keep the estimate unchanged. For negotiated rates, use a new agreement export. Confirming on a what-if sheet updates that sheet in place.";
+const sources = [
+  `- [Microsoft Azure Retail Prices API](${LEARN.retailApi.href})`,
+  `- [Microsoft Azure Pricing Calculator](${LEARN.calculator.href})`,
+  "- [Azure Well-Architected Framework](https://learn.microsoft.com/en-us/azure/well-architected/)",
+  "- [Microsoft Cloud Adoption Framework for Azure](https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/)",
+];
+
+const architectureLinks = () => catalog.map(({ id, design }) => mdLink(design.title, "/architectures/" + id));
+
+function designMarkdown(id: string): string | null {
+  if (!designFor(id)) return null;
+  const d = designBudget(id);
+  const monthly = d.lines.reduce((amount, line) => amount + line.monthly, 0);
+  const cell = (text: string) => text.replaceAll("|", "\\|");
+  return [
+    "# " + d.title, "", d.purpose, "",
+    "## Example budget", "", budgetNote, "",
+    `Monthly USD ${monthly.toFixed(2)} · Annual USD ${(monthly * 12).toFixed(2)}`, "",
+    "| Component | Cost item | Region | Sizing | WAF pillar | CAF focus | Monthly USD |",
+    "| --- | --- | --- | --- | --- | --- | ---: |",
+    ...d.lines.map(line => "| " + [line.component, line.role, line.region, line.basis, line.pillar, line.area, line.monthly.toFixed(2)].map(cell).join(" | ") + " |"), "",
+    "## Well-Architected Framework review", "", d.waf, "",
+    "## Cloud Adoption Framework guidance", "", d.caf, "",
+    "## Cost controls and exclusions", "", d.lever, "", d.exclusions, "",
+    `- [Microsoft Learn guidance](${d.source})`,
+    mdLink("View this design", "/architectures/" + id), mdLink("All designs", "/architectures"), "",
+  ].join("\n");
+}
+
+function catalogMarkdown() {
+  return ["# Azure service pricing catalog", "",
+    "Search by service or VM size. Select the region and currency, then check the product, billing unit, pricing tier and date on the matching meter. Some Azure services use multiple meters.",
+    "", mdLink("Open the interactive catalog", "/catalog"), mdLink("How Azure prices work", "/guide"), sources[0], ""].join("\n");
+}
+
+function aiMarkdown() {
+  return ["# Azure OpenAI cost estimator", "",
+    "Set the model, region, requests per day, days per month and tokens per request. Monthly requests equal daily requests multiplied by days. Price input, cached input, output and applicable embedding tokens separately. For a rate per million tokens, multiply tokens by the rate and divide by one million.",
+    "", "Signed-in users can choose Save quote on the AI costs page to keep the priced workload.",
+    "", "Compare the same workload across available models. Review the assumptions for prompt caching and Batch usage. Provisioned throughput requires a separate estimate.",
+    "", mdLink("Open the interactive estimator", "/ai"), mdLink("AI cost method", "/docs/ai-costs"), sources[0], ""].join("\n");
+}
+
+function enginesMarkdown() {
+  return ["# Meridian cost calculations", "",
+    "A calculator import records the exported estimate. A what-if sheet models Azure usage with retail rates, commitments and selected pricing assumptions.",
+    "", refreshNote, "",
+    "Forecasts apply growth and migration schedules to costs. Return on investment compares migration and current costs over time. Showback assigns charges to teams and business units.",
+    "", mdLink("Cost calculations", "/docs/cost-engines"), mdLink("Return on investment", "/docs/roi-engine"), mdLink("AI token costs", "/docs/ai-costs"), ""].join("\n");
+}
+
 export function llmsTxt(): string {
-  const vms = POPULAR_VM_SKUS.map((sku) => mdLink(sku, `/vm/${encodeURIComponent(sku)}`)).join("\n");
-  const compares = POPULAR_COMPARE_PAIRS.map((pair) => mdLink(pair.replace("-vs-", " vs "), `/compare/${encodeURIComponent(pair)}`)).join("\n");
   return [
     "# Meridian — Azure Pricing Studio",
     "",
-    "> Meridian at pricing.azuretools.wiki prices Azure virtual machines, reservations, savings plans, and project bills of materials from Microsoft's public Retail Prices API.",
+    "> Meridian is an independent Azure pricing and FinOps tool from AzureTools.wiki. It compares regional service rates, architecture budgets and Azure Pricing Calculator estimates.",
     "",
     "## When to use Meridian (pricing.azuretools.wiki)",
     "",
-    "Use Meridian to price Azure virtual machines across 40+ regions from Microsoft's public retail list, to compare pay as you go, 1-year and 3-year reserved instances, savings plans, and Spot, and to size a project bill of materials that includes compute, disks, databases, Kubernetes, and egress. It also describes VM disk and network limits, including burstable B-series, Bsv2, Basv2, Bpsv2, Av2, and constrained vCPU sizes such as Standard_E4-2s_v5.",
+    "Compare Azure VM sizes in 40+ regions, model reservations or savings plans, explore Azure OpenAI token costs and review an itemized design. Rate availability varies by service, term and region.",
     "",
-    "Do not use Meridian as an official Microsoft invoice. Retail list prices differ from an Enterprise Agreement, a Microsoft Customer Agreement, a CSP price, credits, and tax.",
+    budgetNote, "",
+    "Microsoft’s Azure Retail Prices API supplies public list rates. Check the currency, region, SKU, pricing date and whether a price came from cache. Actual charges depend on usage, licensing, agreements, credits and taxes. The public rates exclude customer-specific discounts.",
     "",
-    "Send `Accept: text/markdown` to a public page for a Markdown body with `Content-Type: text/markdown` and `Vary: Accept`. The pattern `/api/vm/{armSkuName}` returns regional retail rates. `/api/azure-news` returns the Azure update feed and the costing library.",
-    "",
-    "## Public pages",
+    "## Public tools and explanations",
     "",
     mdLink("Home", "/"),
-    mdLink("Workspace overview", "/overview"),
-    mdLink("Homepage Markdown", "/index.md"),
-    mdLink("About", "/about"),
+    mdLink("20 interactive Azure cost models", "/#cost-models"),
+    mdLink("Service pricing catalog", "/catalog"),
+    mdLink("VM comparison", "/compare/" + POPULAR_COMPARE_PAIRS[0]),
+    mdLink("Azure OpenAI token cost estimator", "/ai"),
     mdLink("Pricing guide", "/guide"),
+    mdLink("How to review a price refresh", "/guide#refresh"),
+    mdLink("Cost calculations", "/engines"),
+    mdLink("Documentation", "/docs"),
+    mdLink("Cost modeling and saved estimates", "/docs/cost-modeling"),
+    mdLink("About", "/about"),
     mdLink("Contact", "/contact"),
     mdLink("Privacy", "/privacy"),
-    mdLink("Sign in", "/login"),
-    mdLink("Full notes", "/llms-full.txt"),
-    mdLink("Sitemap", "/sitemap.xml"),
     "",
-    "### Popular size pages",
+    "## Reference architectures",
     "",
-    vms,
+    mdLink(`All ${catalog.length} designs`, "/architectures"),
+    ...architectureLinks(),
     "",
-    "### Popular comparisons",
+    "## Microsoft sources",
     "",
-    compares,
+    ...sources,
     "",
-    `Support: ${SUPPORT_EMAIL}`,
+    "## Retrieval and access",
+    "",
+    "Public articles support `Accept: text/markdown`. Interactive tools return a description of the calculation in Markdown. Use the HTML page to run a comparison. Public developer endpoints such as `/api/vm/{armSkuName}` and `/api/azure-news` are rate limited. Respect the site’s robots rules for crawling.",
+    "",
+    "Sign in to the AI costs page to use Save quote. Saved workspaces require sign-in. Customer estimates and links containing private quote or invitation tokens are outside this public guide.",
+    "",
+    mdLink("Homepage Markdown", "/index.md"), mdLink("Full notes", "/llms-full.txt"), mdLink("Sitemap", "/sitemap.xml"),
+    "",
+    "## Optional",
+    "",
+    ...POPULAR_VM_SKUS.map(sku => mdLink(sku, "/vm/" + encodeURIComponent(sku))),
+    ...POPULAR_COMPARE_PAIRS.slice(1).map(pair => mdLink(pair.replace("-vs-", " vs "), "/compare/" + encodeURIComponent(pair))),
     "",
   ].join("\n");
 }
 
 export function llmsFullTxt(): string {
-  return [
-    llmsTxt(),
-    "## How a price is read",
-    "",
-    "Meridian queries https://prices.azure.com/api/retail/prices?api-version=2023-01-01-preview with currencyCode, meterRegion primary, and an OData $filter on serviceName, armRegionName, and armSkuName. It follows NextPageLink only while the link stays on prices.azure.com.",
-    "",
-    "Consumption is pay as you go. Reservation prices are the full 1-year or 3-year term, divided by 12 or 36 for a month and by 8,760 or 26,280 for an hour. Savings plan rates are hourly rates nested on the consumption meter. Spot and low priority are named consumption meters. A product name containing Windows is the Windows meter. The other product is Linux.",
-    "",
-    "The default month is 730 hours. Burstable B-series sizes use CPU credits. D, E, F, M, and NC sizes are dedicated cores. Constrained names such as Standard_E4-2s_v5 keep the parent size's memory profile and run fewer active vCPUs.",
-    "",
-    "## Trust",
-    "",
-    `- [About](${SITE_URL}/about)`,
-    `- [Contact](${SITE_URL}/contact)`,
-    `- [Privacy](${SITE_URL}/privacy)`,
-    `- [Sitemap](${SITE_URL}/sitemap.xml)`,
-    "",
-  ].join("\n");
+  return [llmsTxt(), homeMarkdown(), guideMarkdown(), enginesMarkdown(), aiMarkdown(), aboutMarkdown()].join("\n");
 }
 
 function homeMarkdown(): string {
   return [
-    "# Meridian — Azure Pricing Calculator & FinOps Studio",
-    "",
-    "Azure pricing, structured. Model multi-resource Azure bills of material with live Microsoft Retail Prices, compare regions and reservations, and archive Azure Pricing Calculator exports.",
-    "",
-    "## What you can do",
-    "",
-    "- Live Azure retail pricing for pay as you go, reservations, and savings plans.",
-    "- What-if sheets and saved estimates, including an Azure Pricing Calculator export.",
-    "- Region, reservation, and team views for sizes, sheets, and shared quotes.",
-    "",
-    "## Sample reference",
-    "",
-    "Canada Central Linux Standard_D4s_v5, from the pricing guide snapshot: $0.214 per hour pay as you go. A 1-year reservation is $1,157 for the term. A 3-year reservation is $2,221 for the term. Opening the size in the explorer reloads the live regional meters.",
-    "",
-    "## Continue",
-    "",
-    `- [About](${SITE_URL}/about)`,
-    `- [Pricing guide](${SITE_URL}/guide)`,
-    `- [Contact](${SITE_URL}/contact)`,
-    `- [Privacy](${SITE_URL}/privacy)`,
-    `- [D4s v5](${SITE_URL}/vm/Standard_D4s_v5)`,
-    `- [D4s v5 vs D8s v5](${SITE_URL}/compare/Standard_D4s_v5-vs-Standard_D8s_v5)`,
-    "",
+    "# Meridian — Azure Pricing Calculator & FinOps Studio", "",
+    `Explore ${catalog.length} animated Azure designs, import a calculator workbook or compare services and regions. Each architecture maps components to costs, Azure Well-Architected Framework pillars and Cloud Adoption Framework guidance.`,
+    "", budgetNote, "", refreshNote, "",
+    "Try 20 interactive Azure cost models on the homepage. Adjust one cost driver at a time to compare monthly and annual sample budgets. For a token-based workload, use AI costs and select Save quote after signing in.", "",
+    "## Pricing questions", "",
+    ...LANDING_FAQ.flatMap(item => ["### " + item.question, "", item.answer, ""]),
+    "## Public tools", "",
+    mdLink("Interactive cost models", "/#cost-models"),
+    mdLink("Architecture library", "/architectures"),
+    mdLink("Service catalog", "/catalog"),
+    mdLink("Compare VM sizes", "/compare/" + POPULAR_COMPARE_PAIRS[0]),
+    mdLink("AI costs", "/ai"),
+    mdLink("Pricing guide", "/guide"),
+    mdLink("About", "/about"),
+    ...sources, "",
   ].join("\n");
 }
 
@@ -201,33 +248,18 @@ function aboutMarkdown(): string {
   ].join("\n");
 }
 
-function overviewMarkdown(): string {
-  return [
-    "# Workspace overview",
-    "",
-    "After sign-in, the overview shows the chosen customer's Azure costs: monthly, annual and 3-year totals, their what-if sheets and calculator estimates, and one-click new estimates with the customer's terms.",
-    "",
-    `- [What-if sheets](${SITE_URL}/sheets)`,
-    `- [New estimate](${SITE_URL}/studio)`,
-    `- [Catalog](${SITE_URL}/catalog)`,
-    `- [Admin](${SITE_URL}/admin)`,
-    `- [Pricing guide](${SITE_URL}/guide)`,
-    `- [Public home](${SITE_URL}/)`,
-    "",
-  ].join("\n");
-}
-
 function guideMarkdown(): string {
   return [
     "# Pricing guide",
     "",
     "Meridian reads Microsoft's public Retail Prices API at https://prices.azure.com/api/retail/prices?api-version=2023-01-01-preview and turns those meters into a project bill of materials. USD is the currency Microsoft publishes as authoritative. CAD, EUR, and GBP are estimated from the same API.",
     "",
+    "## Refresh Azure pricing", "", refreshNote, "",
     "## Commitment and discount models",
     "",
     "Pay as you go is the hourly retail rate with no commitment. A 1-year or 3-year reserved instance is a full-term commitment locked to the size and region. A savings plan is an hourly spend commitment that can move across eligible compute. Spot and low priority are cheaper because Azure can reclaim the capacity.",
     "",
-    "Canada Central Linux Standard_D4s_v5, from the pricing guide snapshot: $0.214 per hour pay as you go. A 1-year reservation is $1,157 for the term. A 3-year reservation is $2,221 for the term. Savings plan rates are $0.1456484 (1 year) and $0.0976054 (3 years) per hour. Low priority is $0.0428 per hour. Microsoft's own 'up to' headlines are ceilings, often including Hybrid Benefit. Meridian uses the published meter.",
+    "The December 2026 Canada Central Linux Standard_D4s_v5 example uses USD $0.214 per hour pay as you go. A 1-year reservation is $1,157 for the term. A 3-year reservation is $2,221 for the term. Savings plan rates are $0.1456484 (1 year) and $0.0976054 (3 years) per hour. Low priority is $0.0428 per hour. Microsoft's own 'up to' headlines are ceilings, often including Hybrid Benefit. Meridian uses the published meter.",
     "",
     "## Azure Hybrid Benefit",
     "",
@@ -260,28 +292,8 @@ function privacyMarkdown(): string {
   return ["# Privacy", "", ...privacyParagraphs, ""].join("\n\n");
 }
 
-function loginMarkdown(): string {
-  return [
-    "# Sign in to Meridian",
-    "",
-    "Create an account or sign in to open the pricing studio, save sheets, and share read-only quotes. Continue with Google or Continue with Microsoft starts OAuth when that provider is configured. Passwords are at least 12 characters. A reset link expires in 30 minutes and works once.",
-    "",
-    `${SITE_URL}/login`,
-    "",
-  ].join("\n");
-}
-
-function resetMarkdown(): string {
-  return [
-    "# Reset a Meridian password",
-    "",
-    "A password reset link is single-use and expires 30 minutes after it is issued. Finishing the reset ends existing sessions and opens a new one.",
-    "",
-  ].join("\n");
-}
-
 function vmMarkdown(sku: string): string | null {
-  if (!sku) return null;
+  if (!/^[a-z0-9_-]{1,100}$/i.test(sku)) return null;
   const spec = getVmSpec(sku);
   return [
     `# ${spec.sku}`,
@@ -308,8 +320,9 @@ function vmMarkdown(sku: string): string | null {
 }
 
 function compareMarkdown(pair: string): string | null {
-  const [left, right] = pair.split("-vs-");
-  if (!left || !right) return null;
+  const names = pair.split("-vs-");
+  if (names.length !== 2 || names.some(sku => !/^[a-z0-9_-]{1,100}$/i.test(sku))) return null;
+  const [left, right] = names;
   const a = getVmSpec(left);
   const b = getVmSpec(right);
   return [

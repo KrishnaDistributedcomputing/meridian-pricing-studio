@@ -6,9 +6,7 @@ import { buildStatus, buildStep, listServiceContexts, serviceDetail } from "@/li
 import { priceCacheStats, priceRefreshRuns, refreshPriceCache, retailFailureMessage } from "@/lib/azure/client";
 import { getAzureNews } from "@/lib/azure-news";
 import { REGIONS } from "@/lib/azure/regions";
-import { queryPrices } from "@/lib/azure/client";
-import { escapeOData } from "@/lib/azure/url";
-import { aiMeterNames, perMillion } from "@/lib/ai/cost";
+import { tokenPrices } from "@/lib/ai/token-prices";
 import { quoteDrafts, searchMeters, searchMetersWithAge, prewarmCatalogPrices, unitsPerUsd, type WorkDraft } from "@/lib/azure/resolve";
 import { catalogRows } from "@/lib/azure/catalog-rows";
 import { buildVmView } from "@/lib/azure/vm-view";
@@ -333,6 +331,7 @@ async function inOrganization(request: Request, slug: string, user: SessionUser)
     if (sheetMatch && request.method === "DELETE") return removeSheet(sheetMatch[1], user);
     const priceCheck = slug.match(/^sheets\/([^/]+)\/price-check$/);
     if (priceCheck && request.method === "POST") {
+      if (!(await checkPermission(user.id, "sheets:edit", { resourceType: "sheet", resourceId: priceCheck[1] }))) return json({ error: "Edit access is required to refresh pricing." }, 403);
       if (!(await rateLimit(`price-check:${user.id}`, 20, 60 * 60))) return json({ error: "Prices were checked many times in the last hour. Try again later." }, 429);
       const result = await checkSheetPrices(priceCheck[1], user.id);
       return result ? json(result) : json({ error: "That what-if sheet is not available to you." }, 404);
@@ -923,7 +922,9 @@ async function oneSheet(id: string, user: SessionUser) {
 async function updateSheet(request: Request, id: string, user: SessionUser) {
   if (!(await checkPermission(user.id, "sheets:edit", { resourceType: "sheet", resourceId: id }))) return json({ error: "You can view this sheet, not edit it." }, 403);
   const body = await readBody(request);
-  const sheet = await saveSheet(id, user.id, (body as { document?: unknown }).document ?? body);
+  const { document, expectedRevision } = body as { document?: unknown; expectedRevision?: unknown };
+  if (expectedRevision !== undefined && typeof expectedRevision !== "string") return json({ error: "Invalid sheet revision." }, 400);
+  const sheet = await saveSheet(id, user.id, document ?? body, expectedRevision);
   if (!sheet) return json({ error: "You can view this sheet, not edit it." }, 403);
   return json({ sheet });
 }
@@ -1060,27 +1061,8 @@ async function aiPrices(request: Request) {
   if (!REGIONS.some((item) => item.id === region)) return json({ error: "Choose a listed region." }, 400);
   if (!CURRENCIES.includes(currency as CurrencyCode)) return json({ error: "Choose a listed currency." }, 400);
   try {
-    const names = aiMeterNames();
-    // The price service refuses long filters, so ask for a few meters at a time.
-    const chunks: string[][] = [];
-    for (let index = 0; index < names.length; index += 6) chunks.push(names.slice(index, index + 6));
-    const results = await Promise.all(
-      chunks.map((chunk) =>
-        queryPrices({
-          filter: `serviceName eq 'Foundry Models' and armRegionName eq '${escapeOData(region)}' and (${chunk.map((name) => `meterName eq '${escapeOData(name)}'`).join(" or ")})`,
-          currency,
-          maxPages: 1,
-          ttlMs: 24 * 60 * 60 * 1000,
-        }),
-      ),
-    );
-    const rates: Record<string, number> = {};
-    for (const item of results.flatMap((result) => result.items)) {
-      if (item.tierMinimumUnits > 0 || item.type && item.type !== "Consumption") continue;
-      rates[item.meterName] = perMillion(item.retailPrice, item.unitOfMeasure);
-    }
-    const result = { fetchedAt: results.map((entry) => entry.fetchedAt).sort()[0], source: results.some((entry) => entry.source === "stale") ? "stale" : results[0]?.source };
-    return json({ rates, region, currency, fetchedAt: result.fetchedAt, source: result.source }, 200, { "cache-control": "public, s-maxage=3600, stale-while-revalidate=86400" });
+    const result = await tokenPrices(region, currency);
+    return json(result, 200, { "cache-control": "public, s-maxage=3600, stale-while-revalidate=86400" });
   } catch (error) {
     return json({ error: error instanceof Error ? error.message : "Microsoft's price list did not answer." }, 502);
   }

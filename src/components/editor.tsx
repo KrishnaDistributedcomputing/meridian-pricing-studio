@@ -16,7 +16,7 @@ import { useConfirm } from "./confirm-dialog";
 import { MoreMenu } from "./more-menu";
 import { SheetArchitecture } from "./architecture-catalog";
 import { CostDiagram } from "./cost-diagram";
-import type { PriceChange } from "@/lib/price-watch";
+import { SheetPriceDialog, type SavedSheet } from "./sheet-price-dialog";
 import { AddPanel } from "./configurators";
 import { Donut } from "./charts";
 import { Dialog, Field, Money, Percent, Tip } from "./ui";
@@ -34,6 +34,10 @@ function reservable(line: BomLine, sheetHybridBenefit: boolean): string {
 const MODELS: PricingModel[] = ["payg", "ri-1m", "ri-1", "ri-3", "sp-1", "sp-3", "spot", "low"];
 
 export function Editor({ id }: { id: string }) {
+  return <SheetEditor key={id} id={id} />;
+}
+
+function SheetEditor({ id }: { id: string }) {
   const { money: formatMoney } = useDisplayFormat();
   const router = useRouter();
   const [doc, setDoc] = useState<EstimateDocument | null>(null);
@@ -51,20 +55,24 @@ export function Editor({ id }: { id: string }) {
   const [shareOpen, setShareOpen] = useState(false);
   const [mailOpen, setMailOpen] = useState(false);
   const [cloneOpen, setCloneOpen] = useState(false);
-  const [priceCheckOpen, setPriceCheckOpen] = useState(false);
+  const [previewSheet, setPreviewSheet] = useState<SavedSheet | null>(null);
   const { confirm, dialog } = useConfirm();
   const [adding, setAdding] = useState(false);
   const [view, setView] = useState<FinopsView>("bom");
   const saveTimer = useRef<number | null>(null);
   const latest = useRef<EstimateDocument | null>(null);
+  const lastSaved = useRef<SavedSheet | null>(null);
+  const saves = useRef(Promise.resolve());
+  const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
     let alive = true;
-    void api<{ sheet: { document: EstimateDocument; permission: string } }>(`/api/sheets/${id}`)
+    void api<{ sheet: SavedSheet }>(`/api/sheets/${id}`)
       .then((data) => {
         if (!alive) return;
         setDoc(data.sheet.document);
         latest.current = data.sheet.document;
+        lastSaved.current = data.sheet;
         rememberSheet({ id, name: data.sheet.document.name });
         setPermission(data.sheet.permission);
         setStatus("Saved");
@@ -80,14 +88,29 @@ export function Editor({ id }: { id: string }) {
     latest.current = next;
     if (permission === "view") return;
     setStatus(repriceNote || "Saving…");
+    setDirty(true);
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
-      void api(`/api/sheets/${id}`, { method: "PATCH", body: JSON.stringify({ document: latest.current }) })
-        .then(() => setStatus("Saved"))
-        .catch((reason: Error) => {
-          setStatus("Not saved");
-          setError(reason.message);
-        });
+      // Serialise ordinary autosaves so an earlier response cannot unlock a preview
+      // while a newer edit is pending, or overwrite an explicitly saved refresh.
+      saves.current = saves.current.then(async () => {
+        if (latest.current !== next) return;
+        try {
+          const { sheet } = await api<{ sheet: SavedSheet }>(`/api/sheets/${id}`, {
+            method: "PATCH", body: JSON.stringify({ document: next, expectedRevision: lastSaved.current?.revision }),
+          });
+          lastSaved.current = sheet;
+          if (latest.current === next) {
+            setStatus("Saved");
+            setDirty(false);
+          }
+        } catch (reason) {
+          if (latest.current === next) {
+            setStatus("Not saved");
+            setError(reason instanceof Error ? reason.message : "Could not save the sheet.");
+          }
+        }
+      });
     }, 700);
   }
 
@@ -199,11 +222,17 @@ export function Editor({ id }: { id: string }) {
               {view === "diagram" ? "View costs" : "View architecture"}
             </button>
           )}
+          {!readOnly && (
+            <button type="button" className="btn" onClick={() => setPreviewSheet(lastSaved.current)}
+              disabled={!doc.items.length || busy || dirty}
+              title={dirty ? "Wait for your edits to save first." : !doc.items.length ? "Add a service first." : "Preview new Azure retail prices before saving."}>
+              Refresh Azure pricing
+            </button>
+          )}
           <button type="button" className="btn quiet" onClick={() => setShareOpen(true)}>Share</button>
           <MoreMenu
             items={[
               { label: "Clone…", onSelect: () => setCloneOpen(true) },
-              ...(readOnly ? [] : [{ label: "Check for price changes…", onSelect: () => setPriceCheckOpen(true) }]),
               ...(readOnly ? [] : [{ label: "Email summary…", onSelect: () => setMailOpen(true) }]),
               { label: "Print quote", href: `/s/${id}/quote` },
               { label: "Download CSV", href: `/api/sheets/${id}/csv` },
@@ -227,9 +256,10 @@ export function Editor({ id }: { id: string }) {
                 : []),
             ]}
           />
-          <span className="muted">{status}{readOnly ? " · view only" : ""}</span>
+          <span className="muted" role="status">{status}{readOnly ? " · view only" : ""}</span>
         </div>
         </div>
+        {error ? <p className="warn" role="alert">{error}</p> : null}
       </section>
 
       <section>
@@ -255,7 +285,6 @@ export function Editor({ id }: { id: string }) {
           </select>
           <span className="muted num">{filtered.length} of {doc.items.length}</span>
         </div>
-        {error ? <p className="warn">{error}</p> : null}
         <div className="bom card flat">
           <div className="bom-head">
             <span />
@@ -388,14 +417,19 @@ export function Editor({ id }: { id: string }) {
       {dialog}
       <ShareDialog id={id} open={shareOpen} owner={permission === "owner"} onClose={() => setShareOpen(false)} />
       <MailDialog id={id} open={mailOpen} name={doc.name} onClose={() => setMailOpen(false)} />
-      {priceCheckOpen ? (
-        <PriceCheckDialog
+      {previewSheet ? (
+        <SheetPriceDialog
           id={id}
-          currency={doc.currency}
-          onClose={() => setPriceCheckOpen(false)}
-          onApply={(fresh) => {
-            update({ ...doc, items: fresh.items, unitsPerUsd: fresh.unitsPerUsd, fxSource: fresh.fxSource }, "Applying current prices…");
-            setPriceCheckOpen(false);
+          saved={previewSheet.document}
+          revision={previewSheet.revision}
+          onClose={() => setPreviewSheet(null)}
+          onSaved={(sheet) => {
+            latest.current = sheet.document;
+            lastSaved.current = sheet;
+            setDoc(sheet.document);
+            setError("");
+            setStatus("Refreshed prices saved");
+            setPreviewSheet(null);
           }}
         />
       ) : null}
@@ -657,52 +691,6 @@ function MailDialog({ id, open, name, onClose }: { id: string; open: boolean; na
           {result.shareUrl ? <a href={result.shareUrl}>Read-only quote link</a> : null}
         </div>
       ) : null}
-    </Dialog>
-  );
-}
-
-/** Prices the sheet again from Microsoft's current list prices and shows the lines that moved. */
-function PriceCheckDialog({ id, currency, onClose, onApply }: { id: string; currency: string; onClose: () => void; onApply: (fresh: EstimateDocument) => void }) {
-  const { money: formatMoney } = useDisplayFormat();
-  const [result, setResult] = useState<{ changes: PriceChange[]; document: EstimateDocument; warnings: string[] } | null>(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    void api<{ changes: PriceChange[]; document: EstimateDocument; warnings: string[] }>(`/api/sheets/${id}/price-check`, { method: "POST" })
-      .then(setResult)
-      .catch((reason: Error) => setError(reason.message));
-  }, [id]);
-  const before = result?.changes.reduce((sum, change) => sum + change.before, 0) ?? 0;
-  const after = result?.changes.reduce((sum, change) => sum + change.after, 0) ?? 0;
-  return (
-    <Dialog title="Check for price changes" open onClose={onClose}>
-      <div className="stack">
-        {error ? <p className="warn">{error}</p> : null}
-        {!result && !error ? <p className="muted">Pricing every line again from Microsoft&apos;s current list prices…</p> : null}
-        {result?.warnings.length ? <p className="warn" role="alert">Some rates could not be refreshed. Their saved prices are preserved. {result.warnings[0]}</p> : null}
-        {result && result.changes.length === 0 ? <p>No refreshed line changed by 1% or more.</p> : null}
-        {result && result.changes.length ? (
-          <>
-            <p>{result.changes.length} {result.changes.length === 1 ? "line has" : "lines have"} a different monthly cost at today&apos;s list prices ({formatMoney(after - before, currency)} a month in total).</p>
-            <table className="data price-check">
-              <thead><tr><th>Line</th><th className="num">Saved</th><th className="num">Now</th><th className="num">Change</th></tr></thead>
-              <tbody>
-                {result.changes.map((change) => (
-                  <tr key={change.id}>
-                    <td>{change.role}</td>
-                    <td className="num">{formatMoney(change.before, currency)}</td>
-                    <td className="num">{formatMoney(change.after, currency)}</td>
-                    <td className={`num ${change.pct > 0 ? "price-up" : "price-down"}`}>{change.pct > 0 ? "+" : ""}{change.pct.toFixed(1)}%</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="btn-row">
-              <button type="button" className="btn primary" onClick={() => onApply(result.document)}>Apply current prices</button>
-              <button type="button" className="btn quiet" onClick={onClose}>Keep saved prices</button>
-            </div>
-          </>
-        ) : null}
-      </div>
     </Dialog>
   );
 }

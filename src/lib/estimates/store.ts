@@ -199,7 +199,7 @@ export async function addVersion(
   db: EstimateDb,
   actorId: string,
   estimateId: string,
-  input: { expectedVersion: number; estimate: ParsedEstimate; bytes: Uint8Array | null; fileName: string; mimeType: string; changeNote?: string; saveAsCopy?: boolean; negotiated?: boolean },
+  input: { expectedVersion: number; estimate: ParsedEstimate; bytes: Uint8Array | null; fileName: string; mimeType: string; changeNote?: string; saveAsCopy?: boolean; negotiated?: boolean; retailRefresh?: boolean },
 ) {
   if (!input.estimate.currency || input.estimate.monthlyTotal == null) {
     return { ok: false as const, code: "invalid", error: input.estimate.currencyFlag || "Currency and a monthly total are required." };
@@ -217,7 +217,7 @@ export async function addVersion(
   }
   return db.transaction(async (query) => {
     const found = await resolve(query, actorId, estimateId);
-    if (!found || (found.access.role !== "owner" && found.access.role !== "editor") || found.row.status !== "active") {
+    if (!found || (found.access.role !== "owner" && found.access.role !== "editor") || found.row.status !== "active" || (input.retailRefresh && found.row.is_negotiated_pricing)) {
       return { ok: false as const, code: "denied", error: "You cannot add a version to this estimate." };
     }
     const updated = await query<{ current_version: number }>(
@@ -228,7 +228,7 @@ export async function addVersion(
     if (!updated.length) {
       const current = await query<{ current_version: number }>(`select current_version from saved_estimates where id = $1 and org_id = ${orgSql()}`, [estimateId]);
       await audit(query, estimateId, input.expectedVersion, actorId, "version_conflict", "conflict");
-      return { ok: false as const, code: "conflict", error: "A newer version was saved. Reload this estimate, or save the upload as a private copy.", currentVersion: current[0]?.current_version };
+      return { ok: false as const, code: "conflict", error: input.retailRefresh ? "A newer version was saved. Reload and review prices again." : "A newer version was saved. Reload this estimate, or save the upload as a private copy.", currentVersion: current[0]?.current_version };
     }
     const versionNumber = updated[0].current_version;
     const versionId = id();
@@ -251,7 +251,7 @@ export async function addVersion(
       );
     }
     if (input.estimate.costingUrl) await insertUrl(query, versionId, actorId, input.estimate.costingUrl);
-    await audit(query, estimateId, versionNumber, actorId, "version_added", "success");
+    await audit(query, estimateId, versionNumber, actorId, input.retailRefresh ? "pricing_refreshed" : "version_added", "success");
     return { ok: true as const, id: estimateId, version: versionNumber };
   });
 }
@@ -510,14 +510,10 @@ function diffLines(left: { service: string; label: string; sku: string; region: 
   return changes;
 }
 
-export async function copyScenario(db: EstimateDb, actorId: string, estimateId: string, version?: number) {
-  const opened = await openEstimate(db, actorId, estimateId, version);
-  if (!opened.ok) return opened;
-  if (opened.pricingHidden || opened.version.monthlyTotal == null) {
-    return { ok: false as const, code: "negotiated", error: "Negotiated prices are hidden, so this share cannot be copied." };
-  }
-  const estimate: ParsedEstimate = {
-    name: `${opened.name} scenario`,
+/** A derivative keeps the service settings. The Azure URL belongs to the source version. */
+export function fromVersion(opened: Extract<Awaited<ReturnType<typeof openEstimate>>, { ok: true }>): ParsedEstimate {
+  return {
+    name: opened.name,
     customer: opened.customer,
     project: opened.project,
     businessUnit: opened.businessUnit,
@@ -530,7 +526,7 @@ export async function copyScenario(db: EstimateDb, actorId: string, estimateId: 
     upfrontTotal: opened.version.upfrontTotal,
     createdUtc: opened.version.originalPricingDate,
     priceLevel: opened.priceLevel,
-    scenario: opened.scenarioLabel,
+    scenario: opened.version.scenario || opened.scenarioLabel,
     costingUrl: null,
     urlError: null,
     supportPlan: opened.version.supportPlan,
@@ -554,6 +550,15 @@ export async function copyScenario(db: EstimateDb, actorId: string, estimateId: 
     })),
     summaryOnly: opened.version.summaryOnly,
   };
+}
+
+export async function copyScenario(db: EstimateDb, actorId: string, estimateId: string, version?: number) {
+  const opened = await openEstimate(db, actorId, estimateId, version);
+  if (!opened.ok) return opened;
+  if (opened.pricingHidden || opened.version.monthlyTotal == null) {
+    return { ok: false as const, code: "negotiated", error: "Negotiated prices are hidden, so this share cannot be copied." };
+  }
+  const estimate = { ...fromVersion(opened), name: `${opened.name} scenario` };
   return db.transaction(async (query) => {
     const created = await insertEstimate(query, actorId, estimate, {
       negotiated: opened.negotiated,
@@ -797,7 +802,7 @@ export async function listEstimates(
     : "";
   const rows = await db.query(
     `select e.id, e.name, e.customer, e.project, e.business_unit, e.department, e.tags, e.scenario_label, e.price_level, e.status, e.updated_at, e.current_version, e.owner_id,
-            e.is_negotiated_pricing, v.currency,
+            e.is_negotiated_pricing, v.currency, v.summary_only,
             v.monthly_total::text as monthly_total, v.annual_total::text as annual_total, v.upfront_total::text as upfront_total,
             ${CATEGORY_SQL} as category,
             (
@@ -860,6 +865,7 @@ export async function listEstimates(
       updatedAt: iso(row.updated_at),
       currentVersion: Number(row.current_version),
       ownerId: String(row.owner_id),
+      refreshable: owned && row.status === "active" && !on(row.summary_only),
       category: String(row.category ?? "General"),
       currency: showPrices ? String(row.currency) : "",
       monthlyTotal: showPrices ? textNum(row.monthly_total) : null,

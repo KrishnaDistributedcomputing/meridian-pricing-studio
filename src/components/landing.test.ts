@@ -1,20 +1,38 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { LANDING_FAQ } from "@/lib/landing-faq";
+import { designBudget, catalog } from "@/lib/architecture/catalog";
 import { Landing } from "./landing";
 
-describe("landing", () => {
-  it("keeps a centered hero and sends each action to its own page", () => {
-    const html = renderToStaticMarkup(Landing());
-    expect(html).toContain("Azure pricing, structured.");
-    expect(html).not.toContain("Standard_D4s_v5");
-    expect(html).toContain('href="/studio"');
-    expect(html).toContain(">Start an estimate<");
-    expect(html).toContain('href="/catalog"');
-    expect(html).toContain(">Browse Catalog<");
-    expect(html).toContain('href="/estimates"');
-    expect(html).toContain('href="/guide"');
-    expect(html).toContain("Live Retail Pricing");
-    expect(html).toContain("Sheets &amp; Calculator Exports");
-    expect(html).toContain("Reservations &amp; Team Governance");
+describe("public pricing studio", () => {
+  const html = renderToStaticMarkup(Landing());
+
+  it("renders the product and links to the design library, tools and workspace without JavaScript", () => {
+    expect(html.match(/<h1\b/g)).toHaveLength(1);
+    for (const target of ["#cost-models", "/calculator", "/studio", "/architectures", "/architectures/serverless-api", "/calculator/demo",
+      "/catalog", "/compare", "/ai", "/estimates", "/sheets", "/teams", "/capacity", "/guide", "/engines"]) {
+      expect(html).toContain(`href="${target}"`);
+    }
+    expect(html).toContain(`${catalog.length} animated architectures`);
+    expect(html).toContain('id="cost-models"');
+    expect(html).toContain("Refresh Azure pricing");
+    expect(html).toContain("Save a new version");
+  });
+
+  it("uses the serverless design's actual example budget and renders the motion controls", () => {
+    const sample = designBudget("serverless-api");
+    expect(html).toContain("Sample budget");
+    expect(html).toContain(sample.title);
+    expect(html).toContain("$" + sample.lines.reduce((sum, line) => sum + line.monthly, 0));
+    for (const [label] of sample.nodes) expect(html).toContain(label);
+    expect(html.match(/data-flow-dot/g)?.length).toBeGreaterThanOrEqual(sample.nodes.length - 1);
+    expect(html).toContain('aria-label="Play flow"');
+  });
+
+  it("shows all answers used in the homepage schema", () => {
+    for (const item of LANDING_FAQ) {
+      expect(html).toContain(item.question);
+      expect(html).toContain(item.answer);
+    }
   });
 });

@@ -4,9 +4,9 @@ Each engine answers one question. The in-app page is `/engines`.
 
 | Engine | Answers | Starts from | Code |
 | --- | --- | --- | --- |
-| Calculator estimates | What will this cost, officially? | Azure Pricing Calculator export, stored as exported and versioned | `src/lib/estimates/` |
+| Calculator estimates | What costs did we save? | Azure Pricing Calculator export and version history | `src/lib/estimates/` |
 | What-if sheets | What would this design cost, and which option is cheaper? | Retail Prices API meters | `src/lib/pricing/engine.ts`, `src/lib/azure/resolve.ts` |
-| Price watch | Have list prices moved since the sheet was priced? | Retail Prices API, today against the sheet | `src/lib/price-watch.ts` |
+| [Refresh Azure pricing](cost-modeling.md#refresh-azure-pricing) | Which charges would change at current retail rates? | Saved estimate or what-if sheet and the Azure Retail Prices API | `src/lib/estimates/`, `src/lib/sheets.ts` |
 | Commitment planner | Pay as you go, reservation or savings plan for approved capacity? | Retail terms per VM size and region | `src/lib/commitment-plan.ts` |
 | Budget and forecast | Month-by-month spend while workloads move | Sheet cost, migration waves, budget | `src/lib/finops/forecast.ts`, `src/lib/finops/plan.ts` |
 | Growth over 1, 3 and 5 years | What today's monthly cost becomes as usage grows | Monthly and upfront cost | `src/lib/growth.ts` |
@@ -16,7 +16,7 @@ Each engine answers one question. The in-app page is `/engines`.
 
 ## Model Azure costs
 
-Choose **New estimate → Model Azure costs** or [open the guided demo](/studio/calculator?demo=1). The hub and spoke example uses a fictional CAD budget. The web application example shows browser, data and monitoring paths. See the [cost modeling guide](cost-modeling.md) to link your own charges, explore outcomes and request changes to a saved what-if sheet.
+Choose **New estimate → Model Azure costs** or [open the guided demo](/calculator/demo). The hub and spoke example uses a fictional CAD budget. The web application example shows browser, data and monitoring paths. See the [cost modeling guide](cost-modeling.md) to link your own charges, explore outcomes and request changes to a saved what-if sheet.
 
 ### From estimate to costing sheet
 
@@ -42,4 +42,4 @@ Check the displayed assumptions. In retail comparisons, uncovered meters retain 
 4. Azure Hybrid Benefit and Dev/Test rates, where chosen.
 5. The customer's agreement discount, then support.
 
-Retail prices are cached for a day; a nightly job refreshes and prewarms the common ones.
+Meridian caches routine retail lookups. **Refresh Azure pricing** requests current prices for the comparison. Review any charges that kept their saved values before you confirm.

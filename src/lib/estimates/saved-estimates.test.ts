@@ -1,3 +1,6 @@
+import { vi } from "vitest";
+import { compareRetail, refreshEstimate } from "./refresh";
+import * as retail from "./retail-match";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
@@ -571,3 +574,95 @@ async function snapshot(raw: PGlite, id: string) {
   );
   return rows.rows.map((row) => `${row.currency}:${row.monthly_total}`);
 }
+
+describe("refreshing existing estimates", () => {
+  it("leaves the workbook untouched until confirmation, and only writes a reviewed, current version", async () => {
+    const { db, raw } = await harness();
+    const bytes = await singleWorkbook();
+    const estimate = await mustSingle(bytes);
+    estimate.monthlyTotal = "122.50";
+    estimate.annualTotal = "1475.00";
+    estimate.upfrontTotal = "30";
+    estimate.lines[0].originalSettings = { "Meter ID": "source meter" };
+    const saved = await saveSingle(db, "owner", { estimate, fileName: "original.xlsx", mimeType: XLSX_MIME, bytes });
+    if (!saved.ok) throw new Error(saved.error);
+    const original = await snapshot(raw, saved.id);
+    const mock = vi.spyOn(retail, "matchRetailLines");
+    const results = [
+      { matched: true, monthlyCost: "61.25", upfrontCost: "5", reason: "Matched" },
+      { matched: false, monthlyCost: "0", upfrontCost: "0", reason: "No current rate" },
+    ];
+    mock.mockResolvedValue(results);
+    try {
+      const result = await refreshEstimate(db, "owner", saved.id, 1);
+      if (!result.ok || !("review" in result)) throw new Error("No preview");
+      const { review } = result;
+      expect(review).toMatchObject({
+        changed: 1, matched: 1, monthly: { before: "122.50", after: "123.50" },
+        annual: { before: "1475.00", after: "1487.00" }, upfront: { after: "35" },
+        unallocated: { monthly: "2.00", annual: "5.00", upfront: "30" },
+      });
+      expect(review.rows[1].monthly.after).toBe("60.25");
+      expect(await snapshot(raw, saved.id)).toEqual(original);
+      const confirm = { fingerprint: review.fingerprint, checkedAt: review.checkedAt };
+      expect((await refreshEstimate(db, "owner", saved.id, 1, { ...confirm, fingerprint: "0".repeat(64) })).ok).toBe(false);
+      expect((await refreshEstimate(db, "owner", saved.id, 1, { ...confirm, checkedAt: "2020-10-10" })).ok).toBe(false);
+      mock.mockResolvedValueOnce([{ ...results[0], monthlyCost: "62" }, results[1]]);
+      expect(await refreshEstimate(db, "owner", saved.id, 1, confirm)).toMatchObject({ ok: false, code: "conflict" });
+      expect(await snapshot(raw, saved.id)).toEqual(original);
+      expect(await refreshEstimate(db, "owner", saved.id, 1, confirm)).toMatchObject({ ok: true, version: 2 });
+      expect(await refreshEstimate(db, "owner", saved.id, 1, confirm)).toMatchObject({ ok: false, code: "conflict" });
+      expect(await snapshot(raw, saved.id)).toEqual([...original, "USD:123.50"]);
+      const first = await downloadVersion(db, "owner", saved.id, 1);
+      expect(first.ok && first.sha256).toBe(sha(bytes));
+      const opened = await openEstimate(db, "owner", saved.id);
+      expect(opened.ok && opened.lines[0].originalSettings).toMatchObject({ "Meter ID": "source meter" });
+      expect(opened.ok && opened.costingUrl).toBeNull();
+      const second = await downloadVersion(db, "owner", saved.id, 2);
+      if (!second.ok) throw new Error(second.error);
+      const revised = await mustSingle(second.bytes);
+      expect(revised.lines.length).toBe(2);
+      expect(Number(revised.monthlyTotal)).toEqual(123.5);
+      expect(revised.lines[0].originalSettings["Meter ID"]).toBe("source meter");
+      const audit = await listEstimateAudit(db, "owner", saved.id);
+      expect(audit.ok && audit.events.some(x => x.event === "pricing_refreshed")).toBe(true);
+    } finally { mock.mockRestore(); }
+  });
+
+  it("protects negotiated, view-only, summary-only, archived and other-organization records", async () => {
+    const { db } = await harness();
+    const bytes = await singleWorkbook();
+    const estimate = await mustSingle(bytes);
+    const input = { estimate, fileName: "source.xlsx", mimeType: XLSX_MIME, bytes };
+    const saved = await saveSingle(db, "owner", { ...input, negotiated: true });
+    const summary = await saveSingle(db, "owner", { ...input, estimate: { ...estimate, lines: [], summaryOnly: true } });
+    if (!saved.ok || !summary.ok) throw Error("Expected version 1");
+    await grantAccess(db, "owner", saved.id, { granteeType: "user", granteeId: "viewer", role: "viewer", scope: "entire", canViewNegotiated: true });
+    await grantAccess(db, "owner", saved.id, { granteeType: "user", granteeId: "other", role: "editor", scope: "entire", canViewNegotiated: false });
+    const mock = vi.spyOn(retail, "matchRetailLines");
+    mock.mockResolvedValue(estimate.lines.map(line => ({ matched: true, monthlyCost: "46", upfrontCost: "0", reason: line.service })));
+    try {
+      for (const user of ["other", "viewer"]) expect((await refreshEstimate(db, user, saved.id, 1)).ok).toBe(false);
+      expect((await refreshEstimate(db, "owner", summary.id, 1)).ok).toBe(false);
+      expect((await runInOrg("org-elsewhere", () => refreshEstimate(db, "owner", saved.id, 1))).ok).toBe(false);
+      expect(mock).not.toHaveBeenCalled();
+      const view = await refreshEstimate(db, "owner", saved.id, 1);
+      if (!view.ok || !("review" in view)) throw Error("Expected comparison");
+      expect(view.review.blocked).toMatch(/negotiated/i);
+      expect((await refreshEstimate(db, "owner", saved.id, 1, view.review)).ok).toBe(false);
+      await archiveEstimate(db, "owner", saved.id);
+      expect((await refreshEstimate(db, "owner", saved.id, 1)).ok).toBe(false);
+    } finally { mock.mockRestore(); }
+  });
+
+  vitestIt("keeps zero, sub-cent, unchanged and unavailable amounts distinct", async () => {
+    const estimate = await mustSingle(await singleWorkbook());
+    const rates = estimate.lines.map(line => ({ matched: true, monthlyCost: line.monthlyCost, upfrontCost: line.upfrontCost, reason: "" }));
+    expect(compareRetail(estimate, rates, false).blocked).toMatch(/unchanged/i);
+    expect(compareRetail(estimate, rates.map(row => ({ ...row, matched: false })), false).blocked).toMatch(/no lines/i);
+    rates[0].monthlyCost = "0";
+    rates[1].monthlyCost = "60.250000012";
+    expect(compareRetail(estimate, rates, false).monthly.after).toBe("60.250000012");
+    expect(compareRetail(estimate, rates, false).changed).toBe(2);
+  });
+});

@@ -1,32 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { oldCalculatorLogin, CALCULATOR } from "@/lib/calculator-links";
-import { gate } from "@/lib/agent/negotiate";
+import { gate, isMachinePath } from "@/lib/agent/negotiate";
+import { isPrivatePath, SITE_URL } from "@/lib/agent/site";
 
 export function isPublicPath(pathname: string): boolean {
   return (
-    pathname.startsWith("/api") ||
-    pathname.startsWith("/_next") ||
-    pathname === "/" ||
-    pathname === "/about" ||
-    pathname === "/contact" ||
-    pathname === "/privacy" ||
-    pathname === "/login" ||
-    pathname === "/guide" ||
-    pathname === "/catalog" ||
-    pathname.startsWith("/catalog/") ||
-    pathname === "/reset-password" ||
-    pathname.startsWith("/vm/") ||
-    pathname === "/compare" ||
-    pathname.startsWith("/compare/") ||
-    pathname.startsWith("/shared") ||
-    pathname === "/llms.txt" ||
-    pathname === "/llms-full.txt" ||
-    pathname === "/index.md" ||
-    pathname === "/sitemap.xml" ||
-    pathname === "/robots.txt" ||
-    pathname.startsWith("/opengraph-image") ||
-    pathname === "/icon.svg" ||
-    pathname === "/favicon.ico"
+    isMachinePath(pathname) ||
+    ["/", "/about", "/contact", "/privacy", "/guide", "/ai", "/engines", "/catalog", "/compare", "/docs", "/architectures"].includes(pathname) ||
+    ["/vm/", "/compare/", "/architectures/", "/docs/", "/markdown/"].some(prefix => pathname.startsWith(prefix))
   );
 }
 
@@ -45,20 +26,29 @@ export function proxy(request: NextRequest) {
     url.search = "";
     return NextResponse.redirect(url, { status: 307, headers: { "Cache-Control": "private, no-store" } });
   }
+  if (isPrivatePath(pathname)) {
+    // No Markdown fallback for account pages, token URLs or data endpoints.
+    const response = NextResponse.next();
+    response.headers.set("X-Robots-Tag", "noindex, nofollow, nosnippet");
+    return vary(response);
+  }
+  if (request.method !== "GET" && request.method !== "HEAD") return NextResponse.next();
   const decision = gate(pathname, request.headers.get("accept"), Boolean(request.cookies.get("meridian_session")));
   if (decision.action === "markdown") {
     return vary(new NextResponse(decision.body, {
       status: decision.status,
-      headers: { "Content-Type": "text/markdown; charset=utf-8" },
+      headers: {
+        "Content-Type": "text/markdown; charset=utf-8",
+        "Cache-Control": "no-store",
+        ...(decision.status === 200 ? { Link: `<${SITE_URL}${pathname}>; rel="canonical"` } : { "X-Robots-Tag": "noindex" }),
+      },
     }));
   }
-  if (decision.action === "login") {
+  if (decision.action === "document") {
     const url = request.nextUrl.clone();
-    const next = `${pathname}${request.nextUrl.search}`;
-    url.pathname = "/login";
+    url.pathname = "/markdown/" + decision.slug;
     url.search = "";
-    url.searchParams.set("next", next);
-    return vary(NextResponse.redirect(url));
+    return vary(NextResponse.rewrite(url));
   }
   return vary(NextResponse.next());
 }

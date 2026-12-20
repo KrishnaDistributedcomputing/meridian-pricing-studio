@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { AuthMode } from "./auth-panel";
 import { SiteFooter } from "./site-footer";
+import styles from "./public-chrome.module.css";
 
 type Viewer = { username: string; displayName: string } | null;
 
@@ -48,7 +49,7 @@ export function PublicChrome({
   }
 
   return (
-    <div className="public-site">
+    <div className={`public-site ${styles.site}`}>
       <header className="topbar">
         <div className="topbar-inner">
           <Link href="/" className="brand">
@@ -65,14 +66,17 @@ export function PublicChrome({
             </svg>
           </button>
           <nav className={`top-links${navOpen ? " open" : ""}`} aria-label="Primary">
-            <Link href="/studio" onClick={() => setNavOpen(false)}>New estimate</Link>
+            <Link href="/#cost-models" onClick={() => setNavOpen(false)}>Cost models</Link>
+            <Link href="/architectures" onClick={() => setNavOpen(false)}>Architectures</Link>
             <Link href="/catalog" onClick={() => setNavOpen(false)}>Catalog</Link>
-            <Link href="/guide" onClick={() => setNavOpen(false)}>Pricing Guide</Link>
+            <Link href="/guide" onClick={() => setNavOpen(false)}>Pricing guide</Link>
+            <Link href="/docs" onClick={() => setNavOpen(false)}>Docs</Link>
+            <Link className={styles.mobileStart} href="/studio" onClick={() => setNavOpen(false)}>Start an estimate</Link>
           </nav>
           <div className="top-actions">
             {viewer ? (
               <div className="account-menu">
-                <button type="button" className="btn quiet" aria-expanded={menu} onClick={() => setMenu((open) => !open)}>
+                <button type="button" className="btn quiet" aria-expanded={menu} title={viewer.displayName || viewer.username} onClick={() => setMenu((open) => !open)}>
                   {viewer.displayName || viewer.username}
                 </button>
                 {menu ? (

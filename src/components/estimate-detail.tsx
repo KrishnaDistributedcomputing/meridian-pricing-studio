@@ -11,6 +11,7 @@ import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
 import { EstimateLineTable } from "./estimate-lines";
+import { EstimateRefresh } from "./estimate-refresh";
 import { EstimateComments } from "./estimate-comments";
 import { Field } from "./ui";
 import { TagFields, type TagValues } from "./tag-fields";
@@ -110,7 +111,8 @@ type VersionComparison = {
   changes: { kind: string; label: string; fields: string[] }[];
 };
 
-export function EstimateDetail({ id, version }: { id: string; version: string }) {
+export function EstimateDetail({ id, version, refresh }: { id: string; version: string; refresh?: string }) {
+  const [review, setReview] = useState(Boolean(refresh));
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [grants, setGrants] = useState<Grant[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
@@ -311,6 +313,9 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
     return <div className="page"><p className="warn">{error || "Loading estimate…"}</p></div>;
   }
   const canEdit = estimate.role !== "viewer" && estimate.status === "active";
+  const current = estimate.currentVersion === estimate.version.versionNumber;
+  const canRefresh = canEdit && !estimate.pricingHidden && current && !estimate.version.summaryOnly && estimate.lines.length > 0;
+  const aiQuote = estimate.tags.includes("AI quote") && !!estimate.version.assumptions?.Workload;
   const currency = estimate.version.currency || "USD";
   const money = (value: string | null) => estimate.pricingHidden ? "Hidden" : display.money(value, currency);
   const support = supportPlanFromLines(estimate.lines, estimate.version.supportPlan);
@@ -336,6 +341,21 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
   return (
     <div className="page estimate-detail">
       {dialog}
+      {canRefresh && review && <EstimateRefresh
+        id={id} version={estimate.currentVersion} lines={estimate.lines} name={estimate.name}
+        onClose={() => {
+          setReview(false);
+          if (refresh) window.history.replaceState(window.history.state, "", "/estimates/" + encodeURIComponent(id));
+        }}
+        onSaved={(next) => {
+          setReview(false);
+          setNotice("Azure pricing saved as version " + next + ". Your previous version is still available.");
+          setComparison(null);
+          setTab("items");
+          window.history.replaceState(window.history.state, "", "/estimates/" + encodeURIComponent(id) + "?v=" + next);
+          void load(String(next)).catch(() => setError("The new version is saved. Reload to view it."));
+        }}
+      />}
       <header className="page-head">
         <div>
           <div className="kicker"><Link href="/estimates">Calculator estimates</Link></div>
@@ -343,6 +363,7 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
           <p>{meta || "Saved Azure estimate"}{support ? ` · Support plan: ${support}` : ""}</p>
         </div>
         <div className="btn-row">
+          {canRefresh && <button className="btn primary" type="button" onClick={() => { setNotice(""); setError(""); setReview(true); }}>Refresh Azure pricing</button>}
           {canEdit ? <button className="btn" type="button" onClick={() => setTagDraft({ customer: estimate.customer, businessUnit: estimate.businessUnit, department: estimate.department })}>Tag</button> : null}
           <button className="btn" type="button" onClick={() => void copyMeridian()}>Copy Meridian link</button>
           {estimate.urlState === "present" && estimate.costingUrl ? <a className="btn" href={estimate.costingUrl} target="_blank" rel="noopener noreferrer">Open in Azure</a> : <button className="btn" type="button" disabled>Open in Azure</button>}
@@ -385,8 +406,14 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
       {tab === "items" ? (
         <section className="card pad stack">
           <h2>Line items</h2>
-          <p className="muted">Imported from the Azure Pricing Calculator. These figures are read-only.</p>
-          {estimate.version.summaryOnly ? <p className="muted">Summary only</p> : null}
+          {Boolean(estimate.version.assumptions?.refresh) ? <p>{estimate.version.changeNote}</p>
+            : <p className="muted">{aiQuote ? "Saved Azure OpenAI token costs." : "Imported Azure costs."} Each saved version keeps its own figures.</p>}
+          {canEdit && !current && <p><Link href={`/estimates/${id}`}>Open the latest version</Link> to refresh Azure pricing.</p>}
+          {aiQuote && !estimate.pricingHidden && <details><summary>AI workload assumptions</summary>
+            <dl>{Object.entries(estimate.version.assumptions ?? {}).filter(([key]) => key !== "refresh").map(([key, value]) =>
+              <div key={key}><dt className="muted">{key}</dt><dd>{String(value)}</dd></div>)}</dl>
+          </details>}
+          {estimate.version.summaryOnly ? <p className="muted">Summary only. Upload an itemized workbook on the Versions tab to refresh Azure pricing.</p> : null}
           {typeof estimate.version.assumptions?.notes === "string" && estimate.version.assumptions.notes ? <p>{estimate.version.assumptions.notes}</p> : null}
           <EstimateLineTable lines={estimate.lines} currency={currency} monthlyTotal={estimate.pricingHidden ? null : estimate.version.monthlyTotal} upfrontTotal={estimate.pricingHidden ? null : upfrontValue} />
           <div className="costing-bar">

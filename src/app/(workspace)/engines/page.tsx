@@ -13,9 +13,9 @@ type Engine = { name: string; answers: string; source: string; how: string[]; wh
 const ENGINES: Engine[] = [
   {
     name: "Calculator estimates",
-    answers: "What will this cost, officially?",
+    answers: "What did the original estimate include?",
     source: "Your Azure Pricing Calculator export",
-    how: ["Stored exactly as exported, with your agreement's prices.", "Each upload is a new version; nothing is recalculated.", "The figure to quote and to approve."],
+    how: ["Each upload preserves the original file and its prices.", "Preview current retail prices on eligible itemized estimates and save the result as a new version.", "For negotiated rates, upload a new export from the calculator with your agreement selected."],
     where: { href: "/estimates", label: "Calculator estimates" },
   },
   {
@@ -26,11 +26,11 @@ const ENGINES: Engine[] = [
     where: { href: "/sheets", label: "What-if sheets" },
   },
   {
-    name: "Price watch",
-    answers: "Have list prices moved since this sheet was priced?",
-    source: "Retail Prices API, today against the sheet",
-    how: ["Re-reads every line's meter and compares it with the saved rate.", "Shows each change in money and percent, and the new monthly total."],
-    where: { href: "/sheets", label: "In a sheet: Check for price changes" },
+    name: "Refresh Azure pricing",
+    answers: "How would current retail rates change my costs?",
+    source: "Your saved costs and the Azure Retail Prices API",
+    how: ["Compare monthly, annual and upfront totals before saving.", "Review each line. Unmatched charges keep their saved amounts.", "Confirm to update a what-if sheet in place or save a new version of a calculator estimate."],
+    where: { href: "/guide#refresh", label: "How to review a price refresh" },
   },
   {
     name: "Commitment planner",
@@ -92,7 +92,7 @@ export default function EnginesPage() {
         <div>
           <div className="kicker">How the numbers are made</div>
           <h1>Cost engines</h1>
-          <p>Every figure in Meridian comes from one of these engines. The Azure calculator estimate is the official price; the others start from Microsoft&apos;s public list prices to compare, plan and make the case. <Link href="/guide#primary">Why the calculator comes first</Link>.</p>
+          <p>Use the <Link href="/guide#primary">original calculator export</Link> to check a customer estimate. Use <Link href="/guide#refresh">current retail rates</Link> to see how a change would affect the budget.</p>
         </div>
       </header>
       <ol className="engines-list">
@@ -100,7 +100,7 @@ export default function EnginesPage() {
           <li key={engine.name} className={`card pad engine-card${index === 0 ? " engine-primary" : ""}`}>
             <div className="engine-head">
               <h2>{engine.name}</h2>
-              {index === 0 ? <span className="engine-badge">Official figure</span> : null}
+              {index === 0 ? <span className="engine-badge">Saved baseline</span> : null}
             </div>
             <p className="engine-answers">{engine.answers}</p>
             <p className="muted small"><b>Starts from:</b> {engine.source}</p>

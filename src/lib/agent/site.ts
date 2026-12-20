@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { catalog } from "@/lib/architecture/catalog";
+import { DOCS } from "@/lib/docs-index";
 import { DATE_MODIFIED, DATE_PUBLISHED, SOFTWARE_VERSION } from "@/lib/release";
 
 export const SITE_URL = "https://pricing.azuretools.wiki";
@@ -37,21 +39,27 @@ export const POPULAR_COMPARE_PAIRS = [
 ] as const;
 
 export function pageMeta(input: { path: string; title: string; description: string }): Metadata {
+  const url = SITE_URL + input.path;
+  const images = [{ url: SITE_URL + "/opengraph-image", width: 1200, height: 630, alt: SITE_NAME }];
+  const privatePage = isPrivatePath(input.path);
   return {
     title: input.title,
     description: input.description,
+    ...(privatePage ? { robots: { index: false, follow: false } } : {}),
     alternates: {
-      canonical: input.path,
-      types: { "text/markdown": `${SITE_URL}/index.md` },
+      canonical: url,
+      // All other public articles negotiate their own Markdown on the same path.
+      ...(!privatePage ? { types: { "text/markdown": input.path === "/" ? SITE_URL + "/index.md" : url } } : {}),
     },
     openGraph: {
       type: "website",
-      url: input.path,
+      url,
       title: input.title,
       description: input.description,
       siteName: "Meridian",
-      images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: SITE_NAME }],
+      images,
     },
+    twitter: { card: "summary_large_image", title: input.title, description: input.description, images },
   };
 }
 
@@ -89,7 +97,7 @@ export function websiteNode() {
     publisher: { "@id": `${SITE_URL}/#organization` },
     potentialAction: {
       "@type": "SearchAction",
-      target: `${SITE_URL}/?q={search_term_string}`,
+      target: `${SITE_URL}/catalog?q={search_term_string}`,
       "query-input": "required name=search_term_string",
     },
   };
@@ -103,7 +111,19 @@ export function softwareNode() {
     applicationCategory: "BusinessApplication",
     operatingSystem: "Web",
     url: SITE_URL,
-    keywords: "Azure pricing calculator, Azure VM pricing, Azure TCO, Azure Reserved Instances, Azure FinOps",
+    description: "Compare Azure retail prices, explore architecture budgets and review pricing changes before saving an estimate.",
+    featureList: [
+      "Interactive Azure cost models",
+      "Regional Azure VM and service pricing",
+      "Animated Azure architectures with itemized costs",
+      "Azure OpenAI token cost modeling",
+      "Azure Pricing Calculator imports and version comparisons",
+      "Before and after pricing review",
+      "What-if sheets and read-only quotes",
+    ],
+    image: SITE_URL + "/opengraph-image",
+    inLanguage: "en",
+    isPartOf: { "@id": SITE_URL + "/#website" },
     softwareVersion: SOFTWARE_VERSION,
     datePublished: DATE_PUBLISHED,
     dateModified: DATE_MODIFIED,
@@ -112,7 +132,7 @@ export function softwareNode() {
       "@type": "Offer",
       price: "0",
       priceCurrency: "USD",
-      description: "Meridian is free to use. Estimates are Microsoft Azure retail prices.",
+      description: "A free Meridian account includes pricing tools. Azure resources are billed separately.",
     },
   };
 }
@@ -124,7 +144,7 @@ export function siteGraph() {
   };
 }
 
-export function faqGraph(items: { question: string; answer: string }[]) {
+export function faqGraph(items: readonly { question: string; answer: string }[]) {
   return {
     "@context": "https://schema.org",
     "@type": "FAQPage",
@@ -170,37 +190,31 @@ export const GUIDE_FAQS = [
   },
 ];
 
-export function sitemapEntries(now = new Date()): { url: string; lastModified: string }[] {
-  const lastModified = now.toISOString();
-  const paths = [
-    "/",
-    "/index.md",
-    "/about",
-    "/guide",
-    "/contact",
-    "/privacy",
-    "/login",
-    ...POPULAR_VM_SKUS.map((sku) => `/vm/${encodeURIComponent(sku)}`),
-    ...POPULAR_COMPARE_PAIRS.map((pair) => `/compare/${encodeURIComponent(pair)}`),
-  ];
-  return paths.map((path) => ({ url: `${SITE_URL}${path}`, lastModified }));
+// A single policy for search engines, Markdown negotiation and response headers.
+// This is discovery policy only. Route authorization still runs on the server.
+export const PRIVATE_PREFIXES = [
+  "/studio", "/calculator", "/sheets", "/s/", "/estimates", "/settings", "/teams", "/admin",
+  "/activity", "/audit", "/capacity", "/customers", "/feedback", "/organization", "/overview",
+  "/shared/", "/join/", "/login", "/reset-password", "/welcome", "/api/",
+];
+
+export function isPrivatePath(path: string) {
+  return PRIVATE_PREFIXES.some(prefix => prefix.endsWith("/")
+    ? path.startsWith(prefix) : path === prefix || path.startsWith(prefix + "/"));
 }
 
-export function robotsTxt(): string {
+export function sitemapEntries(): { url: string; lastModified?: string }[] {
+  // Omit unknown modification dates. Regenerating the sitemap is not a page edit.
+  const updated = ["/", "/guide", "/engines", "/catalog", "/architectures", "/docs/cost-modeling",
+    ...catalog.map(({ id }) => "/architectures/" + id)];
+  const other = [
+    "/about", "/contact", "/privacy", "/ai", "/docs",
+    ...DOCS.map(({ slug }) => "/docs/" + slug).filter(path => !updated.includes(path)),
+    ...POPULAR_VM_SKUS.map(sku => "/vm/" + encodeURIComponent(sku)),
+    ...POPULAR_COMPARE_PAIRS.map(pair => "/compare/" + encodeURIComponent(pair)),
+  ];
   return [
-    "User-agent: *",
-    "Allow: /",
-    "Disallow: /studio",
-    "Disallow: /sheets",
-    "Disallow: /settings",
-    "Disallow: /catalog",
-    "Disallow: /teams",
-    "Disallow: /estimates",
-    "Disallow: /admin",
-    "Disallow: /api/",
-    "Disallow: /s/",
-    "",
-    `Sitemap: ${SITE_URL}/sitemap.xml`,
-    "",
-  ].join("\n");
+    ...updated.map(path => ({ url: SITE_URL + path, lastModified: DATE_MODIFIED })),
+    ...other.map(path => ({ url: SITE_URL + path })),
+  ];
 }

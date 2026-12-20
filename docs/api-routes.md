@@ -24,8 +24,11 @@ Changes are written to the page audit trail by `activity.ts`. Price lookups are 
 
 | Route | Purpose |
 | --- | --- |
-| `/api/sheets`, `/sheets/import`, `/sheets/template`, `/sheets/:id/…` | What-if sheets: list, create, import JSON, start from a template, read, save, share, price check, delete |
-| `/api/estimates/…` | Calculator estimates: upload, versions, line items, tags, grants, comments, audit |
+| `/api/sheets`, `/sheets/import`, `/sheets/template`, `/sheets/:id/…` | List, create, import, save and share what-if sheets. Preview price changes and confirm in-place updates. |
+| `/api/estimates/…` | Upload calculator estimates, preview retail prices and save versions. Manage line items, tags, access, comments and audit history. |
+| `POST /api/estimates/:id/refresh/preview` | Send `expectedVersion` to compare an editable current estimate with Azure retail rates. The estimate stays unchanged. |
+| `POST /api/estimates/:id/refresh/save` | Send `expectedVersion`, `checkedAt` and `fingerprint` from the preview within 15 minutes. The server checks the rates again and rejects a changed version or comparison with HTTP 409. |
+| `POST /api/ai/quotes` | Verify the selected AI workload against Azure token rates and save a new estimate with an Excel workbook. Requires permission to create estimates in the current organization. |
 | `/api/capacity`, `/capacity/estimate`, `/capacity/requests`, `/capacity/requests/:id`, `/capacity/quotas` | Capacity requests, approvals and quotas |
 | `/api/customers`, `/customers/:id` | Central customer records |
 | `/api/teams`, `/teams/:id`, `/api/users`, `/users/:id` | Teams and people |

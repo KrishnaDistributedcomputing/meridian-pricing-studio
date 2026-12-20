@@ -1,20 +1,41 @@
 import { costLine } from "./pricing/engine";
 import type { BomLine, EstimateDocument } from "./pricing/types";
 
-export type PriceChange = { id: string; role: string; before: number; after: number; pct: number };
+export type PriceChange = {
+  id: string;
+  index: number;
+  role: string;
+  before: number | null;
+  after: number;
+  pct: number | null;
+  beforeUpfront: number | null;
+  afterUpfront: number;
+};
 
-/** Lines whose monthly cost moved by at least `thresholdPct` between the saved and the freshly priced sheet. */
-export function priceChanges(saved: EstimateDocument, fresh: BomLine[], thresholdPct = 1): PriceChange[] {
-  const terms = { eaDiscountPct: saved.eaDiscountPct, devTest: saved.devTest, hybridBenefit: saved.hybridBenefit };
+export type PricePreview = {
+  revision: string;
+  checkedAt: string;
+  document: EstimateDocument;
+  changes: PriceChange[];
+  kept: Record<number, string>;
+  warnings: string[];
+};
+
+/** Compare the whole quote, including upfront-only reservations and newly priced lines. */
+export function priceChanges(saved: EstimateDocument, fresh: BomLine[]): PriceChange[] {
   const changes: PriceChange[] = [];
   saved.items.forEach((line, index) => {
     const next = fresh[index];
     if (!next) return;
-    const before = costLine(line, terms).monthly;
-    const after = costLine(next, terms).monthly;
-    if (!(after > 0)) return; // A lookup that failed is not a price change.
-    const pct = before > 0 ? ((after - before) / before) * 100 : 100;
-    if (Math.abs(pct) >= thresholdPct && Math.abs(after - before) >= 0.01) changes.push({ id: line.id, role: line.role, before, after, pct });
+    const before = costLine(line, saved);
+    const after = costLine(next, saved);
+    if (after.unpriced || (!before.unpriced && before.monthly === after.monthly && before.upfront === after.upfront)) return;
+    changes.push({
+      id: line.id, index, role: line.role,
+      before: before.unpriced ? null : before.monthly, after: after.monthly,
+      pct: before.monthly ? ((after.monthly - before.monthly) / before.monthly) * 100 : null,
+      beforeUpfront: before.unpriced ? null : before.upfront, afterUpfront: after.upfront,
+    });
   });
-  return changes.sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct));
+  return changes.sort((a, b) => Math.abs(b.pct ?? 0) - Math.abs(a.pct ?? 0));
 }

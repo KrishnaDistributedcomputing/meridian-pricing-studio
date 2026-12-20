@@ -1,0 +1,31 @@
+.site :global(.topbar) { height: auto; }
+.site :global(.topbar-inner), .site :global(.landing-foot) { width: min(1180px, 91%); }
+.site :global(.topbar-inner) { height: auto; min-height: 68px; }
+.site :global(.brand) { padding: 0; flex-shrink: 0; }
+.site :global(.brand) b { font-size: 19px; letter-spacing: -.04em; color: #102748; }
+.site :global(.mark) { width: 29px; height: 29px; }
+.site :global(.top-links), .site :global(.top-actions) { gap: clamp(14px, 2.2vw, 30px); }
+.site :global(.top-links) a, .site :global(.landing-foot) a { color: var(--ink); font-weight: 550; }
+.site :global(.text-btn), .site :global(.top-links) a:hover, .site :global(.landing-foot) a:hover { color: #0568c5; }
+.site :global(.home-cta) { background: #0568c5; border-color: #0568c5; color: white; border-radius: 8px; }
+.site :global(.home-cta):hover { background: #034e9c; }
+.site :global(.account-menu) > button { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: min(15vw, 180px); }
+:global([data-theme="dark"]) .site :global(.text-btn),
+:global([data-theme="dark"]) .site :global(.top-links) a:hover,
+:global([data-theme="dark"]) .site :global(.landing-foot) a:hover { color: #7dcaff; }
+.mobileStart { display: none; }
+@media (max-width: 1090px) {
+  .site :global(.topbar-inner) { flex-wrap: wrap; gap: 8px; min-height: 60px; }
+  .site :global(.menu-toggle) { display: inline-grid; place-items: center; margin-left: auto; }
+  .site :global(.top-links) { display: none; order: 4; width: 100%; margin: 0; padding-bottom: 12px; gap: 4px; align-items: stretch; flex-direction: column; }
+  .site :global(.top-links.open) { display: flex; }
+  .site :global(.top-links) a { padding: 8px 4px; }
+  .site :global(.account-menu) > button { max-width: 24vw; }
+  .site :global(.menu-pop) { right: -6px; }
+}
+@media (max-width: 550px) {
+  .site :global(.topbar-inner), .site :global(.landing-foot) { width: calc(100% - 36px); }
+  .site :global(.home-cta) { display: none; }
+  .mobileStart { display: block; }
+  .site :global(.account-menu) > button { max-width: 31vw; padding-inline: 6px; }
+}

@@ -4,6 +4,7 @@ import { BodyError, readBoundedBody, readBoundedJson } from "@/lib/bounded-body"
 import { memberByUsername } from "@/lib/orgs";
 import { orgId, runInOrg } from "@/lib/tenant";
 import { withActivity } from "@/lib/activity";
+import { refreshEstimate } from "@/lib/estimates/refresh";
 import { appDb } from "@/lib/estimates/app-db";
 import { bulkCounts, classifyRow, parseColumnMap, parsePaste, parseUpload, templateWorkbook, XLSX_MIME, type ParsedEstimate } from "@/lib/estimates/parser";
 import {
@@ -34,6 +35,7 @@ import { validateCostingUrl } from "@/lib/estimates/url-validator";
 import { assignmentGrants, checkPermission } from "@/lib/rbac";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ path?: string[] }> };
@@ -235,6 +237,22 @@ async function estimateRoutes(request: Request, userId: string, path: string[]) 
     if (request.method === "GET" && path.length === 2) return stored(await listComments(db, userId, id));
     if (request.method === "POST" && path.length === 2) return stored(await addComment(db, userId, id, (await readObject(request, 64 * 1024)) as { body?: unknown; version?: unknown }), 201);
     if (request.method === "DELETE" && path[2]) return stored(await deleteComment(db, userId, id, decodeURIComponent(path[2])));
+  }
+  if (action === "refresh" && request.method === "POST" && path.length === 3 && ["preview", "save"].includes(path[2])) {
+    const target = { resourceType: "estimate" as const, resourceId: id };
+    if (!(await checkPermission(userId, "sheets:read", target)) || !(await checkPermission(userId, "sheets:edit", target))) {
+      return json({ error: "You do not have permission to refresh this estimate." }, 403);
+    }
+    const body = await readObject(request, 2048) as Record<string, unknown>;
+    const version = body.expectedVersion;
+    if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 1) return json({ error: "Choose an estimate version." }, 400);
+    const save = path[2] === "save";
+    const { checkedAt, fingerprint } = body;
+    if (save && (typeof checkedAt !== "string" || typeof fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(fingerprint))) {
+      return json({ error: "Review the price comparison before saving." }, 400);
+    }
+    if (!(await rateLimit(`estimate-refresh:${userId}:${path[2]}`, 20, 60 * 60))) return json({ error: "Too many pricing requests. Try again later." }, 429);
+    return stored(await refreshEstimate(db, userId, id, version, save ? { checkedAt: String(checkedAt), fingerprint: String(fingerprint) } : undefined), save ? 201 : 200);
   }
   if (action === "compare" && request.method === "GET") {
     if (!(await checkPermission(userId, "sheets:read", { resourceType: "estimate", resourceId: id }))) return json({ error: "That saved estimate is not available to you." }, 403);

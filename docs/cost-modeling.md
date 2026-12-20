@@ -1,6 +1,41 @@
 # Model Azure costs
 
-Trace a request through a 3D Azure design, link your own estimate to each service, and compare purchasing options before you export a costing sheet.
+Link an Azure estimate to an animated design, compare purchasing options and review updated retail prices before saving.
+
+## Refresh Azure pricing
+
+Open the latest version in [Calculator estimates](/estimates) and choose **Refresh Azure pricing**. Meridian compares the saved charges with current public rates from the [Azure Retail Prices API](https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices). Opening the preview leaves the estimate unchanged.
+
+1. Check that you have edit access to an active, itemized estimate. A summary total alone cannot identify a billable Azure meter.
+2. Compare the monthly, annual and upfront costs. Review the line details to see which rates Meridian could verify. An unmatched line keeps its saved amount, so the new total can contain a mix of current and earlier prices.
+3. Close the preview to keep the estimate as it is, or save the updated prices as a new version. Go to **Versions** to compare the two and reopen the original file. The original Azure link stays with the source version.
+
+For example, suppose a verified compute line drops from USD 100 to USD 90 per month. A second charge of USD 20 lacks the usage details needed for a match. The preview shows USD 120 before and USD 110 after. Only the compute line has a verified current rate.
+
+### Which imported charges can Meridian verify?
+
+Meridian can match supported configurations for these services when the region, quantity, purchase terms and usage are clear. Keep separate charges on separate lines.
+
+| Service | Details to include in the export |
+| --- | --- |
+| Virtual Machines or App Service | One size, operating system, licence and monthly hours per instance |
+| Managed Disks | Full-month disk SKU and redundancy |
+| Blob Storage | Standard block blob tier, redundancy and GB stored per account for the month |
+| Other PAYG meters | Meter ID, service, product name, meter name, SKU, billing unit, region, quantity and usage per resource |
+
+A review checks up to 60 distinct Azure rate queries for an import. Repeated SKUs share a lookup. Unverified services, bundled charges and ambiguous configurations retain their earlier amounts. Upload a new itemized export to update those charges.
+
+For [AI quotes saved directly in Meridian](ai-costs.md#how-do-i-save-an-ai-quote), a refresh uses the original model, region, workload and Batch assumptions. Meridian keeps the saved quote if any required token rate is unavailable.
+
+### Can I refresh a negotiated estimate?
+
+An editor with access to negotiated figures can preview public retail rates for comparison. Saving a retail refresh of a negotiated estimate is disabled.
+
+To update agreement prices, sign in to the [Azure Pricing Calculator](https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/pricing-calculator), select the relevant agreement and export the new estimate. Upload it under **Versions**. Meridian keeps the negotiated figures separate from public retail prices.
+
+### Does a refresh create a new what-if sheet?
+
+No. In [What-if sheets](/sheets), **Refresh Azure pricing** previews the changes. Confirming updates the same sheet. To keep an independent baseline, clone the sheet first and refresh the copy.
 
 ## Share the calculator
 
@@ -54,7 +89,7 @@ These choices never convert currencies or change the source numbers. For a CAD q
 
 ## Load an estimate
 
-Open [Cost modeling](/studio/calculator), select **Model → Design** and choose the source that matches your task.
+Open [Cost modeling](/calculator), select **Model → Design** and choose the source that matches your task.
 
 | Source | When to use it | What sets the cost |
 | --- | --- | --- |
@@ -115,6 +150,8 @@ For review criteria, see [How to evaluate project change requests](https://suppo
 
 | Symptom | What to check |
 | --- | --- |
+| A line kept its earlier price | Read the reason in the preview. Check the service, region, SKU, quantity, usage and purchase term in the source export. |
+| Someone saved a newer version | Open the latest version and refresh again to review the new comparison. |
 | A term is unavailable | Check the export slot, currency and unique line names. For retail comparisons, inspect each meter. Some charges remain PAYG. |
 | The mapped subtotal looks low | Check unlinked lines and unpriced groups. Confirm that all intended workbook services are on the canvas. |
 | A cost is higher than expected | Check for duplicate copies, repeated disk charges and mismatched quantities or billing periods. |

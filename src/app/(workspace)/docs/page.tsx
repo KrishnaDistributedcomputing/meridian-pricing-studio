@@ -13,7 +13,7 @@ export const metadata: Metadata = pageMeta({
 
 const PATH = [
   { step: "Understand it", slug: "overview", note: "A few minutes on how the pieces fit." },
-  { step: "Find your way", slug: "code-map", note: "Where each feature lives in the code." },
+  { step: "Review an estimate", slug: "cost-modeling", note: "Connect costs to an architecture and compare prices before saving." },
   { step: "Run it", slug: "operations", note: "Local setup, deploys and configuration." },
 ];
 
@@ -25,7 +25,7 @@ export default async function DocsHome() {
       <header className="docs-hero">
         <span className="kicker">Documentation</span>
         <h1>Everything about how Meridian works</h1>
-        <p>How the app is built, where each feature lives, and exactly how every figure is worked out. Written for engineers, architects and FinOps practitioners.</p>
+        <p>Learn how Meridian calculates Azure costs, explore the code or <Link href="/docs/cost-modeling#refresh-azure-pricing">refresh pricing on a saved estimate</Link>.</p>
         <div className="docs-hero-stats">
           <span><b>{docs.length}</b> guides</span>
           <span><b>{docs.reduce((sum, doc) => sum + doc.minutes, 0)}</b> minutes to read them all</span>
