@@ -2,13 +2,15 @@ import Link from "next/link";
 import { catalog, designBudget } from "@/lib/architecture/catalog";
 import { costModels } from "@/lib/cost-models/catalog";
 import { LANDING_FAQ } from "@/lib/landing-faq";
+import { AvdPreview } from "./avd-diagram";
+import { FabricPreview } from "./fabric-diagram";
 import { LandingCostModels } from "./landing-cost-models";
 import { LandingDiagram } from "./landing-diagram";
 import s from "./landing.module.css";
 
 const tools = [
   {
-    href: "/catalog", title: "Browse Azure services",
+    href: "/catalog", title: "Azure Pricing by Service",
     body: "Find a service, choose a region and check the available retail rates.",
     icon: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM17.5 14v7M14 17.5h7",
   },
@@ -72,6 +74,30 @@ export function Landing() {
           <LandingDiagram order={costModels.map(({ id }) => ({ id }))} title={sample.title} nodes={sample.nodes} />
         </section>
       </div>
+
+      <section className={s.special} id="costing-engines" aria-labelledby="engines-heading">
+        <h2 id="engines-heading">Explore architecture and costs</h2>
+        <div>
+          <Link href="/avd" id="avd-costing">
+            <AvdPreview />
+            <div className={s.description}>
+              <span className={s.eyebrow}>Canada Central · CAD</span>
+              <h3>Azure Virtual Desktop costing</h3>
+              <p>Walk through a 3D deployment for 100 employees and 100 customers. Adjust concurrency, session hosts, profiles and access costs for each group.</p>
+              <strong>Calculate AVD costs <Arrow /></strong>
+            </div>
+          </Link>
+          <Link href="/fabric" id="fabric-costing">
+            <FabricPreview />
+            <div className={s.description}>
+              <span className={s.eyebrow}>8 regions · USD</span>
+              <h3>Microsoft Fabric costing</h3>
+              <p>Trace data from ingestion to Power BI. Compare F capacity, reservations, OneLake storage and licenses for three example workloads.</p>
+              <strong>Calculate Fabric costs <Arrow /></strong>
+            </div>
+          </Link>
+        </div>
+      </section>
 
       <LandingCostModels />
 

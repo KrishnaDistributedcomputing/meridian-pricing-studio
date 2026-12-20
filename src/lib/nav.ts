@@ -35,13 +35,15 @@ export function appNavGroups(_role: AppRole): NavGroup[] {
       label: "AI & cost engines",
       items: [
         { href: "/ai", label: "AI costs", hint: "What an AI workload costs a month on Azure OpenAI, by model, with the ways to pay less." },
+        { href: "/fabric", label: "Microsoft Fabric", hint: "Compare Fabric capacity, storage and Power BI licenses." },
+        { href: "/avd", label: "AVD costing", hint: "Size session hosts and compare user access costs for Azure Virtual Desktop." },
         { href: "/engines", label: "Cost engines", hint: "How Meridian works out every figure: the calculator, list prices, growth, commitments, ROI and AI tokens." },
       ],
     },
     {
       label: "Reference",
       items: [
-        { href: "/catalog", label: "Service catalog", hint: "Every Azure service and its live retail meters." },
+        { href: "/catalog", label: "Azure Pricing by Service", hint: "Compare Azure rates by region, unit and purchase option." },
         { href: "/guide", label: "Pricing guide", hint: "How Azure charges, reservations and savings plans, with Microsoft Learn links." },
         { href: "/docs", label: "Documentation", hint: "How Meridian is built and how it works out every figure." },
       ],

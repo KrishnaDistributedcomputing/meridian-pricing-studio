@@ -72,7 +72,7 @@ describe("agent negotiation", () => {
     expect(text).toContain("/api/azure-news");
     expect(text).toContain("40+ regions");
     expect(text).toContain("[Home](https://pricing.azuretools.wiki/)");
-    expect(text).toContain("[Service pricing catalog](https://pricing.azuretools.wiki/catalog)");
+    expect(text).toContain("[Azure Pricing by Service](https://pricing.azuretools.wiki/catalog)");
     expect(text).toContain("[Homepage Markdown](https://pricing.azuretools.wiki/index.md)");
     expect(text).toContain("[About](https://pricing.azuretools.wiki/about)");
     expect(text).toContain("learn.microsoft.com");

@@ -126,3 +126,4 @@
   .inputs dl div { padding: 9px 10px; }
   .feature .budget { min-width: 0; }
 }
+.special {display:inline-flex;margin:0 16px 18px 0;font-weight:600;color:var(--accent);text-underline-offset:3px}

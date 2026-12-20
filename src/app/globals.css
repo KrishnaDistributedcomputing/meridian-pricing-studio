@@ -2099,3 +2099,5 @@ table.data th, .sheet-table th, .estimate-table th { background: var(--accent-so
 @media (max-width: 860px) { .docs-frame { grid-template-columns: 1fr; padding: 16px; } .docs-nav { position: static; } .docs-path { grid-template-columns: 1fr; } .docs-hero { padding: 22px; } .docs-hero h1 { font-size: 26px; } }
 .docs-group-note { margin: -6px 0 12px; max-width: 760px; }
 .doc-body hr { border: 0; border-top: 1px solid var(--line); margin: 28px 0; }
+.costing-links { display: flex; flex-wrap: wrap; gap: 8px; width: min(1190px, 92%); margin: 20px auto; font-size: 13px; color: var(--muted); }
+.costing-links a { font-weight: 600; color: var(--accent); text-underline-offset: 3px; }

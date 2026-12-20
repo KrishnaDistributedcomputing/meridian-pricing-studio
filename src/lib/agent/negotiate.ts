@@ -40,10 +40,12 @@ export function markdownDocument(pathname: string): string | null {
   if (pathname === "/") return homeMarkdown();
   if (pathname === "/catalog") return catalogMarkdown();
   if (pathname === "/ai") return aiMarkdown();
+  if (pathname === "/fabric") return fabricMarkdown();
+  if (pathname === "/avd") return avdMarkdown();
   if (pathname === "/engines") return enginesMarkdown();
   if (pathname === "/docs") return ["# Meridian documentation", "",
     ...DOCS.map(doc => mdLink(doc.label, "/docs/" + doc.slug) + " — " + doc.blurb), ""].join("\n");
-  if (pathname === "/architectures") return ["# Azure reference architectures", "", budgetNote, "", ...architectureLinks(), ""].join("\n");
+  if (pathname === "/architectures") return ["# Azure reference architectures", "", budgetNote, "", ...costingLinks(), ...architectureLinks(), ""].join("\n");
   if (pathname.startsWith("/architectures/")) return designMarkdown(pathname.slice("/architectures/".length));
   if (pathname === "/about") return aboutMarkdown();
   if (pathname === "/guide") return guideMarkdown();
@@ -143,6 +145,28 @@ function serverlessMarkdown() {
   ];
 }
 
+const costingLinks = () => [mdLink("Microsoft Fabric architecture and costing", "/fabric"), mdLink("Azure Virtual Desktop 3D costing", "/avd")];
+
+function fabricMarkdown() {
+  return [
+    "# Microsoft Fabric architecture and costing", "",
+    "Follow SQL and ADLS sources through Data Factory, OneLake, Spark, Warehouse, Direct Lake and Power BI. The pilot starts with F4 in Canada Central for 176 hours, 500 GB hot storage, two publishers and eight internal viewers. These are editable assumptions.", "",
+    "Shared compute costs capacity units × active hours × the regional Compute Pool CU-hour rate. A reservation uses its full term price per CU divided by 12 or 36 months. Pausing does not remove a commitment. Separately metered Spark autoscale is additional.", "",
+    "For each OneLake tier multiply average GB by its regular or BCDR rate. Cache is separate. Review qualifying paid licenses for publishers and viewers below F64. Check gateway, network and recovery costs. The quote separates user estimates from Azure retail rates.", "",
+    mdLink("Open the Fabric calculator", "/fabric"), mdLink("Review security and recovery", "/fabric#fabric-guide"),
+    "- [Microsoft Fabric pricing](https://azure.microsoft.com/en-us/pricing/details/microsoft-fabric/)", "",
+  ].join("\n");
+}
+function avdMarkdown() {
+  return [
+    "# Azure Virtual Desktop costing", "",
+    "The two-pool Canada Central example models 100 internal users and 100 external customers in CAD. Compare a dated guide example with Azure retail prices. Values entered for operations, support, internal licensing, setup and contingency are assumptions.", "",
+    "For each pool, round peak sessions divided by users per host up to the next whole host and add spares. Include out-of-hours baseline hosts, persistent disks and FSLogix profiles. Compare scheduled pay as you go with reserved hosts and a one-year savings plan.", "",
+    "Check eligible internal licenses separately from external monthly active users. Separate RemoteApp-only customers from desktop users so each is counted once. Add the reserve and one-time costs separately.", "",
+    mdLink("Open the 3D costing engine", "/avd"), mdLink("Single-pool USD reference", "/architectures/avd"), "",
+  ].join("\n");
+}
+
 function designMarkdown(id: string): string | null {
   const model = costModels.find(item => item.id === id);
   if (!designFor(id) || !model) return null;
@@ -170,7 +194,7 @@ function designMarkdown(id: string): string | null {
 }
 
 function catalogMarkdown() {
-  return ["# Azure service pricing catalog", "",
+  return ["# Azure Pricing by Service", "",
     "Search by service or VM size. Select the region and currency, then check the product, billing unit, pricing tier and date on the matching meter. Some Azure services use multiple meters.",
     "", mdLink("Open the interactive catalog", "/catalog"), mdLink("How Azure prices work", "/guide"), sources[0], ""].join("\n");
 }
@@ -188,7 +212,7 @@ function enginesMarkdown() {
     "A calculator import records the exported estimate. A what-if sheet models Azure usage with retail rates, commitments and selected pricing assumptions.",
     "", refreshNote, "",
     "Forecasts apply growth and migration schedules to costs. Return on investment compares migration and current costs over time. Showback assigns charges to teams and business units.",
-    "", mdLink("Cost calculations", "/docs/cost-engines"), mdLink("Return on investment", "/docs/roi-engine"), mdLink("AI token costs", "/docs/ai-costs"), ""].join("\n");
+    "", ...costingLinks(), mdLink("Cost calculations", "/docs/cost-engines"), mdLink("Return on investment", "/docs/roi-engine"), mdLink("AI token costs", "/docs/ai-costs"), ""].join("\n");
 }
 
 export function llmsTxt(): string {
@@ -206,11 +230,11 @@ export function llmsTxt(): string {
     "",
     "## Public tools and explanations",
     "",
-    mdLink("Home", "/"),
+    mdLink("Home", "/"), ...costingLinks(),
     mdLink(`${costModels.length} interactive Azure cost models`, "/#cost-models"),
     mdLink("Pricing mandate", "/#pricing-mandate"),
     mdLink("Customize and share a quote", "/docs/cost-modeling#customize-and-share-a-cost-model"),
-    mdLink("Service pricing catalog", "/catalog"),
+    mdLink("Azure Pricing by Service", "/catalog"),
     mdLink("VM comparison", "/compare/" + POPULAR_COMPARE_PAIRS[0]),
     mdLink("Azure OpenAI token cost estimator", "/ai"),
     mdLink("Pricing guide", "/guide"),
@@ -249,7 +273,7 @@ export function llmsTxt(): string {
 }
 
 export function llmsFullTxt(): string {
-  return [llmsTxt(), homeMarkdown(), guideMarkdown(), enginesMarkdown(), aiMarkdown(), aboutMarkdown(),
+  return [llmsTxt(), homeMarkdown(), guideMarkdown(), enginesMarkdown(), aiMarkdown(), fabricMarkdown(), avdMarkdown(), aboutMarkdown(),
     "# Architecture deployment checks", "", budgetNote, "",
     ...catalog.flatMap(({ id, design }) => [`## [${design.title}](${SITE_URL}/architectures/${id})`, "", ...reviewMarkdown(id)]),
     ...serverlessMarkdown()].join("\n");
@@ -269,8 +293,8 @@ function homeMarkdown(): string {
     ...LANDING_FAQ.flatMap(item => ["### " + item.question, "", item.answer, ""]),
     "## Public tools", "",
     mdLink("Interactive cost models", "/#cost-models"),
-    mdLink("Architecture library", "/architectures"),
-    mdLink("Service catalog", "/catalog"),
+    mdLink("Architecture library", "/architectures"), ...costingLinks(),
+    mdLink("Azure Pricing by Service", "/catalog"),
     mdLink("Compare VM sizes", "/compare/" + POPULAR_COMPARE_PAIRS[0]),
     mdLink("AI costs", "/ai"),
     mdLink("Pricing guide", "/guide"),

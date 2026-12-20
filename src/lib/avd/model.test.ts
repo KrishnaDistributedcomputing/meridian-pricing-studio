@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import { defaults, GUIDE, avdCsv, priceAvd } from "./model";
+
+describe("AVD dual-pool guide", () => {
+  it("matches the 4 Nov 2026 CAD example including both access populations and monthly overhead", () => {
+    const { internal, external, sum, perUser, cost } = priceAvd(defaults, GUIDE);
+    expect(internal).toMatchObject({ peak: 70, hosts: 10, demand: 9, spare: 1, hours: 2710, access: 800, newLicences: 20 });
+    expect(external).toMatchObject({ active: 100, desktops: 100, access: 1403.75 });
+    expect(sum("hours")).toBe(5420);
+    expect(sum("profiles")).toBe(6000);
+    expect(sum("compute")).toBeCloseTo(3256.336, 5);
+    expect(sum("disks")).toBeCloseTo(553.414, 5);
+    expect(sum("storage")).toBeCloseTo(2036.014, 5);
+    expect(sum("infrastructure")).toBeCloseTo(5892.35, 5);
+    expect(sum("recurring")).toBeCloseTo(8496.10, 5);
+    expect(sum("reserve")).toBeCloseTo(883.8525, 5);
+    expect(sum("budget")).toBeCloseTo(9379.9525, 5);
+    expect(sum("annual")).toBeCloseTo(112559.43, 5);
+    expect(sum("firstYear")).toBeCloseTo(122559.43, 5);
+    expect(perUser).toBeCloseTo(42.48);
+    expect(cost("baseline")).toBeCloseTo(2920.31);
+    expect(cost("fleet")).toBeCloseTo(5411.46);
+    expect(cost("savings")).toBeCloseTo(2976.17);
+    expect(avdCsv(defaults, GUIDE, "guide")).toContain('"First-year budget","First-year budget"');
+  });
+  it("keeps user access distinct from concurrency and bills each active customer once", () => {
+    const { internal, external } = priceAvd({ ...defaults, active: 50, desktops: 20, licensed: 120 }, GUIDE);
+    expect(internal.access).toBe(0);
+    expect(external.peak).toBe(50);
+    expect(external.profiles).toBe(3000);
+    expect(external.access).toBeCloseTo(30 * GUIDE.apps + 20 * GUIDE.desktop);
+    expect(priceAvd({ ...defaults, desktops: 0 }, GUIDE).external.access).toBeCloseTo(772.06);
+  });
+  it("omits all pool costs for zero users and includes only baseline hosts outside business hours", () => {
+    const config = { ...defaults, internal: { ...defaults.internal, users: 0 }, external: { ...defaults.external, business: 0 } };
+    const a = priceAvd(config, GUIDE);
+    expect(a.internal.firstYear).toBe(0);
+    expect(a.sum("hours")).toBe(730);
+    expect(a.external.disks).toBeCloseTo(10 * GUIDE.disk);
+    expect(a.external.profiles).toBe(3000);
+    expect(a.sum("services")).toBe(300);
+    expect(priceAvd({ ...config, external: config.internal }, GUIDE).perUser).toBe(0);
+  });
+  it("bills full committed hours, keeping the uncovered portion on PAYG", () => {
+    const { internal } = priceAvd({ ...defaults, plan: "baseline" }, GUIDE);
+    expect(internal.compute).toBeCloseTo(730 * GUIDE.reserved + 1980 * GUIDE.payg, 5);
+    expect(internal.choices.fleet).toBeGreaterThan(internal.choices.payg);
+  });
+  it("prices SSD v2 per share and applies the included performance once", () => {
+    const config = { ...defaults, v2: true };
+    expect(() => priceAvd(config, GUIDE)).toThrow();
+    const rates = { ...GUIDE, v2: { storage: .000235, iops: .000063, throughput: .000093 } };
+    const { internal } = priceAvd(config, rates);
+    expect(internal).toMatchObject({ iops: 6000, throughput: 400 });
+    expect(internal.storage).toBeCloseTo(10 * GUIDE.disk + 730 * (3000 * .000235 + 3000 * .000063 + 300 * .000093));
+  });
+});

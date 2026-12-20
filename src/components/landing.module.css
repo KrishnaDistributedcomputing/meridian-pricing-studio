@@ -207,3 +207,14 @@
   .diagram button { width: 21cqw; }
   .diagram button span { white-space: normal; width: fit-content; max-width: 33cqw; min-width: min(33cqw, 88px); text-shadow: 0 0 6px #102b4e, 0 0 4px #102b4e, 0 0 3px #102b4e; }
 }
+.special { width:var(--width);margin:clamp(32px,4.6vw,62px) auto;scroll-margin-top:80px }
+.special > div { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(16px,2.2vw,30px);margin-top:24px }
+.special > div > a { display:flex;flex-direction:column;border-radius:18px;overflow:hidden;border:1px solid var(--rule);background:var(--surface);box-shadow:0 5px 19px #1839610e;scroll-margin-top:84px }
+.special > div > a:hover { border-color:var(--action);box-shadow:0 10px 28px #18396122 }
+.special > div > a > :first-child { width:100%;aspect-ratio:16 / 9;border-radius:0;overflow:hidden;flex-shrink:0;background:#0e2341 }
+.special h3 { font-size:clamp(21px,2.1vw,26px);letter-spacing:-.035em;font-weight:680;line-height:1.22 }
+.description { display:flex;flex-direction:column;align-items:flex-start;padding:clamp(17px,2vw,28px);flex:1 }
+.description p { font-size:15px;line-height:1.55;margin:8px 0 20px }
+.description .eyebrow { font-size:11px;margin-bottom:8px }
+.description strong { display:flex;align-items:center;gap:6px;color:var(--action);font-size:15px;margin-top:auto }
+@media (max-width:740px) {.special > div{grid-template-columns:minmax(0,1fr)}}

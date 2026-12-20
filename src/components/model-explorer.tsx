@@ -81,6 +81,9 @@ export function ModelExplorer({ models, children }: { models: Scenario[]; childr
     return () => window.removeEventListener("popstate", navigate);
   }, [models]);
 
+  const fabric = (category === "All" || category === "Data") && terms.every(term => "microsoft fabric capacity analytics power bi onelake warehouse data factory spark direct lake azure pricing costing calculator".includes(term));
+  const avd = (category === "All" || category === "Infrastructure") && terms.every(term => "avd azure virtual desktop pooled access session hosts users fslogix remoteapp pricing costing calculator canada central".includes(term));
+  const calculators = Number(fabric) + Number(avd);
   function close() {
     if (history.state?.openedModel === active?.model.id) history.back();
     else {
@@ -101,7 +104,9 @@ export function ModelExplorer({ models, children }: { models: Scenario[]; childr
       <div className={s.filters} role="group" aria-label="Filter cost models">
         {categories.map(item => <button type="button" key={item} aria-pressed={category === item} onClick={() => setCategory(item)}>{item}</button>)}
       </div>
-      <span aria-live="polite">{visible.length} {visible.length === 1 ? "model" : "models"}</span>
+      <span aria-live="polite">{!visible.length && calculators
+        ? calculators + (calculators === 1 ? " calculator" : " calculators")
+        : visible.length + (visible.length === 1 ? " model" : " models")}</span>
       <label className={s.search}>
         <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6">
           <circle cx="8" cy="8" r="6" /><path d="M12.5 12.5 18 18" />
@@ -109,7 +114,11 @@ export function ModelExplorer({ models, children }: { models: Scenario[]; childr
         <input type="search" aria-label="Search cost models" placeholder="Search workloads or services" value={search} onChange={event => setSearch(event.target.value)} />
       </label>
     </div>
-    {!visible.length && <div className={s.empty}>No matching workloads. <button type="button" onClick={() => { setCategory("All"); setSearch(""); }}>Clear filters</button></div>}
+    {(fabric || avd) && <nav aria-label="Detailed costing engines" className="costing-links">
+      {avd && <a href="/avd">AVD costing in 3D →</a>}
+      {fabric && <a href="/fabric">Microsoft Fabric calculator →</a>}
+    </nav>}
+    {!visible.length && !fabric && !avd && <div className={s.empty}>No matching workloads. <button type="button" onClick={() => { setCategory("All"); setSearch(""); }}>Clear filters</button></div>}
     <ul className={s.models}>
       {visible.map(model => {
         const result = results[model.id];
@@ -332,6 +341,7 @@ function ModelDetails({ model, draft, profile, baseline, update, close, now }: S
               <dt>Disaster recovery</dt><dd>{model.review.dr}</dd>
             </dl>
           </details>}
+          {model.id === "avd" && <a className={s.reference} href="/avd">Compare two AVD pools in CAD →</a>}
           <a className={s.reference} href={"/architectures/" + model.templateId} target="_blank" rel="noopener">View reference architecture →</a>
         </div>
         <div>

@@ -20,6 +20,11 @@ export function Library({ entries, order }: { entries: Entry[]; order: { id: str
   const terms = query.toLowerCase().trim().split(/\s+/);
   const shown = entries.filter(entry => (!category || entry.category === category) &&
     terms.every(term => entry.search.includes(term)));
+  const fabric = (!category || category === "data") && terms.every(term =>
+    "microsoft fabric capacity analytics power bi onelake warehouse data factory spark direct lake azure pricing costing calculator".includes(term));
+  const avd = (!category || category === "infrastructure") && terms.every(term =>
+    "avd azure virtual desktop pooled access session hosts fslogix remoteapp pricing costing calculator canada central".includes(term));
+  const calculators = Number(fabric) + Number(avd);
   return <>
     <div className={s.tools}>
       <div className={s.categories} role="group" aria-label="Workload">
@@ -31,9 +36,13 @@ export function Library({ entries, order }: { entries: Entry[]; order: { id: str
         <input type="search" aria-label="Search designs, services or regions" placeholder="Find a service, design or region" value={query} onChange={e => setQuery(e.target.value)} />
       </label>
     </div>
-    <div className={s.result}><span role="status">{shown.length} of {entries.length} designs</span>
+    <div className={s.result}><span role="status">{!shown.length && calculators
+      ? calculators + (calculators === 1 ? " matching calculator" : " matching calculators")
+      : shown.length + " of " + entries.length + " reference designs"}</span>
       <span>Monthly USD · Azure retail rates cached up to 6 hours</span></div>
-    {!shown.length && <p>No matching designs. <button className={s.link} type="button" onClick={() => { setQuery(""); setCategory(""); }}>Clear filters</button></p>}
+    {fabric && <p className={s.special}><Link href="/fabric">Microsoft Fabric architecture and cost calculator →</Link></p>}
+    {avd && <p className={s.special}><Link href="/avd">Azure Virtual Desktop 3D costing →</Link></p>}
+    {!shown.length && !calculators && <p>No matching designs. <button className={s.link} type="button" onClick={() => { setQuery(""); setCategory(""); }}>Clear filters</button></p>}
     <div className={s.grid}>
       {shown.map(entry => <Link href={"/architectures/" + entry.id} prefetch={false} key={entry.id} data-category={entry.category} className={s.card}>
         <div className={s.meta}>

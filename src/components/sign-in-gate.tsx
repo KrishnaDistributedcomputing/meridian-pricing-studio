@@ -1,5 +1,7 @@
 "use client";
 
+import dynamic from "next/dynamic";
+import { Suspense } from "react";
 import { AuthPanel } from "./auth-panel";
 import { CalculatorLink } from "./calculator-link";
 import { isCalculator } from "@/lib/calculator-links";
@@ -55,8 +57,13 @@ export function gateFor(pathname: string): Gate {
   return { kicker: "Workspace", title: "Sign in to continue", detail: "This page holds your organization's private work.", points: [] };
 }
 
+const GuestFeedback = dynamic(() => import("./feedback-page").then(module => module.FeedbackPage));
+
 export function SignInGate() {
   const pathname = usePathname() || "/studio";
+  if (pathname === "/feedback") {
+    return <Suspense fallback={<div className="page">Loading feedback…</div>}><GuestFeedback guest /></Suspense>;
+  }
   if (isCalculator(pathname) && pathname !== "/studio/calculator") {
     const section = pathname.split("/")[2];
     return <div className="page sign-in-gate">
@@ -90,7 +97,7 @@ export function SignInGate() {
       <section className="gate-open" aria-labelledby="gate-open">
         <h2 id="gate-open">Open without an account</h2>
         <div className="gate-links">
-          <Link href="/catalog" className="card pad"><strong>Service catalog</strong><span>Every Azure service and its live retail meters.</span></Link>
+          <Link href="/catalog" className="card pad"><strong>Azure Pricing by Service</strong><span>Compare Azure rates by region, unit and purchase option.</span></Link>
           <Link href="/guide" className="card pad"><strong>Pricing guide</strong><span>How Azure charges, reservations and savings plans.</span></Link>
           <Link href="/compare/Standard_D4s_v5-vs-Standard_D8s_v5" className="card pad"><strong>Compare VM sizes</strong><span>Two sizes side by side, with every price option.</span></Link>
         </div>

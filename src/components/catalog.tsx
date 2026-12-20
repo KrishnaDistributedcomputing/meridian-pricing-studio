@@ -295,8 +295,8 @@ export function Catalog() {
       <header className="page-head">
         <div>
           <div className="kicker">Retail prices</div>
-          <h1>Azure service catalog</h1>
-          <p>Live Microsoft list prices for every Azure service, with the ways to commit and pay less. Pick a service to price it in an estimate or, for VM sizes, request reserved capacity.</p>
+          <h1>Azure Pricing by Service</h1>
+          <p>Choose a service, region and currency to see Microsoft’s list prices. Compare available reservations and savings plans, add a service to an estimate or request capacity for a VM size.</p>
         </div>
       </header>
 

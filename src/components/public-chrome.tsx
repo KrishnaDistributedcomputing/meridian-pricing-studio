@@ -68,12 +68,17 @@ export function PublicChrome({
           <nav className={`top-links${navOpen ? " open" : ""}`} aria-label="Primary">
             <Link href="/#cost-models" onClick={() => setNavOpen(false)}>Cost models</Link>
             <Link href="/architectures" onClick={() => setNavOpen(false)}>Architectures</Link>
-            <Link href="/catalog" onClick={() => setNavOpen(false)}>Catalog</Link>
+            <Link href="/catalog" onClick={() => setNavOpen(false)}>Azure Pricing by Service</Link>
             <Link href="/guide" onClick={() => setNavOpen(false)}>Pricing guide</Link>
             <Link href="/docs" onClick={() => setNavOpen(false)}>Docs</Link>
             <Link className={styles.mobileStart} href="/studio" onClick={() => setNavOpen(false)}>Start an estimate</Link>
           </nav>
           <div className="top-actions">
+            <Link className={styles.feedback} href="/feedback" onClick={() => setNavOpen(false)}>
+              <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H11l-5 4v-4a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Z M8 9h8M8 13h5" />
+              </svg>Feedback
+            </Link>
             {viewer ? (
               <div className="account-menu">
                 <button type="button" className="btn quiet" aria-expanded={menu} title={viewer.displayName || viewer.username} onClick={() => setMenu((open) => !open)}>

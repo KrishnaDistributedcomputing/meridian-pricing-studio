@@ -19,6 +19,20 @@ const ENGINES: Engine[] = [
     where: { href: "/estimates", label: "Calculator estimates" },
   },
   {
+    name: "Microsoft Fabric",
+    answers: "How much capacity, storage and Power BI access should I budget for?",
+    source: "Regional Azure retail meters and your license assumptions",
+    how: ["Compare hourly F capacity with one-year and three-year reservations.", "Price tiered OneLake storage, disaster recovery and Spark autoscale.", "Count only additional Power BI licenses for your audience."],
+    where: { href: "/fabric", label: "Calculate Fabric costs" },
+  },
+  {
+    name: "Azure Virtual Desktop",
+    answers: "What does it cost to deliver desktops and apps to employees and customers?",
+    source: "Canada Central retail rates in CAD and your operating assumptions",
+    how: ["Size the internal and external host pools independently.", "Compare scheduled compute, commitments and persistent storage.", "Budget access, operations and a separate reserve."],
+    where: { href: "/avd", label: "Calculate AVD costs" },
+  },
+  {
     name: "What-if sheets",
     answers: "What would this design cost, and which option is cheaper?",
     source: "Microsoft Retail Prices API (list prices)",

@@ -1,0 +1,144 @@
+/** Windows 11 Enterprise multi-session, two independent pools in Canada Central.
+ * All monetary values are CAD. Never round subtotals before combining pools.
+ */
+export const MONTH = 730;
+export type Rates = {
+  payg: number; reserved: number; savings: number; disk: number; files: number;
+  apps: number; desktop: number;
+  v2?: { storage: number; iops: number; throughput: number };
+};
+export type RetailCard = { rates: Rates; pricedAt: string; cached: boolean };
+
+// Worked example from AVD Costing Explained, 4 November 2026.
+export const GUIDE: Rates = {
+  payg: .6008, reserved: .3706476826, savings: .408908, disk: 27.6707,
+  files: .2471, apps: 7.7206, desktop: 14.0375,
+};
+
+export const plans = {
+  payg: "Scheduled PAYG",
+  baseline: "Reserve baseline · 1 year",
+  fleet: "Reserve all hosts · 1 year",
+  savings: "Savings plan · 1 year",
+};
+export type Plan = keyof typeof plans;
+export const allowances = {
+  network: "Network and egress", logs: "Monitoring and logs", security: "Security",
+  backup: "Backup", identity: "Identity services",
+};
+export const services = Object.keys(allowances) as (keyof typeof allowances)[];
+export const poolDefaults = {
+  users: 100, peak: 70, density: 8, spare: 1, business: 220, baseline: 1, profile: 30,
+};
+export type Pool = typeof poolDefaults;
+export const defaults = {
+  internal: { ...poolDefaults }, external: { ...poolDefaults },
+  licensed: 80, licence: 40, active: 100, desktops: 100,
+  network: 100, logs: 75, security: 50, backup: 50, identity: 25, support: 200, setup: 5000, reserve: 15,
+  plan: "payg" as Plan, v2: false,
+};
+export type Configuration = typeof defaults;
+export type Side = "internal" | "external";
+
+function pricePool(c: Configuration, side: Side, rates: Rates) {
+  const input = c[side];
+  const { users, density, business } = input;
+  const active = side === "external" ? Math.min(c.active, users) : users;
+  const desktops = side === "external" ? Math.min(c.desktops, active) : 0;
+  const peak = Math.min(active, input.peak);
+  const spare = users ? input.spare : 0;
+  const demand = Math.ceil(peak / density);
+  const hosts = demand + spare;
+  const baseline = Math.min(input.baseline, hosts);
+  const hours = hosts * business + baseline * (MONTH - business);
+  const baseHours = baseline * MONTH;
+  const burstHours = hours - baseHours;
+  const choices = {
+    payg: hours * rates.payg,
+    baseline: baseHours * rates.reserved + burstHours * rates.payg,
+    fleet: hosts * MONTH * rates.reserved,
+    savings: baseHours * rates.savings + burstHours * rates.payg,
+  };
+  const compute = choices[c.plan];
+  const disks = hosts * rates.disk;
+  const v2 = c.v2 ? rates.v2 : undefined;
+  if (c.v2 && !v2) throw new Error("Provisioned v2 requires Azure retail rates.");
+  // Each enabled pool has its own share. Apply minimums and included performance per share.
+  const profiles = users ? Math.max(v2 ? 32 : 100, users * input.profile) : 0;
+  const iops = v2 && users ? Math.min(102400, 3000 + profiles) : 0;
+  const throughput = v2 && users ? Math.min(10340, 100 + Math.ceil(profiles / 10)) : 0;
+  const capacityCost = profiles * (v2 ? v2.storage * MONTH : rates.files);
+  const iopsCost = v2 ? Math.max(0, iops - 3000) * v2.iops * MONTH : 0;
+  const throughputCost = v2 ? Math.max(0, throughput - 100) * v2.throughput * MONTH : 0;
+  const storage = disks + capacityCost + iopsCost + throughputCost;
+  const newLicences = side === "internal" ? Math.max(0, users - c.licensed) : 0;
+  const access = side === "internal" ? newLicences * c.licence : desktops * rates.desktop + (active - desktops) * rates.apps;
+  const serviceTotal = users ? services.reduce((n, key) => n + c[key], 0) : 0;
+  const infrastructure = compute + storage + serviceTotal;
+  const support = users ? c.support : 0;
+  const setup = users ? c.setup : 0;
+  const recurring = infrastructure + access + support;
+  const reserve = infrastructure * c.reserve / 100;
+  const budget = recurring + reserve;
+  return {
+    users, active, desktops, newLicences, peak, density, demand, spare, hosts, business, baseline, hours, baseHours, burstHours,
+    choices, compute, disks, profiles, iops, throughput, capacityCost, iopsCost, throughputCost, storage, services: serviceTotal,
+    infrastructure, access, support, recurring, reserve, budget, setup, annual: budget * 12, firstYear: budget * 12 + setup,
+  };
+}
+
+export function priceAvd(c: Configuration, rates: Rates) {
+  const internal = pricePool(c, "internal", rates);
+  const external = pricePool(c, "external", rates);
+  type Numeric = Exclude<keyof typeof internal, "choices">;
+  const sum = (key: Numeric) => internal[key] + external[key];
+  const cost = (plan: Plan) => internal.choices[plan] + external.choices[plan];
+  const perUser = sum("users") ? sum("recurring") / sum("users") : 0;
+  return { internal, external, sum, cost, perUser };
+}
+export type Estimate = ReturnType<typeof priceAvd>;
+export type Measure = Parameters<Estimate["sum"]>[0];
+
+export const ledger: [string, Measure, string][] = [
+  ["A", "compute", "Session host compute"], ["A", "disks", "P10 OS disks"],
+  ["A", "capacityCost", "FSLogix capacity"], ["A", "iopsCost", "FSLogix IOPS"],
+  ["A", "throughputCost", "FSLogix throughput"], ["A", "services", "Azure service allowances"],
+  ["A", "infrastructure", "Infrastructure subtotal"], ["B", "access", "User access"],
+  ["C", "support", "Managed support"], ["", "recurring", "Recurring cost"],
+  ["", "reserve", "Contingency on A"], ["", "budget", "Monthly budget"],
+  ["", "annual", "Annual budget"], ["", "setup", "One-time setup"], ["", "firstYear", "First-year budget"],
+];
+
+// Remove binary floating-point noise at display time so an exact CAD half-cent
+// rounds identically in the budget and the CSV. Calculations retain full rates.
+export const displayAmount = (n: number) => Number(n.toPrecision(14));
+const csvMoney = new Intl.NumberFormat("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
+const cents = (n: number) => csvMoney.format(displayAmount(n));
+
+export function avdCsv(c: Configuration, rates: Rates, asOf: string) {
+  const { internal: a, external: b, sum, cost } = priceAvd(c, rates);
+  const rows: (string | number)[][] = [
+    ["Azure Virtual Desktop", "Canada Central", "CAD before tax", "Standard_D8s_v5", "Windows 11 multi-session"],
+    ["Pricing basis", asOf, plans[c.plan], c.v2 ? "Files SSD LRS v2" : "Files Premium LRS v1"],
+    ["Period", "Line", "Internal CAD", "External CAD", "Combined CAD"],
+    ...ledger.map(([group, key, label]) => [
+      ["annual", "firstYear", "setup"].includes(key) ? label : "Monthly",
+      [group, label].filter(Boolean).join(" · "), cents(a[key]), cents(b[key]), cents(sum(key)),
+    ]),
+    [], ["Sizing", "Internal", "External"],
+    ...(["users", "peak", "active", "desktops", "demand", "spare", "hosts", "density", "business", "baseline", "hours",
+      "profiles", "iops", "throughput", "newLicences"] as const).map(k => [k, a[k], b[k]]),
+    [], ["Rate card", "CAD per unit"],
+    ["PAYG per VM-hour", rates.payg], ["1-year RI per hour", rates.reserved], ["1-year plan per hour", rates.savings],
+    ["P10 per month", rates.disk], ["RemoteApp only per active user", rates.apps], ["Desktop per active user", rates.desktop],
+    ...(!c.v2 || !rates.v2 ? [["Files v1 per GiB-month", rates.files]] : [
+      ["Files v2 per GiB-hour", rates.v2.storage], ["Files v2 per IOPS-hour over 3000", rates.v2.iops],
+      ["Files v2 per MiB/s-hour over 100", rates.v2.throughput],
+    ]),
+    [], ["Manual assumptions", "Value"], ["New internal licence per user", c.licence], ["Covered users", a.users - a.newLicences],
+    ...services.map(k => [allowances[k] + " per pool", c[k]]), ["Support per pool", c.support], ["Setup per pool", c.setup],
+    ["Reserve on infrastructure (%)", c.reserve], [], ["Compute options", "Combined CAD per month"],
+    ...(Object.keys(plans) as Plan[]).map(k => [plans[k], cents(cost(k))]),
+  ];
+  return rows.map(row => row.map(value => '"' + String(value).replaceAll('"', '""') + '"').join(",")).join("\r\n");
+}

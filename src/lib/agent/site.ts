@@ -205,7 +205,7 @@ export function isPrivatePath(path: string) {
 
 export function sitemapEntries(): { url: string; lastModified?: string }[] {
   // Omit unknown modification dates. Regenerating the sitemap is not a page edit.
-  const updated = ["/", "/guide", "/engines", "/catalog", "/architectures", "/contact", "/docs", "/docs/cost-modeling", "/docs/api", "/docs/api-routes",
+  const updated = ["/", "/fabric", "/avd", "/guide", "/engines", "/catalog", "/architectures", "/contact", "/docs", "/docs/cost-modeling", "/docs/api", "/docs/api-routes",
     ...catalog.map(({ id }) => "/architectures/" + id)];
   const other = [
     "/about", "/privacy", "/ai",

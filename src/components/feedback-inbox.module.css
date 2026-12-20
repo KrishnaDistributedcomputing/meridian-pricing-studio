@@ -1,0 +1,40 @@
+.inbox {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+
+.search, .results, .tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.search input { flex: 1 1 300px; }
+.inbox input, .inbox select { min-width: 0; }
+.inbox p { margin: 0; }
+.inbox li { grid-template-columns: minmax(0, 1fr); }
+.inbox li h3 { font-size: 16px; line-height: 1.35; }
+.tags, .results, .meta { font-size: 13px; }
+.results, .meta { color: var(--muted); }
+.results { justify-content: space-between; }
+.tags > :last-child { margin-left: auto; }
+.meta a { color: var(--accent); }
+.filters {
+  display: grid;
+  grid-template-columns: 1.15fr .85fr 1.25fr .75fr;
+  gap: 10px;
+}
+
+@container (max-width: 840px) {
+  .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@container (max-width: 520px) {
+  .filters { grid-template-columns: minmax(0, 1fr); }
+  .inbox input, .inbox select, .inbox button, .search a { min-height: 40px; }
+  .search a { width: 100%; }
+}

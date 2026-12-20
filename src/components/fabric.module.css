@@ -1,0 +1,83 @@
+.page {
+  width: min(1190px, 92%);
+  margin: 0 auto;
+  padding: 26px 0 56px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  --brand: color-mix(in srgb, #009087 69%, var(--ink));
+  --wash: color-mix(in srgb, var(--brand) 8%, var(--bg-elev));
+}
+.crumbs,.row,.scenarios,.source,.sharing,.quote,.actions {
+  display:flex; gap:12px; flex-wrap:wrap; align-items:center; justify-content:space-between;
+}
+.page h1 {font-size:clamp(27px,3.4vw,42px);line-height:1.15;letter-spacing:-.035em;font-weight:720;margin:16px 0 9px}
+.page h2 {font-size:clamp(18px,2vw,23px);letter-spacing:-.025em;font-weight:690}
+.page h3 {font-size:16px;letter-spacing:-.015em;font-weight:650}
+.page p {color:var(--muted);margin:0;line-height:1.55}
+.page a:not(:global(.btn)),.page button:global(.text-btn) {color:var(--brand);text-underline-offset:3px;font-weight:600}
+.crumbs {font-size:13px;justify-content:flex-start;color:var(--muted);gap:8px}
+.crumbs a {text-decoration:none}
+.crumbs a::after {content:"/";margin-left:8px;color:var(--faint)}
+.intro {max-width:86ch;font-size:16px}
+.scenarios {margin:22px 0 16px}
+.scenarios > div {display:flex; gap:4px; padding:4px; border:1px solid var(--line); background:var(--bg-elev); border-radius:11px;max-width:100%;flex-wrap:wrap}
+.scenarios button {font-size:14px;padding:8px 15px;background:transparent;border:none;color:var(--muted);font-weight:600;border-radius:8px}
+.scenarios button:hover {color:var(--brand); background:var(--wash)}
+.scenarios button[aria-pressed="true"] {background:var(--brand);color:var(--bg-elev)}
+.workspace {display:grid;grid-template-columns:minmax(0,1.6fr) minmax(360px,1fr);gap:clamp(18px,2vw,28px);align-items:start}
+.graph {min-width:0}
+.source {color:var(--muted);font-size:12px;gap:6px;margin:14px 2px 0}
+.inputs,.budget {min-width:0;background:var(--bg-elev);border:1px solid var(--line);border-radius:16px;padding:clamp(16px,1.75vw,23px);margin:0;box-shadow:var(--shadow)}
+.inputs {display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.inputs p {font-size:13px}
+.inputs summary {font-size:13px;color:var(--brand);font-weight:650;cursor:pointer}
+.inputs details {padding-top:13px;border-top:1px solid var(--line)}
+.inputs details[open] .fields,.inputs details[open] p {margin-top:10px}
+.fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.fields label,.quote label {display:flex;flex-direction:column;min-width:0;gap:5px;font-weight:600;font-size:13px}
+.fields select,.fields input,.quote input,.sharing input {height:40px;width:100%;min-width:0;border-radius:7px;padding:6px 9px;background:var(--bg-elev);border:1px solid var(--line-strong);font-weight:450;color:var(--ink);font-size:14px}
+.fields input:invalid {border-color:var(--danger)}
+.check {display:flex;gap:9px;align-items:center;cursor:pointer;font-size:14px;font-weight:600}
+.check input {accent-color:var(--brand);width:17px;height:17px;margin:0}
+.page .error {color:var(--danger);font-weight:550}
+.budget {margin-top:26px;scroll-margin-top:84px;overflow-wrap:anywhere}
+.budget .row span,.budget p,.sharing {font-size:14px;color:var(--muted)}
+.budget p {margin:9px 0 0}
+.budget h3 {margin:22px 0 10px}
+.summary,.plans {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.summary {margin:15px 0 4px}
+.summary >div,.plans button {display:flex;flex-direction:column;align-items:flex-start;justify-content:center;text-align:left;gap:4px;border-radius:10px;padding:15px;font-size:14px;background:var(--bg);color:var(--muted)}
+.summary b {font-size:clamp(19px,2.3vw,28px);color:var(--ink);line-height:1.25;letter-spacing:-.02em}
+.summary >div:first-child {background:var(--wash)}
+.summary >div:first-child b {color:var(--brand)}
+.lines >div {display:grid;grid-template-columns:1fr 1.5fr auto;gap:15px;align-items:baseline;padding:14px 0;border-bottom:1px solid var(--line)}
+.lines >div span,.plans button span {color:var(--muted);font-size:13px}
+.lines >div b,.lines strong {font-weight:650}
+.lines {margin-bottom:18px}
+.plans button {border:1px solid var(--line-strong);background:var(--bg-elev)}
+.plans button[aria-pressed="true"],.plans button:hover {background:var(--wash);border-color:var(--brand)}
+.plans strong {color:var(--ink);font-size:17px}
+.quote,.sharing {justify-content:flex-start;align-items:flex-end;margin-top:18px}
+.quote {border-top:1px solid var(--line);padding-top:17px}
+.sharing {align-items:center}
+.quote label,.sharing input {flex:1 1 270px}
+.quote button,.quote a,.sharing button {min-height:40px}
+.page .change {background:var(--wash);color:var(--brand);padding:10px 14px;border-radius:9px;font-weight:600}
+.actions {justify-content:flex-start;margin-top:18px}
+@media(min-width:940px) and (min-height:830px){.graph {position:sticky;top:86px}}
+@media(max-width:935px){.workspace{grid-template-columns:minmax(0,1fr)}.page{width:min(730px,93%)}}
+@media(max-width:640px){
+  .page{width:calc(100% - 28px);padding-top:17px}
+  .scenarios {margin:15px 0;gap:10px}
+  .scenarios button {padding:8px;font-size:13px;flex:1 1 auto}
+  .scenarios>div {width:100%}
+  .summary,.plans {grid-template-columns:minmax(0,1fr);gap:6px}
+  .summary>div {flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:12px}
+  .plans button {padding:12px}
+  .lines >div {grid-template-columns:1fr auto;gap:4px}
+  .lines >div span {grid-area:2 / span 2}
+  .fields select,.fields input,.quote input {font-size:16px}
+  .fields label {justify-content:flex-end}
+  .source span {flex:1 1 135px}
+}
+@media(max-width:360px){.fields{grid-template-columns:1fr}.scenarios button{padding:6px;font-size:12px}}

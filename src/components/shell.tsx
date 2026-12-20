@@ -18,7 +18,7 @@ const TITLES: Record<string, string> = {
   "/studio/calculator": "Cost modeling",
   "/studio/changes": "Change requests",
   "/estimates": "Calculator estimates",
-  "/catalog": "Service catalog",
+  "/catalog": "Azure Pricing by Service",
   "/capacity": "Capacity requests",
   "/guide": "Pricing Guide",
   "/admin": "Admin",
@@ -59,6 +59,9 @@ function NavIcon({ href }: { href: string }) {
       </svg>
     );
   }
+  if (href === "/fabric" || href === "/avd") return <svg viewBox="0 0 20 20" aria-hidden="true">
+    <path d={href === "/fabric" ? "m2 6 8-4 8 4-8 4zM2 10l8 4 8-4M2 14l8 4 8-4" : "M2 3h16v11H2zM7 17h6m-3-3v3"} {...common} />
+  </svg>;
   if (href === "/feedback") {
     return (
       <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -321,7 +324,7 @@ export function Shell({
               ) : null}
             </>
           ) : (
-            <Link className="portal-account-btn" href={isCalculator(pathname) ? (pathname === "/studio/calculator" ? "/calculator" : "#calculator-sign-in") : "/login"}>Sign in</Link>
+            <Link className="portal-account-btn" href={pathname === "/feedback" ? "/login?next=%2Ffeedback" : isCalculator(pathname) ? (pathname === "/studio/calculator" ? "/calculator" : "#calculator-sign-in") : "/login"}>Sign in</Link>
           )}
         </div>
       </header>

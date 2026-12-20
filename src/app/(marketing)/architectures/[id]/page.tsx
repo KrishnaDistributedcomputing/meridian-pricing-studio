@@ -51,6 +51,7 @@ export default async function ArchitecturePage({ params }: Props) {
       {crumbs.slice(0, -1).map(crumb => <Link key={crumb.path} href={crumb.path}>{crumb.name}</Link>)}
       <span aria-current="page">{design.title}</span>
     </nav>
+    {id === "avd" && <Link className="btn primary" style={{ marginBottom: 18 }} href="/avd">Explore 3D AVD costing for two host pools →</Link>}
     <Model key={id} nodes={components} lines={design.lines} model={costModels[index]} batch={Math.floor(index / BATCH_SIZE)} url={url} />
     <section className={s.review} id="operations">
       <h2>Security, storage and recovery</h2>

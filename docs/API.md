@@ -182,7 +182,7 @@ Served by `src/app/api/[...slug]/route.ts`.
 | `PATCH` | `/api/customers/[id]` | `customers:manage` | Updates customer details or status (`active`/`archived`). |
 | `DELETE` | `/api/customers/[id]` | `customers:manage` | Deletes a customer record. |
 | `GET` | `/api/feedback` | Authenticated (in org) | Lists current user's submitted feedback items. |
-| `POST` | `/api/feedback` | Authenticated (Rate-limited) | Submits user feedback. |
+| `POST` | `/api/feedback` | Authenticated (Rate-limited) | Stores a report with required `product`, `type` (bug, feature or both) and `summary` (4–160 characters). The product IDs come from `FEEDBACK_PRODUCTS`. Optional fields include details, category, page, sheetId, service, SKU, region and expected price. |
 | `GET` | `/api/feedback/inbox` | Platform Admin | Lists all user feedback items across platform. |
 | `GET` | `/api/feedback/inbox.csv` | Platform Admin | Downloads CSV export of all feedback. |
 | `PATCH` | `/api/feedback/[id]` | Platform Admin | Triages feedback item status/notes. |

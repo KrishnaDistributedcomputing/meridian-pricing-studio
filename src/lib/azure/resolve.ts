@@ -713,6 +713,23 @@ async function quoteMeter(draft: WorkDraft, currency: string, context: QuoteCont
   const consumption = items.filter((item) => item.type === "Consumption");
   const book = metersToBook(consumption, usage);
   const sample = consumption[0] ?? items.find(item => item.type === "Reservation") ?? items[0];
+  // Fabric reservations use a different product from the equivalent hourly pool.
+  // Keep the comparison on the same provisioned CUs, without summing workload meters.
+  if (sample?.serviceName === "Microsoft Fabric" && sample.productName === "Fabric Capacity Reservation" &&
+      sample.meterName === "Fabric Capacity CU" && sample.type === "Reservation") {
+    const pool = await safeQuery(
+      `serviceName eq 'Microsoft Fabric' and armRegionName eq '${escapeOData(sample.armRegionName)}' and productName eq 'Fabric Capacity' and meterName eq 'Compute Pool Capacity Usage CU'`,
+      currency, context, 1,
+    );
+    const hourly = pool.filter(row => row.type === "Consumption" && row.serviceName === "Microsoft Fabric" &&
+      row.armRegionName === sample.armRegionName && row.currencyCode === currency && row.productName === "Fabric Capacity" &&
+      row.meterName === "Compute Pool Capacity Usage CU" && row.unitOfMeasure === "1 Hour");
+    if (hourly.length !== 1 || hourly[0].tierMinimumUnits !== 0 || !Number.isFinite(hourly[0].retailPrice) || hourly[0].retailPrice <= 0) {
+      return unpricedLine(draft, currency, "The equivalent Fabric capacity hourly rate is unavailable.");
+    }
+    book.unit = "hour";
+    book.payg = hourly[0].retailPrice;
+  }
   // The sized zone-redundancy meter is an add-on. The template represents a
   // complete database. A user adding just the surcharge keeps the raw meter.
   const bundled = draft.includeBaseCompute === true && sample?.serviceName === "SQL Database" &&

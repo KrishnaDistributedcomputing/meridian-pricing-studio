@@ -14,7 +14,7 @@
 :global([data-theme="dark"]) .site :global(.top-links) a:hover,
 :global([data-theme="dark"]) .site :global(.landing-foot) a:hover { color: #7dcaff; }
 .mobileStart { display: none; }
-@media (max-width: 1090px) {
+@media (max-width: 1260px) {
   .site :global(.topbar-inner) { flex-wrap: wrap; gap: 8px; min-height: 60px; }
   .site :global(.menu-toggle) { display: inline-grid; place-items: center; margin-left: auto; }
   .site :global(.top-links) { display: none; order: 4; width: 100%; margin: 0; padding-bottom: 12px; gap: 4px; align-items: stretch; flex-direction: column; }
@@ -28,4 +28,24 @@
   .site :global(.home-cta) { display: none; }
   .mobileStart { display: block; }
   .site :global(.account-menu) > button { max-width: 31vw; padding-inline: 6px; }
+}
+.feedback {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 38px; color: var(--ink); font-size: 14px; font-weight: 600; text-decoration: none;
+}
+.feedback svg { color: var(--accent); }
+.feedback:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 4px; }
+.site :global(.top-actions) { gap: clamp(12px, 1.45vw, 20px); }
+.site :global(.landing-foot nav) { flex-wrap: wrap; }
+@media (max-width: 550px) {
+  .site :global(.top-actions) { margin-left: 0; gap: 10px; }
+  .feedback { font-size: 13px; gap: 4px; }
+}
+@media (max-width: 390px) {
+  .site :global(.topbar-inner) { width: calc(100% - 20px); gap: 4px; }
+  .site :global(.brand) { gap: 5px; }
+  .site :global(.brand b) { font-size: 16px; }
+  .site :global(.mark) { width: 23px; height: 23px; }
+  .feedback svg { display: none; }
+  .site :global(.account-menu) > button { max-width: 21vw; }
 }

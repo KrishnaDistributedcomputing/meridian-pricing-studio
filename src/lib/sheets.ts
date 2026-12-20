@@ -318,7 +318,8 @@ export async function checkSheetPrices(id: string, userId: string): Promise<Pric
   const kept: Record<number, string> = {};
   const items = saved.items.map((line, index) => {
     const next = fresh.document.items[index];
-    if (!hasPricingInputs(line)) kept[index] = "Missing Azure configuration";
+    if (isFabricAssumption(line)) kept[index] = "Fixed Fabric budget assumption";
+    else if (!hasPricingInputs(line)) kept[index] = "Missing Azure configuration";
     else if (!next || next.priceSource === "unpriced") kept[index] = "No matching Azure rate";
     else if (next.priceSource !== "live") kept[index] = "Live rate unavailable";
     else if (next.pricedCurrency !== saved.currency || next.model !== line.model || next.kind !== line.kind ||
@@ -366,8 +367,13 @@ function quantityForReprice(line: BomLine) {
   return line.quantity;
 }
 
+function isFabricAssumption(line: BomLine) {
+  return line.kind === "snapshot" && (line.draft.fabricAssumption === "pro" || line.draft.fabricAssumption === "extra");
+}
+
 async function reprice(document: EstimateDocument, region?: string): Promise<{ document: EstimateDocument; warnings: string[] }> {
-  const drafts: WorkDraft[] = document.items.map((line) => ({
+  // A Fabric licence or third-party budget has no Azure meter or region.
+  const drafts: WorkDraft[] = document.items.filter(line => !isFabricAssumption(line)).map((line) => ({
     ...line.draft,
     kind: typeof line.draft.kind === "string" ? line.draft.kind : line.kind,
     role: line.role,
@@ -381,14 +387,28 @@ async function reprice(document: EstimateDocument, region?: string): Promise<{ d
     hybridBenefit: line.hybridBenefit,
   }));
   const quoted = await quoteDrafts(drafts, document.currency);
-  const items = quoted.lines.map((line, index) => ({
-    ...line,
-    ...finopsTags(document.items[index] ?? {}),
-    id: document.items[index]?.id ?? line.id,
-    role: document.items[index]?.role || line.role,
-    group: document.items[index]?.group || line.group,
-    notes: document.items[index]?.notes || line.notes,
-  }));
+  let cursor = 0;
+  const items = document.items.map((saved): BomLine => {
+    if (isFabricAssumption(saved)) {
+      if (saved.pricedCurrency === document.currency) return saved;
+      // Always start with the original USD amount, including on a copy of a copy.
+      const usdRate = saved.draft.usdRate;
+      if (quoted.fxSource === "unavailable" || !Number.isFinite(quoted.unitsPerUsd) || quoted.unitsPerUsd <= 0 ||
+          typeof usdRate !== "number" || !Number.isFinite(usdRate) || usdRate < 0) {
+        throw Object.assign(new Error("Cannot convert the Fabric budget assumptions. Retry or keep the original currency."), { status: 409 });
+      }
+      return {
+        ...saved, pricedCurrency: document.currency,
+        prices: { standard: { unit: "month", payg: usdRate * quoted.unitsPerUsd } },
+      };
+    }
+    const line = quoted.lines[cursor++];
+    if (!line) return { ...saved, priceSource: "unpriced" };
+    return {
+      ...line, ...finopsTags(saved), id: saved.id,
+      role: saved.role || line.role, group: saved.group || line.group, notes: saved.notes || line.notes,
+    };
+  });
   return {
     document: { ...document, defaultRegion: region || document.defaultRegion, items, unitsPerUsd: quoted.unitsPerUsd, fxSource: quoted.fxSource },
     warnings: quoted.warnings,

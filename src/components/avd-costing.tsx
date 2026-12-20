@@ -1,0 +1,306 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useDisplayFormat } from "@/lib/display-client";
+import {
+  allowances, avdCsv, defaults, displayAmount, GUIDE, ledger, MONTH, plans, priceAvd, services,
+  type Configuration, type Plan, type RetailCard, type Side,
+} from "@/lib/avd/model";
+import { AvdDiagram } from "./avd-diagram";
+import s from "./avd-costing.module.css";
+
+const count = (value: number) => value.toLocaleString("en-CA");
+const unit = (value: number) => value.toLocaleString("en-CA", { maximumFractionDigits: 10 });
+const panels = ["internal", "external"] as const;
+const purchase = Object.keys(plans) as Plan[];
+
+function Numeric({ label, value, set, min = 0, max = 1000000, fraction = false }: {
+  label: string; value: number; set: (n: number) => void; min?: number; max?: number; fraction?: boolean;
+}) {
+  const [editing, edit] = useState<string>();
+  const valid = (raw: string) => raw.trim() && Number(raw) >= min && Number(raw) <= max &&
+    (fraction ? /^\d+(\.\d{0,2})?$/.test(raw) : Number.isInteger(Number(raw)));
+  const invalid = editing !== undefined && !valid(editing);
+  return <label className={s.numeric}>
+    <span>{label}</span>
+    <input className="text-input" type="number" inputMode={fraction ? "decimal" : "numeric"} min={min} max={max}
+      step={fraction ? "0.01" : "1"} value={editing ?? value} aria-invalid={invalid} onBlur={() => edit(undefined)}
+      onChange={e => {
+        const raw = e.currentTarget.value;
+        edit(raw);
+        if (valid(raw)) set(Number(raw));
+      }} />
+    {invalid && <small role="alert">Use {min}–{max}. Current value is {value}.</small>}
+  </label>;
+}
+
+function exportEstimate(data: string) {
+  const url = URL.createObjectURL(new Blob(["\ufeff" + data], { type: "text/csv;charset=utf-8" }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = "Meridian-AVD-CAD.csv";
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+export function AvdCosting() {
+  const { money, dateTime } = useDisplayFormat();
+  const cad = (amount: number) => money(displayAmount(amount), "CAD");
+  const [c, set] = useState<Configuration>(defaults);
+  const [card, setCard] = useState<RetailCard>();
+  const [guide, setGuide] = useState(false);
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState("");
+  const [comparison, setComparison] = useState("");
+  const request = useRef<AbortController | null>(null);
+  const revision = useRef(0);
+
+  function change(next: Partial<Configuration>) {
+    revision.current += 1;
+    set(current => ({ ...current, ...next }));
+    setComparison("");
+  }
+  const retail = guide ? undefined : card;
+  const rates = retail ? retail.rates : GUIDE;
+  const selected = c.v2 && !rates.v2 ? { ...c, v2: false } : c;
+  const estimate = priceAvd(selected, rates);
+  const { internal, external, sum, cost, perUser } = estimate;
+  const source = retail ? "Azure retail · " + dateTime(retail.pricedAt) : "Guide snapshot · Nov 4, 2026";
+
+  async function refresh(force: boolean) {
+    const initialRevision = revision.current;
+    request.current?.abort();
+    const ctrl = new AbortController();
+    request.current = ctrl;
+    setBusy(true);
+    setError("");
+    setComparison("");
+    try {
+      const response = await fetch("/api/avd", { method: force ? "POST" : "GET", cache: "no-store", signal: ctrl.signal });
+      if (!response.ok) throw new Error();
+      const next = await response.json() as RetailCard;
+      if (ctrl.signal.aborted) return;
+      if (force && initialRevision === revision.current) {
+        const amount = priceAvd(selected, next.rates).sum("budget");
+        setComparison("Monthly budget before refresh was " + cad(sum("budget")) + ". Refreshed budget is " + cad(amount) + " with the same quantities.");
+        setGuide(false);
+      }
+      setCard(next);
+    } catch {
+      if (!ctrl.signal.aborted) setError("Azure rates are unavailable. The estimate retains the dated rates shown.");
+    } finally {
+      if (!ctrl.signal.aborted) setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    void refresh(false);
+    return () => request.current?.abort();
+  }, []);
+
+  function chooseGuide(enabled: boolean) {
+    setGuide(enabled);
+    change(enabled ? { v2: false } : {});
+  }
+  function reset() {
+    change(defaults);
+    setGuide(true);
+  }
+
+  function pool(side: Side) {
+    const isInternal = side === "internal";
+    const data = estimate[side];
+    const p = c[side];
+    const adjust = (key: keyof typeof p, n: number) => {
+      const patch: Partial<Configuration> = { [side]: { ...p, [key]: n } };
+      if (side === "external" && key === "users" && c.active === p.users) {
+        patch.active = n;
+        if (c.desktops === c.active) patch.desktops = n;
+      }
+      change(patch);
+    };
+    const name = isInternal ? "Internal" : "External";
+    const appsOnly = data.active - data.desktops;
+    return <section className={s.pool} key={side} aria-label={name + " host pool"} data-pool={side}>
+      <div className={s.poolTitle}>
+        <div><h3>{name} users</h3><p>{isInternal ? "Employees and vendors working for you" : "Customers of your commercial service"}</p></div>
+        <strong>{cad(data.budget)}</strong>
+      </div>
+      <div className={s.fields}>
+        <Numeric label={isInternal ? "Named users" : "Registered customers"} value={p.users} max={1000} set={n => adjust("users", n)} />
+        <Numeric label="Peak sessions" value={data.peak} max={data.active} set={n => adjust("peak", n)} />
+        <Numeric label="Users per host" value={p.density} min={1} max={100} set={n => adjust("density", n)} />
+        <Numeric label="Peak spare hosts" value={data.spare} max={100} set={n => adjust("spare", n)} />
+        <Numeric label="Peak hours / month" value={p.business} max={MONTH} set={n => adjust("business", n)} />
+        <Numeric label="Off-hours hosts" value={data.baseline} max={data.hosts} set={n => adjust("baseline", n)} />
+        <Numeric label="Profile GiB / user" value={p.profile} min={1} max={100} set={n => adjust("profile", n)} />
+      </div>
+      <div className={s.arithmetic}>
+        <strong>{data.demand} demand + {data.spare} spare = {data.hosts} hosts</strong>
+        <span>{data.hosts} × {p.business} h + {data.baseline} × {MONTH - p.business} h = {count(data.hours)} VM-hours</span>
+        <span>{count(data.profiles)} GiB in Azure Files · {data.hosts} OS disks</span>
+        {selected.v2 && <span>{count(data.iops)} IOPS · {count(data.throughput)} MiB/s provisioned</span>}
+      </div>
+      <h4>{isInternal ? "Eligible licences" : "Monthly access"}</h4>
+      <div className={s.fields}>
+        {isInternal ? <>
+          <Numeric label="Already licensed" value={Math.min(c.licensed, p.users)} max={p.users} set={licensed => change({ licensed })} />
+          <Numeric label="New licence / mo · CAD" value={c.licence} fraction set={licence => change({ licence })} />
+        </> : <>
+          <Numeric label="Distinct active users" value={data.active} max={p.users} set={active => change({ active, desktops: data.desktops === data.active ? active : Math.min(active, c.desktops) })} />
+          <Numeric label="Of those, full desktop" value={data.desktops} max={data.active} set={desktops => change({ desktops })} />
+        </>}
+      </div>
+      <p className={s.subtext}>{isInternal
+        ? data.newLicences + " new × " + cad(c.licence) + " = " + cad(data.access) + ". Enter your contracted price. CAD 40 is an example."
+        : data.desktops + " desktops × " + unit(rates.desktop) + " + " + appsOnly + " RemoteApp only × " + unit(rates.apps) + " = " + cad(data.access) + ". Each person counts once."}</p>
+      {!isInternal && <div className={s.inline}>
+        <button type="button" aria-pressed={data.desktops === 0} disabled={!data.active} onClick={() => change({ desktops: 0 })}>RemoteApp only</button>
+        <button type="button" aria-pressed={data.desktops === data.active && data.active > 0} disabled={!data.active} onClick={() => change({ desktops: data.active })}>All desktops</button>
+      </div>}
+      {data.users > 0 && (!data.peak || !data.business || data.baseline < 2) && <p className={s.caveat}>
+        {data.peak && data.business ? "" : "Check whether this pool needs a peak window. "}
+        {data.baseline === 1 ? "One off-hours host leaves no spare if it fails." : !data.baseline ? "No hosts run outside peak hours." : ""}
+      </p>}
+    </section>;
+  }
+
+  const selectedHours = sum("baseHours");
+  const remainingHours = sum("burstHours");
+  const workings: Record<Plan, string> = {
+    payg: count(sum("hours")) + " VM-hours × " + unit(rates.payg),
+    baseline: count(selectedHours) + " h × " + unit(rates.reserved) + " plus " + count(remainingHours) + " h PAYG",
+    fleet: count(sum("hosts") * MONTH) + " h × " + unit(rates.reserved),
+    savings: unit(sum("baseline") * rates.savings) + " CAD/h committed × 730 h plus " + count(remainingHours) + " h PAYG",
+  };
+  return <div className={s.explorer}>
+    <header className={s.header}>
+      <h1>Azure Virtual Desktop costing</h1>
+      <p>Size two host pools, compare purchasing options and trace each cost from session hosts to user access.</p>
+      <nav aria-label="AVD costing sections">
+        <a href="#avd-pools">Host pools</a><a href="#avd-compute">Compute options</a>
+        <a href="#avd-storage">Storage &amp; services</a><a href="#avd-budget">Budget</a><a href="#avd-guide">Deployment guide</a>
+      </nav>
+    </header>
+    <div className={s.rateBar}>
+      <div>
+        <strong>Canada Central · D8s v5 · CAD</strong>
+        <span role="status">{busy ? "Checking Azure prices. Showing " : ""}{source}{retail?.cached ? " · cached up to 6 h" : ""}</span>
+      </div>
+      <div className={s.controls}>
+        <select aria-label="Price source" className="text-input" value={retail ? "azure" : "guide"} onChange={event => chooseGuide(event.target.value === "guide")}>
+          <option value="azure" disabled={!card}>Azure retail</option>
+          <option value="guide">Guide rates · Nov 2026</option>
+        </select>
+        <button type="button" className="btn quiet" onClick={() => void refresh(true)} disabled={busy}>Refresh Azure prices</button>
+      </div>
+    </div>
+    {error && <p role="alert" className={s.caveat}>{error}</p>}
+    {comparison && <p role="status" className={s.notice}>{comparison}</p>}
+    <div className={s.stats} aria-label="Monthly cost components">
+      <div><span>A · Infrastructure</span><b>{cad(sum("infrastructure"))}</b></div>
+      <div><span>B · User access</span><b>{cad(sum("access"))}</b></div>
+      <div><span>C · Support</span><b>{cad(sum("support"))}</b></div>
+      <div><span>Recurring / month</span><b>{cad(sum("recurring"))}</b></div>
+    </div>
+    <AvdDiagram internal={internal} external={external} monthly={sum("budget")} />
+    <p className={s.subtext}>The budget includes a {c.reserve}% reserve on infrastructure. Service allowances, internal licences, support and setup use editable assumptions. Taxes are excluded.</p>
+    <section id="avd-pools" className={s.section}>
+      <div className={s.heading}>
+        <h2>Size the host pools</h2>
+        <button type="button" className="btn quiet" onClick={reset}>Restore guide example</button>
+      </div>
+      <p>Two subscriptions share one Microsoft Entra tenant. Each pool runs Windows 11 Enterprise multi-session. Set a population to zero to exclude the pool. Peak sessions cannot exceed active users. Off-hours hosts are part of the peak fleet.</p>
+      <div className={s.pools}>{panels.map(pool)}</div>
+    </section>
+    <section id="avd-compute" className={s.section}>
+      <h2>Compare compute commitments</h2>
+      <p>Choose a plan to update the entire budget. Each option covers the same {count(sum("hours"))} VM-hours. Reservations and the savings plan show a monthly equivalent over a one-year term.</p>
+      <div role="group" aria-label="Compute purchasing options" className={s.plans}>
+        {purchase.map(key => <button type="button" key={key} aria-pressed={c.plan === key} onClick={() => change({ plan: key })}>
+          <span>{plans[key]}</span><strong>{cad(cost(key))}</strong><small>{workings[key]}</small>
+        </button>)}
+      </div>
+      <p className={s.notice}>A single reserved host breaks even at {Math.ceil(MONTH * rates.reserved / rates.payg)} hours per month when no other usage absorbs the commitment. The baseline covers {sum("baseline")} always-on hosts. The savings plan commits spend per hour. Unused hourly benefit expires.</p>
+    </section>
+    <section id="avd-storage" className={s.section}>
+      <h2>Size persistent storage and services</h2>
+      <div className={s.settings}>
+        <div>
+          <label className={s.numeric}>
+            <span>Azure Files for FSLogix profiles</span>
+            <select className="text-input" value={selected.v2 ? "v2" : "v1"} onChange={event => change({ v2: event.target.value === "v2" })}>
+              <option value="v1">Premium LRS · provisioned v1</option>
+              <option value="v2" disabled={!rates.v2}>SSD LRS · provisioned v2</option>
+            </select>
+          </label>
+          <p>{count(sum("hosts"))} P10 disks × {unit(rates.disk)} CAD/month. Disks and profiles stay billed while hosts are deallocated.</p>
+          {selected.v2 && rates.v2 ? <p>Each share uses Microsoft’s recommended performance for its size. Per hour, multiply provisioned GiB by {unit(rates.v2.storage)}, IOPS over 3,000 by {unit(rates.v2.iops)} and MiB/s over 100 by {unit(rates.v2.throughput)}. Apply 730 hours, with a 32 GiB minimum per share.</p>
+            : <p>{count(sum("profiles"))} GiB × {unit(rates.files)} CAD per GiB-month. Each active pool has a separate share with a 100 GiB minimum. The original example uses v1. Choose Azure retail to compare provisioned v2 for new deployments.</p>}
+        </div>
+        <div>
+          <h3>Manual amounts per pool · CAD</h3>
+          <div className={s.fields}>
+            {services.map(key => <Numeric key={key} label={allowances[key]} value={c[key]} set={n => change({ [key]: n })} fraction />)}
+            <Numeric label="Managed support" value={c.support} set={support => change({ support })} fraction />
+            <Numeric label="One-time setup" value={c.setup} set={setup => change({ setup })} fraction />
+            <Numeric label="Reserve on A (%)" max={100} value={c.reserve} set={reserve => change({ reserve })} fraction />
+          </div>
+          <p>Apply monthly amounts to each enabled pool. Split shared costs across the pools before entering them. Setup applies once per deployment.</p>
+        </div>
+      </div>
+    </section>
+    <section id="avd-budget" className={s.section}>
+      <div className={s.heading}>
+        <h2>Customer budget</h2>
+        <button type="button" className="btn primary" onClick={() => exportEstimate(avdCsv(selected, rates, source))}>Download CSV</button>
+      </div>
+      <p>{source} · {plans[c.plan]} · CAD before tax. Recurring cost per registered user is {sum("users") ? cad(perUser) : "unavailable without users"}. Totals use unrounded rates.</p>
+      <div className={s.scroll} role="region" aria-label="AVD budget by pool" tabIndex={0}>
+        <table className={s.table}>
+          <thead><tr><th scope="col">Monthly unless marked</th><th scope="col">Internal</th><th scope="col">External</th><th scope="col">Combined</th></tr></thead>
+          <tbody>{ledger.filter(([, key]) => selected.v2 || !["iopsCost", "throughputCost"].includes(key)).map(([group, key, label]) =>
+            <tr key={key} data-total={["infrastructure", "recurring", "budget", "firstYear"].includes(key)}>
+              <th scope="row">{group && group + " · "}{label}</th><td>{cad(internal[key])}</td><td>{cad(external[key])}</td><td>{cad(sum(key))}</td>
+            </tr>)}</tbody>
+        </table>
+      </div>
+      <p>Annual budget includes 12 steady months plus their reserves. First-year budget adds setup once. Price migration waves, dual running, application licences and regional recovery separately.</p>
+    </section>
+    <section id="avd-guide" className={s.section}>
+      <h2>Deployment guide</h2>
+      <details open>
+        <summary>Which users need access rights?</summary>
+        <p>Classify the purpose of the work. Employees and contractors working on your behalf need qualifying internal rights. Verify licences such as Microsoft 365 E3, E5 or Business Premium in the providing tenant. Assign the user or group to the correct application group.</p>
+        <p>For a commercial hosted service, enrol the external subscription in per-user pricing. A customer using both RemoteApp and a desktop pays only the desktop tier. Keep internal sessions on the unenrolled subscription to avoid charging for the same access twice. Confirm rights to Office and other applications separately.</p>
+        <p>This estimate uses base VM compute for registered Windows client hosts under the applicable AVD licensing benefit. Check the Windows_Client setting. Windows Server needs a separate RDS licensing assessment and does not support external commercial AVD per-user pricing.</p>
+        <a href="https://learn.microsoft.com/en-us/azure/virtual-desktop/licensing">Microsoft licensing guidance</a>
+        <a href="https://learn.microsoft.com/en-us/azure/virtual-desktop/enroll-per-user-access-pricing">Subscription enrolment</a>
+        <a href="https://learn.microsoft.com/en-us/azure/virtual-desktop/apply-windows-license">Session host configuration</a>
+      </details>
+      <details>
+        <summary>How do host pools, scaling and recovery work?</summary>
+        <p>Users discover published applications or desktops through an AVD workspace. Session hosts run them. Size each pool by rounding peak sessions divided by tested density up to a whole host and adding running spares. A personal desktop requires its own assigned host.</p>
+        <p>Allow for startup, sign-in peaks, image updates, session drain and maintenance. Confirm unused VMs actually deallocate. A spare can absorb reconnects after a host failure. This single-region model assumes no guarantee of session continuity or regional failover.</p>
+        <p>Restrict application group membership, separate subnets and profile permissions, and validate network paths to identity, DNS and file shares. Test restoring a profile, rebuilding an image and reconnecting users. Quote redundant storage, a recovery region and recovery exercises before promising a recovery time.</p>
+        <a href="https://learn.microsoft.com/en-us/azure/virtual-desktop/terminology">AVD terminology</a>
+        <a href="https://learn.microsoft.com/en-us/azure/virtual-desktop/autoscale-create-assign-scaling-plan">Scaling plans</a>
+        <a href="https://learn.microsoft.com/en-us/azure/storage/files/virtual-desktop-workloads">Profile workloads</a>
+      </details>
+      <details>
+        <summary>How can I validate the cost?</summary>
+        <p>Compare the pool schedule with AVD Insights and actual billing in Azure Cost Management. Confirm regional rates, commitment scope and eligible usage. Verify share throughput, IOPS, growth, snapshots and additional disks. Add agreement terms only once to each applicable price.</p>
+        <p>Azure retail uses Microsoft’s CAD price feed. The guide snapshot uses 4 November 2026 rates. Both include illustrative operating allowances until you replace them. The CSV records assumptions, effective unit rates and the detailed budget.</p>
+        <a href="https://azure.microsoft.com/en-ca/pricing/details/virtual-desktop/">AVD pricing</a>
+        <a href="https://azure.microsoft.com/en-ca/pricing/details/storage/files/">Files pricing</a>
+        <a href="https://learn.microsoft.com/en-us/azure/storage/files/understanding-billing">Storage billing</a>
+        <a href="https://learn.microsoft.com/en-us/azure/cost-management-billing/savings-plan/savings-plan-overview">Savings plans</a>
+      </details>
+    </section>
+    <div className={s.related}>
+      <Link href="/architectures/avd">100-user reference architecture</Link>
+      <Link href="/?model=avd#cost-models">Open a separate 100-user quote →</Link>
+    </div>
+  </div>;
+}
