@@ -1910,3 +1910,35 @@ th.sorted .sort-mark { color: var(--accent); opacity: 1; }
 .comment-body { margin: 4px 0 0; white-space: pre-wrap; }
 .field-note { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 0; font-size: 12.5px; color: var(--muted); }
 .vm-sku-select { display: grid; gap: 6px; }
+
+/* ---- Colour accents ---- */
+.page-head {
+  background: linear-gradient(100deg, var(--accent-soft) 0%, var(--bg-elev) 55%);
+  border-top: 3px solid var(--accent);
+}
+.kicker { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--accent-tint); }
+table.data th, .sheet-table th, .estimate-table th { background: var(--accent-soft); color: var(--ink); }
+.catalog-group h2 { color: var(--family, var(--muted)); border-bottom: 2px solid color-mix(in srgb, var(--family, var(--line)) 45%, transparent); }
+.catalog-group h2::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--family, var(--accent)); vertical-align: 1px; }
+.catalog-group button.on { box-shadow: inset 3px 0 0 var(--family, var(--accent)); }
+.catalog-rate-list li.catalog-rate-sku { background: var(--accent-soft); color: var(--accent); border-left: 3px solid var(--accent); }
+.catalog-rate-price { color: var(--accent); }
+.catalog-rate-price small { color: var(--muted); }
+.catalog-levers { background: var(--good-soft); border: 1px solid color-mix(in srgb, var(--good) 35%, transparent); }
+.catalog-levers h3 { color: var(--good); }
+.kpi { border-top: 3px solid var(--accent); }
+.kpi-grid > .kpi:nth-child(4n + 2) { border-top-color: #8764b8; }
+.kpi-grid > .kpi:nth-child(4n + 3) { border-top-color: var(--good); }
+.kpi-grid > .kpi:nth-child(4n + 4) { border-top-color: #ca5010; }
+/* One hue per lifecycle stage and start step: blue, purple, teal, orange, green. */
+.lc-stage:nth-child(1), .start-tile:nth-child(1) { --hue: #0078d4; }
+.lc-stage:nth-child(2), .start-tile:nth-child(2) { --hue: #8764b8; }
+.lc-stage:nth-child(3), .start-tile:nth-child(3) { --hue: #038387; }
+.lc-stage:nth-child(4), .start-tile:nth-child(4) { --hue: #ca5010; }
+.lc-stage:nth-child(5), .start-tile:nth-child(5) { --hue: #107c10; }
+.lc-stage > a { border-top: 3px solid var(--hue, var(--accent)); background: linear-gradient(180deg, color-mix(in srgb, var(--hue, var(--accent)) 8%, transparent), transparent 60%); }
+.lc-stage .lc-num { background: var(--hue, var(--accent)); }
+.lc-stage > a:hover, .lc-stage > a:focus-visible { border-color: var(--hue, var(--accent)); }
+.start-tile { border-top: 3px solid var(--hue, var(--accent)); }
+.start-tile .start-step { background: color-mix(in srgb, var(--hue, var(--accent)) 14%, transparent); color: var(--hue, var(--accent)); }
+.start-tile:hover, .start-tile:focus-visible { border-color: var(--hue, var(--accent)); }

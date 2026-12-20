@@ -354,7 +354,7 @@ export function Catalog() {
             {progress ? `${shownCount.toLocaleString("en-US")} of ${Math.max(progress.serviceCount, services.length).toLocaleString("en-US")} services` : "Loading services…"}
           </p>
           {groups.length ? groups.map((group) => (
-            <section key={group.name} className="catalog-group">
+            <section key={group.name} className="catalog-group" style={{ "--family": familyColor(group.name) } as React.CSSProperties}>
               <h2>{group.name} <span>{group.items.length}</span></h2>
               <ul>
                 {group.items.map((service) => {
@@ -536,4 +536,12 @@ function TierLadder({ tiers, unit, currency }: { tiers: { from: number; price: n
       })}
     </ol>
   );
+}
+
+/** A steady colour per service family, so families are easy to tell apart in the list. */
+const FAMILY_COLORS = ["#0078d4", "#8764b8", "#038387", "#ca5010", "#107c10", "#c239b3", "#4f6bed", "#986f0b", "#e3008c", "#00b7c3"];
+function familyColor(name: string): string {
+  let hash = 0;
+  for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return FAMILY_COLORS[hash % FAMILY_COLORS.length];
 }
