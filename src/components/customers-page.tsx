@@ -300,7 +300,7 @@ export function CustomersPage() {
               ))}
             </tbody>
           </table>
-          <Pager table={customerTable} label="customers" />
+          <Pager table={customerTable} label="customers" csv={{ filename: "customers", columns: { name: "Customer", agreement: "Agreement", discount: "Discount %", support: "Support plan", defaults: "Currency and region", devTest: "Dev/Test eligible", contact: "Contact", sheets: "Sheets" } }} />
         </div>
       )}
     </div>

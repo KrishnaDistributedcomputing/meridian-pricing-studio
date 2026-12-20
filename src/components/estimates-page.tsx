@@ -136,7 +136,7 @@ export function EstimatesPage() {
               ))}
             </tbody>
           </table>
-          <Pager table={importTable} label="imports" />
+          <Pager table={importTable} label="imports" csv={{ filename: "azure-calculator-imports", columns: { name: "Import", category: "Category", tags: "Tags", monthly: "Monthly", upfront: "Upfront", updated: "Updated" } }} />
         </div>
       )}
     </div>

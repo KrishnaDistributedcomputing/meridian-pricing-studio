@@ -256,7 +256,7 @@ export function SheetsPage() {
               ))}
             </tbody>
           </table>
-          <Pager table={table} label="sheets" />
+          <Pager table={table} label="sheets" csv={{ filename: "sheets", columns: { name: "Sheet", team: "Teams", lines: "Lines", upfront: "Upfront", monthly: "Monthly", annual: "Annual", updated: "Updated" } }} />
         </div>
       )}
     </div>

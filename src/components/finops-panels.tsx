@@ -372,7 +372,7 @@ export function ShowbackPanel({ doc, cost }: PanelProps) {
             <tr><td>Total</td><td /><td />{spread ? <td /> : null}<td className="num"><b>{formatMoney(data.total, doc.currency)}</b></td><td className="num">{formatMoney(data.total * 12, doc.currency)}</td><td /></tr>
           </tfoot>
         </table>
-        <Pager table={showbackTable} label="rows" />
+        <Pager table={showbackTable} label="rows" csv={{ filename: "showback", columns: { key: "Group", lines: "Lines", direct: "Direct monthly", shared: "Shared monthly", total: "Total monthly", share: "Share" } }} />
         <p className="muted small">Monthly figures spread upfront reservations over their term, the way Azure Cost Management shows amortized cost.</p>
       </div>
     </div>
