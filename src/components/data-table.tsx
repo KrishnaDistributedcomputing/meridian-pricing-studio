@@ -57,7 +57,46 @@ export type Table<T> = {
   pageSize: number;
   setPage: (page: number) => void;
   setPageSize: (size: number) => void;
+  /** The value readers the table sorts by; CSV export reuses them. */
+  sorters: Sorters<T>;
 };
+
+/** Which sortable columns to export, by sorter key, with their CSV headings. */
+export type CsvSpec = { filename: string; columns: Record<string, string> };
+
+function csvCell(value: SortValue): string {
+  if (value == null) return "";
+  const text = value instanceof Date ? value.toISOString() : String(value);
+  // Quote when needed, and stop spreadsheet apps reading the cell as a formula.
+  const safe = /^[=+\-@\t\r]/.test(text) && typeof value !== "number" ? `'${text}` : text;
+  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+/** Every row (sorted, all pages) as CSV text with a header line. */
+export function toCsv<T>(rows: readonly T[], sorters: Sorters<T>, columns: Record<string, string>): string {
+  const keys = Object.keys(columns).filter((key) => sorters[key]);
+  const lines = [keys.map((key) => csvCell(columns[key])).join(",")];
+  for (const row of rows) lines.push(keys.map((key) => csvCell(sorters[key](row))).join(","));
+  return lines.join("\r\n") + "\r\n";
+}
+
+function downloadCsv(filename: string, text: string) {
+  const url = URL.createObjectURL(new Blob(["\ufeff", text], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${filename}-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+/** Downloads the table's rows (all pages, current sort and filters) as CSV. */
+export function ExportCsv<T>({ table, csv }: { table: Table<T>; csv: CsvSpec }) {
+  return (
+    <button type="button" className="btn quiet pager-export" disabled={table.total === 0} onClick={() => downloadCsv(csv.filename, toCsv(table.sorted, table.sorters, csv.columns))}>
+      Export CSV
+    </button>
+  );
+}
 
 /**
  * Client-side sorting and pagination for a list of rows. Changing the rows' count, the sort or
@@ -95,6 +134,7 @@ export function useTable<T>(
     pageSize,
     setPage: (next) => setPage(Math.min(Math.max(1, next), pages)),
     setPageSize,
+    sorters,
   };
 }
 
@@ -125,8 +165,10 @@ export function SortTh<T>({
 }
 
 /** Page controls under a table; hidden when everything fits on one page of the smallest size. */
-export function Pager<T>({ table, label = "rows" }: { table: Table<T>; label?: string }) {
-  if (table.total <= PAGE_SIZES[0]) return null;
+export function Pager<T>({ table, label = "rows", csv }: { table: Table<T>; label?: string; csv?: CsvSpec }) {
+  if (table.total <= PAGE_SIZES[0]) {
+    return csv && table.total > 0 ? <nav className="pager" aria-label={`Export ${label}`}><ExportCsv table={table} csv={csv} /></nav> : null;
+  }
   const pages = pageCount(table.total, table.pageSize);
   const first = (table.page - 1) * table.pageSize + 1;
   const last = Math.min(table.page * table.pageSize, table.total);
@@ -141,6 +183,7 @@ export function Pager<T>({ table, label = "rows" }: { table: Table<T>; label?: s
           {PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
         </select>
       </label>
+      {csv && <ExportCsv table={table} csv={csv} />}
       <div className="pager-buttons">
         <button type="button" className="btn quiet" disabled={table.page <= 1} onClick={() => table.setPage(1)} aria-label="First page">«</button>
         <button type="button" className="btn quiet" disabled={table.page <= 1} onClick={() => table.setPage(table.page - 1)}>Previous</button>

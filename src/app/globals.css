@@ -1825,6 +1825,7 @@ th.sorted .sort-mark { color: var(--accent); opacity: 1; }
 .pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 2px 2px; font-size: 13px; }
 .pager-count { color: var(--muted); }
 .pager-size { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.pager-export { margin-left: auto; }
 .pager-size select { width: auto; min-width: 72px; padding-top: 4px; padding-bottom: 4px; }
 .pager-buttons { display: inline-flex; align-items: center; gap: 6px; }
 .pager-buttons .btn { min-height: 30px; padding: 4px 10px; }

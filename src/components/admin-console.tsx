@@ -422,7 +422,7 @@ function AuditTab() {
             ))}
           </tbody>
         </table>
-        <Pager table={auditTable} label="events" />
+        <Pager table={auditTable} label="events" csv={{ filename: "audit-log", columns: { at: "Time (UTC)", source: "Source", event: "Event", outcome: "Outcome", resource: "Resource" } }} />
         </>
       ) : null}
     </section>

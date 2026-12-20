@@ -284,7 +284,7 @@ export function CapacityPage() {
                   ))}
                 </tbody>
               </table>
-              <Pager table={requestTable} label="requests" />
+              <Pager table={requestTable} label="requests" csv={{ filename: "capacity-requests", columns: { title: "Request", sku: "SKU and region", quantity: "Quantity", vcpus: "vCPUs", commitment: "Commitment", monthly: "Monthly estimate", neededBy: "Needed by", status: "Status" } }} />
             </div>
           )}
         </>
@@ -674,7 +674,7 @@ function Register({ register, canApprove, onChanged, onError }: { register: Regi
               ))}
             </tbody>
           </table>
-          <Pager table={registerTable} label="rows" />
+          <Pager table={registerTable} label="rows" csv={{ filename: "capacity-register", columns: { region: "Region", family: "Family", skus: "SKUs", committed: "Committed vCPUs", pending: "Pending vCPUs", limit: "Quota limit", headroom: "Headroom", monthly: "Monthly" } }} />
         </div>
       )}
       {canApprove ? (

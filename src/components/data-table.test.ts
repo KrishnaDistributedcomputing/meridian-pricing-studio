@@ -34,3 +34,14 @@ describe("table sorting and paging", () => {
     expect(pageCount(26, 25)).toBe(2);
   });
 });
+
+describe("toCsv", () => {
+  it("exports the chosen columns with quoting and formula guarding", async () => {
+    const { toCsv } = await import("./data-table");
+    const rows = [{ name: 'Web, "prod"', cost: 12.5, at: new Date("2026-01-02T03:04:05Z") }, { name: "=SUM(A1)", cost: null, at: null }];
+    const sorters = { name: (r: (typeof rows)[number]) => r.name, cost: (r: (typeof rows)[number]) => r.cost, at: (r: (typeof rows)[number]) => r.at };
+    expect(toCsv(rows, sorters, { name: "Name", cost: "Monthly", at: "When", missing: "Ignored" })).toBe(
+      'Name,Monthly,When\r\n"Web, ""prod""",12.5,2026-01-02T03:04:05.000Z\r\n\'=SUM(A1),,\r\n',
+    );
+  });
+});
