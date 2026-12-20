@@ -282,6 +282,9 @@ describe("public html without javascript", () => {
     expect(login).toContain("<h1");
     expect(login).toContain("v2.1.0");
     expect(login).toContain("Sign in to Meridian");
+    expect(login).toContain('name="username"');
+    expect(login).toContain('name="password"');
+    expect(login).not.toContain("finish setting up this workspace");
     // Provider buttons appear only once the server reports them configured, and
     // setup instructions (env var names, callback URLs) are never shown publicly.
     expect(login).not.toContain("GOOGLE_CLIENT_ID");

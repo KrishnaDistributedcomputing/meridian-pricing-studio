@@ -193,7 +193,7 @@ export const GUIDE_FAQS = [
 // A single policy for search engines, Markdown negotiation and response headers.
 // This is discovery policy only. Route authorization still runs on the server.
 export const PRIVATE_PREFIXES = [
-  "/studio", "/calculator", "/sheets", "/s/", "/estimates", "/settings", "/teams", "/admin",
+  "/studio", "/calculator", "/sheets", "/s/", "/estimates", "/settings", "/teams", "/admin", "/azure-resources",
   "/activity", "/audit", "/capacity", "/customers", "/feedback", "/organization", "/overview",
   "/shared/", "/join/", "/login", "/reset-password", "/welcome", "/api/",
 ];

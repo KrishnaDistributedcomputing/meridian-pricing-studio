@@ -31,7 +31,7 @@ export async function priceAiQuote(input: AiQuoteInput, name: string) {
   const billed = parts.filter(part => part.count > 0);
   const prices = await tokenPrices(region, "USD", billed.map(part => part.meter));
   const cost = aiCost(model, w, prices.rates, embed);
-  if (prices.source !== "live" || !cost.priced || !Number.isFinite(cost.monthly) || cost.monthly <= 0) return null;
+  if (prices.source !== "live" || !cost.priced || !Number.isFinite(cost.monthly)) return null;
   const amounts = quoteAmounts(cost);
   const lines: ParsedLine[] = billed.map(({ key, label, meter, count }, i) => {
     const batch = key === "embedding" ? 0 : w.batchPct;

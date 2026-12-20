@@ -191,13 +191,15 @@ async function bulk(request: Request, userId: string) {
   if (!(await rateLimit(`estimate-upload:${userId}`, 20, 60))) return json({ error: "Too many uploads. Wait a minute." }, 429);
   const body = (await readObject(request, MAX_FILE)) as {
     importId?: string;
+    negotiated?: boolean;
     rows?: { rowNumber: number; selected: boolean; fields: Record<string, string> }[];
   };
+  if (typeof body.negotiated !== "boolean") return json({ error: "Specify whether the selected rows contain negotiated prices." }, 400);
   if (typeof body.importId !== "string" || !body.importId || !Array.isArray(body.rows)
     || !body.rows.every(row => row && Number.isInteger(row.rowNumber) && typeof row.selected === "boolean"
       && row.fields && typeof row.fields === "object" && !Array.isArray(row.fields)
       && Object.values(row.fields).every(value => typeof value === "string"))) return json({ error: "Choose the rows to save." }, 400);
-  const saved = await saveBulk(appDb(), userId, body.importId, body.rows);
+  const saved = await saveBulk(appDb(), userId, body.importId, body.rows, body.negotiated);
   return json(saved);
 }
 
@@ -331,6 +333,12 @@ async function postVersion(request: Request, userId: string, id: string) {
   );
 }
 
+function validateGrantFlags(grant: { canAccessUrl?: unknown; canDownloadFile?: unknown; canViewNegotiated?: unknown }) {
+  if ([grant.canAccessUrl, grant.canDownloadFile, grant.canViewNegotiated].some(value => value !== undefined && typeof value !== "boolean")) {
+    throw new BodyError("Choose whether to grant access to links, files and negotiated prices.");
+  }
+}
+
 async function postGrant(request: Request, userId: string, id: string) {
   const body = (await readObject(request, 64 * 1024)) as {
     granteeType?: "user" | "team";
@@ -344,6 +352,7 @@ async function postGrant(request: Request, userId: string, id: string) {
     canViewNegotiated?: boolean;
     expiresAt?: string | null;
   };
+  validateGrantFlags(body);
   let granteeId = body.granteeId ?? "";
   if (body.granteeType !== "team") {
     const person = await memberByUsername(orgId(), body.username ?? "");
@@ -371,6 +380,7 @@ async function postGrant(request: Request, userId: string, id: string) {
 async function patchGrant(request: Request, userId: string, id: string, grantId: string) {
   if (!(await checkPermission(userId, "sheets:share", { resourceType: "estimate", resourceId: id }))) return json({ error: "Only the owner can change access." }, 403);
   const body = (await readObject(request, 64 * 1024)) as { canAccessUrl?: boolean; canDownloadFile?: boolean; canViewNegotiated?: boolean; expiresAt?: string | null };
+  validateGrantFlags(body);
   return stored(await updateGrant(appDb(), userId, id, grantId, body, true));
 }
 

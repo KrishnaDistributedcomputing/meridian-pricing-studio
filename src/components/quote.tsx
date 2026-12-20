@@ -31,10 +31,13 @@ export function QuoteView({
           </p>
         </div>
         <div className="right">
-          <div className="muted">Monthly</div>
+          <div className="muted">{cost.unpricedCount ? "Monthly subtotal · incomplete" : "Monthly"}</div>
           <div className="display num" style={{ fontSize: 32 }}><Money value={cost.monthly} currency={document.currency} /></div>
         </div>
       </header>
+      {cost.unpricedCount > 0 && <p className="warn">
+        Incomplete quote. All figures exclude {cost.unpricedCount} {cost.unpricedCount === 1 ? "line" : "lines"} with missing rates.
+      </p>}
       {customer ? (
         <section className="quote-customer">
           <div>
@@ -96,6 +99,7 @@ export function QuoteView({
                 </td>
                 <td style={{ whiteSpace: "normal", minWidth: 230, maxWidth: 360 }}>
                   {line.spec}
+                  {row.unpriced && <div className="warn">{row.missingCompute ? "VM compute rate unavailable" : "Price unavailable"} · excluded</div>}
                   {!row.unpriced && <div className="num" style={{ whiteSpace: "normal", marginTop: 5 }}><QuoteFormula parts={billingBasisParts(line, document)} currency={document.currency} /></div>}
                   {line.pricedAt && Number.isFinite(Date.parse(line.pricedAt)) &&
                     <div className="muted">{line.priceSource} · <QuoteTime value={line.pricedAt} /></div>}
@@ -109,7 +113,6 @@ export function QuoteView({
         </tbody>
       </table>
       </div>
-      {cost.unpricedCount ? <p className="warn">{cost.unpricedCount} lines have no published rate and are excluded from the totals.</p> : null}
       {cost.savingsVsPaygPct != null ? <p>Commitment savings versus pay as you go, before support: <b className="num">{formatPercent(cost.savingsVsPaygPct)}</b>.</p> : null}
       {document.notes ? <p style={{ whiteSpace: "pre-line" }}>{document.notes}</p> : null}
       <p className="faint">Rates are Microsoft retail prices. A reservation’s retail price is the full term commitment. USD is authoritative. Other currencies are estimates.</p>

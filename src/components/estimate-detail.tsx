@@ -14,6 +14,7 @@ import { EstimateLineTable } from "./estimate-lines";
 import { EstimateRefresh } from "./estimate-refresh";
 import { EstimateComments } from "./estimate-comments";
 import { Field } from "./ui";
+import { columnMapPayload, LineMapper, type LineMapping } from "./line-mapper";
 import { TagFields, type TagValues } from "./tag-fields";
 import { useOrgTerms } from "@/lib/session-client";
 
@@ -127,7 +128,11 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
   const [comparison, setComparison] = useState<VersionComparison | null>(null);
   const [share, setShare] = useState({ granteeType: "user", username: "", teamId: "", role: "viewer", scope: "version", expiresAt: "", canAccessUrl: false, canDownloadFile: false, canViewNegotiated: false });
   const [transfer, setTransfer] = useState("");
-  const [file, setFile] = useState<File | null>(null);
+  const [upload, setUpload] = useState<{ file: File; estimateId: string; expectedVersion: number } | null>(null);
+  const [mapping, setMapping] = useState<LineMapping | null>(null);
+  const [columnMap, setColumnMap] = useState<Record<string, string>>({});
+  const [uploading, setUploading] = useState(false);
+  const [fileKey, setFileKey] = useState(0);
   const [versionUrl, setVersionUrl] = useState("");
   const [changeNote, setChangeNote] = useState("");
   const { confirm, dialog } = useConfirm();
@@ -273,33 +278,66 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
     }
   }
 
+  function selectVersionFile(file?: File) {
+    setMapping(null);
+    setColumnMap({});
+    setError("");
+    setNotice("");
+    setUpload(file && estimate ? { file, estimateId: id, expectedVersion: estimate.currentVersion } : null);
+    if (!file) setFileKey(current => current + 1);
+  }
+
   async function uploadVersion(event: FormEvent, saveAsCopy = false) {
     event.preventDefault();
-    if (!file || !estimate) return;
+    if (!upload || upload.estimateId !== id || !estimate || uploading) return;
     setError("");
+    setNotice("");
+    if (mapping && (!columnMap.monthly || !(columnMap.service || columnMap.name || columnMap.description || columnMap.region))) {
+      setError("Choose the monthly cost column and at least one column that identifies the service.");
+      return;
+    }
     const body = new FormData();
-    body.set("file", file);
+    body.set("file", upload.file);
     body.set("costingUrl", versionUrl);
-    body.set("expectedVersion", String(estimate.currentVersion));
+    body.set("expectedVersion", String(upload.expectedVersion));
     body.set("changeNote", changeNote);
-    body.set("saveAsCopy", saveAsCopy ? "true" : "false");
-    const response = await fetch(`/api/estimates/${encodeURIComponent(id)}/versions`, { method: "POST", body });
-    const data = await response.json();
-    if (response.status === 409 && !saveAsCopy) {
-      setError(data.error || "A newer version was saved.");
-      setNotice("Reload this estimate, or save the upload as a private copy.");
-      return;
+    body.set("saveAsCopy", String(saveAsCopy));
+    body.set("negotiated", String(estimate.negotiated));
+    if (mapping) body.set("columnMap", columnMapPayload(mapping, columnMap));
+    setUploading(true);
+    try {
+      const response = await fetch(`/api/estimates/${encodeURIComponent(id)}/versions`, { method: "POST", body });
+      const data = await response.json();
+      if (response.ok && data.code === "mapping" && data.mode === "lines") {
+        const suggested = Object.entries(data.suggested ?? {}).filter(([, value]) => Number.isInteger(value));
+        setMapping({ columns: data.columns ?? [], sample: data.sample ?? [], sheets: data.sheets ?? [],
+          sheet: data.sheet ?? "", headerRow: data.headerRow ?? 1 });
+        setColumnMap(Object.fromEntries(suggested.map(([key, value]) => [key, String(value)])));
+        setNotice("Map the revised workbook columns before saving. No version has been added.");
+        return;
+      }
+      if (!response.ok || data.ok !== true) {
+        setError(data.error || "The version was not saved.");
+        return;
+      }
+      if (saveAsCopy && data.copied === true && typeof data.id === "string" && data.id) {
+        window.location.href = `/estimates/${encodeURIComponent(data.id)}`;
+        return;
+      }
+      if (saveAsCopy || data.id !== id || !Number.isSafeInteger(data.version) || data.version !== upload.expectedVersion + 1) {
+        setError("Could not confirm the new version. Reload this estimate before trying again.");
+        return;
+      }
+      selectVersionFile();
+      setVersionUrl("");
+      setChangeNote("");
+      setNotice(`Version ${data.version} saved.`);
+      await load(String(data.version)).catch(() => setError("Reload to see the saved version."));
+    } catch {
+      setError("Could not confirm the upload. Reload this estimate before trying again.");
+    } finally {
+      setUploading(false);
     }
-    if (!response.ok) {
-      setError(data.error || "The version was not saved.");
-      return;
-    }
-    if (data.copied && data.id) {
-      window.location.href = `/estimates/${data.id}`;
-      return;
-    }
-    setNotice(`Version ${data.version} saved.`);
-    await load(String(data.version));
   }
 
   const filteredEvents = useMemo(() => {
@@ -454,14 +492,17 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
             <>
               <h2>Upload a new version</h2>
               <form className="stack" onSubmit={(event) => void uploadVersion(event, false)}>
-                <input className="text-input" type="file" accept=".xlsx" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+                <input key={fileKey} className="text-input" aria-label="Revised workbook" type="file" accept=".xlsx" disabled={uploading}
+                  onChange={(event) => selectVersionFile(event.target.files?.[0])} />
+                {mapping && upload?.estimateId === id && <LineMapper mapping={mapping} value={columnMap} onChange={setColumnMap} />}
                 <Field label="Costing URL for the new version" hint="A new version does not keep the previous link.">
                   <input className="text-input" value={versionUrl} onChange={(event) => setVersionUrl(event.target.value)} />
                 </Field>
                 <Field label="Change note"><input className="text-input" value={changeNote} onChange={(event) => setChangeNote(event.target.value)} /></Field>
                 <div className="btn-row">
-                  <button className="btn primary" type="submit">Save version</button>
-                  <button className="btn" type="button" onClick={(event) => void uploadVersion(event, true)}>Save as private copy</button>
+                  <button className="btn primary" type="submit" disabled={uploading || upload?.estimateId !== id}>Save version</button>
+                  <button className="btn" type="button" disabled={uploading || upload?.estimateId !== id} onClick={(event) => void uploadVersion(event, true)}>Save as private copy</button>
+                  {upload && <button className="btn" type="button" disabled={uploading} onClick={() => selectVersionFile()}>Cancel upload</button>}
                 </div>
               </form>
             </>

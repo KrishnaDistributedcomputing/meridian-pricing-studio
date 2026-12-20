@@ -20,6 +20,7 @@ import {
   downloadVersion,
   grantAccess,
   listEstimateAudit,
+  listEstimates,
   openEstimate,
   restoreEstimate,
   revokeGrant,
@@ -177,11 +178,13 @@ describe("saved estimates", () => {
     const { db } = await harness();
     const bytes = await singleWorkbook();
     const estimate = await mustSingle(bytes);
+    estimate.scenario = "Pilot";
     const saved = await saveSingle(db, "owner", { fileName: "v1.xlsx", mimeType: XLSX_MIME, bytes, estimate });
     if (!saved.ok) throw new Error(saved.error);
     const next = await addVersion(db, "owner", saved.id, {
       expectedVersion: 1,
-      estimate: { ...estimate, monthlyTotal: "200.00", costingUrl: null, urlError: null },
+      estimate: { ...estimate, scenario: "Extended", currency: "CAD", monthlyTotal: "200.00", annualTotal: "2400.00", upfrontTotal: "30", costingUrl: null,
+        lines: [{ ...estimate.lines[0], service: "Storage", originalSettings: {} }], urlError: null },
       bytes: null,
       fileName: "",
       mimeType: "",
@@ -194,17 +197,44 @@ describe("saved estimates", () => {
     expect(second.ok && second.urlState).toBe("missing");
     const file = await downloadVersion(db, "owner", saved.id, 1);
     expect(file.ok && file.sha256).toBe(sha(bytes));
+    await db.query("update saved_estimate_versions set uploaded_at = '2024-01-02' where estimate_id = $1 and version_number=1", [saved.id]);
+    const grant = await grantAccess(db, "owner", saved.id, { granteeType: "user", granteeId: "viewer", role: "viewer", scope: "version", pinnedVersion: 1 });
+    if (!grant.ok) throw new Error(grant.error);
+    await grantAccess(db, "owner", saved.id, { granteeType: "user", granteeId: "other", role: "viewer", scope: "entire", canAccessUrl: true });
+    expect(await listEstimates(db, "other", { tab: "shared", missingUrl: true })).toMatchObject([{currentVersion: 2, missingUrl: true}]);
+    for (const tab of ["all", "shared"]) {
+      expect(await listEstimates(db, "viewer", { tab, missingUrl: true })).toEqual([]);
+      expect(await listEstimates(db, "viewer", { tab, currency: "CAD" })).toEqual([]);
+      expect(await listEstimates(db, "viewer", { tab, scenario: "Extended" })).toEqual([]);
+      expect(await listEstimates(db, "viewer", { tab, scenario: "Pilot", from: "2024-01-01", to: "2024-01-03" })).toHaveLength(1);
+      expect(await listEstimates(db, "viewer", { tab, category: "Storage" })).toEqual([]);
+      expect(await listEstimates(db, "viewer", { tab, category: "Virtual Machines", currency: "USD" })).toMatchObject([{
+        currentVersion: 1, currency: "USD", monthlyTotal: "120.50", annualTotal: "1446.00", upfrontTotal: "0", costingUrl: null,
+      }]);
+    }
+    await updateGrant(db, "owner", saved.id, grant.id, { canAccessUrl: true });
     const linked = await setCostingUrl(db, "owner", saved.id, 2, COSTING_V2);
     expect(linked.ok).toBe(true);
     const firstAgain = await openEstimate(db, "owner", saved.id, 1);
     const secondAgain = await openEstimate(db, "owner", saved.id, 2);
     expect(firstAgain.ok && firstAgain.costingUrl).toBe(COSTING);
     expect(secondAgain.ok && secondAgain.costingUrl).toBe(COSTING_V2);
-    await grantAccess(db, "owner", saved.id, { granteeType: "user", granteeId: "viewer", role: "viewer", scope: "version", pinnedVersion: 1 });
+    for (const actor of ["owner", "other"]) {
+      expect(await openEstimate(db, actor, saved.id)).toMatchObject({ currentVersion: 2, version: { currency: "CAD" }, costingUrl: COSTING_V2 });
+      expect(await listEstimates(db, actor, { tab: "all" })).toMatchObject([{ currentVersion: 2, currency: "CAD", category: "Storage", monthlyTotal: "200.00", costingUrl: COSTING_V2 }]);
+    }
+    for (const tab of ["all", "shared"]) {
+      expect(await listEstimates(db, "viewer", { tab })).toMatchObject([{ currentVersion: 1, costingUrl: COSTING }]);
+    }
     const pinned = await openEstimate(db, "viewer", saved.id);
     expect(pinned.ok && pinned.version.versionNumber).toBe(1);
     const denied = await openEstimate(db, "viewer", saved.id, 2);
     expect(denied.ok).toBe(false);
+    // A second pin must not inherit the first pin's URL permission.
+    await grantAccess(db, "owner", saved.id, { granteeType: "user", granteeId: "viewer", role: "viewer", scope: "version", pinnedVersion: 2 });
+    expect(await openEstimate(db, "viewer", saved.id, 1)).toMatchObject({ costingUrl: COSTING });
+    expect(await openEstimate(db, "viewer", saved.id)).toMatchObject({ currentVersion: 2, costingUrl: null });
+    expect(await listEstimates(db, "viewer", { tab: "all" })).toMatchObject([{ currentVersion: 2, costingUrl: null }]);
   });
 
   it("06 lets a viewer read figures and withholds the link and file until granted", async () => {

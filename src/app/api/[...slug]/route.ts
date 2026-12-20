@@ -1,3 +1,4 @@
+import { checkSheetNumbers } from "@/lib/pricing/line-input";
 import { timingSafeEqual } from "node:crypto";
 import { getReference } from "@/lib/reference";
 import { cookies } from "next/headers";
@@ -26,6 +27,7 @@ import {
   FORGOT_MESSAGE,
   issueResetToken,
   loginAvailable,
+  loginStatus,
   openSession,
   rateLimit,
   registerUser,
@@ -38,7 +40,8 @@ import {
   deleteAccount,
   type SessionUser,
 } from "@/lib/auth";
-import { executiveSummary, sendSummary, smtpConfigured } from "@/lib/email";
+import { sheetEmail } from "@/lib/sheet-email";
+import { sendSummary, smtpConfigured } from "@/lib/email";
 import { sendWeeklyReports, setWeeklyReport, weeklyReportSetting } from "@/lib/weekly-report";
 import { sheetFileName, sheetToCsv } from "@/lib/export-bom";
 import { searchSpecs } from "@/lib/vm/specs";
@@ -140,7 +143,10 @@ async function dispatch(request: Request, ctx: Ctx) {
     if (slug === "auth/microsoft" && request.method === "GET") return beginOAuth("microsoft", request);
     if (slug === "auth/callback/google" && request.method === "GET") return completeOAuth("google", request);
     if (slug === "auth/callback/microsoft" && request.method === "GET") return completeOAuth("microsoft", request);
-    if (slug === "auth/status") return json({ loginAvailable: await loginAvailable(), usernameHint: accessSecret() ? "admin" : null });
+    if (slug === "auth/status" && request.method === "GET") {
+      try { return json({ loginAvailable: await loginStatus(), usernameHint: accessSecret() ? "admin" : null }); }
+      catch { return json({ error: "Sign-in status is temporarily unavailable." }, 503); }
+    }
     if (slug === "auth/login" && request.method === "POST") return login(request);
     if (slug === "auth/register" && request.method === "POST") return register(request);
     if (slug === "auth/forgot-password" && request.method === "POST") return forgotPassword(request);
@@ -358,8 +364,8 @@ async function inOrganization(request: Request, slug: string, user: SessionUser)
       await revokeLink(revoke[1], user.id, decodeURIComponent(revoke[2]));
       return json({ ok: true });
     }
-    const mail = slug.match(/^sheets\/([^/]+)\/email$/);
-    if (mail && request.method === "POST") return emailSheet(request, mail[1], user);
+    const mail = slug.match(/^sheets\/([^/]+)\/email(\/send)?$/);
+    if (mail && request.method === "POST") return sheetEmail(request, mail[1], user.id, Boolean(mail[2]));
     const csv = slug.match(/^sheets\/([^/]+)\/csv$/);
     if (csv && request.method === "GET") return sheetCsv(csv[1], user);
     return json({ error: "Not found." }, 404);
@@ -875,6 +881,7 @@ async function quote(request: Request) {
 
 async function create(request: Request, user: SessionUser) {
   const body = await readBody(request);
+  checkSheetNumbers((body as { document?: unknown }).document ?? body);
   const document = sanitizeDocument((body as { document?: unknown }).document ?? blankDocument({ name: stringValue(body, "name") || "Untitled what-if sheet" }));
   return json({ sheet: await createSheet(user, document) });
 }
@@ -909,6 +916,7 @@ async function fromTemplate(request: Request, user: SessionUser) {
 
 async function importSheet(request: Request, user: SessionUser) {
   const body = await readBody(request);
+  checkSheetNumbers((body as { document?: unknown }).document ?? body);
   const document = sanitizeDocument((body as { document?: unknown }).document ?? body);
   document.name = document.name || "Imported what-if sheet";
   return json({ sheet: await createSheet(user, document) });
@@ -958,31 +966,6 @@ async function addShare(request: Request, id: string, user: SessionUser) {
   const result = await shareSheet(id, user.id, stringValue(body, "username"), permission);
   if (!result.ok) return json({ error: result.error }, 400);
   return json({ ok: true, shares: await listShares(id, user.id) });
-}
-
-async function emailSheet(request: Request, id: string, user: SessionUser) {
-  if (!(await rateLimit(`email:${user.id}`, 8, 60 * 60))) {
-    return json({ error: "Too many emails were sent just now. Wait a while." }, 429);
-  }
-  const sheet = await getSheet(id, user.id);
-  if (!sheet || sheet.permission === "view") return json({ error: "You need edit access to email this sheet." }, 403);
-  const body = await readBody(request);
-  const recipients = stringValue(body, "to")
-    .split(/[,\s;]+/)
-    .map((value) => value.trim())
-    .filter((value) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value))
-    .slice(0, 10);
-  if (!recipients.length) return json({ error: "Add at least one email address." }, 400);
-  let token = (await listLinks(id, user.id)).find((link) => !link.revoked && !link.expired)?.token;
-  if (!token && sheet.permission === "owner") token = (await createShareLink(id, user.id))?.token;
-  const origin = publicOrigin(request);
-  const shareUrl = token && origin ? `${origin}/shared/${token}` : token ? `/shared/${token}` : "";
-  const summary = executiveSummary(sheet.document, shareUrl);
-  const subject = stringValue(body, "subject") || summary.subject;
-  const note = stringValue(body, "note");
-  const text = [note, note ? "" : "", summary.text].filter((line) => line !== undefined).join("\n").slice(0, 8000);
-  const sent = await sendSummary({ to: recipients, subject: subject.slice(0, 200), text });
-  return json({ ...sent, smtpConfigured: smtpConfigured(), subject, text, shareUrl });
 }
 
 async function sheetCsv(id: string, user: SessionUser) {

@@ -1,3 +1,4 @@
+import { renewalAt } from "../pricing/renewals";
 import { costSheet } from "../pricing/engine";
 import type { EstimateDocument, FinopsPlan, SheetCost } from "../pricing/types";
 import { addMonths, planOf } from "./plan";
@@ -59,11 +60,9 @@ export function forecast(doc: EstimateDocument, cost?: SheetCost, planOverride?:
       let amount = lineCost.monthly * share * growthFactor;
       // Upfront reservations are paid once, in the month the wave starts, and again at renewal.
       if (lineCost.upfront > 0 && month >= start) {
-        const term = line.model === "ri-1" ? 12 : 36;
-        if ((month - start) % term === 0) {
-          amount += lineCost.upfront;
-          upfront += lineCost.upfront;
-        }
+        const payment = month === start ? lineCost.upfront : renewalAt(lineCost.upfrontTerms, month - start);
+        amount += payment;
+        upfront += payment;
       }
       if (amount === 0) return;
       byGroup[key] = (byGroup[key] ?? 0) + amount;

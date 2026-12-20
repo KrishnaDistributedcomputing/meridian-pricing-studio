@@ -2,12 +2,14 @@
 
 import { useState } from "react";
 import { useDisplayFormat } from "@/lib/display-client";
+import type { UpfrontTerm } from "@/lib/pricing/types";
 import { growthProjection } from "@/lib/growth";
 
 /** What a monthly cost becomes over 1, 3 and 5 years at a yearly growth rate. */
-export function GrowthProjection({ monthly, upfront = 0, currency, growthPct, onGrowthChange, readOnly = false }: {
+export function GrowthProjection({ monthly, upfront = 0, terms, currency, growthPct, onGrowthChange, readOnly = false }: {
   monthly: number;
   upfront?: number;
+  terms?: readonly UpfrontTerm[];
   currency: string;
   growthPct?: number;
   onGrowthChange?: (pct: number) => void;
@@ -16,14 +18,17 @@ export function GrowthProjection({ monthly, upfront = 0, currency, growthPct, on
   const { money: formatMoney } = useDisplayFormat();
   const [local, setLocal] = useState(growthPct ?? 10);
   const pct = onGrowthChange && growthPct != null ? growthPct : local;
-  const rows = growthProjection(monthly, pct, upfront);
+  const rows = growthProjection(monthly, pct, upfront, terms);
   const money = (value: number) => formatMoney(value, currency);
   return (
     <section className="card pad growth-projection" aria-labelledby="growth-title">
       <div className="growth-head">
         <div>
           <h3 id="growth-title">Cost over 1, 3 and 5 years</h3>
-          <p className="muted small">Today&apos;s monthly cost growing by a yearly rate, compounded monthly, at today&apos;s prices{upfront > 0 ? ", with the upfront paid once" : ""}.</p>
+          <p className="muted small">Today&apos;s monthly cost growing by a yearly rate, compounded monthly, at today&apos;s prices.
+            {upfront > 0 && (terms?.length
+              ? " Prepaid reservations renew at the same price when each term ends."
+              : " The imported upfront cost is counted once because its renewal term is unknown.")}</p>
         </div>
         <label className="growth-rate">
           <span>Growth a year</span>

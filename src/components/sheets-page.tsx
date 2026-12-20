@@ -23,6 +23,7 @@ type SheetCard = {
   currency: string;
   region: string;
   items: number;
+  unpricedCount: number;
   monthly: number;
   annual: number;
   upfront: number;
@@ -41,6 +42,7 @@ const SHEET_SORTERS: Sorters<SheetCard> = {
   name: (sheet) => sheet.name,
   team: (sheet) => sheet.teamNames.join(", "),
   lines: (sheet) => sheet.items,
+  unpriced: (sheet) => sheet.unpricedCount,
   upfront: (sheet) => sheet.upfront,
   monthly: (sheet) => sheet.monthly,
   annual: (sheet) => sheet.annual,
@@ -211,6 +213,7 @@ export function SheetsPage() {
                 <tr key={sheet.id}>
                   <td className="sheet-cell">
                     <Link href={`/s/${sheet.id}`}>{sheet.name}</Link>
+                    {sheet.unpricedCount > 0 && <span className="pill warn">Incomplete · {sheet.unpricedCount} unpriced</span>}
                     {sheet.permission === "owner" ? null : <span className="pill quiet">Shared · {sheet.permission}</span>}
                     <div className="sheet-meta">
                       {[sheet.clientName, sheet.businessUnit, sheet.department, regionLabel(sheet.region), sheet.devTest ? "Dev/Test" : "", ...sheet.tags].filter(Boolean).join(" · ")}
@@ -252,7 +255,7 @@ export function SheetsPage() {
               ))}
             </tbody>
           </table>
-          <Pager table={table} label="sheets" csv={{ filename: "sheets", columns: { name: "Sheet", team: "Teams", lines: "Lines", upfront: "Upfront", monthly: "Monthly", annual: "Annual", updated: "Updated" } }} />
+          <Pager table={table} label="sheets" csv={{ filename: "sheets", columns: { name: "Sheet", team: "Teams", lines: "Lines", unpriced: "Unpriced lines", upfront: "Upfront", monthly: "Monthly", annual: "Annual", updated: "Updated" } }} />
         </div>
       )}
     </div>

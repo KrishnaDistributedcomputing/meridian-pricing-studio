@@ -1,5 +1,6 @@
 "use client";
 
+import { upfrontTerms } from "@/lib/pricing/renewals";
 import { GrowthProjection } from "./growth-projection";
 import { RoiCalculator } from "./roi-calculator";
 import { useMemo, useState } from "react";
@@ -188,6 +189,7 @@ export function ForecastPanel({ doc, cost, readOnly, update, finops }: PanelProp
   const { money: formatMoney } = useDisplayFormat();
   const plan = planOf(doc);
   const fc = finops.forecast;
+  const renewals = useMemo(() => upfrontTerms(cost), [cost]);
   const groups = useMemo(() => workloadGroups(doc, cost), [doc, cost]);
   const waveTable = useTable(groups, WAVE_SORTERS);
   const setPlan = (patch: Partial<FinopsPlan>) => update({ ...doc, finops: { ...plan, ...patch } });
@@ -228,8 +230,8 @@ export function ForecastPanel({ doc, cost, readOnly, update, finops }: PanelProp
         </div>
       </div>
 
-      <GrowthProjection monthly={fc.steadyState} upfront={cost.upfront} currency={doc.currency} growthPct={plan.growthPctPerYear} readOnly={readOnly} onGrowthChange={(pct) => setPlan({ growthPctPerYear: Math.min(Math.max(pct, -50), 300) })} />
-      <RoiCalculator azureMonthly={fc.steadyState} azureUpfront={cost.upfront} currency={doc.currency} growthPct={plan.growthPctPerYear} choices={plan.roi} readOnly={readOnly} onChange={(roi) => setPlan({ roi })} />
+      <GrowthProjection terms={renewals} monthly={fc.steadyState} upfront={cost.upfront} currency={doc.currency} growthPct={plan.growthPctPerYear} readOnly={readOnly} onGrowthChange={(pct) => setPlan({ growthPctPerYear: Math.min(Math.max(pct, -50), 300) })} />
+      <RoiCalculator terms={renewals} azureMonthly={fc.steadyState} azureUpfront={cost.upfront} currency={doc.currency} growthPct={plan.growthPctPerYear} choices={plan.roi} readOnly={readOnly} onChange={(roi) => setPlan({ roi })} />
 
       <div className="finops-kpis">
         <Kpi label="Full run rate" value={`${formatMoney(fc.steadyState, doc.currency)} / mo`} note="Every wave live, before growth" />

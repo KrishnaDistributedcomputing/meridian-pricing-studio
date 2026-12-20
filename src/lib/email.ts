@@ -57,11 +57,12 @@ export async function sendSummary(input: { to: string[]; subject: string; text: 
     secure: port === 465,
     auth: user ? { user, pass } : undefined,
   });
-  await transport.sendMail({
+  const delivery = await transport.sendMail({
     from,
     to: recipients.join(", "),
     subject: input.subject.slice(0, 200),
     text: input.text.slice(0, 8000),
   });
+  if (delivery.rejected?.length) return {sent: false, reason: "recipient-rejected"};
   return { sent: true };
 }

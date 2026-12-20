@@ -21,9 +21,11 @@ export async function tokenPrices(region: string, currency: string, names = aiMe
     if (item.tierMinimumUnits !== 0 || item.type !== "Consumption" || item.serviceName !== "Foundry Models" ||
         item.currencyCode !== currency || item.armRegionName !== region || !names.includes(item.meterName) ||
         !/^(1K|1M|1000|1000000)$/i.test(item.unitOfMeasure?.trim())) continue;
+    // Reject null before unit conversion, which would coerce a missing 1K price to zero.
+    if (!Number.isFinite(item.retailPrice)) continue;
     const price = perMillion(item.retailPrice, item.unitOfMeasure);
-    if (!Number.isFinite(price) || price <= 0) continue;
-    if (rates[item.meterName] && rates[item.meterName] !== price) ambiguous.add(item.meterName);
+    if (!Number.isFinite(price) || price < 0) continue;
+    if (Object.hasOwn(rates, item.meterName) && rates[item.meterName] !== price) ambiguous.add(item.meterName);
     rates[item.meterName] = price;
   }
   for (const key of ambiguous) delete rates[key];

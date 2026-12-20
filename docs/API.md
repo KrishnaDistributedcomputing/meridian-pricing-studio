@@ -57,7 +57,7 @@ Served by `src/app/api/[...slug]/route.ts`.
 | `GET` | `/api/auth/microsoft` | Public | Initiates Microsoft OAuth flow. |
 | `GET` | `/api/auth/callback/google` | Public | Handles Google OAuth callback. |
 | `GET` | `/api/auth/callback/microsoft` | Public | Handles Microsoft OAuth callback. |
-| `GET` | `/api/auth/status` | Public | Reports if login is available and admin username hint. |
+| `GET` | `/api/auth/status` | Public | Read-only readiness and username hint. A temporary database failure returns 503. Sign-in and registration enforce availability on submission. |
 | `POST` | `/api/auth/login` | Public (Rate-limited) | Authenticates with credentials; sets `meridian_session` cookie. |
 | `POST` | `/api/auth/register` | Public (Rate-limited) | Registers a new user account; creates or joins an org. |
 | `POST` | `/api/auth/forgot-password` | Public (Rate-limited) | Sends a 30-minute password reset link if SMTP configured. |
@@ -121,7 +121,7 @@ Served by `src/app/api/[...slug]/route.ts`.
 | `POST` | `/api/cost-models/save` | `sheets:create` | Send `id`, `values`, `name` and the reviewed `quote.fingerprint` as `expected`. The server checks Azure rates again. HTTP 409 returns a changed quote for review. HTTP 201 returns `sheetId` for a new what-if sheet. Create a read-only link separately with `POST /api/sheets/[id]/links`. |
 | `POST` | `/api/sheets/import` | `sheets:create` | Imports an existing sheet document definition. |
 | `GET` | `/api/sheets/[id]` | Sheet Viewer/Editor/Owner | Retrieves one sheet document by ID. |
-| `PATCH` | `/api/sheets/[id]` | `sheets:edit` | Updates sheet document contents. |
+| `PATCH` | `/api/sheets/[id]` | `sheets:edit` | Updates a sheet against `expectedRevision`. HTTP 409 indicates a conflicting edit. HTTP 400 identifies an invalid line and field. |
 | `DELETE` | `/api/sheets/[id]` | Sheet Owner | Deletes sheet document. |
 | `POST` | `/api/sheets/[id]/price-check` | Authenticated (Rate-limited) | Checks latest pricing for items in sheet. |
 | `POST` | `/api/sheets/[id]/clone` | `sheets:create` | Clones sheet with optional pricing model/region changes. |
@@ -131,8 +131,12 @@ Served by `src/app/api/[...slug]/route.ts`.
 | `GET` | `/api/sheets/[id]/links` | Sheet Owner | Lists active shareable public links. |
 | `POST` | `/api/sheets/[id]/links` | Sheet Owner | Generates a new shareable token link. |
 | `DELETE` | `/api/sheets/[id]/links/[linkId]` | Sheet Owner | Revokes a shareable link. |
-| `POST` | `/api/sheets/[id]/email` | Sheet Editor/Owner | Emails executive summary of sheet (rate-limited). |
+| `POST` | `/api/sheets/[id]/email` | Sheet Editor/Owner | Preview recipients and summary. No email is sent and no link is created. An optional existing link must be active on the same sheet. |
+| `POST` | `/api/sheets/[id]/email/send` | Sheet Editor/Owner with export access | Submit the reviewed email once with `confirmed: true` and the ten-minute review ID. A change to the sheet, recipients, note or link requires another preview. |
+| `GET` | `/api/admin/azure-resources?days=1` | Platform admin in an active organization | Sanitized deployment details and reported hourly Azure Monitor readings for 1 or 7 days. |
 | `GET` | `/api/sheets/[id]/csv` | `sheets:export` | Exports sheet as a downloadable CSV. |
+
+Sheet creation, import and update require a numeric quantity from 0 to 100,000 per line. VM, Cassandra node and Redis instance counts use whole numbers. The editor displays a Redis HA pair as one instance, with up to 50,000 pairs. Metered usage supports fractions. Zero VMs removes compute charges while independent storage and traffic can still incur costs. Hours per month range from 0 to 744 for a VM and from 0 to 8,760 for aggregate lines.
 
 ---
 
@@ -235,7 +239,7 @@ Served by `src/app/api/estimates/[[...path]]/route.ts` inside `runInOrg`.
 | `GET` | `/api/estimates` | Authenticated (in org) | Lists estimates filtered by query parameters (`tab`, `q`, etc.). |
 | `GET` | `/api/estimates/template` | Authenticated (in org) | Downloads the bulk import Excel template (`.xlsx`). |
 | `POST` | `/api/estimates/preview` | Authenticated (Rate-limited) | Previews file upload or pasted bulk table rows. |
-| `POST` | `/api/estimates/bulk` | `sheets:create` | Saves parsed rows from a bulk import session. |
+| `POST` | `/api/estimates/bulk` | `sheets:create` | Saves the selected rows for an `importId`. The required `negotiated` boolean applies to every selected row. |
 | `POST` | `/api/estimates` | `sheets:create` | Uploads single estimate workbook and creates estimate record. |
 | `GET` | `/api/estimates/[id]` | `sheets:read` (estimate) | Fetches saved estimate details (supports version `?v=`). |
 | `PATCH` | `/api/estimates/[id]` | `sheets:edit` (estimate) | Updates customer, business unit, or department tags. |
@@ -245,7 +249,7 @@ Served by `src/app/api/estimates/[[...path]]/route.ts` inside `runInOrg`.
 | `POST` | `/api/estimates/[id]/comments` | `sheets:read` (estimate) | Adds comment to estimate. |
 | `DELETE`| `/api/estimates/[id]/comments/[commentId]` | `sheets:read` (estimate) | Deletes comment. |
 | `GET` | `/api/estimates/[id]/compare` | `sheets:read` (estimate) | Compares version parameters `?a=` and `?b=`. |
-| `POST` | `/api/estimates/[id]/versions` | `sheets:edit` (estimate) | Uploads and appends a revised workbook version. |
+| `POST` | `/api/estimates/[id]/versions` | `sheets:edit` (estimate) | Appends a revised workbook with `expectedVersion`. A `mapping` response requests a `columnMap` and does not create a revision. |
 | `POST` | `/api/estimates/[id]/copy` | `sheets:read` & `sheets:create` | Duplicates estimate into a new scenario. |
 | `POST` | `/api/estimates/[id]/archive` | `sheets:edit` (estimate) | Archives estimate. |
 | `POST` | `/api/estimates/[id]/restore` | `sheets:delete` (estimate) | Restores soft-deleted/archived estimate. |

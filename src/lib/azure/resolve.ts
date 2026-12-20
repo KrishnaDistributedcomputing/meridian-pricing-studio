@@ -2,11 +2,11 @@ import { meterLabel } from "@/lib/catalog-labels";
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import { describeDisk, describeVm, osLabel } from "../describe";
+import { describeCurrentLine, describeDisk, osLabel } from "../describe";
 import { DISK_PRODUCT, DISK_SERIES_LABEL, type DiskSeries, type Redundancy } from "../disks";
 import { regionLabel } from "./regions";
 import { transferMeter } from "./transfer";
-import { costLine } from "../pricing/engine";
+import { bookHas, costLine } from "../pricing/engine";
 import {
   emptyBook,
   emptyPrices,
@@ -136,12 +136,16 @@ async function quoteVm(draft: WorkDraft, currency: string, context: QuoteContext
   const reference = os === "windows" ? null : referenceBook(currency, region, sku);
   let prices = selected;
   let source: PriceSource = "live";
-  if (prices.standard.payg == null && prices.standard.ri1 == null && prices.ahb?.payg == null && reference) {
+  // A published reservation may be the only rate returned for this size.
+  // Never replace that live commitment with an unrelated reference amount.
+  const available = (set: PriceSet) => [set.standard, set.ahb, set.devtest].some(book =>
+    bookHas(book, model) || bookHas(book, "payg") || bookHas(book, "ri-1") || bookHas(book, "ri-3"));
+  if (!available(prices) && reference) {
     prices = { standard: reference, ahb: os.startsWith("windows") || os === "sql" ? reference : undefined };
     source = "reference";
     context.warnings.push(`Showing a stored reference rate for ${sku} in ${regionLabel(region)} because the live price did not return.`);
   }
-  if (prices.standard.payg == null && prices.standard.ri1 == null && prices.ahb?.payg == null) source = "unpriced";
+  if (!available(prices)) source = "unpriced";
   const components: BomComponent[] = [];
   const disks = Array.isArray(draft.disks) ? draft.disks : [];
   for (const disk of disks) {
@@ -178,7 +182,7 @@ async function quoteVm(draft: WorkDraft, currency: string, context: QuoteContext
     components.push(...(await siteRecoveryParts({ ...recovery, sourceRegion: region, disks, currency, context })));
   }
   const hybrid = os === "windows-ahb" || os === "sql" ? true : os === "windows" ? false : false;
-  return baseLine({
+  return describeCurrentLine(baseLine({
     kind: "vm",
     serviceName: "Virtual Machines",
     serviceFamily: "Compute",
@@ -191,25 +195,14 @@ async function quoteVm(draft: WorkDraft, currency: string, context: QuoteContext
     model,
     riBilling,
     hybridBenefit: hybrid,
-    spec: describeVm({
-      quantity,
-      sku,
-      model,
-      os,
-      region,
-      disks: disks.map((disk) => {
-        const record = disk as WorkDraft;
-        return { count: num(record.count, 1), size: text(record.size, "disk") };
-      }),
-      egress: egress ? { mode: text(egress.mode, "internet"), gb: num(egress.gb, 0), destination: text(egress.destination, "") } : undefined,
-    }) + (recovery ? ` · Site Recovery to ${regionLabel(recovery.targetRegion)}` : ""),
+    spec: "",
     sku,
     prices: os === "linux" ? { standard: prices.standard, devtest: prices.devtest } : prices,
     components,
     pricedCurrency: currency,
     priceSource: source,
     draft,
-  });
+  }));
 }
 
 async function quoteAks(draft: WorkDraft, currency: string, context: QuoteContext): Promise<BomLine> {
@@ -536,7 +529,7 @@ async function quoteCassandra(draft: WorkDraft, currency: string, context: Quote
     components,
     pricedCurrency: currency,
     priceSource: compute ? "live" : "unpriced",
-    draft,
+    draft: { ...draft, quantity: nodes },
   });
 }
 
@@ -561,8 +554,9 @@ async function quoteRedis(draft: WorkDraft, currency: string, context: QuoteCont
     context,
     2,
   );
-  const consumption = items.find((item) => item.type === "Consumption" && item.skuName.toUpperCase() === sku && !/high availability/i.test(item.meterName));
-  const haMeter = items.find((item) => item.type === "Consumption" && /high availability|ha/i.test(item.meterName) && item.skuName.toUpperCase().includes(sku));
+  const isHa = (item: RetailItem) => /high availability|\bha\b/i.test(item.meterName);
+  const consumption = items.find((item) => item.type === "Consumption" && item.skuName.toUpperCase() === sku && !isHa(item));
+  const haMeter = items.find((item) => item.type === "Consumption" && isHa(item) && item.skuName.toUpperCase().includes(sku));
   const ri1 = items.find((item) => item.type === "Reservation" && item.reservationTerm === "1 Year");
   const ri3 = items.find((item) => item.type === "Reservation" && item.reservationTerm === "3 Years");
   const chosen = ha && haMeter ? haMeter : consumption;
@@ -589,7 +583,7 @@ async function quoteRedis(draft: WorkDraft, currency: string, context: QuoteCont
     components: [],
     pricedCurrency: currency,
     priceSource: chosen ? "live" : "unpriced",
-    draft: { ...draft, unitsPerInstance: pair ? 2 : 1 },
+    draft: { ...draft, quantity: instances, unitsPerInstance: pair ? 2 : 1 },
   });
 }
 

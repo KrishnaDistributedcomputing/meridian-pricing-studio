@@ -22,6 +22,7 @@ const TITLES: Record<string, string> = {
   "/capacity": "Capacity requests",
   "/guide": "Pricing Guide",
   "/admin": "Admin",
+  "/azure-resources": "Azure resources",
   "/settings": "Settings",
   "/teams": "Teams",
   "/customers": "Customers",
@@ -135,6 +136,13 @@ function NavIcon({ href }: { href: string }) {
         <rect x="3.5" y="4" width="13" height="4" rx="1" {...common} />
         <rect x="3.5" y="12" width="13" height="4" rx="1" {...common} />
         <path d="M6 6h.01M6 14h.01" {...common} />
+      </svg>
+    );
+  }
+  if (href === "/azure-resources") {
+    return (
+      <svg viewBox="0 0 20 20" aria-hidden="true">
+        <path d="M5 15a3.5 3.5 0 0 1-.4-7 5.5 5.5 0 0 1 10.8.6A3.2 3.2 0 0 1 15 15Z" {...common} />
       </svg>
     );
   }
@@ -275,7 +283,7 @@ export function Shell({
 
   const terms = useOrgTerms();
   const groups = appNavGroups(viewer?.role ?? null);
-  const accountLinks = accountNav(viewer?.role ?? null);
+  const accountLinks = accountNav(viewer?.role ?? null, viewer?.platformAdmin);
 
   return (
     <div className={`app-shell${navOpen ? " nav-open" : ""}`}>
@@ -314,7 +322,7 @@ export function Shell({
             <>
               <button type="button" className="portal-account-btn" aria-expanded={accountOpen} aria-haspopup="menu" onClick={() => setAccountOpen((open) => !open)}>
                 <span className="avatar" aria-hidden="true">{viewer.username.slice(0, 2)}</span>
-                {viewer.username}
+                <span className="portal-username">{viewer.username}</span>
               </button>
               {accountOpen ? (
                 <div className="portal-menu" role="menu">

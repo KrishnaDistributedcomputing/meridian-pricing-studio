@@ -8,6 +8,7 @@ import { SavedPricesAdmin } from "./saved-prices-admin";
 import { PlatformOrgs } from "./platform-orgs";
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { PERMISSION_LABELS, PERMISSIONS, type Permission } from "@/lib/rbac-catalog";
 import { loadSession } from "@/lib/session-client";
 import { api } from "./api";
@@ -93,6 +94,7 @@ export function AdminConsole() {
               : "Teams, roles, accounts and the audit log for this organization. People and invites are under Organization."}
           </p>
         </div>
+        {platformAdmin ? <Link className="btn quiet" href="/azure-resources">Azure resources</Link> : null}
       </header>
       <div className="admin-tabs" role="tablist" aria-label="Admin">
         {tabs.map((item) => (

@@ -241,7 +241,13 @@ export type EstimateDocument = {
   finops?: FinopsPlan;
 };
 
+/** Amount due at the start of each term after any agreement discount. */
+export type UpfrontTerm = { months: 1 | 12 | 36; amount: number };
+
 export type LineCost = {
+  upfrontTerms?: UpfrontTerm[];
+  missingPayg?: boolean;
+  missingCompute?: boolean;
   upfront: number;
   monthly: number;
   annual: number;

@@ -1,6 +1,6 @@
 import { diskGib, DISK_SERIES_LABEL, type DiskSeries } from "./disks";
 import { regionLabel } from "./azure/regions";
-import { MODEL_LABEL, type PricingModel } from "./pricing/types";
+import { MODEL_LABEL, type BomLine, type PricingModel } from "./pricing/types";
 import { getVmSpec } from "./vm/specs";
 
 export function describeVm(input: {
@@ -61,4 +61,31 @@ export function describeDisk(input: { count: number; series: DiskSeries; size: s
 function trim(value: number): string {
   if (Number.isInteger(value)) return value.toLocaleString("en-US");
   return value.toLocaleString("en-US", { maximumFractionDigits: 2 });
+}
+
+/** Rebuild the editable VM description from the priced line, including older saved quotes. */
+export function describeCurrentLine(line: BomLine): BomLine {
+  if (line.kind !== "vm" || !line.sku) return line;
+  const { draft, quantity, sku, model, hoursPerMonth, region } = line;
+  const disks = Array.isArray(draft.disks) ? draft.disks.slice(0, 40).flatMap(disk =>
+    disk && typeof disk === "object" ? [{
+      count: Number(disk.count ?? 1), size: typeof disk.size === "string" ? disk.size.slice(0, 80) : "disk",
+    }] : []) : [];
+  const transfer = draft.egress as Record<string, unknown> | undefined;
+  const target = (draft.siteRecovery as { targetRegion?: unknown } | undefined)?.targetRegion;
+  let os = typeof draft.os === "string" ? draft.os : "linux";
+  if (os === "windows" && line.hybridBenefit) os = "windows-ahb";
+  if (os === "windows-ahb" && line.hybridBenefit === false) os = "windows";
+  const description = describeVm({
+    quantity, sku, model, region, os, disks,
+    egress: transfer ? {
+      mode: transfer.mode === "inter-region" ? "inter-region" : "internet", gb: Number(transfer.gb ?? 0),
+      destination: typeof transfer.destination === "string" ? transfer.destination.slice(0, 80) : "",
+    } : undefined,
+  });
+  const recovery = typeof target === "string" && target && target !== region ? " · Site Recovery to " + regionLabel(target) : "";
+  const billing = model.startsWith("ri-") ? " · " + line.riBilling + " billing" : "";
+  const spec = description.slice(0, 640) + " · " + hoursPerMonth + " h/month" + billing + recovery.slice(0, 100);
+  const role = !draft.role && /^\d+ × /.test(line.role) && line.role.endsWith(" × " + sku) ? quantity + " × " + sku : line.role;
+  return spec === line.spec && role === line.role ? line : { ...line, spec, role };
 }

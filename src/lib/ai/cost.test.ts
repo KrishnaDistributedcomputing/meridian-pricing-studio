@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AI_MODELS, aiCost, aiMeterNames, perMillion, WORKLOAD_PRESETS } from "./cost";
+import { OPTIONS, quoteAmounts } from "./quote-input";
 
 const model = AI_MODELS.find((item) => item.id === "gpt-5-mini")!;
 const embed = AI_MODELS.find((item) => item.id === "embed-3-small")!;
@@ -32,8 +33,42 @@ describe("aiCost", () => {
     expect(cost.embedding).toBeCloseTo(0.3, 6);
   });
 
-  it("marks a model unpriced when its meters are missing", () => {
-    expect(aiCost(AI_MODELS[0], base, rates).priced).toBe(false);
+  it.each([
+    [model.meters.input, "GPT-5 mini input"],
+    [model.meters.cached!, "GPT-5 mini cached input"],
+    [model.meters.output!, "GPT-5 mini output"],
+    [embed.meters.input, "text-embedding-3-small embeddings"],
+  ])("withholds incomplete RAG totals and identifies a missing %s meter", (meter, description) => {
+    const rag = { ...base, requestsPerDay: 5000, ...WORKLOAD_PRESETS.find(p => p.id === "rag")!.workload };
+    expect(aiCost(model, rag, rates, embed).monthly).toBeCloseTo(273.15);
+    const partial = { ...rates };
+    delete partial[meter];
+    const cost = aiCost(model, rag, partial, embed);
+    expect(cost).toMatchObject({ priced: false, missing: [description], monthly: null, perThousandRequests: null, saved: null });
+    expect(() => quoteAmounts(cost)).toThrow("missing token rates");
+  });
+
+  it("allows free meters and requires only the optional rates in use", () => {
+    const free = { [model.meters.input]: 0, [model.meters.output!]: 0 };
+    expect(aiCost(model, base, free, embed)).toMatchObject({ priced: true, monthly: 0, saved: 0 });
+    expect(aiCost(model, base, { ...free, [embed.meters.input]: NaN, [model.meters.cached!]: NaN }, embed))
+      .toMatchObject({ priced: true, monthly: 0, saved: 0 });
+    expect(aiCost(model, { ...base, embeddingTokens: 50 }, { ...free, [embed.meters.input]: 0 }, embed))
+      .toMatchObject({ priced: true, monthly: 0, embedding: 0 });
+    expect(aiCost(model, { ...base, embeddingTokens: 50 }, free).priced).toBe(false);
+    for (const bad of [NaN, Infinity, -1]) {
+      expect(aiCost(model, base, { ...rates, [model.meters.input]: bad }).priced).toBe(false);
+    }
+  });
+
+  it("offers the exact values of each preset when switching workloads", () => {
+    let workload = { ...base };
+    for (const preset of [...WORKLOAD_PRESETS, WORKLOAD_PRESETS[0]]) {
+      workload = { ...workload, ...preset.workload };
+      const displayed = Object.fromEntries(Object.entries(workload).map(([key, value]) =>
+        [key, OPTIONS[key as keyof typeof OPTIONS].find(option => option === value)]));
+      expect(displayed).toEqual({ ...base, ...preset.workload });
+    }
   });
 
   it("converts units to a price per million tokens", () => {

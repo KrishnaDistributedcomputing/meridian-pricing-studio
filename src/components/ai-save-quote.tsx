@@ -25,7 +25,7 @@ export function resumeAiQuote() {
 
 export function AiSaveQuote({ input, cost, initialName, close, updateRates }: {
   input: AiQuoteInput;
-  cost: AiCost;
+  cost: Extract<AiCost, { priced: true }>;
   initialName: string;
   close: () => void;
   updateRates: (rates: TokenRates) => void;

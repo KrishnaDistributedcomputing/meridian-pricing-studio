@@ -1,0 +1,55 @@
+.dashboard {
+  --link: color-mix(in srgb, var(--accent) 70%, var(--ink));
+  overflow-wrap: anywhere;
+}
+.dashboard a { color: var(--link); font-weight: 600; text-underline-offset: 3px; }
+.dashboard h2 { font-size: 17px; letter-spacing: -.015em; }
+.eyebrow { font-size: 12px; font-weight: 650; color: var(--link); margin-bottom: 4px; }
+.controls, .row, .heading, .period { display: flex; align-items: center; gap: 12px; }
+.controls, .row { flex-wrap: wrap; }
+.row { justify-content: space-between; }
+.heading { min-width: 0; }
+.period {
+  background: var(--bg-elev);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
+  gap: 0;
+}
+.period button { background: transparent; padding: 0 12px; border: 0; height: 32px; font-weight: 600; border-radius: 4px; }
+.period button:hover { background: var(--bg-hover); }
+.period button[aria-pressed="true"] { color: var(--accent-ink); background: var(--accent); }
+.note, .usage small, .facts dt, .scroll caption { font-size: 13px; color: var(--muted); }
+.setup, .resource { margin-top: 16px; padding: 18px 20px; }
+.setup { background: var(--accent-soft); border-left: 3px solid var(--accent); border-radius: var(--radius-sm); }
+.setup p, .resource p { margin: 6px 0 0; }
+.setup a { display: inline-block; margin-top: 10px; }
+.window { margin-top: 12px; }
+.icon { flex: none; width: 40px; height: 40px; color: var(--link); background: var(--accent-soft); padding: 7px; border-radius: var(--radius); }
+.status { font-size: 12px; font-weight: 600; background: var(--warn-soft); padding: 4px 10px; border-radius: 16px; }
+.status[data-state="ready"] { background: var(--good-soft); }
+.status[data-state="unconfigured"] { background: var(--bg-hover); }
+.notice { padding: 10px 12px; background: var(--bg); border-radius: var(--radius-sm); font-size: 13px; }
+.resource .notice { margin-top: 14px; }
+.facts { display: flex; flex-wrap: wrap; gap: 10px 32px; margin: 16px 0 0; }
+.facts dd { margin: 1px 0 0; font-weight: 600; }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 14px; border-top: 1px solid var(--line); padding-top: 14px; margin-top: 16px; }
+.usage { display: grid; align-content: start; gap: 4px; font-size: 13px; }
+.usage strong { font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.usage svg { width: 100%; height: 44px; color: var(--accent); margin: 3px 0; }
+.usage:nth-child(even) svg { color: color-mix(in srgb, var(--accent) 50%, var(--good)); }
+.hours { margin-top: 14px; font-size: 13px; }
+.hours summary { color: var(--link); font-weight: 600; cursor: pointer; width: fit-content; }
+.scroll { max-height: 300px; overflow: auto; margin-top: 12px; }
+.scroll table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.scroll caption { text-align: left; margin: 6px 0; }
+.scroll th, .scroll td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: right; }
+.scroll thead th { background: var(--bg); position: sticky; top: 0; }
+.scroll th:first-child { text-align: left; }
+@media (max-width: 600px) {
+  .resource, .setup { padding: 14px; }
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .usage span { min-height: 38px; }
+  .controls { gap: 8px; }
+  .period button { padding: 0 9px; }
+  .facts { column-gap: 20px; }
+}

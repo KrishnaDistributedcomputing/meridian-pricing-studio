@@ -83,8 +83,10 @@ export function AiCosts() {
   const cost = rates ? aiCost(model, workload, rates, embeddingModel) : null;
   const comparison = useMemo(() => {
     if (!rates) return [];
-    return CHAT_MODELS.map((item) => ({ model: item, cost: aiCost(item, workload, rates, embeddingModel) }))
-      .filter((row) => row.cost.priced)
+    return CHAT_MODELS.flatMap((item) => {
+      const result = aiCost(item, workload, rates, embeddingModel);
+      return result.priced ? [{ model: item, cost: result }] : [];
+    })
       .sort((a, b) => a.cost.monthly - b.cost.monthly);
   }, [rates, workload, embeddingModel]);
   const cheapest = comparison[0]?.cost.monthly ?? 0;
@@ -103,7 +105,7 @@ export function AiCosts() {
           <h1>AI costs</h1>
           <p>What a generative AI workload costs a month on Azure OpenAI. Describe the work, and every model is priced on it from Microsoft&apos;s live list prices, with prompt caching and the Batch API taken into account.</p>
         </div>
-        <button className="btn primary" type="button" disabled={!cost?.priced || cost.monthly <= 0}
+        <button className="btn primary" type="button" disabled={!cost?.priced}
           onClick={() => setQuoteName(preset.label + " · " + model.label)}>Save quote</button>
       </header>
       {quoteName !== null && cost?.priced && <AiSaveQuote
@@ -145,7 +147,7 @@ export function AiCosts() {
             {select(workload.batchPct, BATCH, (value) => (value ? `${value}%` : "None"), (batchPct) => set({ batchPct }))}
           </Field>
           {workload.embeddingTokens > 0 ? (
-            <Field label="Embedding model" hint="Used to turn each question into a vector for search.">
+            <Field label="Embedding model" hint={number(workload.embeddingTokens) + " embedding tokens per request for search."}>
               <select className="text-input" value={embeddingId} onChange={(event) => setEmbeddingId(event.target.value)}>
                 {EMBED_MODELS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
               </select>
@@ -164,7 +166,7 @@ export function AiCosts() {
 
       {cost ? (
         <>
-          {!cost.priced ? <p className="warn" role="alert">One or more required rates for {model.label}, cached input or embeddings are unavailable. Check the model and region.</p> : <>
+          {!cost.priced ? <p className="warn" role="alert">Missing rates for {cost.missing.join(", ")}. Choose another model or region to see a complete estimate.</p> : <>
           <dl className="roi-kpis ai-kpis">
             <div><dt>A month</dt><dd>{money(cost.monthly, "USD")}</dd></div>
             <div><dt>A year</dt><dd>{money(cost.monthly * 12, "USD")}</dd></div>
@@ -179,7 +181,7 @@ export function AiCosts() {
                 ["Input tokens", cost.input],
                 ["Cached input", cost.cached],
                 ["Output tokens", cost.output],
-                ...(cost.embedding > 0 ? [["Embeddings", cost.embedding] as [string, number]] : []),
+                ...(workload.embeddingTokens > 0 ? [["Embeddings", cost.embedding] as [string, number]] : []),
               ] as [string, number][]).map(([label, value]) => (
                 <div key={label} className="ai-bar">
                   <span>{label}</span>
@@ -190,9 +192,9 @@ export function AiCosts() {
             </div>
           </section>
           </>}
-          <section className="card pad" aria-labelledby="ai-compare-title">
-            <h3 id="ai-compare-title">The same workload on every model</h3>
-            <p className="muted small">Cheapest first. Quality differs between models, so test the cheaper ones on your own prompts before switching. Choose a row to price it above.</p>
+          {comparison.length > 0 && <section className="card pad" aria-labelledby="ai-compare-title">
+            <h3 id="ai-compare-title">Compare models with complete rates</h3>
+            <p className="muted small">Showing {comparison.length} of {CHAT_MODELS.length} models, lowest cost first. Choose a model to see its breakdown.</p>
             <div className="plan-scroll">
               <table className="sheet-table ai-compare">
                 <thead><tr><th scope="col">Model</th><th scope="col" className="num">A month</th><th scope="col" className="num">Per 1,000 requests</th><th scope="col" className="num">Against cheapest</th><th scope="col">Good for</th></tr></thead>
@@ -212,7 +214,7 @@ export function AiCosts() {
             <p className="muted small">
               Microsoft retail list prices for Global Standard deployments in USD{fetchedAt ? `, fetched ${date(fetchedAt)}` : ""}. Save a retail quote under <Link href="/estimates">Calculator estimates</Link>. For agreement pricing or provisioned throughput, upload an Azure Pricing Calculator export.
             </p>
-          </section>
+          </section>}
         </>
       ) : null}
 

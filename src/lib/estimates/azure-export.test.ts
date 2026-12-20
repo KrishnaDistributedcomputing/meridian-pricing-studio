@@ -123,6 +123,45 @@ describe("Azure Pricing Calculator exports", () => {
     expect(parsed.estimate.createdUtc).toBe("2026-08-12T16:06:49.000Z");
   });
 
+  it.each([
+    ["Developer", "29.00", "129.00", "1548.00"],
+    ["Included", "0.00", "100.00", "1200.00"],
+    ["Developer", "29.005", "129.005", "1548.060"],
+  ])("counts %s support at %s once in workbook and JSON totals", async (plan, fee, monthly, annual) => {
+    for (const explicit of [false, true]) {
+      const workbook = new ExcelJS.Workbook();
+      const sheet = workbook.addWorksheet("Estimate");
+      sheet.addRows([
+        ["Currency", "USD"], ["Service", "Description", "Monthly cost", "Upfront cost"],
+        ["Virtual Machines", "App", "100.00", "4.00"], ["Support", plan, fee, "0.25"],
+      ]);
+      if (explicit) sheet.addRow(["Total", "", monthly, "4.25"]);
+      const json = {
+        currency: "USD", ...(explicit ? { monthlyTotal: monthly, upfrontTotal: "4.25" } : {}),
+        lines: [{ service: "Virtual Machines", monthly: "100.00", upfront: "4.00" },
+          { service: "Support", label: plan, monthly: fee, upfront: "0.25" }],
+      };
+      for (const result of [await parseUpload("support.xlsx", new Uint8Array(await workbook.xlsx.writeBuffer())),
+        await parseUpload("support.json", Buffer.from(JSON.stringify(json)))]) {
+        expect(result).toMatchObject({ ok: true, kind: "single", estimate: {
+          supportPlan: plan, lines: [{ service: "Virtual Machines" }], monthlyTotal: monthly, annualTotal: annual, upfrontTotal: "4.25",
+        } });
+      }
+    }
+  });
+
+  it("reads UTF-8 across the old sample boundary and rejects invalid bytes anywhere", async () => {
+    const header = "EstimateName,Currency,MonthlyTotal\n";
+    const prefix = "a".repeat(199 - header.length);
+    const csv = header + prefix + "東京,CAD,10";
+    expect(await parseUpload("a.csv", Buffer.from(csv))).toMatchObject({
+      ok: true, kind: "bulk", rows: [{ estimate: { name: prefix + "東京" } }],
+    });
+    for (const suffix of [[0xff], [0x00], [0xc3, 0x28], [0xf0, 0x9f]]) {
+      expect(await parseUpload("b.csv", Buffer.concat([Buffer.from(csv), Buffer.from(suffix)]))).toMatchObject({ok: false, code: "unsupported"});
+    }
+  });
+
   it("parses currency symbols and European amounts", () => {
     expect(parseAmount("$1,234.56")).toMatchObject({ ok: true, value: "1234.56", symbol: "$" });
     expect(parseAmount("CA$1,234.56")).toMatchObject({ ok: true, value: "1234.56", symbol: "CA$" });

@@ -39,6 +39,7 @@ export function quoteInput(raw: unknown): AiQuoteInput | null {
 // Keep sub-cent token costs. Round only for display.
 export const amount = (n: number) => n.toFixed(10);
 export function quoteAmounts(cost: AiCost) {
+  if (!cost.priced) throw new Error("Cannot save a quote with missing token rates.");
   return {
     input: amount(cost.input), cached: amount(cost.cached), output: amount(cost.output),
     embedding: amount(cost.embedding), monthly: amount(cost.monthly), annual: amount(cost.monthly * 12),

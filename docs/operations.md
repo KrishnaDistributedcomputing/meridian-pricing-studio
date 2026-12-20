@@ -22,7 +22,7 @@ Without `DATABASE_URL` the app uses PGlite in `.pglite` and applies migrations i
 
 - **Vercel (live site):** every merge to `main` deploys. The build runs migrations. Crons are in `vercel.json`.
 - **Azure App Service (optional):** `.github/workflows/azure-deploy.yml` on push to `main`, once `AZURE_WEBAPP_NAME` and the
-  `AZURE_DEPLOY_*` secrets are set. Infrastructure: `infra/azure/main.bicep`, `provision.sh`, `package.sh`.
+  `AZURE_DEPLOY_*` secrets are set. Follow the [Azure deployment runbook](azure-deployment.md) for isolated schema changes, approved egress and environment setup.
 
 ## Scheduled jobs
 

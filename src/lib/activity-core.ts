@@ -84,7 +84,7 @@ export function describeChange(family: ApiFamily, method: string, path: string[]
     if (sub === "shares" && subId && verb === "DELETE") return change("sheets", "stopped sharing sheet", "sheet", sheetId);
     if (sub === "links" && !subId && verb === "POST") return change("sheets", "created a read-only link for", "sheet", sheetId);
     if (sub === "links" && subId && verb === "DELETE") return change("sheets", "revoked a read-only link for", "sheet", sheetId);
-    if (sub === "email" && verb === "POST") return change("sheets", "emailed sheet", "sheet", sheetId);
+    if (sub === "email" && subId === "send" && verb === "POST") return change("sheets", "emailed sheet", "sheet", sheetId);
     return null;
   }
   if (head === "customers") {

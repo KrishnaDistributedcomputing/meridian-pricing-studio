@@ -1,4 +1,5 @@
-import type { RoiApproach, RoiChoices, RoiHosting } from "./pricing/types";
+import { renewalAt } from "./pricing/renewals";
+import type { RoiApproach, RoiChoices, RoiHosting, UpfrontTerm } from "./pricing/types";
 
 /** The figures the engine works from, in one currency, monthly unless named otherwise. */
 export type RoiInputs = {
@@ -123,9 +124,9 @@ export function currentMonthlyTco(inputs: RoiInputs): number {
   return inputs.currentInfra + inputs.currentFacilities + inputs.currentLicensing + inputs.currentOps;
 }
 
-type Flows = { stay: number[]; move: number[]; benefit: number[]; upfrontNow: number; overlapCost: number };
+type Flows = { stay: number[]; move: number[]; benefit: number[]; renewals: number[]; upfrontNow: number; overlapCost: number };
 
-function flows(azureMonthly: number, azureUpfront: number, inputs: RoiInputs, growthPct: number): Flows {
+function flows(azureMonthly: number, azureUpfront: number, inputs: RoiInputs, growthPct: number, terms?: readonly UpfrontTerm[]): Flows {
   const growth = Math.max(-0.99, growthPct / 100);
   const current = currentMonthlyTco(inputs);
   const confidence = Math.min(100, Math.max(0, inputs.benefitConfidencePct)) / 100;
@@ -133,6 +134,7 @@ function flows(azureMonthly: number, azureUpfront: number, inputs: RoiInputs, gr
   const stay: number[] = [];
   const move: number[] = [];
   const benefit: number[] = [];
+  const renewals: number[] = [];
   let overlapCost = 0;
   for (let month = 0; month < MONTHS; month += 1) {
     const factor = Math.pow(1 + growth, month / 12);
@@ -141,10 +143,21 @@ function flows(azureMonthly: number, azureUpfront: number, inputs: RoiInputs, gr
     const stillRunning = month < overlap ? current * factor : 0;
     overlapCost += stillRunning;
     stay.push(current * factor + refresh);
-    move.push((azureMonthly * factor + inputs.azureOps) * ramp + stillRunning);
+    const renewal = renewalAt(terms, month);
+    renewals.push(renewal);
+    move.push((azureMonthly * factor + inputs.azureOps) * ramp + stillRunning + renewal);
     benefit.push(inputs.monthlyBenefit * confidence * ramp);
   }
-  return { stay, move, benefit, upfrontNow: inputs.oneTimeCost + azureUpfront, overlapCost };
+  return { stay, move, benefit, renewals, upfrontNow: inputs.oneTimeCost + azureUpfront, overlapCost };
+}
+
+// A renewal is due at the beginning of its month. Discount it at that
+// boundary, but only if the projected horizon includes the renewed term.
+function discountedFlows(run: Flows, months: number): number[] {
+  return run.stay.slice(0, months).map((stay, index) => {
+    const nextPayment = index + 1 < months ? run.renewals[index + 1] : 0;
+    return stay - run.move[index] + run.benefit[index] + run.renewals[index] - nextPayment;
+  });
 }
 
 function npvOf(cash: number[], upfront: number, yearlyRate: number): number {
@@ -167,9 +180,9 @@ function irrOf(cash: number[], upfront: number): number | null {
   return ((low + high) / 2) * 100;
 }
 
-export function roiProjection(azureMonthly: number, azureUpfront: number, inputs: RoiInputs, growthPct = 0): RoiResult {
+export function roiProjection(azureMonthly: number, azureUpfront: number, inputs: RoiInputs, growthPct = 0, terms?: readonly UpfrontTerm[]): RoiResult {
   const discount = Math.max(0, inputs.discountPct) / 100;
-  const run = flows(azureMonthly, azureUpfront, inputs, growthPct);
+  const run = flows(azureMonthly, azureUpfront, inputs, growthPct, terms);
   const cash = run.stay.map((stay, month) => stay - run.move[month] + run.benefit[month]);
   const investment = run.upfrontNow + run.overlapCost;
 
@@ -196,23 +209,24 @@ export function roiProjection(azureMonthly: number, azureUpfront: number, inputs
       benefits,
       netGain,
       roiPct: investment > 0 ? (netGain / investment) * 100 : null,
-      npv: npvOf(cash.slice(0, months), run.upfrontNow, discount),
+      npv: npvOf(discountedFlows(run, months), run.upfrontNow, discount),
     };
   });
 
   const fiveYearNpv = (scale: number) => {
-    const scaled = flows(azureMonthly * scale, azureUpfront * scale, inputs, growthPct);
-    const scaledCash = scaled.stay.map((stay, month) => stay - scaled.move[month] + scaled.benefit[month]);
+    const scaledTerms = terms?.map(term => ({ ...term, amount: term.amount * scale }));
+    const scaled = flows(azureMonthly * scale, azureUpfront * scale, inputs, growthPct, scaledTerms);
+    const scaledCash = discountedFlows(scaled, MONTHS);
     return npvOf(scaledCash, scaled.upfrontNow, discount);
   };
 
   return {
     years,
     paybackMonth,
-    irrPct: irrOf(cash, run.upfrontNow),
+    irrPct: irrOf(discountedFlows(run, MONTHS), run.upfrontNow),
     investment,
     currentMonthly: currentMonthlyTco(inputs),
-    azureRunMonthly: azureMonthly + inputs.azureOps,
+    azureRunMonthly: azureMonthly + inputs.azureOps + (terms?.reduce((sum, term) => sum + term.amount / term.months, 0) ?? 0),
     sensitivity: { low: fiveYearNpv(0.8), high: fiveYearNpv(1.2) },
   };
 }

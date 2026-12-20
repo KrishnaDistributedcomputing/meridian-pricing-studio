@@ -63,13 +63,18 @@ export function accessSecret(): string {
   return process.env.MERIDIAN_ACCESS_SECRET?.trim() ?? "";
 }
 
+/** Public readiness checks must not bootstrap accounts or modify memberships. */
+export async function loginStatus(): Promise<boolean> {
+  const rows = await sql("select 1 from users limit 1");
+  return rows.length > 0 || Boolean(accessSecret());
+}
+
 export async function loginAvailable(): Promise<boolean> {
   if (accessSecret()) {
     await ensureBootstrapAdmin();
     return true;
   }
-  const rows = await sql<{ count: string }>("select count(*)::text as count from users");
-  return Number(rows[0]?.count ?? 0) > 0;
+  return loginStatus();
 }
 
 export async function ensureBootstrapAdmin(): Promise<void> {

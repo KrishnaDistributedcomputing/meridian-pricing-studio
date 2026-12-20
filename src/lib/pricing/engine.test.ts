@@ -214,3 +214,47 @@ describe("consumption, reservations, and savings plans", () => {
     expect(raw.listMonthly).toBeCloseTo(730 / 24, 8);
   });
 });
+
+describe("commitment quote integrity", () => {
+  const disk: BomComponent = {
+    id: "data", serviceName: "Storage", label: "Disk", spec: "P10", quantity: 1, hoursPerMonth: 730,
+    prices: { standard: { unit: "month", payg: 10 } }, model: "payg", riBilling: "monthly", followParent: false,
+  };
+
+  it.each([true, false])("flags missing selected VM reservation even when PAYG is known (disk %s)", async withDisk => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { QuoteView } = await import("../../components/quote");
+    const vm = vmLine({
+      quantity: 1, model: "ri-3", prices: { standard: { unit: "hour", payg: 0.214 } },
+      components: withDisk ? [disk] : [],
+    });
+    const document = blankDocument({ items: [vm] });
+    expect(costSheet(document)).toMatchObject({
+      monthly: 0, unpricedCount: 1, savingsVsPaygPct: null, lines: [{ missingCompute: true, savingsPct: null }],
+    });
+    const html = renderToStaticMarkup(QuoteView({ document, shareNote: "Read-only quote" }));
+    expect(html).toContain("Monthly subtotal · incomplete");
+    expect(html).toContain("VM compute rate unavailable");
+    expect(html).not.toContain("Commitment savings");
+    const valid = vmLine({ ...vm, prices: { standard: { ...vm.prices.standard, ri3: 3600 } } });
+    expect(costLine(valid, document)).toMatchObject({ monthly: withDisk ? 110 : 100, unpriced: false });
+  });
+
+  it("keeps the same savings on mixed reservations and PAYG regardless of billing cadence", () => {
+    const items = [vmLine({ id: "reserved", quantity: 1, model: "ri-1", components: [disk] }), vmLine({ id: "usage" })];
+    const monthly = costSheet(blankDocument({ items, eaDiscountPct: 15 }));
+    const upfront = costSheet(blankDocument({ items: [{ ...items[0], riBilling: "upfront" }, items[1]], eaDiscountPct: 15 }));
+    expect(upfront.savingsVsPaygPct).toBeCloseTo(1 - (1157 / 12 + 10 + 2 * 730 * 0.214) / (3 * 730 * 0.214 + 10));
+    expect(upfront.savingsVsPaygPct).toBe(monthly.savingsVsPaygPct);
+    expect(upfront.upfront).toBeCloseTo(1157 * 0.85);
+    expect(upfront.tco3y).toBeCloseTo(monthly.tco3y);
+  });
+
+  it("suppresses savings for a missing PAYG baseline even if other lines and disks have rates", () => {
+    const first = vmLine({ model: "ri-3", components: [disk], prices: { standard: { unit: "hour", ri3: 2221 } } });
+    const cost = costSheet(blankDocument({ items: [first, vmLine({ id: "other" })] }));
+    expect(cost.savingsVsPaygPct).toBeNull();
+    expect(cost.lines[0]).toMatchObject({ unpriced: false, savingsPct: null });
+    expect(cost.monthly).toBeCloseTo(2221 * 2 / 36 + 10 + 2 * 730 * 0.214);
+  });
+});

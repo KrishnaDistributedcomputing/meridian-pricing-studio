@@ -96,6 +96,17 @@ describe("quoteDrafts for a VM", () => {
     expect(lines[1].hybridBenefit).toBe(true);
   });
 
+  it("retains a valid three-year rate without assuming a PAYG baseline from reference prices", async () => {
+    respond = async () => answer([item({ retailPrice: 1800, type: "Reservation", reservationTerm: "3 Years" })]);
+    const { lines } = await quoteDrafts([
+      { kind: "vm", sku: "Standard_D4s_v5", region: "canadacentral", model: "ri-3" },
+    ], "USD");
+    expect(lines[0].priceSource).toBe("live");
+    expect(costLine(lines[0], { eaDiscountPct: 0, hybridBenefit: false, devTest: false })).toMatchObject({
+      monthly: 50, unpriced: false, savingsPct: null,
+    });
+  });
+
   it("asks the API for exactly this size and region", async () => {
     respond = async () => answer(D4S_V5);
     await quoteDrafts([{ kind: "vm", sku: "Standard_E8s_v5", region: "westeurope" }], "USD");

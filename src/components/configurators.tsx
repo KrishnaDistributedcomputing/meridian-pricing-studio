@@ -106,9 +106,9 @@ function VmForm({ region, busy, onAdd }: { region: string; busy: boolean; onAdd:
         </Field>
       ) : null}
       <div className="stat-grid">
-        <Field label="Quantity"><input className="text-input" type="number" min={1} value={quantity} onChange={(event) => setQuantity(Number(event.target.value))} /></Field>
+        <Field label="Quantity"><input className="text-input" type="number" min={0} max={100000} step={1} required value={Number.isFinite(quantity) ? quantity : ""} onChange={(event) => setQuantity(event.target.valueAsNumber)} /></Field>
         <Field label="Hours / month" hint="730 is 24 × 365 ÷ 12, the usual always-on month. Use 160 for a business-hours dev box.">
-          <input className="text-input" type="number" min={0} value={hours} onChange={(event) => setHours(Number(event.target.value))} />
+          <input className="text-input" type="number" min={0} max={744} step="any" required value={Number.isFinite(hours) ? hours : ""} onChange={(event) => setHours(event.target.valueAsNumber)} />
         </Field>
       </div>
       <div className="btn-row">

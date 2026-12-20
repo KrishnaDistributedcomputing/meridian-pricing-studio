@@ -8,7 +8,7 @@ import { downloadVersion, fromVersion, openEstimate, type EstimateDb } from "../
 import { runInOrg } from "../tenant";
 import { AI_MODELS, aiCost, WORKLOAD_PRESETS } from "./cost";
 import { quoteAmounts, quoteInput } from "./quote-input";
-import { isAiQuote, matchAiQuote } from "./saved-quote";
+import { isAiQuote, matchAiQuote, priceAiQuote } from "./saved-quote";
 
 const stubs = vi.hoisted(() => ({
   assertSameOrigin: vi.fn(), userFromRequest: vi.fn(), rateLimit: vi.fn(),
@@ -76,8 +76,21 @@ describe("AI quotes", () => {
     expect(appDb).not.toHaveBeenCalled();
   });
 
-  it("rejects missing cached or embedding rates, mixed regions, stale rates and unreviewed changes", async () => {
-    for (const meter of [embedding.meters.input, model.meters.cached]) {
+  it("accepts explicit zero rates, while rejecting null and conflicting rates", async () => {
+    const free = prices();
+    for (const row of free.items) row.retailPrice = 0;
+    const ambiguous = { ...free, items: [...free.items, prices().items[3]] };
+    const missing = { ...free, items: [...free.items.slice(0, 3), { ...free.items[3], retailPrice: null }] };
+    stubs.queryPrices.mockResolvedValueOnce(free).mockResolvedValueOnce(ambiguous).mockResolvedValueOnce(missing);
+    const quote = await priceAiQuote(input, "Zero rates");
+    expect(quote?.amounts.monthly).toBe("0.0000000000");
+    expect(quote?.estimate.lines).toHaveLength(4);
+    expect(await priceAiQuote(input, "Conflicting rates")).toBeNull();
+    expect(await priceAiQuote(input, "Missing rates")).toBeNull();
+  });
+
+  it("rejects missing token rates, mixed regions, stale rates and unreviewed changes", async () => {
+    for (const meter of Object.keys(rates)) {
       const data = prices();
       data.items = data.items.filter(row => row.meterName !== meter);
       stubs.queryPrices.mockResolvedValueOnce(data);

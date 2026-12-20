@@ -1,7 +1,5 @@
 import {
   HOURS_PER_MONTH,
-  HOURS_PER_THREE_YEARS,
-  HOURS_PER_YEAR,
   SUPPORT_MONTHLY_USD,
   type BomComponent,
   type BomLine,
@@ -13,6 +11,7 @@ import {
   type PricingModel,
   type RiBilling,
   type SheetCost,
+  type UpfrontTerm,
 } from "./types";
 
 export function clampEa(percent: number): number {
@@ -104,7 +103,7 @@ export function costBook(
     if (!finite(commitment)) {
       return { listUpfront: 0, listMonthly: 0, amortizedMonthly: 0, paygMonthly, unpriced: true };
     }
-    const termMonths = model === "ri-1m" ? 1 : model === "ri-1" ? 12 : 36;
+    const termMonths = reservationMonths(model);
     const amortized = (commitment * qty) / termMonths;
     if (riBilling === "upfront") {
       return {
@@ -138,7 +137,7 @@ export function costBook(
     listUpfront: 0,
     listMonthly,
     amortizedMonthly: listMonthly,
-    paygMonthly: paygKnown ? paygMonthly : listMonthly,
+    paygMonthly,
     unpriced: false,
   };
 }
@@ -156,10 +155,8 @@ export function pickBook(set: PriceSet, hybrid: boolean, devTest: boolean, model
   return set.standard;
 }
 
-function horizon(model: PricingModel, riBilling: RiBilling, monthly: number, upfront: number): number {
-  if (model === "ri-1" && riBilling === "upfront") return upfront * 3;
-  if (model === "ri-3" && riBilling === "upfront") return upfront;
-  return upfront + monthly * 36;
+function reservationMonths(model: PricingModel): UpfrontTerm["months"] {
+  return model === "ri-1m" ? 1 : model === "ri-1" ? 12 : 36;
 }
 
 function savings(paygMonthly: number, amortizedMonthly: number, unpriced: boolean): number | null {
@@ -175,11 +172,13 @@ function applyDiscount(raw: RawCost, factor: number, model: PricingModel, riBill
   const amortizedMonthly = raw.amortizedMonthly * factor;
   const annual = monthly * 12;
   const listAnnual = listMonthly * 12;
+  const months = reservationMonths(model);
   return {
+    ...(riBilling === "upfront" && upfront > 0 ? { upfrontTerms: [{ amount: upfront, months }] } : {}),
     upfront,
     monthly,
     annual,
-    tco3y: horizon(model, riBilling, monthly, upfront),
+    tco3y: monthly * 36 + upfront * (36 / months),
     listUpfront,
     listMonthly,
     listAnnual,
@@ -192,6 +191,9 @@ function applyDiscount(raw: RawCost, factor: number, model: PricingModel, riBill
 
 function addCost(target: LineCost, extra: LineCost): LineCost {
   return {
+    ...(target.upfrontTerms || extra.upfrontTerms
+      ? { upfrontTerms: [...(target.upfrontTerms ?? []), ...(extra.upfrontTerms ?? [])] } : {}),
+    ...(target.missingPayg || extra.missingPayg ? { missingPayg: true } : {}),
     upfront: target.upfront + extra.upfront,
     monthly: target.monthly + extra.monthly,
     annual: target.annual + extra.annual,
@@ -234,7 +236,9 @@ function costOne(
 ): LineCost {
   const book = pickBook(prices, hybrid, devTest, model);
   const raw = costBook(book, model, hours, quantity, riBilling);
-  return applyDiscount(raw, factor, model, riBilling);
+  const cost = applyDiscount(raw, factor, model, riBilling);
+  if (!bookHas(book, "payg")) cost.missingPayg = true;
+  return cost;
 }
 
 export function componentModel(line: BomLine, component: BomComponent): { model: PricingModel; riBilling: RiBilling } {
@@ -254,6 +258,7 @@ export function costLine(line: BomLine, doc: Pick<EstimateDocument, "eaDiscountP
   let total = componentOnly(line)
     ? zeroLine()
     : costOne(line.prices, line.model, line.riBilling, line.hoursPerMonth, line.quantity, hybrid, doc.devTest, factor);
+  const missingCompute = line.kind === "vm" && total.unpriced;
   for (const component of line.components) {
     const choice = componentModel(line, component);
     const part = costOne(
@@ -270,9 +275,10 @@ export function costLine(line: BomLine, doc: Pick<EstimateDocument, "eaDiscountP
   }
   // The quote and architecture export omit incomplete lines. Keep their
   // subtotals out of every rollup, including the PAYG comparison.
-  if (total.unpriced || line.priceSource === "unpriced") return { ...zeroLine(), unpriced: true };
-  const compare = total.amortizedMonthly > 0 ? total.amortizedMonthly : total.monthly;
-  total.savingsPct = total.paygMonthly > 0 ? (total.paygMonthly - compare) / total.paygMonthly : null;
+  if (total.unpriced || line.priceSource === "unpriced") {
+    return { ...zeroLine(), unpriced: true, ...(missingCompute ? { missingCompute } : {}) };
+  }
+  total.savingsPct = savings(total.paygMonthly, total.amortizedMonthly, !!total.missingPayg);
   return total;
 }
 
@@ -322,7 +328,7 @@ export function costSheet(doc: EstimateDocument): SheetCost {
   const netMonthly = monthly + supportMonthly;
   const netAnnual = annual + supportMonthly * 12;
   const netTco = tco3y + supportMonthly * 36;
-  const savingsVsPaygPct = savings(paygMonthly, amortizedMonthly, unpricedCount > 0);
+  const savingsVsPaygPct = savings(paygMonthly, amortizedMonthly, unpricedCount > 0 || lines.some(line => line.missingPayg));
   return {
     upfront,
     monthly: netMonthly,

@@ -70,10 +70,7 @@ export const WORKLOAD_PRESETS: { id: string; label: string; note: string; worklo
   { id: "classify", label: "Classifying or extracting", note: "Short inputs and very short outputs, often at high volume.", workload: { inputTokens: 600, outputTokens: 60, cachedPct: 40, batchPct: 30, embeddingTokens: 0 } },
 ];
 
-export type AiCost = {
-  modelId: string;
-  priced: boolean;
-  monthlyRequests: number;
+type Charges = {
   input: number;
   cached: number;
   output: number;
@@ -83,6 +80,10 @@ export type AiCost = {
   /** What the Batch and caching choices save a month against sending everything at the standard rate. */
   saved: number;
 };
+export type AiCost = { modelId: string; monthlyRequests: number } & (
+  | ({ priced: true; missing: [] } & Charges)
+  | ({ priced: false; missing: string[] } & { [K in keyof Charges]: null })
+);
 
 export const BATCH_DISCOUNT = 0.5;
 
@@ -91,24 +92,35 @@ export function aiCost(model: AiModel, workload: AiWorkload, rates: TokenRates, 
   const requests = Math.max(0, workload.requestsPerDay) * Math.max(0, workload.daysPerMonth);
   const millions = (tokens: number) => (tokens * requests) / 1_000_000;
   const inputRate = rates[model.meters.input];
-  const outputRate = model.meters.output ? rates[model.meters.output] : 0;
+  const outputRate = model.meters.output ? rates[model.meters.output] : undefined;
   const cachedRate = model.meters.cached ? rates[model.meters.cached] : undefined;
   const embeddingRate = embeddingModel ? rates[embeddingModel.meters.input] : undefined;
-  const valid = (price?: number) => price != null && Number.isFinite(price) && price > 0;
-  const priced = valid(inputRate) && (model.kind === "embedding" || (valid(outputRate)
-    && (!workload.cachedPct || valid(cachedRate)) && (!workload.embeddingTokens || valid(embeddingRate))));
+  const valid = (price?: number) => price != null && Number.isFinite(price) && price >= 0;
+  const missing: string[] = [];
+  if (!valid(inputRate)) missing.push(model.label + " input");
+  if (model.kind === "chat") {
+    if (workload.cachedPct > 0 && !valid(cachedRate)) missing.push(model.label + " cached input");
+    if (!valid(outputRate)) missing.push(model.label + " output");
+    if (workload.embeddingTokens > 0 && !valid(embeddingRate)) missing.push((embeddingModel?.label ?? "Selected model") + " embeddings");
+  }
+  if (missing.length) return {
+    modelId: model.id, priced: false, missing, monthlyRequests: requests,
+    input: null, cached: null, output: null, embedding: null,
+    monthly: null, perThousandRequests: null, saved: null,
+  };
   const cachedShare = model.kind === "embedding" ? 0 : Math.min(100, Math.max(0, workload.cachedPct)) / 100;
   const batchFactor = 1 - (Math.min(100, Math.max(0, workload.batchPct)) / 100) * BATCH_DISCOUNT;
   const inputTokens = workload.inputTokens;
   const input = millions(inputTokens * (1 - cachedShare)) * (inputRate ?? 0) * batchFactor;
-  const cached = millions(inputTokens * cachedShare) * (cachedRate ?? 0) * batchFactor;
+  const cached = cachedShare ? millions(inputTokens * cachedShare) * (cachedRate ?? 0) * batchFactor : 0;
   const output = model.kind === "embedding" ? 0 : millions(workload.outputTokens) * (outputRate ?? 0) * batchFactor;
-  const embedding = model.kind === "embedding" ? 0 : millions(workload.embeddingTokens) * (embeddingRate ?? 0);
+  const embedding = model.kind === "chat" && workload.embeddingTokens > 0 ? millions(workload.embeddingTokens) * (embeddingRate ?? 0) : 0;
   const monthly = input + cached + output + embedding;
   const standard = millions(inputTokens) * (inputRate ?? 0) + (model.kind === "embedding" ? 0 : millions(workload.outputTokens) * (outputRate ?? 0)) + embedding;
   return {
     modelId: model.id,
-    priced,
+    priced: true,
+    missing: [],
     monthlyRequests: requests,
     input,
     cached,

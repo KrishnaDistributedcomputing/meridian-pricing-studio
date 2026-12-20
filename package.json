@@ -8,6 +8,7 @@
     "start": "next start",
     "test": "vitest run",
     "test:live": "node scripts/live-prices.mjs",
+    "test:browser": "node scripts/browser/run.mjs",
     "typecheck": "tsc --noEmit",
     "demo:hub": "node scripts/hub-demo/build.mjs"
   },
@@ -22,11 +23,13 @@
     "server-only": "^0.0.1"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "@types/node": "^24.10.2",
     "@types/nodemailer": "^8.0.0",
     "@types/pg": "^8.15.6",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
+    "axe-core": "4.14.1",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
   },

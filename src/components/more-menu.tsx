@@ -21,7 +21,10 @@ export function MoreMenu({ items, label = "More", ariaLabel, align = "left" }: {
     };
   }, []);
   const done = () => {
-    if (ref.current) ref.current.open = false;
+    if (!ref.current) return;
+    ref.current.open = false;
+    // The selected action becomes hidden. Give a newly opened dialog a visible return target.
+    ref.current.querySelector("summary")?.focus({ preventScroll: true });
   };
   return (
     <details className={`more-menu${align === "right" ? " align-right" : ""}`} ref={ref}>

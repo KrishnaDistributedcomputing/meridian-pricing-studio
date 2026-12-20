@@ -192,9 +192,6 @@ export async function parseUpload(fileName: string, bytes: Uint8Array, columnMap
   if (bytes.byteLength === 0 || bytes.byteLength > MAX_BYTES) {
     return { ok: false, code: "unsupported", error: bytes.byteLength === 0 ? "The file is empty." : "That file is larger than 15 MB." };
   }
-  if (fileName.toLowerCase().endsWith(".json") || looksLikeJson(bytes)) {
-    return parseJsonUpload(new TextDecoder("utf-8", { fatal: false }).decode(bytes), fileName);
-  }
   const kind = sniff(bytes);
   if (kind === "encrypted") {
     return { ok: false, code: "encrypted", error: "This workbook is password-protected. Remove the password and upload it again." };
@@ -202,13 +199,21 @@ export async function parseUpload(fileName: string, bytes: Uint8Array, columnMap
   if (kind === "xls") {
     return { ok: false, code: "unsupported", error: "Older .xls workbooks are not read. Save the file as .xlsx, or upload a CSV or JSON export." };
   }
-  if (kind === "unknown") {
-    return { ok: false, code: "unsupported", error: "Upload an .xlsx workbook, a UTF-8 CSV file, or a JSON export." };
+  if (kind === "text") {
+    // Decode the bounded file once. A byte sample can end inside a UTF-8 code point.
+    let text: string;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      return { ok: false, code: "unsupported", error: "Use a valid UTF-8 CSV or JSON file." };
+    }
+    if (/[^\t\r\n\x20-\x7e\u00a0-\uffff]/.test(text)) {
+      return { ok: false, code: "unsupported", error: "Upload an .xlsx workbook, a UTF-8 CSV file, or a JSON export." };
+    }
+    if (fileName.toLowerCase().endsWith(".json") || /^[\s]*[\[{]/.test(text)) return parseJsonUpload(text, fileName);
+    return parseBulkTable(parseDelimited(text, ","), "csv");
   }
   try {
-    if (kind === "csv" || fileName.toLowerCase().endsWith(".csv")) {
-      return parseBulkTable(parseDelimited(new TextDecoder("utf-8", { fatal: false }).decode(bytes), ","), "csv");
-    }
     const sheets = readXlsxSheets(bytes).filter((sheet) => sheet.name.toLowerCase() !== "instructions");
     if (sheets.length === 0) {
       return { ok: false, code: "corrupt", error: "This file is damaged or not a valid workbook. Export it again from Azure Pricing Calculator." };
@@ -368,10 +373,7 @@ function parseCalculatorWorkbook(fileName: string, sheets: WorkbookSheet[], colu
   });
   const built = collectLines(header, chosen.sheet.rows.slice(headerAt + 1), fields);
   const monthly = parseAmount(meta.monthly || built.totalMonthly || "");
-  let monthlyTotal: string | null = "blank" in monthly || !monthly.ok ? null : monthly.value;
-  if (!monthlyTotal && built.lines.some((line) => line.monthlyCost)) {
-    monthlyTotal = decimalAdd(built.lines.map((line) => line.monthlyCost).filter((value): value is string => Boolean(value)));
-  }
+  const monthlyTotal = "blank" in monthly || !monthly.ok ? sumCharges(built.lines, built.supportCosts, "monthlyCost") : monthly.value;
   const name = meta.name || fileName.replace(/\.(xlsx|xls|csv)$/i, "");
   if (!name || !monthlyTotal) return mappingResult(sheets, chosen.sheet, headerAt, fields);
   const inferred = inferCurrency(meta.currency || "", chosen.sheet.formats, [...built.moneyText, built.totalMonthly, built.totalUpfront]);
@@ -381,8 +383,7 @@ function parseCalculatorWorkbook(fileName: string, sheets: WorkbookSheet[], colu
   else if (inferred) currencyFlag = `Currency "${inferred}" is not a 3-letter code.`;
   else currencyFlag = "Currency is missing.";
   const annual = parseAmount(meta.annual || annualFromMonthly(monthlyTotal));
-  const lineUpfront = built.lines.map((line) => line.upfrontCost).filter((value): value is string => Boolean(value));
-  const upfront = parseAmount(meta.upfront || built.totalUpfront || (lineUpfront.length ? decimalAdd(lineUpfront) : "0"));
+  const upfront = parseAmount(meta.upfront || built.totalUpfront || sumCharges(built.lines, built.supportCosts, "upfrontCost") || "0");
   const urlCheck = validateCostingUrl(meta.url || "");
   return {
     ok: true,
@@ -479,9 +480,24 @@ function usableTitle(text: string): boolean {
   return !["estimate", "yourestimate", "exportedestimate", "azurepricingcalculator"].includes(key) && !key.startsWith("exported");
 }
 
+type Charges = Pick<ParsedLine, "monthlyCost" | "upfrontCost">;
+
+function sumCharges(lines: Charges[], support: Charges[], key: keyof Charges): string | null {
+  const amounts = [...lines, ...support].map(row => row[key]).filter((v): v is string => v != null);
+  return amounts.length ? decimalAdd(amounts) : null;
+}
+
+function charges(monthly: ReturnType<typeof parseAmount>, upfront: ReturnType<typeof parseAmount>): Charges {
+  return {
+    monthlyCost: "blank" in monthly || !monthly.ok ? null : monthly.value,
+    upfrontCost: "blank" in upfront || !upfront.ok ? null : upfront.value,
+  };
+}
+
 function collectLines(header: string[], body: string[][], fields: Record<string, number | undefined>): {
   lines: ParsedLine[];
   support: string;
+  supportCosts: Charges[];
   agreement: string;
   totalMonthly: string;
   totalUpfront: string;
@@ -504,6 +520,7 @@ function collectLines(header: string[], body: string[][], fields: Record<string,
   };
   const lines: ParsedLine[] = [];
   let support = "";
+  const supportCosts: Charges[] = [];
   let agreement = "";
   let totalMonthly = "";
   let totalUpfront = "";
@@ -525,6 +542,7 @@ function collectLines(header: string[], body: string[][], fields: Record<string,
     if (kind === "support") {
       const note = [cell(row, at.name), cell(row, at.description)].map((value) => value.trim()).find((value) => value && value !== "0" && !/^\$?0(\.0+)?$/.test(value));
       support = note || support || "Support";
+      supportCosts.push(charges(parseAmount(monthlyText), parseAmount(upfrontText)));
       return;
     }
     if (kind === "license") {
@@ -574,12 +592,11 @@ function collectLines(header: string[], body: string[][], fields: Record<string,
       term: cell(row, at.term),
       meterIds: [],
       rates: {},
-      monthlyCost: "blank" in monthly || !monthly.ok ? null : monthly.value,
-      upfrontCost: "blank" in upfront || !upfront.ok ? null : upfront.value,
+      ...charges(monthly, upfront),
       originalSettings: original,
     });
   });
-  return { lines, support, agreement, totalMonthly, totalUpfront, disclaimer, moneyText, created };
+  return { lines, support, supportCosts, agreement, totalMonthly, totalUpfront, disclaimer, moneyText, created };
 }
 
 function monthlyOrNumber(row: string[]): string {
@@ -698,11 +715,6 @@ function parseDelimited(text: string, delimiter: string): string[][] {
   return rows;
 }
 
-function looksLikeJson(bytes: Uint8Array): boolean {
-  const sample = Buffer.from(bytes.subarray(0, Math.min(bytes.length, 32))).toString("utf8").trimStart();
-  return sample.startsWith("{") || sample.startsWith("[");
-}
-
 function parseJsonUpload(text: string, fileName: string): ParseResult {
   let data: unknown;
   try {
@@ -723,12 +735,9 @@ function parseJsonUpload(text: string, fileName: string): ParseResult {
     const rows = nested.map((item, index) => classifyRow(index + 2, jsonCells(item)));
     return { ok: true, kind: "bulk", rows };
   }
-  const lines = jsonLines(record.lines ?? record.items ?? record.resources);
-  const monthly = parseAmount(cells.MonthlyTotal || "");
-  let monthlyTotal: string | null = "blank" in monthly || !monthly.ok ? null : monthly.value;
-  if (!monthlyTotal && lines.some((line) => line.monthlyCost)) {
-    monthlyTotal = decimalAdd(lines.map((line) => line.monthlyCost).filter((value): value is string => Boolean(value)));
-  }
+  const { lines, support, supportCosts, total } = jsonLines(record.lines ?? record.items ?? record.resources);
+  const monthly = parseAmount(cells.MonthlyTotal || total?.monthlyCost || "");
+  const monthlyTotal = "blank" in monthly || !monthly.ok ? sumCharges(lines, supportCosts, "monthlyCost") : monthly.value;
   const name = cells.EstimateName || fileName.replace(/\.json$/i, "");
   if (!name || !monthlyTotal) {
     return { ok: false, code: "mapping", error: "This JSON file needs an estimate name and a monthly total." };
@@ -739,8 +748,8 @@ function parseJsonUpload(text: string, fileName: string): ParseResult {
   if (/^[A-Za-z]{3}$/.test(currencyRaw)) currency = currencyRaw.toUpperCase();
   else if (currencyRaw) currencyFlag = `Currency "${currencyRaw}" is not a 3-letter code.`;
   else currencyFlag = "Currency is missing.";
-  const annual = parseAmount(cells.AnnualTotal || "");
-  const upfront = parseAmount(cells.UpfrontTotal || "");
+  const annual = parseAmount(cells.AnnualTotal || annualFromMonthly(monthlyTotal));
+  const upfront = parseAmount(cells.UpfrontTotal || total?.upfrontCost || sumCharges(lines, supportCosts, "upfrontCost") || "");
   const urlCheck = validateCostingUrl(cells.CostingURL || "");
   return {
     ok: true,
@@ -760,7 +769,7 @@ function parseJsonUpload(text: string, fileName: string): ParseResult {
       scenario: cells.Scenario || "",
       costingUrl: urlCheck.ok && !urlCheck.blank ? urlCheck.url : null,
       urlError: urlCheck.ok ? null : urlCheck.error,
-      supportPlan: "",
+      supportPlan: support,
       agreement: "",
       assumptions: {},
       lines,
@@ -798,9 +807,12 @@ function jsonCells(item: unknown): Record<string, string> {
   return cells;
 }
 
-function jsonLines(value: unknown): ParsedLine[] {
-  if (!Array.isArray(value)) return [];
+function jsonLines(value: unknown) {
   const lines: ParsedLine[] = [];
+  const supportCosts: Charges[] = [];
+  let support = "";
+  let total: Charges | undefined;
+  if (!Array.isArray(value)) return { lines, supportCosts, support, total };
   value.forEach((item) => {
     if (!item || typeof item !== "object") return;
     const row = item as Record<string, unknown>;
@@ -812,7 +824,15 @@ function jsonLines(value: unknown): ParsedLine[] {
       label: String(row.label ?? row.description ?? row.name ?? ""),
       region: String(row.region ?? ""),
     });
-    if (isSupportLine(repaired)) return;
+    if (isTotalLabel(repaired.service)) {
+      total ??= charges(monthly, upfront);
+      return;
+    }
+    if (isSupportLine(repaired)) {
+      support = repaired.label || support || repaired.service;
+      supportCosts.push(charges(monthly, upfront));
+      return;
+    }
     lines.push({
       lineOrder: lines.length + 1,
       service: repaired.service,
@@ -825,24 +845,21 @@ function jsonLines(value: unknown): ParsedLine[] {
       term: String(row.term ?? ""),
       meterIds: [],
       rates: {},
-      monthlyCost: "blank" in monthly || !monthly.ok ? null : monthly.value,
-      upfrontCost: "blank" in upfront || !upfront.ok ? null : upfront.value,
+      ...charges(monthly, upfront),
       originalSettings: {},
     });
   });
-  return lines;
+  return { lines, supportCosts, support, total };
 }
 
-function sniff(bytes: Uint8Array): "xlsx" | "csv" | "xls" | "encrypted" | "unknown" {
+function sniff(bytes: Uint8Array): "xlsx" | "text" | "xls" | "encrypted" {
   if (bytes.length >= 8 && bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0) return "xls";
   if (bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b) {
     const probe = Buffer.from(bytes.subarray(0, Math.min(bytes.length, 8000))).toString("latin1");
     if (probe.includes("EncryptionInfo") || probe.includes("EncryptedPackage")) return "encrypted";
     return "xlsx";
   }
-  const sample = Buffer.from(bytes.subarray(0, Math.min(bytes.length, 200))).toString("utf8");
-  if (/^[\t\r\n\x20-\x7e]+$/.test(sample)) return "csv";
-  return "unknown";
+  return "text";
 }
 
 function normalize(value: string): string {

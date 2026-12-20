@@ -4,8 +4,8 @@ import { decimalSubtract } from "./money";
 import type { ParsedEstimate, ParsedLine } from "./parser";
 import { classifyRow } from "./parser";
 import { validateCostingUrl } from "./url-validator";
-import { resolve, seesPrices, seesVersion } from "./access";
-import { asBytes, audit, id, iso, on, orgSql, relationReady, sha256, tagsOf, textNum, timestamp, type Access, type EstimateDb, type EstimateRow, type QueryFn } from "./store-core";
+import { estimateAccessJoin, resolve, seesPrices, seesVersion } from "./access";
+import { asBytes, audit, id, iso, on, orgSql, sha256, tagsOf, textNum, timestamp, type Access, type EstimateDb, type EstimateRow, type QueryFn } from "./store-core";
 
 export type { EstimateDb, Failure, QueryFn } from "./store-core";
 export { grantAccess, listGrants, revokeGrant, updateGrant } from "./grants";
@@ -39,6 +39,7 @@ export async function saveBulk(
   actorId: string,
   importId: string,
   rows: { rowNumber: number; selected: boolean; fields: Record<string, string> }[],
+  negotiated = false,
 ) {
   return db.transaction(async (query) => {
     const saved: string[] = [];
@@ -60,7 +61,7 @@ export async function saveBulk(
         continue;
       }
       const created = await insertEstimate(query, actorId, classified.estimate, {
-        negotiated: false,
+        negotiated,
         bytes: null,
         fileName: "",
         mimeType: "",
@@ -280,13 +281,12 @@ export async function setCostingUrl(db: EstimateDb, actorId: string, estimateId:
 }
 
 export async function openEstimate(db: EstimateDb, actorId: string, estimateId: string, version?: number) {
-  const found = await db.query<EstimateRow>(`select * from saved_estimates where id = $1 and org_id = ${orgSql()}`, [estimateId]).then(async (rows) => {
-    const row = rows[0];
-    if (!row) return null;
-    return resolve(db.query, actorId, estimateId);
-  });
+  if (version != null && (!Number.isSafeInteger(version) || version < 1 || version > 2147483647)) {
+    return { ok: false as const, code: "invalid", error: "Choose a valid estimate version." };
+  }
+  const found = await resolve(db.query, actorId, estimateId, version);
   if (!found) return { ok: false as const, code: "denied", error: "That estimate is not available." };
-  const chosen = version ?? (found.access.versions === "all" ? found.row.current_version : Math.max(...found.access.versions));
+  const chosen = version ?? found.latest;
   if (!seesVersion(found.access, chosen)) return { ok: false as const, code: "denied", error: "That version is not included in your access." };
   const versions = await db.query<Record<string, unknown>>(
     `select id, version_number, uploaded_at, original_pricing_date, currency,
@@ -319,21 +319,21 @@ export async function openEstimate(db: EstimateDb, actorId: string, estimateId: 
     businessUnit: found.row.business_unit ?? "",
     department: found.row.department ?? "",
     tags: tagsOf(found.row.tags),
-    scenarioLabel: found.row.scenario_label,
+    scenarioLabel: String(versionRow.scenario || found.row.scenario_label),
     priceLevel: found.row.price_level,
     negotiated: found.row.is_negotiated_pricing,
     status: found.row.status,
-    currentVersion: found.row.current_version,
+    currentVersion: found.latest,
     ownerId: found.row.owner_id,
     deletedAt: iso(found.row.deleted_at),
     recoveryDeadlineAt: iso(found.row.recovery_deadline_at),
-    updatedAt: iso(found.row.updated_at),
+    updatedAt: iso(found.access.versions === "all" ? found.row.updated_at : versionRow.uploaded_at),
     role: found.access.role,
     pricingHidden: !prices,
     urlState: !urlAllowed ? "hidden" : urls[0] ? "present" : "missing",
     costingUrl: urlAllowed ? urls[0]?.url ?? null : null,
     fileAvailable: Boolean(files[0]) && prices && found.access.canFile,
-    fileName: files[0]?.file_name ?? null,
+    fileName: prices && found.access.canFile ? files[0]?.file_name ?? null : null,
     version: presentVersion(versionRow, prices),
     lines: lines.map((line) => presentLine(line, prices)),
     versions: await versionNumbers(db.query, estimateId, found.access),
@@ -363,7 +363,7 @@ export async function listEstimateAudit(db: EstimateDb, actorId: string, estimat
   );
   return {
     ok: true as const,
-    events: rows.map((row) => ({
+    events: rows.filter(row => row.version_number == null || seesVersion(found.access, row.version_number)).map((row) => ({
       id: row.id,
       event: row.event,
       outcome: row.outcome,
@@ -381,14 +381,14 @@ function presentVersion(row: Record<string, unknown>, prices: boolean) {
     versionNumber: Number(row.version_number),
     uploadedAt: iso(row.uploaded_at),
     originalPricingDate: iso(row.original_pricing_date),
-    currency: String(row.currency),
+    currency: prices ? String(row.currency) : "",
     monthlyTotal: prices ? textNum(row.monthly_total) : null,
     annualTotal: prices ? textNum(row.annual_total) : null,
     upfrontTotal: prices ? textNum(row.upfront_total) : null,
     agreement: String(row.agreement ?? ""),
     scenario: String(row.scenario ?? ""),
     supportPlan: String(row.support_plan ?? ""),
-    assumptions: row.assumptions ?? {},
+    assumptions: prices ? row.assumptions ?? {} : {},
     changeNote: String(row.change_note ?? ""),
     summaryOnly: Boolean(row.summary_only),
   };
@@ -676,6 +676,8 @@ async function setStatus(db: EstimateDb, actorId: string, estimateId: string, st
   });
 }
 
+const VISIBLE_DATE = "case when access_rule.unrestricted then e.updated_at else v.uploaded_at end";
+const VISIBLE_SCENARIO = "coalesce(nullif(v.scenario, ''), e.scenario_label)";
 const CATEGORY_SQL = `coalesce((
   select nullif(trim(coalesce(
     nullif(li.original_settings->>'Service category', ''),
@@ -686,7 +688,7 @@ const CATEGORY_SQL = `coalesce((
   where li.version_id = v.id
   order by li.line_order
   limit 1
-), nullif(e.scenario_label, ''), 'General')`;
+), nullif(${VISIBLE_SCENARIO}, ''), 'General')`;
 
 export async function listEstimates(
   db: EstimateDb,
@@ -695,48 +697,14 @@ export async function listEstimates(
 ) {
   const tab = filter.tab || "mine";
   const params: unknown[] = [actorId, orgId()];
-  const includeShared = tab === "shared" || tab === "all";
-  const teamEstimates = includeShared && (await relationReady(db.query, "team_estimates"));
-  const rbac = includeShared && (await relationReady(db.query, "rbac_assignments"));
-  const sharedAccess = [
-    `exists (
-        select 1 from saved_estimate_grants g
-        where g.estimate_id = e.id and g.revoked_at is null and (g.expires_at is null or g.expires_at > now())
-          and ((g.grantee_type = 'user' and g.grantee_id = $1) or (g.grantee_type = 'team' and g.grantee_id in (select team_id from team_members where user_id = $1)))
-      )`,
-    teamEstimates
-      ? `exists (
-          select 1 from team_estimates te
-          join team_members tm on tm.team_id = te.team_id
-          where te.estimate_id = e.id and tm.user_id = $1
-        )`
-      : "",
-    rbac
-      ? `exists (
-          select 1 from rbac_assignments a
-          join rbac_roles r on r.id = a.role_id
-          where (a.expires_at is null or a.expires_at > now())
-            and a.org_id = e.org_id
-            and ('sheets:read' = any(r.permissions) or 'sheets:edit' = any(r.permissions) or 'sheets:export' = any(r.permissions))
-            and (
-              (a.subject_type = 'user' and a.subject_id = $1)
-              or (a.subject_type = 'team' and a.subject_id in (select team_id from team_members where user_id = $1))
-            )
-            and (
-              (a.resource_type = 'workspace' and a.resource_id is null)
-              or (a.resource_type = 'estimate' and a.resource_id = e.id)
-              ${teamEstimates ? "or (a.resource_type = 'team' and a.resource_id in (select team_id from team_estimates te2 where te2.estimate_id = e.id))" : ""}
-            )
-        )`
-      : "",
-  ].filter(Boolean).join(" or ");
+  const join = await estimateAccessJoin(db.query);
+  const showPrices = "(not e.is_negotiated_pricing or access_rule.allow_negotiated)";
+  const allowUrl = `(${showPrices} and access_rule.allow_url)`;
   let where = tab === "shared"
-    ? `e.owner_id <> $1 and e.status = 'active' and (${sharedAccess})`
+    ? "e.owner_id <> $1 and e.status = 'active'"
     : tab === "archived"
-      ? `e.owner_id = $1 and e.status = 'archived'`
-      : tab === "all"
-        ? `((e.owner_id = $1 and e.status = 'active') or (e.owner_id <> $1 and e.status = 'active' and (${sharedAccess})))`
-        : `e.owner_id = $1 and e.status = 'active'`;
+      ? "e.owner_id = $1 and e.status = 'archived'"
+      : tab === "all" ? "e.status = 'active'" : "e.owner_id = $1 and e.status = 'active'";
   if (filter.q) {
     params.push(`%${filter.q}%`);
     const mark = `$${params.length}`;
@@ -754,7 +722,7 @@ export async function listEstimates(
   }
   if (filter.scenario) {
     params.push(filter.scenario);
-    where += ` and e.scenario_label = $${params.length}`;
+    where += ` and ${VISIBLE_SCENARIO} = $${params.length}`;
   }
   if (filter.priceLevel) {
     params.push(filter.priceLevel);
@@ -766,91 +734,40 @@ export async function listEstimates(
   }
   if (filter.from) {
     params.push(filter.from);
-    where += ` and e.updated_at >= $${params.length}`;
+    where += ` and ${VISIBLE_DATE} >= $${params.length}`;
   }
   if (filter.to) {
     params.push(filter.to);
-    where += ` and e.updated_at <= $${params.length}`;
+    where += ` and ${VISIBLE_DATE} <= $${params.length}`;
   }
   if (filter.currency) {
     params.push(filter.currency);
-    where += ` and exists (select 1 from saved_estimate_versions v where v.estimate_id = e.id and v.version_number = e.current_version and v.currency = $${params.length})`;
+    where += ` and ${showPrices} and v.currency = $${params.length}`;
   }
-  if (filter.missingUrl) {
-    where += ` and not exists (
-      select 1 from saved_estimate_versions v
-      join saved_estimate_costing_urls u on u.version_id = v.id and u.status = 'active'
-      where v.estimate_id = e.id and v.version_number = e.current_version
-    )`;
-  }
-  const rbacMatch = rbac
-    ? `or exists (
-        select 1 from rbac_assignments a
-        join rbac_roles r on r.id = a.role_id
-        where (a.expires_at is null or a.expires_at > now())
-          and a.org_id = e.org_id
-          and PERMISSION = any(r.permissions)
-          and (
-            (a.subject_type = 'user' and a.subject_id = $1)
-            or (a.subject_type = 'team' and a.subject_id in (select team_id from team_members where user_id = $1))
-          )
-          and (
-            (a.resource_type = 'workspace' and a.resource_id is null)
-            or (a.resource_type = 'estimate' and a.resource_id = e.id)
-          )
-      )`
-    : "";
+  if (filter.missingUrl) where += ` and ${allowUrl} and link.url is null`;
   const rows = await db.query(
-    `select e.id, e.name, e.customer, e.project, e.business_unit, e.department, e.tags, e.scenario_label, e.price_level, e.status, e.updated_at, e.current_version, e.owner_id,
-            e.is_negotiated_pricing, v.currency, v.summary_only,
-            v.monthly_total::text as monthly_total, v.annual_total::text as annual_total, v.upfront_total::text as upfront_total,
-            ${CATEGORY_SQL} as category,
-            (
-              select u.url
-              from saved_estimate_versions cv
-              join saved_estimate_costing_urls u on u.version_id = cv.id and u.status = 'active'
-              where cv.estimate_id = e.id and cv.version_number = e.current_version
-              order by u.created_at desc
-              limit 1
-            ) as costing_url,
-            exists (
-              select 1 from saved_estimate_versions cv
-              join saved_estimate_costing_urls u on u.version_id = cv.id and u.status = 'active'
-              where cv.estimate_id = e.id and cv.version_number = e.current_version
-            ) as has_url,
-            (
-              exists (
-                select 1 from saved_estimate_grants g
-                where g.estimate_id = e.id and g.revoked_at is null and (g.expires_at is null or g.expires_at > now())
-                  and g.can_access_url
-                  and ((g.grantee_type = 'user' and g.grantee_id = $1)
-                    or (g.grantee_type = 'team' and g.grantee_id in (select team_id from team_members where user_id = $1)))
-              )
-              ${rbacMatch.replace("PERMISSION", "'sheets:view_costing_url'")}
-            ) as allow_url,
-            (
-              exists (
-                select 1 from saved_estimate_grants g
-                where g.estimate_id = e.id and g.revoked_at is null and (g.expires_at is null or g.expires_at > now())
-                  and g.can_view_negotiated_pricing
-                  and ((g.grantee_type = 'user' and g.grantee_id = $1)
-                    or (g.grantee_type = 'team' and g.grantee_id in (select team_id from team_members where user_id = $1)))
-              )
-              ${rbacMatch.replace("PERMISSION", "'sheets:view_negotiated_pricing'")}
-            ) as show_prices
+    `select e.id, e.name, e.customer, e.project, e.business_unit, e.department, e.tags, ${VISIBLE_SCENARIO} as scenario_label, e.price_level,
+            e.status, ${VISIBLE_DATE} as updated_at, v.version_number as current_version, e.owner_id, e.is_negotiated_pricing,
+            v.currency, v.summary_only, v.monthly_total::text as monthly_total, v.annual_total::text as annual_total,
+            v.upfront_total::text as upfront_total, ${CATEGORY_SQL} as category, link.url as costing_url,
+            ${allowUrl} as allow_url, ${showPrices} as show_prices
      from saved_estimates e
-     join saved_estimate_versions v on v.estimate_id = e.id and v.version_number = e.current_version
+     ${join}
+     join saved_estimate_versions v on v.estimate_id = e.id and v.version_number = access_rule.latest
+     left join lateral (
+       select u.url from saved_estimate_costing_urls u
+       where u.version_id = v.id and u.status = 'active' order by u.created_at desc limit 1
+     ) link on true
      where e.org_id = $2 and (${where})
-     order by e.updated_at desc
+     order by updated_at desc, e.id
      limit 200`,
     params,
   );
   return rows.map((row) => {
-    const negotiated = row.is_negotiated_pricing === true || row.is_negotiated_pricing === "t" || row.is_negotiated_pricing === "true";
+    const negotiated = on(row.is_negotiated_pricing);
     const owned = String(row.owner_id) === actorId;
-    const showPrices = owned || !negotiated || row.show_prices === true || row.show_prices === "t" || row.show_prices === "true";
-    const hasUrl = row.has_url === true || row.has_url === "t" || row.has_url === "true";
-    const allowUrl = showPrices && (owned || row.allow_url === true || row.allow_url === "t" || row.allow_url === "true");
+    const showPrices = on(row.show_prices);
+    const allowUrl = on(row.allow_url);
     return {
       id: String(row.id),
       name: String(row.name),
@@ -871,8 +788,8 @@ export async function listEstimates(
       monthlyTotal: showPrices ? textNum(row.monthly_total) : null,
       annualTotal: showPrices ? textNum(row.annual_total) : null,
       upfrontTotal: showPrices ? textNum(row.upfront_total) : null,
-      costingUrl: allowUrl && hasUrl && row.costing_url ? String(row.costing_url) : null,
-      missingUrl: !hasUrl,
+      costingUrl: allowUrl && row.costing_url ? String(row.costing_url) : null,
+      missingUrl: allowUrl && !row.costing_url,
       negotiated,
     };
   });

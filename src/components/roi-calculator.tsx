@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useDisplayFormat } from "@/lib/display-client";
 import { DEFAULT_ROI } from "@/lib/finops/plan";
-import { ROI_APPROACH, ROI_HOSTING, type RoiChoices } from "@/lib/pricing/types";
+import { ROI_APPROACH, ROI_HOSTING, type RoiChoices, type UpfrontTerm } from "@/lib/pricing/types";
 import { APPROACH_COST, HOSTING_SPLIT, hostingHasRefresh, roiInputsFrom, roiProjection, typicalOneTimeCost, typicalRefreshCost } from "@/lib/roi";
 import { Field } from "./ui";
 
@@ -19,9 +19,10 @@ const CONFIDENCE = [25, 50, 75, 100];
 const DISCOUNT = [0, 5, 8, 10, 12, 15];
 
 /** Return on investment of moving a workload to Azure, set out like a migration business case. */
-export function RoiCalculator({ azureMonthly, azureUpfront = 0, currency, growthPct = 0, choices, onChange, readOnly = false }: {
+export function RoiCalculator({ azureMonthly, azureUpfront = 0, terms, currency, growthPct = 0, choices, onChange, readOnly = false }: {
   azureMonthly: number;
   azureUpfront?: number;
+  terms?: readonly UpfrontTerm[];
   currency: string;
   growthPct?: number;
   /** Saved choices; without them the calculator keeps its own. */
@@ -39,7 +40,7 @@ export function RoiCalculator({ azureMonthly, azureUpfront = 0, currency, growth
   const display = useDisplayFormat();
   const money = (value: number) => display.money(value, currency);
   const inputs = roiInputsFrom(values);
-  const result = roiProjection(azureMonthly, azureUpfront, inputs, growthPct);
+  const result = roiProjection(azureMonthly, azureUpfront, inputs, growthPct, terms);
   const signed = (value: number) => <span className={value < 0 ? "roi-neg" : "roi-pos"}>{money(value)}</span>;
   const split = HOSTING_SPLIT[values.hosting];
   const refreshOffered = hostingHasRefresh(values.hosting);
@@ -63,7 +64,11 @@ export function RoiCalculator({ azureMonthly, azureUpfront = 0, currency, growth
         <h3 id="roi-title">Return on investment</h3>
         <p className="muted small">
           Is moving this workload to Azure worth it? Compares staying as you are with moving, over five years, against this estimate&apos;s {money(azureMonthly)} a month
-          {azureUpfront > 0 ? ` and ${money(azureUpfront)} upfront` : ""}. Start with what the workload costs today; the rest has typical defaults you can change.
+          {azureUpfront > 0 ? ` and ${money(azureUpfront)} upfront` : ""}.
+          {azureUpfront > 0 && (terms?.length
+            ? " Prepaid reservations renew at each term boundary. Monthly savings include their amortized cost."
+            : " This estimate counts imported upfront costs once because renewal terms are unknown.")}
+          {" "}Enter today&apos;s workload costs and adjust the assumptions below.
         </p>
       </div>
 

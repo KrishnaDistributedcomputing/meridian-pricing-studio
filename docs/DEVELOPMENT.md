@@ -165,40 +165,9 @@ Rerun whenever Microsoft adds VM sizes. The token only needs Reader access and e
 ### Azure Deployment (App Service + PostgreSQL)
 Meridian provisions on Linux App Service (Node 22) with Azure Database for PostgreSQL Flexible Server.
 
-#### Infrastructure as Code (`infra/azure/main.bicep`)
-- **App Service**: Linux, Node 22 (`NODE|22-lts`), default SKU `B1` with `alwaysOn: true`, port `8080`.
-- **Database**: Azure Database for PostgreSQL Flexible Server (`Standard_B1ms`, Burstable, version 16).
-- **Firewall**: Configures `AllowAzureServices` (`0.0.0.0` rule) for App Service connectivity.
-- **Start Command**: Runs `sh start.sh` inside the deployment container.
+The [Azure deployment runbook](azure-deployment.md) covers provisioning, firewall policy, deployment credentials, schema migrations, monitoring access and recovery. The template grants no default PostgreSQL network access. It configures a restricted runtime login and an external migration check. Run migrations on the approved deployment host before promoting changes to main.
 
-#### Packaging Script (`infra/azure/package.sh`)
-1. Installs dependencies: `npm ci`
-2. Generates standalone bundle: `NEXT_OUTPUT=standalone npx next build`
-3. Assembles `.azure-dist/app`:
-   - Copies `.next/standalone`
-   - Copies static assets into `.next/static` and `public/`
-   - Bundles database migrations from `migrations/` and `db/`
-   - Copies `scripts/migrate.mjs` and required PostgreSQL client packages
-   - Writes `start.sh`:
-     ```sh
-     #!/bin/sh
-     set -e
-     cd "$(dirname "$0")"
-     node scripts/migrate.mjs
-     exec node server.js
-     ```
-4. Produces `.azure-dist/meridian.zip`.
-
-#### Provisioning Script (`infra/azure/provision.sh`)
-Usage:
-```bash
-az login
-infra/azure/provision.sh [--name meridian-pricing] [--location canadacentral] [--resource-group rg-meridian] [--github]
-```
-- Provisions the Bicep template.
-- Generates or reuses `MERIDIAN_ACCESS_SECRET`, `CRON_SECRET`, and Postgres password.
-- Executes `package.sh` and deploys the package using `az webapp deploy`.
-- When passed `--github`, provisions an Entra ID application with federated GitHub Actions credentials, assigns `Website Contributor` on the App Service, and sets the GitHub repository secrets (`AZURE_DEPLOY_*`, `CRON_SECRET`) and variables (`AZURE_WEBAPP_NAME`, `AZURE_APP_URL`).
+The GitHub deployment workflow waits for CI and uses the **azure** environment. The package script builds a standalone Node.js bundle. The web process checks the migration ledgers with read-only access in external mode. A legacy startup path supports existing sites until cutover.
 
 ---
 
