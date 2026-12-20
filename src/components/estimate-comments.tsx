@@ -1,13 +1,14 @@
 "use client";
 
+import { useDisplayFormat } from "@/lib/display-client";
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { timeAgo } from "@/lib/activity-core";
 import { api } from "./api";
 
 type Comment = { id: string; body: string; versionNumber: number | null; authorName: string; mine: boolean; createdAt: string | null };
 
 /** Discussion on a calculator estimate. The imported pricing stays read-only. */
 export function EstimateComments({ estimateId, version }: { estimateId: string; version: number }) {
+  const { dateTime } = useDisplayFormat();
   const base = `/api/estimates/${encodeURIComponent(estimateId)}/comments`;
   const [comments, setComments] = useState<Comment[] | null>(null);
   const [draft, setDraft] = useState("");
@@ -64,7 +65,7 @@ export function EstimateComments({ estimateId, version }: { estimateId: string; 
             <li key={comment.id}>
               <p className="comment-meta">
                 <strong>{comment.authorName}</strong>
-                <span className="muted">{comment.createdAt ? timeAgo(comment.createdAt) : ""}{comment.versionNumber ? ` · on v${comment.versionNumber}` : ""}</span>
+                <span className="muted">{comment.createdAt ? dateTime(comment.createdAt) : ""}{comment.versionNumber ? ` · on v${comment.versionNumber}` : ""}</span>
                 {comment.mine ? <button type="button" className="text-btn" onClick={() => void remove(comment.id)}>Remove</button> : null}
               </p>
               <p className="comment-body">{comment.body}</p>

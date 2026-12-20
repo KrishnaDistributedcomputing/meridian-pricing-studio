@@ -1,5 +1,6 @@
 "use client";
 
+import { useDisplayFormat } from "@/lib/display-client";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { catalogServiceHref } from "@/lib/azure/service-match";
@@ -7,7 +8,6 @@ import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import {
   columnVisibility,
   displayTotal,
-  formatEstimateAmount,
   summarizeConfiguration,
   visibleServiceLines,
   type DisplayLine,
@@ -32,6 +32,7 @@ export function EstimateLineTable({ lines, currency, monthlyTotal, upfrontTotal 
   monthlyTotal: string | null;
   upfrontTotal: string | null;
 }) {
+  const { money } = useDisplayFormat();
   const rows = useMemo(() => visibleServiceLines(lines), [lines]);
   const columns = columnVisibility(rows);
   const span = 3 + Number(columns.sku) + Number(columns.quantity) + Number(columns.term);
@@ -61,16 +62,16 @@ export function EstimateLineTable({ lines, currency, monthlyTotal, upfrontTotal 
               {columns.sku ? <td>{line.sku}</td> : null}
               {columns.quantity ? <td>{line.quantity ?? ""}</td> : null}
               {columns.term ? <td>{line.term}</td> : null}
-              <td className="num">{formatEstimateAmount(line.monthlyCost, currency)}</td>
-              <td className="num">{formatEstimateAmount(line.upfrontCost, currency)}</td>
+              <td className="num">{money(line.monthlyCost, currency)}</td>
+              <td className="num">{money(line.upfrontCost, currency)}</td>
             </tr>
           ))}
         </tbody>
         <tfoot>
           <tr>
             <td colSpan={span}>Total</td>
-            <td className="num">{displayTotal(monthlyTotal, rows.map((line) => line.monthlyCost), currency)}</td>
-            <td className="num">{displayTotal(upfrontTotal, rows.map((line) => line.upfrontCost), currency)}</td>
+            <td className="num">{displayTotal(monthlyTotal, rows.map((line) => line.monthlyCost), currency, money)}</td>
+            <td className="num">{displayTotal(upfrontTotal, rows.map((line) => line.upfrontCost), currency, money)}</td>
           </tr>
         </tfoot>
       </table>

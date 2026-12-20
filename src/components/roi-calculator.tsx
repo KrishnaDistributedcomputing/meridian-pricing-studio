@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { formatMoney } from "@/lib/format";
+import { useDisplayFormat } from "@/lib/display-client";
 import { DEFAULT_ROI } from "@/lib/finops/plan";
 import { ROI_APPROACH, ROI_HOSTING, type RoiChoices } from "@/lib/pricing/types";
 import { APPROACH_COST, HOSTING_SPLIT, hostingHasRefresh, roiInputsFrom, roiProjection, typicalOneTimeCost, typicalRefreshCost } from "@/lib/roi";
@@ -36,7 +36,8 @@ export function RoiCalculator({ azureMonthly, azureUpfront = 0, currency, growth
     if (onChange) onChange(next);
     else setLocal(next);
   };
-  const money = (value: number) => formatMoney(value, currency, 0);
+  const display = useDisplayFormat();
+  const money = (value: number) => display.money(value, currency);
   const inputs = roiInputsFrom(values);
   const result = roiProjection(azureMonthly, azureUpfront, inputs, growthPct);
   const signed = (value: number) => <span className={value < 0 ? "roi-neg" : "roi-pos"}>{money(value)}</span>;

@@ -1,4 +1,5 @@
 "use client";
+import { useDisplayFormat } from "@/lib/display-client";
 import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { providerSetupNote } from "./auth-panel";
 
@@ -241,6 +242,7 @@ function RolesTab() {
 }
 
 function AssignmentForm({ roles, assignments, onChange }: { roles: Role[]; assignments: Assignment[]; onChange: () => void }) {
+  const { dateTime } = useDisplayFormat();
   const [roleId, setRoleId] = useState(roles[0]?.id ?? "");
   const [subjectType, setSubjectType] = useState<"user" | "team">("user");
   const [username, setUsername] = useState("");
@@ -320,7 +322,7 @@ function AssignmentForm({ roles, assignments, onChange }: { roles: Role[]; assig
               <span>
                 {assignment.roleName} · {assignment.subjectType} {assignment.subjectLabel} · {assignment.resourceType}
                 {assignment.resourceId ? ` ${assignment.resourceId}` : ""}
-                {assignment.expiresAt ? ` · until ${new Date(assignment.expiresAt).toLocaleString()}` : ""}
+                {assignment.expiresAt ? ` · until ${dateTime(assignment.expiresAt)}` : ""}
               </span>
               <button type="button" className="text-btn" onClick={() => confirm({
                 title: "Revoke assignment",
@@ -382,6 +384,7 @@ const AUDIT_SORTERS: Sorters<AuditEvent> = {
 };
 
 function AuditTab() {
+  const { dateTime } = useDisplayFormat();
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [error, setError] = useState("");
   const auditTable = useTable(events, AUDIT_SORTERS, { initial: { key: "at", dir: "desc" } });
@@ -413,7 +416,7 @@ function AuditTab() {
           <tbody>
             {auditTable.rows.map((event, index) => (
               <tr key={`${event.at}-${event.event}-${index}`}>
-                <td>{new Date(event.at).toLocaleString()}</td>
+                <td>{dateTime(event.at)}</td>
                 <td>{event.source}</td>
                 <td>{event.event}</td>
                 <td>{event.outcome}</td>

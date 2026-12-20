@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ServiceCosting } from "./service-costing";
 import { REGIONS, regionsByGeography } from "@/lib/azure/regions";
 import { catalogLinkTarget, serviceCandidates, serviceOverview, serviceRetirement } from "@/lib/azure/service-match";
-import { formatMoney } from "@/lib/format";
+import { useDisplayFormat } from "@/lib/display-client";
 import { CURRENCIES } from "@/lib/pricing/types";
 import { searchSpecs } from "@/lib/vm/specs";
 import { loadSession } from "@/lib/session-client";
@@ -51,7 +51,17 @@ const FAMILY_ORDER = [
 const CAPACITY_SERVICES = new Set(["virtual machines"]);
 const isVmSku = (sku: string) => /^Standard_[A-Za-z0-9_-]+$/.test(sku);
 
+// Retirement dates are English calendar days, so pass an ISO day without a time zone.
+function retirementDay(raw: string) {
+  const [day, month, year] = raw.split(" ");
+  const months = "January February March April May June July August September October November December".split(" ");
+  const index = months.indexOf(month) + 1;
+  if (!index || !year) return raw;
+  return [year, String(index).padStart(2, "0"), day.padStart(2, "0")].join("-");
+}
+
 export function Catalog() {
+  const { date, dateTime, rate: unitPrice, settings } = useDisplayFormat();
   const params = useSearchParams();
   const router = useRouter();
   const [query, setQuery] = useState(params.get("q") ?? "");
@@ -351,7 +361,7 @@ export function Catalog() {
       <div className={`catalog-layout${selected ? " has-selection" : ""}`}>
         <nav className="catalog-list" aria-label="Azure services">
           <p className="catalog-status">
-            {progress ? `${shownCount.toLocaleString("en-US")} of ${Math.max(progress.serviceCount, services.length).toLocaleString("en-US")} services` : "Loading services…"}
+            {progress ? `${shownCount.toLocaleString(settings.locale)} of ${Math.max(progress.serviceCount, services.length).toLocaleString(settings.locale)} services` : "Loading services…"}
           </p>
           {groups.length ? groups.map((group) => (
             <section key={group.name} className="catalog-group" style={{ "--family": familyColor(group.name) } as React.CSSProperties}>
@@ -408,7 +418,7 @@ export function Catalog() {
               </header>
               {retirement ? (
                 <p className="warn" role="note">
-                  {retirement.status === "retired" ? `Retired on ${retirement.date}.` : `Retiring on ${retirement.date}.`} Plan on {retirement.replacement} instead. Any meters below are left over in Microsoft&apos;s price list.
+                  {retirement.status === "retired" ? "Retired" : "Retiring"} on {date(retirementDay(retirement.date))}. Plan on {retirement.replacement} instead. Any meters below are left over in Microsoft&apos;s price list.
                 </p>
               ) : null}
               {overview && !overview.summary.includes("is priced from the Microsoft Retail Prices API") ? <p className="catalog-summary">{overview.summary}</p> : null}
@@ -473,7 +483,7 @@ export function Catalog() {
                               </span>
                               <span className="catalog-rate-price">
                                 {rate.tiers ? <small>from</small> : null}
-                                {formatMoney(rate.retailPrice, rate.currencyCode || currency, rate.retailPrice < 1 ? 4 : 2)}
+                                {unitPrice(rate.retailPrice, rate.currencyCode || currency, rate.retailPrice < 1 ? 4 : 2)}
                                 <small>per {rate.unitOfMeasure.replace(/^1 /, "").replace(/^1\//, "")}</small>
                               </span>
                               {rate.tiers ? <TierLadder tiers={rate.tiers} unit={rate.unitOfMeasure} currency={rate.currencyCode || currency} /> : null}
@@ -496,7 +506,7 @@ export function Catalog() {
                 {!busy && ratesAge?.fetchedAt && rates.length ? (
                   <p className="catalog-rates-age muted">
                     Prices from Microsoft&apos;s Retail Prices API, fetched{" "}
-                    <time dateTime={ratesAge.fetchedAt}>{new Date(ratesAge.fetchedAt).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" })}</time>
+                    <time dateTime={ratesAge.fetchedAt}>{dateTime(ratesAge.fetchedAt)}</time>
                     {ratesAge.source === "stale" ? ". Microsoft didn't answer just now, so this is the last saved copy." : ". Meridian keeps a copy for a day before asking again."}
                   </p>
                 ) : null}
@@ -513,13 +523,14 @@ export function Catalog() {
 
 /** Tiered meters, e.g. data transfer: "First 5 GB free · 5 GB–10 TB $0.087 · …". */
 function TierLadder({ tiers, unit, currency }: { tiers: { from: number; price: number }[]; unit: string; currency: string }) {
+  const { rate: unitPrice, settings } = useDisplayFormat();
   const base = unit.replace(/^1\s*/, "").replace(/^\//, "");
   // "1/Month" prices a count each month (e.g. activity runs), so the tiers are counts, not months.
   const perPeriod = /^1\s*\/\s*(hour|day|month)$/i.exec(unit.trim());
   const amount = (value: number) => {
-    if (perPeriod) return value.toLocaleString("en-US");
-    if (/^GB$/i.test(base) && value >= 1024) return `${+(value / 1024).toFixed(1)} TB`;
-    return `${value.toLocaleString("en-US")} ${base}`;
+    if (perPeriod) return value.toLocaleString(settings.locale);
+    if (/^GB$/i.test(base) && value >= 1024) return `${(value / 1024).toLocaleString(settings.locale, { maximumFractionDigits: 1 })} TB`;
+    return `${value.toLocaleString(settings.locale)} ${base}`;
   };
   return (
     <ol className="catalog-tiers" aria-label="Price tiers">
@@ -530,7 +541,7 @@ function TierLadder({ tiers, unit, currency }: { tiers: { from: number; price: n
         return (
           <li key={tier.from}>
             <span>{range}</span>
-            <b>{tier.price === 0 ? "Free" : formatMoney(tier.price, currency, tier.price < 1 ? 4 : 2)}</b>
+            <b>{tier.price === 0 ? "Free" : unitPrice(tier.price, currency, tier.price < 1 ? 4 : 2)}</b>
           </li>
         );
       })}

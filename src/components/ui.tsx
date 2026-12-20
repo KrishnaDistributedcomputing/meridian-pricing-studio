@@ -1,7 +1,8 @@
 "use client";
 
+import { useDisplayFormat } from "@/lib/display-client";
 import { cloneElement, isValidElement, useEffect, useId, useState } from "react";
-import { formatMoney, formatPercent } from "@/lib/format";
+import { formatPercent } from "@/lib/format";
 
 export function Tip({ label }: { label: string }) {
   const id = useId();
@@ -27,7 +28,8 @@ export function Tip({ label }: { label: string }) {
 }
 
 export function Money({ value, currency, digits }: { value: number; currency: string; digits?: number }) {
-  return <span className="num">{formatMoney(value, currency, digits)}</span>;
+  const { money } = useDisplayFormat();
+  return <span className="num">{money(value, currency, digits)}</span>;
 }
 
 export function Percent({ value }: { value: number | null }) {

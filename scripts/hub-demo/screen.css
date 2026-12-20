@@ -1,0 +1,72 @@
+:root{
+  --bg:#f4f7fb; --bg-elev:white; --bg-hover:#eef4fa; --ink:#102541; --muted:#52677d; --line:#dce5ef;
+  --accent:#0078d4; --accent-ink:#fff; --accent-active:#005a9e; --accent-soft:#edf7ff;
+  --font-sans:system-ui,-apple-system,"Segoe UI",sans-serif; color-scheme:light;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:14px/1.45 var(--font-sans);margin:0;-webkit-font-smoothing:antialiased}
+button,select,input{color:inherit;font:inherit}
+button{cursor:pointer}
+button:focus-visible{outline:3px solid #2898df;outline-offset:2px}
+h1,h2,h3,p{margin:0}
+.frame{width:min(1550px,calc(100% - 7vw));margin-inline:auto}
+.mast{background:white;border-bottom:1px solid var(--line)}
+.mastInner,.wordmark{display:flex;align-items:center}
+.mastInner{justify-content:space-between}
+.mastInner{min-height:64px;padding:12px 0;gap:10px;flex-wrap:wrap}
+.wordmark{gap:10px}
+.wordmark strong{font-size:18px;font-weight:675;letter-spacing:-.035em}
+.context{border-left:1px solid #d8dfe9;padding-left:18px;margin-left:8px;color:#465971;font-size:14px}
+.bar,.actions,.warn,.privacy,.amount{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.state{padding:5px 12px;border-radius:22px;background:#f5f8fc;border:1px solid #dce6f0;color:#415d79;font-size:12px;font-weight:530}
+.open,.quiet{font-size:13px;font-weight:570;line-height:1.4;border:1px solid transparent;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:9px 13px}
+.open{background:#006bc0;color:white}
+.open:hover{background:#005c9e}
+.quiet{color:#2b587f;background:white;border-color:#c4d6e5}
+.quiet:hover{background:#f1f8ff}
+button:disabled{cursor:default;opacity:.55}
+main{padding-top:6px}
+.privacy,.warn,.amount{justify-content:space-between}
+.privacy{margin:17px auto 23px;color:#52677e;font-size:12px}
+.warn{margin:0 0 15px;padding:12px 14px;background:#fff5e3;color:#724805;border-radius:11px;border:1px solid #f2d79b}
+.warn span{flex:1 1 70%}
+.review{max-width:min(460px,calc(100% - 28px));padding:clamp(18px,4vw,26px);border:none;border-radius:18px;background:white;color:#163657;box-shadow:0 16px 70px #041b363b}
+.review::backdrop{background:rgba(6,24,43,.55)}
+.review h2{font-size:21px;line-height:1.2;letter-spacing:-.03em}
+.review p{margin-top:12px;color:#455f79}
+.review p.file{margin-top:7px;overflow-wrap:anywhere}
+.review label{display:block;font-weight:600;font-size:14px}
+.review select{width:100%;padding:9px;background:white;border:1px solid #afcbe3;border-radius:8px;margin-top:7px}
+.amount{border-radius:11px;background:#f0f6fd;color:#28577a;padding:14px;margin:18px 0}
+.amount strong{font-size:16px;font-variant-numeric:tabular-nums}
+.actions{justify-content:flex-end;margin-top:22px}
+@media(max-width:865px){
+  .frame{width:calc(100% - 32px)}
+  .mastInner{flex-direction:column;align-items:flex-start}
+  .bar{width:100%;gap:8px}
+  .bar .open{margin-left:auto}
+  .bar .open,.bar .quiet{font-size:12px;padding:8px 10px}
+  .state{font-size:11px;padding:4px 8px}
+  main{padding-top:14px}
+}
+@media(max-width:490px){
+ .frame{width:calc(100% - 20px)}
+ .context{font-size:12px;padding-left:11px;margin-left:2px}
+ .bar .state:has(b){width:100%;padding-inline:0;border:none;background:white}
+}
+@media(max-width:360px){
+ .open svg{display:none}
+ .bar .state{padding:4px;border:none;background:white}
+ .bar .open,.bar .quiet{padding:7px 6px}
+}
+.outcomes{margin-top:20px}
+.outcomes>summary{cursor:pointer;display:flex;align-items:center;gap:12px;flex-wrap:wrap;color:#143753;background:#fff;border:1px solid #d3e1ef;border-radius:13px;padding:16px 20px}
+.outcomes>summary:hover{background:#f6fbff}
+.outcomes>summary::-webkit-details-marker{display:none}
+.outcomes>summary:before{content:"";height:8px;width:8px;border-right:2px solid #0575ca;border-bottom:2px solid #0575ca;transform:rotate(-45deg);margin-right:3px}
+.outcomes[open]>summary{margin-bottom:16px}
+.outcomes[open]>summary:before{transform:rotate(45deg)}
+.outcomes>summary strong{font-weight:650;font-size:16px}
+.outcomes>summary span{color:#52677e;font-size:13px}
+@media(max-width:740px){.outcomes>summary{row-gap:5px}.outcomes>summary span{margin-left:26px;width:100%}}
+.demoNote{color:#355979;padding:10px 0;font-size:13px}

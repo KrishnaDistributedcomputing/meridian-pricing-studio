@@ -1,11 +1,12 @@
 "use client";
 
+import { useDisplayFormat } from "@/lib/display-client";
 import { GrowthProjection } from "./growth-projection";
 import { RoiCalculator } from "./roi-calculator";
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { auditActionLabel, auditOutcomeTone } from "@/lib/estimates/audit-labels";
-import { createdFromLines, formatEstimateAmount, supportPlanFromLines, visibleServiceLines } from "@/lib/estimates/line-display";
+import { createdFromLines, supportPlanFromLines, visibleServiceLines } from "@/lib/estimates/line-display";
 import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
@@ -99,6 +100,16 @@ const EVENT_SORTERS: Sorters<AuditEvent> = {
   when: (event) => event.createdAt,
 };
 
+type ComparisonVersion = { originalPricingDate: string | null; uploadedAt: string | null; currency: string };
+type VersionComparison = {
+  monthlyDelta: string | null;
+  annualDelta: string | null;
+  upfrontDelta: string | null;
+  left: ComparisonVersion;
+  right: ComparisonVersion;
+  changes: { kind: string; label: string; fields: string[] }[];
+};
+
 export function EstimateDetail({ id, version }: { id: string; version: string }) {
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [grants, setGrants] = useState<Grant[]>([]);
@@ -111,13 +122,14 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
   const [urlDraft, setUrlDraft] = useState("");
   const [left, setLeft] = useState("");
   const [right, setRight] = useState("");
-  const [comparison, setComparison] = useState("");
+  const [comparison, setComparison] = useState<VersionComparison | null>(null);
   const [share, setShare] = useState({ granteeType: "user", username: "", teamId: "", role: "viewer", scope: "version", expiresAt: "", canAccessUrl: false, canDownloadFile: false, canViewNegotiated: false });
   const [transfer, setTransfer] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [versionUrl, setVersionUrl] = useState("");
   const [changeNote, setChangeNote] = useState("");
   const { confirm, dialog } = useConfirm();
+  const display = useDisplayFormat();
   const terms = useOrgTerms();
   const [tagDraft, setTagDraft] = useState<TagValues | null>(null);
 
@@ -202,18 +214,10 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
   async function compare(event: FormEvent) {
     event.preventDefault();
     setError("");
-    setComparison("");
+    setComparison(null);
     try {
-      const data = await api<{ monthlyDelta: string | null; annualDelta: string | null; upfrontDelta: string | null; left: { originalPricingDate: string | null; uploadedAt: string | null }; right: { originalPricingDate: string | null; uploadedAt: string | null }; changes: { kind: string; label: string; fields: string[] }[] }>(`/api/estimates/${encodeURIComponent(id)}/compare?a=${left}&b=${right}`);
-      const lines = [
-        `Pricing dates ${data.left.originalPricingDate ?? "—"} → ${data.right.originalPricingDate ?? "—"}`,
-        `Uploaded ${data.left.uploadedAt ?? "—"} → ${data.right.uploadedAt ?? "—"}`,
-        `Monthly ${data.monthlyDelta ?? "—"}`,
-        `Annual ${data.annualDelta ?? "—"}`,
-        `Upfront ${data.upfrontDelta ?? "—"}`,
-        ...data.changes.map((change) => `${change.kind}: ${change.label} ${change.fields.join(", ")}`.trim()),
-      ];
-      setComparison(lines.join("\n"));
+      const data = await api<VersionComparison>(`/api/estimates/${encodeURIComponent(id)}/compare?a=${left}&b=${right}`);
+      setComparison(data);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Those versions could not be compared.");
     }
@@ -308,9 +312,9 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
   }
   const canEdit = estimate.role !== "viewer" && estimate.status === "active";
   const currency = estimate.version.currency || "USD";
-  const money = (value: string | null) => estimate.pricingHidden ? "Hidden" : formatEstimateAmount(value, currency);
+  const money = (value: string | null) => estimate.pricingHidden ? "Hidden" : display.money(value, currency);
   const support = supportPlanFromLines(estimate.lines, estimate.version.supportPlan);
-  const recovery = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" });
+  const recovery = display.date(Date.now() + 30 * 24 * 60 * 60 * 1000);
   const meta = [estimate.customer, estimate.businessUnit, estimate.department, estimate.project, estimate.scenarioLabel, estimate.priceLevel, estimate.version.agreement].filter(Boolean).join(" · ");
   // Headline figures: fall back to what the lines and the monthly total imply when the export left them out.
   const serviceLines = visibleServiceLines(estimate.lines);
@@ -319,7 +323,15 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
   const lineUpfront = serviceLines.map((line) => Number(line.upfrontCost ?? 0)).filter((value) => Number.isFinite(value));
   const upfrontValue = estimate.version.upfrontTotal ?? (monthlyValue != null ? lineUpfront.reduce((sum, value) => sum + value, 0).toFixed(2) : null);
   const pricingStamp = estimate.version.originalPricingDate ?? createdFromLines(estimate.lines);
-  const pricingDate = pricingStamp ? new Date(pricingStamp).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "—";
+  const pricingDate = display.date(pricingStamp);
+  const comparisonText = comparison && !estimate.pricingHidden ? [
+    `Pricing dates ${display.date(comparison.left.originalPricingDate)} → ${display.date(comparison.right.originalPricingDate)}`,
+    `Uploaded ${display.dateTime(comparison.left.uploadedAt)} → ${display.dateTime(comparison.right.uploadedAt)}`,
+    `Monthly ${display.money(comparison.monthlyDelta, comparison.left.currency)}`,
+    `Annual ${display.money(comparison.annualDelta, comparison.left.currency)}`,
+    `Upfront ${display.money(comparison.upfrontDelta, comparison.left.currency)}`,
+    ...comparison.changes.map((change) => `${change.kind}: ${change.label} ${change.fields.join(", ")}`.trim()),
+  ].join("\n") : "";
 
   return (
     <div className="page estimate-detail">
@@ -348,7 +360,7 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
           </div>
         </form>
       ) : null}
-      {estimate.status === "deleted" ? <p className="warn">Deleted. Private restore is available until {estimate.recoveryDeadlineAt ?? "the recovery deadline"}.</p> : null}
+      {estimate.status === "deleted" ? <p className="warn">Deleted. Private restore is available until {estimate.recoveryDeadlineAt ? display.dateTime(estimate.recoveryDeadlineAt) : "the recovery deadline"}.</p> : null}
       {estimate.pricingHidden ? <p className="warn">Negotiated prices are hidden for this share.</p> : null}
       <dl className="estimate-kpis">
         <div><dt>Monthly</dt><dd>{money(estimate.version.monthlyTotal)}</dd></div>
@@ -402,6 +414,7 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
           <div className="btn-row">
             {estimate.versions.map((item) => <Link key={item} className={`btn ${item === estimate.version.versionNumber ? "primary" : ""}`} href={`/estimates/${id}?v=${item}`}>v{item}</Link>)}
           </div>
+          {estimate.version.uploadedAt ? <p className="muted">Uploaded {display.dateTime(estimate.version.uploadedAt)}</p> : null}
           {estimate.version.changeNote ? <p>Change note: {estimate.version.changeNote}</p> : null}
           <h2>Compare versions</h2>
           <form className="btn-row" onSubmit={(event) => void compare(event)}>
@@ -409,7 +422,7 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
             <select className="text-input" value={right} onChange={(event) => setRight(event.target.value)} aria-label="Later version">{estimate.versions.map((item) => <option key={item} value={item}>v{item}</option>)}</select>
             <button className="btn" type="submit">Compare</button>
           </form>
-          {comparison ? <pre className="estimate-diff">{comparison}</pre> : null}
+          {comparisonText ? <pre className="estimate-diff">{comparisonText}</pre> : null}
           {canEdit ? (
             <>
               <h2>Upload a new version</h2>
@@ -469,7 +482,7 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
               <h2>Manage access</h2>
               {grants.filter((grant) => !grant.revoked_at).length === 0 ? <p className="muted">No one else has access.</p> : grants.filter((grant) => !grant.revoked_at).map((grant) => (
                 <div key={grant.id} className="estimate-grant">
-                  <p>{grant.grantee_type} {grant.grantee_id} · {grant.role} · {grant.scope}{grant.pinned_version_number ? ` · v${grant.pinned_version_number}` : ""}{grant.expires_at ? ` · until ${grant.expires_at}` : ""}</p>
+                  <p>{grant.grantee_type} {grant.grantee_id} · {grant.role} · {grant.scope}{grant.pinned_version_number ? ` · v${grant.pinned_version_number}` : ""}{grant.expires_at ? ` · until ${display.dateTime(grant.expires_at)}` : ""}</p>
                   <div className="btn-row">
                     <button className="btn" type="button" onClick={() => void api(`/api/estimates/${encodeURIComponent(id)}/grants/${encodeURIComponent(grant.id)}`, { method: "PATCH", body: JSON.stringify({ canAccessUrl: !grant.can_access_url }) }).then(() => load(String(estimate.version.versionNumber)))}>URL {grant.can_access_url ? "on" : "off"}</button>
                     <button className="btn" type="button" onClick={() => void api(`/api/estimates/${encodeURIComponent(id)}/grants/${encodeURIComponent(grant.id)}`, { method: "PATCH", body: JSON.stringify({ canDownloadFile: !grant.can_download_file }) }).then(() => load(String(estimate.version.versionNumber)))}>File {grant.can_download_file ? "on" : "off"}</button>
@@ -537,7 +550,7 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
                       <td><span className={`outcome outcome-${auditOutcomeTone(event.outcome)}`}>{event.outcome}</span></td>
                       <td>{event.actorName}</td>
                       <td>{event.versionNumber == null ? "—" : <span className="pill">v{event.versionNumber}</span>}</td>
-                      <td>{event.createdAt ? new Date(event.createdAt).toLocaleString() : "—"}</td>
+                      <td>{display.dateTime(event.createdAt)}</td>
                     </tr>
                   ))}
                 </tbody>

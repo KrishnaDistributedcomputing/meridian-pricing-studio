@@ -2,6 +2,7 @@ import { deflateRawSync } from "node:zlib";
 import ExcelJS from "exceljs";
 import { describe, expect, it } from "vitest";
 import { parseAmount } from "./money";
+import { visibleServiceLines } from "./line-display";
 import { parseUpload } from "./parser";
 
 describe("Azure Pricing Calculator exports", () => {
@@ -80,6 +81,22 @@ describe("Azure Pricing Calculator exports", () => {
       region: "Global",
     });
     expect(parsed.estimate.supportPlan).toBe("Support");
+  });
+
+  it("counts a total in the service column only once in fresh and previously saved exports", async () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Estimate");
+    sheet.addRow(["Service category", "Service type", "Estimated monthly cost", "Estimated upfront cost"]);
+    sheet.addRow(["Compute", "Virtual Machines", 400, 0]);
+    sheet.addRow(["Storage", "Managed Disks", 60, 10]);
+    sheet.addRow(["", "Total", 460, 10]);
+    const parsed = await parseUpload("test.xlsx", new Uint8Array(await workbook.xlsx.writeBuffer()));
+    if (!parsed.ok || parsed.kind !== "single") throw Error("Expected a single estimate");
+    expect(parsed.estimate.lines).toHaveLength(2);
+    expect(Number(parsed.estimate.monthlyTotal)).toBe(460);
+    expect(Number(parsed.estimate.upfrontTotal)).toBe(10);
+    const rows = [...parsed.estimate.lines, { ...parsed.estimate.lines[0], service: "Grand total" }];
+    expect(visibleServiceLines(rows)).toHaveLength(2);
   });
 
   it("drops footer rows with no service and fills the headline figures", async () => {

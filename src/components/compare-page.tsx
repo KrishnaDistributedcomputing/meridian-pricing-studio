@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
-import { formatMoney } from "@/lib/format";
+import { useDisplayFormat } from "@/lib/display-client";
 import { HOURS_PER_MONTH } from "@/lib/pricing/types";
 import { computeDetail, getVmSpec } from "@/lib/vm/specs";
 import { HBars } from "./charts";
@@ -25,6 +25,7 @@ type Rates = { payg?: number; sp1?: number; sp3?: number; ri1?: number; ri3?: nu
 type Side = { spec: Spec; regions: { name: string; linux: Rates }[]; currency: string };
 
 export function ComparePage({ pair }: { pair: string }) {
+  const { money, settings } = useDisplayFormat();
   const [leftSku, rightSku] = pair.split("-vs-");
   const [left, setLeft] = useState<Side | null>(null);
   const [right, setRight] = useState<Side | null>(null);
@@ -64,7 +65,7 @@ export function ComparePage({ pair }: { pair: string }) {
               <tr><td>vCPU</td><td className="num">{readyLeft.vcpus}</td><td className="num">{readyRight.vcpus}</td></tr>
               <tr><td>Memory</td><td className="num">{readyLeft.memoryGiB} GiB</td><td className="num">{readyRight.memoryGiB} GiB</td></tr>
               <tr><td>Data disks</td><td className="num">{readyLeft.maxDataDisks}</td><td className="num">{readyRight.maxDataDisks}</td></tr>
-              <tr><td>IOPS</td><td className="num">{readyLeft.iops.toLocaleString("en-US")}</td><td className="num">{readyRight.iops.toLocaleString("en-US")}</td></tr>
+              <tr><td>IOPS</td><td className="num">{readyLeft.iops.toLocaleString(settings.locale)}</td><td className="num">{readyRight.iops.toLocaleString(settings.locale)}</td></tr>
               <tr><td>Class</td><td>{readyLeft.family}</td><td>{readyRight.family}</td></tr>
             </tbody>
           </table>
@@ -97,12 +98,12 @@ export function ComparePage({ pair }: { pair: string }) {
           { label: `${short(right.spec)} GiB`, value: right.spec.memoryGiB },
           { label: `${short(left.spec)} IOPS`, value: left.spec.iops },
           { label: `${short(right.spec)} IOPS`, value: right.spec.iops },
-        ]} format={(value) => value.toLocaleString("en-US")} />
+        ]} format={(value) => value.toLocaleString(settings.locale)} />
       </section>
       {a && b ? (
         <section className="card pad" style={{ marginTop: 16 }}>
           <h2>Monthly cost · {a.name}</h2>
-          <HBars rows={payRows(short(left.spec), a.linux).concat(payRows(short(right.spec), b.linux))} format={(value) => formatMoney(value, "USD")} />
+          <HBars rows={payRows(short(left.spec), a.linux).concat(payRows(short(right.spec), b.linux))} format={(value) => money(value, "USD")} />
           <div className="btn-row" style={{ marginTop: 12 }}>
             <AddButton sku={left.spec.sku} region="canadacentral" />
             <AddButton sku={right.spec.sku} region="canadacentral" />
@@ -142,6 +143,7 @@ function payRows(name: string, rates: Rates) {
 }
 
 function SpecCard({ spec }: { spec: Spec }) {
+  const { settings } = useDisplayFormat();
   const facts = [
     ["vCPU", String(spec.vcpus)],
     ["Memory", `${spec.memoryGiB} GiB`],
@@ -149,7 +151,7 @@ function SpecCard({ spec }: { spec: Spec }) {
     ["Temp disk", spec.tempDiskGiB ? `${spec.tempDiskGiB} GiB` : "None"],
     ["Data disks", String(spec.maxDataDisks)],
     ["Premium storage", spec.premiumStorage ? "Yes" : "No"],
-    ["IOPS", spec.iops.toLocaleString("en-US")],
+    ["IOPS", spec.iops.toLocaleString(settings.locale)],
     ["Throughput", `${spec.throughputMiBps} MiB/s`],
     ["Family", spec.family],
   ];

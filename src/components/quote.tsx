@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { costSheet } from "@/lib/pricing/engine";
 import { MODEL_SHORT, SUPPORT_LABEL, type EstimateDocument } from "@/lib/pricing/types";
-import { formatMoney, formatPercent } from "@/lib/format";
+import { formatPercent } from "@/lib/format";
+import { Money } from "./ui";
 import { regionLabel } from "@/lib/azure/regions";
 import { Donut } from "./charts";
 import { AGREEMENT_LABEL, type Customer } from "@/lib/customer-terms";
@@ -29,7 +30,7 @@ export function QuoteView({
         </div>
         <div className="right">
           <div className="muted">Monthly</div>
-          <div className="display num" style={{ fontSize: 32 }}>{formatMoney(cost.monthly, document.currency)}</div>
+          <div className="display num" style={{ fontSize: 32 }}><Money value={cost.monthly} currency={document.currency} /></div>
         </div>
       </header>
       {customer ? (
@@ -54,9 +55,9 @@ export function QuoteView({
       ) : null}
       {shareNote ? <p className="muted">{shareNote}</p> : null}
       <div className="stat-grid" style={{ margin: "18px 0" }}>
-        <div><span>Upfront</span><b className="num">{formatMoney(cost.upfront, document.currency)}</b></div>
-        <div><span>Annual</span><b className="num">{formatMoney(cost.annual, document.currency)}</b></div>
-        <div><span>3-year total</span><b className="num">{formatMoney(cost.tco3y, document.currency)}</b></div>
+        <div><span>Upfront</span><b className="num"><Money value={cost.upfront} currency={document.currency} /></b></div>
+        <div><span>Annual</span><b className="num"><Money value={cost.annual} currency={document.currency} /></b></div>
+        <div><span>3-year total</span><b className="num"><Money value={cost.tco3y} currency={document.currency} /></b></div>
         <div><span>{customer && customer.agreement !== "payg" ? `${customer.agreement.toUpperCase()} discount` : "Enterprise discount"}</span><b className="num">{document.eaDiscountPct}%</b></div>
       </div>
       <p className="muted">
@@ -65,7 +66,7 @@ export function QuoteView({
         {" · "}
         {regionLabel(document.defaultRegion)}
         {" · "}
-        Support {SUPPORT_LABEL[document.supportPlan]} {formatMoney(cost.supportMonthly, document.currency)} / month
+        Support {SUPPORT_LABEL[document.supportPlan]} <Money value={cost.supportMonthly} currency={document.currency} /> / month
         {document.devTest ? " · Dev/Test license removal" : ""}
         {document.hybridBenefit ? " · Hybrid Benefit default" : ""}
       </p>
@@ -90,9 +91,9 @@ export function QuoteView({
                   <div className="muted">{line.serviceName} · {MODEL_SHORT[line.model]} · {regionLabel(line.region)}</div>
                 </td>
                 <td style={{ whiteSpace: "normal", maxWidth: 360 }}>{line.spec}</td>
-                <td className="right num">{row.unpriced ? "—" : formatMoney(row.upfront, document.currency)}</td>
-                <td className="right num">{row.unpriced ? "—" : formatMoney(row.monthly, document.currency)}</td>
-                <td className="right num">{row.unpriced ? "—" : formatMoney(row.annual, document.currency)}</td>
+                <td className="right num">{row.unpriced ? "—" : <Money value={row.upfront} currency={document.currency} />}</td>
+                <td className="right num">{row.unpriced ? "—" : <Money value={row.monthly} currency={document.currency} />}</td>
+                <td className="right num">{row.unpriced ? "—" : <Money value={row.annual} currency={document.currency} />}</td>
               </tr>
             );
           })}

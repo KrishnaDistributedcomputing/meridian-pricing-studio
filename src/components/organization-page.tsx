@@ -1,5 +1,6 @@
 "use client";
 
+import { useDisplayFormat } from "@/lib/display-client";
 import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { Pager, SortTh, useTable, type Sorters } from "./data-table";
@@ -40,11 +41,8 @@ const ROLE_HELP: Record<Role, string> = {
   member: "Creates and edits their own sheets and estimates.",
 };
 
-function date(value: string): string {
-  return new Date(value).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
-}
-
 export function OrganizationPage() {
+  const { date } = useDisplayFormat();
   const router = useRouter();
   const { confirm, dialog } = useConfirm();
   const [data, setData] = useState<OrgData | null>(null);

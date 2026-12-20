@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { REGIONS } from "@/lib/azure/regions";
 import type { Customer } from "@/lib/customer-terms";
-import { formatMoney } from "@/lib/format";
+import { useDisplayFormat } from "@/lib/display-client";
 import { SUPPORT_LABEL } from "@/lib/pricing/types";
 import { currentCustomer, setCurrentCustomer } from "@/lib/recent";
 import { api } from "./api";
@@ -69,18 +69,6 @@ function regionLabel(id: string): string {
   return REGIONS.find((region) => region.id === id)?.name ?? id;
 }
 
-function day(value?: string): string {
-  if (!value) return "";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-}
-
-function dayAndTime(value?: string): string {
-  if (!value) return "";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
-}
-
 function same(left: string, right: string): boolean {
   return left.trim().toLowerCase() === right.trim().toLowerCase();
 }
@@ -103,11 +91,6 @@ export function totalsByCurrency(sheets: Sheet[]): Map<string, Totals> {
     out.set(sheet.currency, row);
   }
   return out;
-}
-
-function moneyList(totals: Map<string, Totals>, pick: (row: Totals) => number): string {
-  if (!totals.size) return "—";
-  return [...totals.entries()].map(([currency, row]) => formatMoney(pick(row), currency)).join(" + ");
 }
 
 export function OverviewDashboard() {
@@ -226,6 +209,7 @@ function CustomerView({
   error: string;
   onNewEstimate: () => void;
 }) {
+  const { money, date } = useDisplayFormat();
   const totals = useMemo(() => totalsByCurrency(sheets), [sheets]);
   const home = totals.get(customer.currency);
   const others = [...totals.entries()].filter(([currency]) => currency !== customer.currency);
@@ -261,14 +245,14 @@ function CustomerView({
       {error ? <p className="warn">{error}</p> : null}
 
       <section className="kpi-grid" aria-label={`${customer.name} totals`}>
-        <div className="card kpi"><span>Monthly run rate</span><b>{formatMoney(home?.monthly ?? 0, customer.currency)}<small>/mo</small></b></div>
-        <div className="card kpi"><span>Annual</span><b>{formatMoney(home?.annual ?? 0, customer.currency)}</b></div>
-        <div className="card kpi"><span>3-year total cost</span><b>{formatMoney(home?.tco3y ?? 0, customer.currency)}</b></div>
-        <div className="card kpi"><span>Upfront commitments</span><b>{formatMoney(home?.upfront ?? 0, customer.currency)}</b></div>
+        <div className="card kpi"><span>Monthly run rate</span><b>{money(home?.monthly ?? 0, customer.currency)}<small>/mo</small></b></div>
+        <div className="card kpi"><span>Annual</span><b>{money(home?.annual ?? 0, customer.currency)}</b></div>
+        <div className="card kpi"><span>3-year total cost</span><b>{money(home?.tco3y ?? 0, customer.currency)}</b></div>
+        <div className="card kpi"><span>Upfront commitments</span><b>{money(home?.upfront ?? 0, customer.currency)}</b></div>
       </section>
       <p className="muted overview-note">
         Across {home?.count ?? 0} pricing {home?.count === 1 ? "sheet" : "sheets"} in {customer.currency}, after the customer&apos;s agreement terms.
-        {others.length ? ` Not included: ${others.map(([currency, row]) => `${row.count} in ${currency} (${formatMoney(row.monthly, currency)}/mo)`).join(", ")}.` : ""}
+        {others.length ? ` Not included: ${others.map(([currency, row]) => `${row.count} in ${currency} (${money(row.monthly, currency)}/mo)`).join(", ")}.` : ""}
       </p>
 
       <section className="card pad">
@@ -301,10 +285,10 @@ function CustomerView({
                       <span className="share-bar" aria-hidden="true"><i style={{ width: `${largest > 0 ? Math.max((sheet.monthly / largest) * 100, 2) : 0}%` }} /></span>
                     </td>
                     <td className="num">{sheet.items}</td>
-                    <td className="num">{formatMoney(sheet.monthly, sheet.currency)}</td>
-                    <td className="num">{formatMoney(sheet.annual, sheet.currency)}</td>
-                    <td className="num">{formatMoney(sheet.tco3y, sheet.currency)}</td>
-                    <td>{day(sheet.updatedAt)}</td>
+                    <td className="num">{money(sheet.monthly, sheet.currency)}</td>
+                    <td className="num">{money(sheet.annual, sheet.currency)}</td>
+                    <td className="num">{money(sheet.tco3y, sheet.currency)}</td>
+                    <td>{date(sheet.updatedAt)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -335,7 +319,7 @@ function CustomerView({
             {imports.slice(0, 6).map((item) => (
               <li key={item.id}>
                 <Link href={`/estimates/${item.id}`}>{item.name}</Link> <span className="pill">v{item.currentVersion}</span>
-                <span className="muted">{[item.project, item.monthlyTotal == null ? "Prices hidden" : `${formatMoney(Number(item.monthlyTotal), item.currency || "USD")}/mo`, day(item.updatedAt)].filter(Boolean).join(" · ")}</span>
+                <span className="muted">{[item.project, item.monthlyTotal == null ? "Prices hidden" : `${money(item.monthlyTotal, item.currency || "USD")}/mo`, item.updatedAt ? date(item.updatedAt) : ""].filter(Boolean).join(" · ")}</span>
               </li>
             ))}
           </ul>
@@ -368,6 +352,11 @@ function PortfolioView({
   error: string;
   onChoose: (id: string) => void;
 }) {
+  const { money, date } = useDisplayFormat();
+  function monthlyTotals(totals: Map<string, Totals>) {
+    return [...totals].map(([currency, row]) => money(row.monthly, currency)).join(" + ") || "—";
+  }
+
   const rows = useMemo((): PortfolioRow[] => {
     return customers
       .map((customer) => {
@@ -406,7 +395,7 @@ function PortfolioView({
           <section className="kpi-grid" aria-label="Portfolio totals">
             <div className="card kpi"><span>Active {words.recordsLower}</span><b>{customers.length}</b></div>
             <div className="card kpi"><span>Linked sheets</span><b>{claimed.size}</b></div>
-            <div className="card kpi"><span>Monthly run rate</span><b className="kpi-text">{moneyList(all, (row) => row.monthly)}</b></div>
+            <div className="card kpi"><span>Monthly run rate</span><b className="kpi-text">{monthlyTotals(all)}</b></div>
             <div className="card kpi"><span>Sheets without a {words.recordLower}</span><b>{unlinked.length}</b></div>
           </section>
           <section className="card pad">
@@ -429,8 +418,8 @@ function PortfolioView({
                       <td><button type="button" className="text-btn" onClick={() => onChoose(row.customer.id)}>{row.customer.name}</button></td>
                       <td>{AGREEMENT_SHORT[row.customer.agreement]}{row.customer.discountPct ? ` · ${row.customer.discountPct}%` : ""}</td>
                       <td className="num">{row.count}</td>
-                      <td className="num">{row.count ? moneyList(row.totals, (item) => item.monthly) : "—"}</td>
-                      <td>{day(row.latest) || "—"}</td>
+                      <td className="num">{row.count ? monthlyTotals(row.totals) : "—"}</td>
+                      <td>{row.latest ? date(row.latest) : "—"}</td>
                       <td><button type="button" className="btn quiet" onClick={() => onChoose(row.customer.id)}>Open</button></td>
                     </tr>
                   ))}
@@ -482,6 +471,7 @@ function StartGrid({ words, canManage }: { words: OrgTerms; canManage: boolean }
 
 /** The last few things touched, so returning is one click. */
 function RecentWork({ sheets, imports }: { sheets: Sheet[]; imports: CalculatorImport[] }) {
+  const { date, dateTime } = useDisplayFormat();
   const items = [
     ...sheets.map((sheet) => ({ href: `/s/${sheet.id}`, name: sheet.name, kind: "What-if sheet", at: sheet.updatedAt })),
     ...imports.map((item) => ({ href: `/estimates/${item.id}`, name: item.name, kind: "Azure calculator estimate", at: item.updatedAt ?? "" })),
@@ -502,7 +492,7 @@ function RecentWork({ sheets, imports }: { sheets: Sheet[]; imports: CalculatorI
           <li key={item.href}>
             <Link href={item.href}>{item.name}</Link>
             {/* Two items with the same name are told apart by the time they were last changed. */}
-            <span className="muted">{item.kind}{item.at ? ` · ${repeated.has(item.name.trim().toLowerCase()) ? dayAndTime(item.at) : day(item.at)}` : ""}</span>
+            <span className="muted">{item.kind}{item.at ? ` · ${repeated.has(item.name.trim().toLowerCase()) ? dateTime(item.at) : date(item.at)}` : ""}</span>
           </li>
         ))}
       </ul>

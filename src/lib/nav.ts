@@ -21,8 +21,10 @@ export function appNavGroups(_role: AppRole): NavGroup[] {
     {
       label: "Estimates",
       items: [
+        { href: "/studio/calculator", label: "Cost modeling", hint: "Model Azure Calculator exports, explore a 3D design and cost business outcomes." },
         { href: "/estimates", label: "Calculator estimates", hint: "The official estimates: Azure Pricing Calculator exports you uploaded, kept read-only with versions." },
         { href: "/sheets", label: "What-if sheets", hint: "Quick drafts priced from Microsoft's list prices, to compare options before pricing in the calculator." },
+        { href: "/studio/changes", label: "Change requests", hint: "Review the budget, scope and timeline of changes against a saved baseline." },
       ],
     },
     {

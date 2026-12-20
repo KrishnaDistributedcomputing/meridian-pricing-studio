@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs";
-import { isSupportLine, repairShiftedRegion } from "./line-display";
+import { isSupportLine, isTotalLabel, repairShiftedRegion } from "./line-display";
 import { currencyFromSymbol, decimalAdd, parseAmount } from "./money";
 import { readXlsxSheets, WorkbookLimitError, type WorkbookSheet } from "./ooxml";
 import { validateCostingUrl } from "./url-validator";
@@ -609,7 +609,7 @@ function footerKind(row: string[], at: { service: number; name: number; descript
   if (first.startsWith("disclaimer") || blob.startsWith("disclaimer")) return "skip";
   if (first === "support" || first.startsWith("support") || isSupportLine({ service: cell(row, at.service) }) || service === "support") return "support";
   if (first.startsWith("licensing")) return "license";
-  if (first === "total" || first === "grandtotal" || first === "estimatedmonthlytotal" || first === "estimatedupfronttotal") return "total";
+  if (isTotalLabel(first) || isTotalLabel(service)) return "total";
   if (row.filter((value) => value.trim()).length === 1 && (row.find((value) => value.trim()) ?? "").length > 180) return "skip";
   return null;
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useDisplayFormat } from "@/lib/display-client";
 import { meterLabel } from "@/lib/catalog-labels";
 import { useEffect, useState } from "react";
 import { DISCOUNT_LABEL, type CostGuide } from "@/lib/pricing-context/guide-types";
@@ -38,6 +39,7 @@ const METER_SORTERS: Sorters<Meter> = {
 };
 
 export function ServiceCosting({ name, part }: { name: string; part: "levers" | "guide" }) {
+  const { rate, settings } = useDisplayFormat();
   const [detail, setDetail] = useState<ServiceDetail | null>(null);
   const [failed, setFailed] = useState(false);
   const [showMeters, setShowMeters] = useState(false);
@@ -91,7 +93,7 @@ export function ServiceCosting({ name, part }: { name: string; part: "levers" | 
             {service.summary.map((line) => <li key={line}>{line}</li>)}
           </ul>
           <p className="muted costing-source">
-            From Microsoft&apos;s price list: {service.meterCount.toLocaleString()} meters across {service.productCount.toLocaleString()} products, in East US and global meters.
+            From Microsoft&apos;s price list: {service.meterCount.toLocaleString(settings.locale)} meters across {service.productCount.toLocaleString(settings.locale)} products, in East US and global meters.
           </p>
         </>
       ) : null}
@@ -120,8 +122,8 @@ export function ServiceCosting({ name, part }: { name: string; part: "levers" | 
                       <td>{meter.product}<div className="muted">{meter.sku}</div></td>
                       <td>{meterLabel(meter.sku, meter.meter)}<div className="muted">per {unitLabel(meter.unit)}{meter.region === "global" ? " · global" : ""}</div></td>
                       <td>{meterType(meter)}</td>
-                      <td className="num">{meter.tierMin ? meter.tierMin.toLocaleString() : "—"}</td>
-                      <td className="num">{meter.usd.toLocaleString(undefined, { maximumFractionDigits: 6 })}</td>
+                      <td className="num">{meter.tierMin ? meter.tierMin.toLocaleString(settings.locale) : "—"}</td>
+                      <td className="num">{rate(meter.usd, "USD", 6)}</td>
                     </tr>
                   ))}
                 </tbody>
