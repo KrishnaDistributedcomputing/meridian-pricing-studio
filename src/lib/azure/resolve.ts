@@ -49,7 +49,7 @@ const REFERENCE_VMS: Record<string, PriceBook> = {
 // across a composite line, including its storage and network charges.
 type QuoteContext = { warnings: string[]; source: "live" | "cache" | "stale"; fetchedAt?: string };
 
-export async function quoteDrafts(drafts: WorkDraft[], currency: string): Promise<QuoteResult> {
+export async function quoteDrafts(drafts: WorkDraft[], currency: string, workers: 1 | 2 = 1): Promise<QuoteResult> {
   const fx = await unitsPerUsd(currency);
   const warnings: string[] = [];
   const lines: BomLine[] = new Array(drafts.length);
@@ -75,7 +75,9 @@ export async function quoteDrafts(drafts: WorkDraft[], currency: string): Promis
       }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(1, drafts.length) }, () => worker()));
+  // Independent meters may finish out of order. Keep input positions intact
+  // for architecture tags and caps on outbound retail requests in the client.
+  await Promise.all(Array.from({ length: Math.min(workers, drafts.length) }, () => worker()));
   return { lines, warnings, unitsPerUsd: fx.unitsPerUsd, fxSource: fx.source };
 }
 

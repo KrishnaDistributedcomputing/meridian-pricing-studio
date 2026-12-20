@@ -253,3 +253,28 @@ describe("architecture pricing", () => {
     expect(warnings.join(" ")).toContain("stale");
   });
 });
+
+it("keeps the original workload order when two retail lookups finish out of sequence", async () => {
+  let active = 0;
+  let peak = 0;
+  let release: () => void = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const finished: string[] = [];
+  respond = async ({ filter }) => {
+    const name = filter?.match(/meterName eq '([^']+)'/)?.[1] ?? "";
+    peak = Math.max(++active, peak);
+    if (name === "First") await gate;
+    if (name === "Second") release();
+    finished.push(name);
+    active--;
+    return answer([item({ serviceName: "Storage", meterName: name, retailPrice: name === "First" ? 1 : 2 })]);
+  };
+  const roles = ["First", "Second", "Third"];
+  const { lines } = await quoteDrafts(roles.map(role => ({
+    kind: "meter", role, region: "eastus", serviceName: "Storage", meterName: role,
+  })), "USD", 2);
+  expect(peak).toBe(2);
+  expect(finished[0]).toBe("Second");
+  expect(lines.map(line => line.role)).toEqual(roles);
+  expect(lines.map(line => line.prices.standard.payg)).toEqual([1, 2, 2]);
+});

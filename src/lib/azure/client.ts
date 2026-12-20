@@ -59,8 +59,8 @@ const refreshScope = new AsyncLocalStorage<{ pending: Map<string, Promise<Retail
 
 /** Manual reviews bypass cached rates, but share identical lookups within that review.
  * A failed live lookup must not substitute an old price for a reviewed rate. */
-export function withLivePrices<T>(fn: () => Promise<T>): Promise<T> {
-  return refreshScope.run({ pending: new Map(), deadline: Date.now() + 45_000 }, fn);
+export function withLivePrices<T>(fn: () => Promise<T>, budgetMs: 45_000 | 75_000 = 45_000): Promise<T> {
+  return refreshScope.run({ pending: new Map(), deadline: Date.now() + budgetMs }, fn);
 }
 
 export async function queryPrices(query: PriceQuery): Promise<RetailResult> {

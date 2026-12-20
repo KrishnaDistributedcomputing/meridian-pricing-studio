@@ -22,7 +22,7 @@ export async function priceModel(model: CostModel, values: number[], name = mode
   Promise<{ quote: ModelQuote; document: EstimateDocument }> {
   if (!validValues(model, values)) throw new Error("Invalid workload quantities.");
   const { drafts, labels } = modelDrafts(model.id, values);
-  const { lines } = await quoteDrafts(drafts, "USD");
+  const { lines } = await quoteDrafts(drafts, "USD", 2);
   if (!lines.length || lines.length !== drafts.length || lines.some(line =>
     !["live", "cache"].includes(line.priceSource) || !line.pricedAt || !Number.isFinite(Date.parse(line.pricedAt)) ||
     line.pricedCurrency !== "USD")) throw new Error("Current retail prices are required for every service.");

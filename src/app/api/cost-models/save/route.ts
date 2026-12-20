@@ -9,7 +9,8 @@ import { runInOrg } from "@/lib/tenant";
 import { failure, readInput, respond, unavailable } from "../shared";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+// Leave 15 seconds after the retail deadline for validation and persistence.
+export const maxDuration = 90;
 
 export async function POST(request: Request) {
   try { assertSameOrigin(request); } catch { return respond({ error: "Start this action in Meridian." }, 403); }
@@ -31,7 +32,7 @@ export async function POST(request: Request) {
         return respond({ error: "Name your quote and review its prices before saving." }, 400);
       }
 
-      const result = await withLivePrices(() => priceModel(model, values, name)).catch(() => null);
+      const result = await withLivePrices(() => priceModel(model, values, name), 75_000).catch(() => null);
       if (!result) return respond({ error: unavailable }, 503);
       if (result.quote.fingerprint !== input.expected) {
         return respond({ error: "Azure prices changed. Review the updated quote before saving.", quote: result.quote }, 409);

@@ -7,7 +7,8 @@ import { RETAIL_LIMITS } from "@/lib/retail-limit";
 import { failure, readInput, respond, unavailable } from "./shared";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+// Leave 15 seconds after the retail deadline for validation and persistence.
+export const maxDuration = 90;
 
 // Only public defaults can be shared across visitors. Coalesce concurrent page
 // loads without storing personalized inputs, documents or failed prices.
@@ -60,7 +61,7 @@ export async function POST(request: Request) {
       return respond({ id: model.id, error: limit.message }, 429);
     }
     const price = () => priceModel(model, values);
-    const result = await (input.refresh ? withLivePrices(price) : price()).catch(() => null);
+    const result = await (input.refresh ? withLivePrices(price, 75_000) : price()).catch(() => null);
     return result
       ? respond({ id: model.id, quote: result.quote }, 200)
       : respond({ id: model.id, error: unavailable }, 503);
