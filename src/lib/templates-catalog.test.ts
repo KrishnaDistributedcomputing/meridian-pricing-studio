@@ -36,3 +36,16 @@ describe("sample architectures", () => {
     expect(templateDrafts("ai-rag", "")?.drafts.find((draft) => draft.role === "Private endpoints")?.region).toBe("Global");
   });
 });
+
+describe("enterprise sample architectures", () => {
+  it("includes SAP, migration, HPC, dev/test, archive, multi-region and vision templates", () => {
+    const ids = templateList().map((item) => item.id);
+    for (const id of ["sap-hana", "ecommerce", "windows-migration", "hpc-batch", "dev-test", "backup-archive", "web-active-active", "ai-vision"]) expect(ids).toContain(id);
+  });
+
+  it("keeps the active-active secondary in its own region when the caller picks another", () => {
+    const drafts = templateDrafts("web-active-active", "westeurope")?.drafts ?? [];
+    expect(drafts.some((draft) => draft.region === "westus3" && draft.lockRegion === true)).toBe(true);
+    expect(templateDrafts("web-active-active", "westus3")?.drafts.some((draft) => draft.region === "eastus")).toBe(true);
+  });
+});

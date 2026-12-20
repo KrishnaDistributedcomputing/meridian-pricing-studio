@@ -428,6 +428,161 @@ const TEMPLATES: Record<string, { info: TemplateInfo; drafts: (region: string) =
       logs(region, 300),
     ],
   },
+  "sap-hana": {
+    info: {
+      id: "sap-hana",
+      name: "SAP S/4HANA on Azure (production, HA pair)",
+      summary: "An M-series HANA HA pair on 3-year reservations, ASCS and application servers, Premium data and log disks, and HANA backups on Cool storage.",
+      lines: 8,
+      region: "eastus",
+      category: "apps",
+    },
+    drafts: (region) => [
+      vm(region, "HANA database, HA pair", "SAP database", "Standard_M64s", 2, "ri-3", [{ series: "premium", size: "P30", redundancy: "LRS", count: 8 }]),
+      vm(region, "ASCS / ERS cluster", "SAP central services", "Standard_E4s_v5", 2, "ri-3", [{ series: "premium", size: "P10", redundancy: "LRS", count: 2 }]),
+      vm(region, "SAP application servers", "SAP application", "Standard_E16s_v5", 4, "ri-3", [{ series: "premium", size: "P10", redundancy: "LRS", count: 4 }]),
+      vm(region, "SAP Web Dispatcher", "SAP application", "Standard_D2s_v5", 2, "ri-3", []),
+      disk(region, "HANA shared volume", "SAP database", "premium", "P40", 2),
+      { kind: "storage", role: "HANA backups, Cool LRS 20 TB", group: "Backup", region, access: "Cool", redundancy: "LRS", gb: 20000 },
+      loadBalancer(),
+      logs(region, 100),
+    ],
+  },
+  "ecommerce": {
+    info: {
+      id: "ecommerce",
+      name: "E-commerce storefront with cache and catalog",
+      summary: "A WAF-fronted storefront on AKS, Managed Redis for sessions and carts, Cosmos DB for the catalog, SQL for orders, blob for product images, and internet egress.",
+      lines: 11,
+      region: "eastus",
+      category: "apps",
+    },
+    drafts: (region) => [
+      ...wafGateway(region, 20),
+      aks(region, "AKS: System pool", "Platform", "Standard_D4s_v5", 3, "standard"),
+      aks(region, "AKS: Storefront and checkout", "Platform", "Standard_D8s_v5", 6, "standard", false),
+      { kind: "redis", role: "Managed Redis B10 (sessions, carts)", group: "Cache", region, tier: "Balanced", sku: "B10", quantity: 1, ha: true, model: "payg", hoursPerMonth: 730 },
+      ...cosmos(region, "Product catalog", 40, 200),
+      { kind: "meter", role: "SQL Database orders, GP 4 vCore", group: "Data", region, serviceName: "SQL Database", productIncludes: "General Purpose - Compute Gen5", skuEquals: "4 vCore", serviceFamily: "Databases", hoursPerMonth: 730, quantity: 1 },
+      { kind: "storage", role: "Product images, Hot LRS 2 TB", group: "Data", region, access: "Hot", redundancy: "LRS", gb: 2000 },
+      { kind: "bandwidth", role: "Internet egress 5 TB", group: "Network", region, mode: "internet", gb: 5000 },
+      logs(region, 100),
+    ],
+  },
+  "windows-migration": {
+    info: {
+      id: "windows-migration",
+      name: "Windows Server lift-and-shift (Azure Hybrid Benefit)",
+      summary: "Domain controllers, file servers, line-of-business app servers and a SQL Server VM moved as-is, with Hybrid Benefit and 1-year reservations, plus Bastion and Defender.",
+      lines: 7,
+      region: "eastus",
+      category: "infrastructure",
+    },
+    drafts: (region) => [
+      vm(region, "Domain controllers", "Identity", "Standard_D2s_v5", 2, "ri-1", [{ series: "premium", size: "P10", redundancy: "LRS", count: 2 }], "windows-ahb"),
+      vm(region, "File servers", "Files", "Standard_D4s_v5", 2, "ri-1", [{ series: "standard-ssd", size: "E40", redundancy: "LRS", count: 4 }], "windows-ahb"),
+      vm(region, "Line-of-business app servers", "App", "Standard_D4s_v5", 6, "ri-1", [{ series: "premium", size: "P10", redundancy: "LRS", count: 6 }], "windows-ahb"),
+      vm(region, "SQL Server VM", "Data", "Standard_E16s_v5", 1, "ri-1", [{ series: "premium", size: "P30", redundancy: "LRS", count: 4 }], "windows-ahb"),
+      meter(region, "Azure Bastion Standard", "Access", "Azure Bastion", "", "Standard Gateway", "Networking"),
+      { ...meter(region, "Defender for Servers P2 (11 servers)", "Security", "Microsoft Defender for Cloud", "Microsoft Defender for Servers", "Standard P2", "Security"), quantity: 11 },
+      logs(region, 100),
+    ],
+  },
+  "hpc-batch": {
+    info: {
+      id: "hpc-batch",
+      name: "HPC and batch rendering farm",
+      summary: "Compute-optimized workers on Spot for interruptible jobs, a small always-on scheduler, a scratch lake, and output storage that moves to Cool.",
+      lines: 5,
+      region: "eastus",
+      category: "infrastructure",
+    },
+    drafts: (region) => [
+      vm(region, "Render / compute workers (Spot)", "Compute", "Standard_F16s_v2", 40, "spot", []),
+      vm(region, "Job scheduler", "Control", "Standard_D4s_v5", 2, "payg", [{ series: "premium", size: "P10", redundancy: "LRS", count: 2 }]),
+      { kind: "storage", role: "Scratch and input data, Hot LRS 20 TB", group: "Data", region, access: "Hot", redundancy: "LRS", gb: 20000 },
+      { kind: "storage", role: "Finished output, Cool LRS 50 TB", group: "Data", region, access: "Cool", redundancy: "LRS", gb: 50000 },
+      logs(region, 20),
+    ],
+  },
+  "dev-test": {
+    info: {
+      id: "dev-test",
+      name: "Shared dev/test environment",
+      summary: "Burstable developer VMs, a small AKS cluster on the Free tier, a GP SQL database, and modest storage: a cheap, right-sized non-production estate.",
+      lines: 6,
+      region: "eastus",
+      category: "apps",
+    },
+    drafts: (region) => [
+      vm(region, "Developer VMs", "Dev", "Standard_B2ms", 10, "payg", [{ series: "standard-ssd", size: "E10", redundancy: "LRS", count: 10 }]),
+      vm(region, "Build agents", "CI", "Standard_D4s_v5", 2, "payg", []),
+      aks(region, "AKS: Test cluster", "Platform", "Standard_D4s_v5", 3, "free"),
+      { kind: "meter", role: "SQL Database test, GP 4 vCore", group: "Data", region, serviceName: "SQL Database", productIncludes: "General Purpose - Compute Gen5", skuEquals: "4 vCore", serviceFamily: "Databases", hoursPerMonth: 730, quantity: 1 },
+      { kind: "storage", role: "Test data, Hot LRS 500 GB", group: "Data", region, access: "Hot", redundancy: "LRS", gb: 500 },
+      logs(region, 20),
+    ],
+  },
+  "backup-archive": {
+    info: {
+      id: "backup-archive",
+      name: "Long-term backup and archive",
+      summary: "Tiered retention for compliance: recent copies on Cool, years of history on Archive, geo-redundant copies on Cool GRS, and Key Vault for the encryption keys.",
+      lines: 4,
+      region: "eastus",
+      category: "data",
+    },
+    drafts: (region) => [
+      { kind: "storage", role: "Recent backups, Cool LRS 50 TB", group: "Backup", region, access: "Cool", redundancy: "LRS", gb: 50000 },
+      { kind: "storage", role: "Long-term archive, Archive LRS 500 TB", group: "Archive", region, access: "Archive", redundancy: "LRS", gb: 500000 },
+      { kind: "storage", role: "Geo copy, Cool GRS 50 TB", group: "Backup", region, access: "Cool", redundancy: "GRS", gb: 50000 },
+      exact(region, "Key Vault operations", "Security", "Key Vault", "Operations", "Security", { usage: 100, productIncludes: "Key Vault", skuEquals: "Standard" }),
+    ],
+  },
+  "web-active-active": {
+    info: {
+      id: "web-active-active",
+      name: "Multi-region active-active web app",
+      summary: "The same AKS app tier and WAF gateway in two US regions, Cosmos DB in each, cross-region replication traffic, and internet egress.",
+      lines: 14,
+      region: "eastus",
+      category: "apps",
+    },
+    drafts: (region) => {
+      const second = region === "westus3" ? "eastus" : "westus3";
+      const site = (where: string, label: string): WorkDraft[] => [
+        ...wafGateway(where).map((draft) => ({ ...draft, role: `${label}: ${String(draft.role)}`, lockRegion: where !== region })),
+        { ...aks(where, `${label}: AKS app pool`, "Platform", "Standard_D8s_v5", 4, "standard"), lockRegion: where !== region },
+        ...cosmos(where, label, 20, 100).map((draft) => ({ ...draft, lockRegion: where !== region })),
+      ];
+      return [
+        ...site(region, "Primary"),
+        ...site(second, "Secondary"),
+        { kind: "bandwidth", role: "Inter-region replication 1 TB", group: "Network", region, mode: "inter-region", gb: 1000, destination: second === "eastus" ? "East US" : "West US 3" },
+        { kind: "bandwidth", role: "Internet egress 4 TB", group: "Network", region, mode: "internet", gb: 4000 },
+        logs(region, 150),
+        loadBalancer(),
+      ];
+    },
+  },
+  "ai-vision": {
+    info: {
+      id: "ai-vision",
+      name: "Computer vision inference on GPU",
+      summary: "A100 GPU nodes on AKS for image and video inference, a CPU pool for pre-processing, Event Hubs to queue frames, and a hot image lake.",
+      lines: 6,
+      region: "eastus",
+      category: "ai",
+    },
+    drafts: (region) => [
+      aks(region, "AKS: System pool", "Platform", "Standard_D4s_v5", 3, "standard"),
+      aks(region, "AKS: GPU inference (A100)", "Inference", "Standard_NC24ads_A100_v4", 2, "standard", false),
+      aks(region, "AKS: Pre-processing", "Inference", "Standard_F16s_v2", 4, "standard", false),
+      exact(region, "Event Hubs Standard (2 throughput units)", "Ingest", "Event Hubs", "Standard Throughput Unit", "Internet of Things", { quantity: 2 }),
+      { kind: "storage", role: "Image and video lake, Hot LRS 20 TB", group: "Data", region, access: "Hot", redundancy: "LRS", gb: 20000 },
+      logs(region, 50),
+    ],
+  },
 };
 
 export function templateList(): TemplateInfo[] {
