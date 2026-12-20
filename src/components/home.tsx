@@ -114,7 +114,7 @@ export function Home() {
       });
       router.push(`/s/${data.sheet.id}`);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not price that template");
+      setError(reason instanceof Error ? reason.message : "Could not price that template.");
     } finally {
       setBusy("");
     }
@@ -128,7 +128,7 @@ export function Home() {
       const data = await api<{ sheet: { id: string } }>("/api/sheets/import", { method: "POST", body: JSON.stringify({ document }) });
       router.push(`/s/${data.sheet.id}`);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "That file could not be imported");
+      setError(reason instanceof Error ? reason.message : "That file could not be imported.");
     }
   }
 
@@ -138,7 +138,7 @@ export function Home() {
       body: JSON.stringify({
         document: customer
           ? { name: `${customer.name} estimate`, clientId: customer.id, currency: customer.currency, defaultRegion: customer.region }
-          : { name: "New pricing sheet", currency: "CAD", defaultRegion: "canadacentral" },
+          : { name: "New what-if sheet", currency: "CAD", defaultRegion: "canadacentral" },
       }),
     });
     router.push(`/s/${data.sheet.id}`);
@@ -173,7 +173,7 @@ export function Home() {
           <div className="kicker">New estimate{customer ? ` · for ${customer.name}` : ""}</div>
           <h1>{customer ? `Start an estimate for ${customer.name}` : "Start a new estimate"}</h1>
           <p className="studio-intro">
-            Pick a sample architecture or a blank sheet. Either opens as a <Link href="/sheets">pricing sheet</Link>, priced live from Microsoft
+            Pick a sample architecture or a blank sheet. Either opens as a <Link href="/sheets">what-if sheet</Link>, priced live from Microsoft
             {customer ? ` in ${customer.name}'s currency and region, with their agreement terms.` : "."}
             {" "}Quote already built in Microsoft&apos;s calculator? <Link href="/estimates">Import it instead</Link>.
           </p>
@@ -200,7 +200,7 @@ export function Home() {
           <div className="studio-summaries">
             <div>
               <div className="studio-kicker">
-                <h3>Last pricing sheet</h3>
+                <h3>Last what-if sheet</h3>
                 <Link href="/sheets">View all</Link>
               </div>
               {latest ? (
@@ -211,12 +211,12 @@ export function Home() {
                   {recentSheets.length ? <p className="studio-meta">{recentSheets.length} more recent {recentSheets.length === 1 ? "sheet" : "sheets"}</p> : null}
                 </>
               ) : (
-                <p className="studio-meta">No pricing sheet yet. Create one or open a workload.</p>
+                <p className="studio-meta">No what-if sheet yet. Create one or open a workload.</p>
               )}
             </div>
             <div>
               <div className="studio-kicker">
-                <h3>Azure calculator imports</h3>
+                <h3>Calculator estimates</h3>
                 <Link href="/estimates">View all</Link>
               </div>
               {recentEstimates.length ? recentEstimates.slice(0, 2).map((estimate) => (

@@ -13,7 +13,7 @@ import type { EstimateDocument, FinopsPlan, MigrationWave, SheetCost } from "@/l
 import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { Field, Segmented } from "./ui";
 
-export type FinopsView = "bom" | "optimize" | "forecast" | "showback" | "readiness";
+export type FinopsView = "bom" | "optimize" | "forecast" | "showback" | "readiness" | "diagram";
 
 type PanelProps = {
   doc: EstimateDocument;
@@ -62,6 +62,7 @@ export function FinopsTabs({ value, onChange, recs, score }: { value: FinopsView
         onChange={onChange}
         options={[
           { value: "bom", label: "Bill of materials" },
+          { value: "diagram", label: "Diagram" },
           { value: "optimize", label: recs ? `Optimize (${recs})` : "Optimize" },
           { value: "forecast", label: "Budget & forecast" },
           { value: "showback", label: "Showback" },

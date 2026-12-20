@@ -38,9 +38,11 @@ import {
   type SessionUser,
 } from "@/lib/auth";
 import { executiveSummary, sendSummary, smtpConfigured } from "@/lib/email";
+import { sendWeeklyReports, setWeeklyReport, weeklyReportSetting } from "@/lib/weekly-report";
 import { sheetFileName, sheetToCsv } from "@/lib/export-bom";
 import { searchSpecs } from "@/lib/vm/specs";
 import {
+  checkSheetPrices,
   cloneSheet,
   createShareLink,
   createSheet,
@@ -308,22 +310,28 @@ async function inOrganization(request: Request, slug: string, user: SessionUser)
     if (slug === "templates") return json({ templates: templateList() });
     if (slug === "sheets" && request.method === "GET") return json({ sheets: await listSheets(user.id) });
     if (slug === "sheets" && request.method === "POST") {
-      if (!(await checkPermission(user.id, "sheets:create", { resourceType: "workspace" }))) return json({ error: "You do not have permission to create a pricing sheet." }, 403);
+      if (!(await checkPermission(user.id, "sheets:create", { resourceType: "workspace" }))) return json({ error: "You do not have permission to create a what-if sheet." }, 403);
       return create(request, user);
     }
     if (slug === "sheets/template" && request.method === "POST") {
-      if (!(await checkPermission(user.id, "sheets:create", { resourceType: "workspace" }))) return json({ error: "You do not have permission to create a pricing sheet." }, 403);
+      if (!(await checkPermission(user.id, "sheets:create", { resourceType: "workspace" }))) return json({ error: "You do not have permission to create a what-if sheet." }, 403);
       await guardRetail(user.id, "quote");
       return fromTemplate(request, user);
     }
     if (slug === "sheets/import" && request.method === "POST") {
-      if (!(await checkPermission(user.id, "sheets:create", { resourceType: "workspace" }))) return json({ error: "You do not have permission to create a pricing sheet." }, 403);
+      if (!(await checkPermission(user.id, "sheets:create", { resourceType: "workspace" }))) return json({ error: "You do not have permission to create a what-if sheet." }, 403);
       return importSheet(request, user);
     }
     const sheetMatch = slug.match(/^sheets\/([^/]+)$/);
     if (sheetMatch && request.method === "GET") return oneSheet(sheetMatch[1], user);
     if (sheetMatch && request.method === "PATCH") return updateSheet(request, sheetMatch[1], user);
     if (sheetMatch && request.method === "DELETE") return removeSheet(sheetMatch[1], user);
+    const priceCheck = slug.match(/^sheets\/([^/]+)\/price-check$/);
+    if (priceCheck && request.method === "POST") {
+      if (!(await rateLimit(`price-check:${user.id}`, 20, 60 * 60))) return json({ error: "Prices were checked many times in the last hour. Try again later." }, 429);
+      const result = await checkSheetPrices(priceCheck[1], user.id);
+      return result ? json(result) : json({ error: "That what-if sheet is not available to you." }, 404);
+    }
     const clone = slug.match(/^sheets\/([^/]+)\/clone$/);
     if (clone && request.method === "POST") return cloneOne(request, clone[1], user);
     const shares = slug.match(/^sheets\/([^/]+)\/shares$/);
@@ -413,6 +421,12 @@ async function orgRoute(request: Request, slug: string, user: SessionUser): Prom
       canManage: admin,
     });
   }
+  if (slug === "org/weekly-report" && request.method === "GET") return json({ on: await weeklyReportSetting(orgId, user.id), emailReady: smtpConfigured() });
+  if (slug === "org/weekly-report" && request.method === "PATCH") {
+    const body = await readBody(request);
+    await setWeeklyReport(orgId, user.id, Boolean(body && typeof body === "object" && (body as Record<string, unknown>).on === true));
+    return json({ on: await weeklyReportSetting(orgId, user.id) });
+  }
   if (slug === "org/leave" && request.method === "POST") {
     const result = await leaveOrg(orgId, user.id);
     return result.ok ? json({ ok: true }) : json({ error: result.error }, 400);
@@ -491,7 +505,9 @@ async function priceRefreshCron(request: Request) {
   // Then load the catalog's prices ahead of time, so opening a service doesn't wait on Microsoft.
   const services = (await listServices("")).services.map((service) => service.serviceName);
   const prewarm = await prewarmCatalogPrices(services, 25_000);
-  return json({ ok: true, run, prewarm });
+  // Mondays (UTC): the weekly summary for members who asked for it.
+  const weekly = new Date().getUTCDay() === 1 ? await sendWeeklyReports().catch(() => null) : null;
+  return json({ ok: true, run, prewarm, weekly });
 }
 
 function safeEqual(a: string, b: string): boolean {
@@ -854,7 +870,7 @@ async function quote(request: Request) {
 
 async function create(request: Request, user: SessionUser) {
   const body = await readBody(request);
-  const document = sanitizeDocument((body as { document?: unknown }).document ?? blankDocument({ name: stringValue(body, "name") || "Untitled pricing sheet" }));
+  const document = sanitizeDocument((body as { document?: unknown }).document ?? blankDocument({ name: stringValue(body, "name") || "Untitled what-if sheet" }));
   return json({ sheet: await createSheet(user, document) });
 }
 
@@ -888,13 +904,13 @@ async function fromTemplate(request: Request, user: SessionUser) {
 async function importSheet(request: Request, user: SessionUser) {
   const body = await readBody(request);
   const document = sanitizeDocument((body as { document?: unknown }).document ?? body);
-  document.name = document.name || "Imported pricing sheet";
+  document.name = document.name || "Imported what-if sheet";
   return json({ sheet: await createSheet(user, document) });
 }
 
 async function oneSheet(id: string, user: SessionUser) {
   const sheet = await getSheet(id, user.id);
-  if (!sheet) return json({ error: "That pricing sheet is not available to you." }, 404);
+  if (!sheet) return json({ error: "That what-if sheet is not available to you." }, 404);
   return json({ sheet });
 }
 
@@ -913,7 +929,7 @@ async function removeSheet(id: string, user: SessionUser) {
 }
 
 async function cloneOne(request: Request, id: string, user: SessionUser) {
-  if (!(await checkPermission(user.id, "sheets:create", { resourceType: "workspace" }))) return json({ error: "You do not have permission to create a pricing sheet." }, 403);
+  if (!(await checkPermission(user.id, "sheets:create", { resourceType: "workspace" }))) return json({ error: "You do not have permission to create a what-if sheet." }, 403);
   const body = await readBody(request);
   const model = stringValue(body, "model");
   const currency = stringValue(body, "currency");
@@ -924,7 +940,7 @@ async function cloneOne(request: Request, id: string, user: SessionUser) {
     region: stringValue(body, "region") || undefined,
     currency: CURRENCIES.includes(currency as CurrencyCode) ? (currency as CurrencyCode) : undefined,
   });
-  if (!result) return json({ error: "That pricing sheet is not available to you." }, 404);
+  if (!result) return json({ error: "That what-if sheet is not available to you." }, 404);
   return json(result);
 }
 
@@ -963,9 +979,9 @@ async function emailSheet(request: Request, id: string, user: SessionUser) {
 
 async function sheetCsv(id: string, user: SessionUser) {
   const sheet = await getSheet(id, user.id);
-  if (!sheet) return json({ error: "That pricing sheet is not available to you." }, 404);
+  if (!sheet) return json({ error: "That what-if sheet is not available to you." }, 404);
   if (!(await checkPermission(user.id, "sheets:export", { resourceType: "sheet", resourceId: id }))) {
-    return json({ error: "You do not have permission to export this pricing sheet." }, 403);
+    return json({ error: "You do not have permission to export this what-if sheet." }, 403);
   }
   return csvResponse(sheet.document.name, sheetToCsv(sheet.document));
 }
@@ -1006,7 +1022,7 @@ function rawString(body: unknown, key: string): string {
 async function readBody(request: Request): Promise<unknown> {
   const text = await request.text();
   if (text.length > 6_000_000) {
-    const error = new Error("That pricing sheet is larger than the 6 MB save limit.");
+    const error = new Error("That what-if sheet is larger than the 6 MB save limit.");
     (error as Error & { status: number }).status = 413;
     throw error;
   }

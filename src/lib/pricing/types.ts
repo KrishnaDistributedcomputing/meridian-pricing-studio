@@ -114,6 +114,8 @@ export type BomLine = {
   environment?: Environment;
   costCenter?: string;
   owner?: string;
+  /** AKS: share of this line's cost per team or namespace, in percent. What is left goes to the owner. */
+  teamSplit?: { team: string; pct: number }[];
 };
 
 export const ENVIRONMENTS = ["production", "nonproduction", "shared"] as const;
@@ -225,7 +227,7 @@ export function emptyPrices(): PriceSet {
 export function blankDocument(partial?: Partial<EstimateDocument>): EstimateDocument {
   return {
     version: 1,
-    name: partial?.name ?? "Untitled pricing sheet",
+    name: partial?.name ?? "Untitled what-if sheet",
     clientName: partial?.clientName ?? "",
     projectName: partial?.projectName ?? "",
     notes: partial?.notes ?? "",

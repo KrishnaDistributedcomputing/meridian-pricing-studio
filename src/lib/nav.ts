@@ -4,11 +4,11 @@ export type AppRole = "admin" | "member" | null;
 export type NavItem = { href: string; label: string; hint?: string };
 export type NavGroup = { label: string | null; items: NavItem[] };
 
-/** The one action people come for most: a new pricing sheet. Studio is only its starting screen. */
+/** The one action people come for most: a new what-if sheet. Studio is only its starting screen. */
 export const NEW_ESTIMATE: NavItem = {
   href: "/studio",
   label: "New estimate",
-  hint: "Start a pricing sheet from a sample architecture, a blank sheet, or a JSON file.",
+  hint: "Start a what-if sheet from a sample architecture, a blank sheet, or a JSON file.",
 };
 
 /**
@@ -21,8 +21,8 @@ export function appNavGroups(_role: AppRole): NavGroup[] {
     {
       label: "Estimates",
       items: [
-        { href: "/sheets", label: "Pricing sheets", hint: "Estimates built in Meridian and priced live from Microsoft. Open one to edit it." },
-        { href: "/estimates", label: "Azure calculator imports", hint: "Azure Pricing Calculator exports you uploaded, kept with versions." },
+        { href: "/estimates", label: "Calculator estimates", hint: "The official estimates: Azure Pricing Calculator exports you uploaded, kept read-only with versions." },
+        { href: "/sheets", label: "What-if sheets", hint: "Quick drafts priced from Microsoft's list prices, to compare options before pricing in the calculator." },
       ],
     },
     {
@@ -58,7 +58,7 @@ export function accountNav(_role: AppRole): NavItem[] {
 
 export function isNavActive(pathname: string, href: string): boolean {
   if (href === "/studio") return pathname === "/studio";
-  // An open sheet belongs to Pricing sheets; VM size and comparison pages belong to the catalog.
+  // An open sheet belongs to What-if sheets; VM size and comparison pages belong to the catalog.
   if (href === "/sheets") return pathname === "/sheets" || pathname.startsWith("/sheets/") || pathname.startsWith("/s/");
   if (href === "/catalog") return pathname === "/catalog" || pathname.startsWith("/vm/") || pathname.startsWith("/compare");
   return pathname === href || pathname.startsWith(`${href}/`);

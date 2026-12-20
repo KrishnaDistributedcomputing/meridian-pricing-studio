@@ -6,7 +6,7 @@ import { api } from "./api";
 
 type Comment = { id: string; body: string; versionNumber: number | null; authorName: string; mine: boolean; createdAt: string | null };
 
-/** Discussion on an Azure calculator import. The imported pricing stays read-only. */
+/** Discussion on a calculator estimate. The imported pricing stays read-only. */
 export function EstimateComments({ estimateId, version }: { estimateId: string; version: number }) {
   const base = `/api/estimates/${encodeURIComponent(estimateId)}/comments`;
   const [comments, setComments] = useState<Comment[] | null>(null);
@@ -31,7 +31,7 @@ export function EstimateComments({ estimateId, version }: { estimateId: string; 
       setDraft("");
       load();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "That comment was not saved");
+      setError(reason instanceof Error ? reason.message : "That comment was not saved.");
     } finally {
       setBusy(false);
     }
@@ -43,7 +43,7 @@ export function EstimateComments({ estimateId, version }: { estimateId: string; 
       await api(`${base}/${encodeURIComponent(commentId)}`, { method: "DELETE" });
       load();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "That comment was not removed");
+      setError(reason instanceof Error ? reason.message : "That comment was not removed.");
     }
   }
 
