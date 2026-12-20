@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaults, GUIDE, avdCsv, priceAvd } from "./model";
+import { defaults, GUIDE, avdCsv, extraKeys, ledger, priceAvd } from "./model";
 
 describe("AVD dual-pool guide", () => {
   it("matches the 4 Nov 2026 CAD example including both access populations and monthly overhead", () => {
@@ -11,6 +11,8 @@ describe("AVD dual-pool guide", () => {
     expect(sum("compute")).toBeCloseTo(3256.336, 5);
     expect(sum("disks")).toBeCloseTo(553.414, 5);
     expect(sum("storage")).toBeCloseTo(2036.014, 5);
+    expect(sum("services")).toBe(600);
+    expect(sum("extras")).toBe(0);
     expect(sum("infrastructure")).toBeCloseTo(5892.35, 5);
     expect(sum("recurring")).toBeCloseTo(8496.10, 5);
     expect(sum("reserve")).toBeCloseTo(883.8525, 5);
@@ -22,6 +24,46 @@ describe("AVD dual-pool guide", () => {
     expect(cost("fleet")).toBeCloseTo(5411.46);
     expect(cost("savings")).toBeCloseTo(2976.17);
     expect(avdCsv(defaults, GUIDE, "guide")).toContain('"First-year budget","First-year budget"');
+  });
+  it("adds shared costs once to infrastructure, the reserve, user costs and budgets", () => {
+    const config = { ...defaults, extraNetwork: 50, extraSecurity: 75, audit: 100.01, governance: 20, recovery: 160 };
+    const before = priceAvd(defaults, GUIDE);
+    const { internal, external, sum, perUser } = priceAvd(config, GUIDE);
+    const increment = 405.01;
+    expect(internal.audit).toBe(50.01);
+    expect(external.audit).toBe(50);
+    expect(sum("services")).toBe(600);
+    for (const key of ["network", "logs", "security", "backup", "identity", "access", "support", "setup"] as const) {
+      expect(sum(key)).toBe(before.sum(key));
+    }
+    for (const key of extraKeys) expect(sum(key)).toBeCloseTo(config[key], 5);
+    expect(sum("extras")).toBeCloseTo(increment, 5);
+    for (const key of ["infrastructure", "recurring", "reserve", "budget", "annual", "firstYear"] as const) {
+      const factor = { infrastructure: 1, recurring: 1, reserve: .15, budget: 1.15, annual: 13.8, firstYear: 13.8 };
+      expect(sum(key) - before.sum(key)).toBeCloseTo(increment * factor[key], 5);
+    }
+    expect(perUser).toBeCloseTo(before.perUser + increment / 200, 5);
+    const rows = ledger.filter(([group, key]) => group === "A" && key !== "infrastructure");
+    expect(rows.reduce((n, [, key]) => n + sum(key), 0)).toBeCloseTo(sum("infrastructure"), 5);
+    const csv = avdCsv(config, GUIDE, "guide");
+    expect(csv).toContain('"A · Extra · Auditing and log retention","50.01","50.00","100.01"');
+    expect(csv).toContain('"A · Extra · Disaster recovery","80.00","80.00","160.00"');
+    expect(csv).toContain('"Governance","20"');
+  });
+  it("charges shared costs only to enabled pools without losing the configured amounts", () => {
+    const config = { ...defaults, audit: 19.99, governance: .01, reserve: 0 };
+    const off = { ...defaults.internal, users: 0 };
+    for (const side of ["internal", "external"] as const) {
+      const result = priceAvd({ ...config, [side]: off }, GUIDE);
+      expect(result[side].extras).toBe(0);
+      expect(result[side].firstYear).toBe(0);
+      expect(result.sum("extras")).toBeCloseTo(20, 5);
+      expect(result.sum("services")).toBe(300);
+      expect(result.sum("budget")).toBe(result.sum("recurring"));
+    }
+    const none = priceAvd({ ...config, internal: off, external: off }, GUIDE);
+    expect(none.sum("extras")).toBe(0);
+    expect(none.sum("firstYear")).toBe(0);
   });
   it("keeps user access distinct from concurrency and bills each active customer once", () => {
     const { internal, external } = priceAvd({ ...defaults, active: 50, desktops: 20, licensed: 120 }, GUIDE);
