@@ -14,7 +14,7 @@ const TITLES: Record<string, string> = {
   "/overview": "Overview",
   "/sheets": "What-if sheets",
   "/studio": "New estimate",
-  "/studio/calculator": "Configuration builder",
+  "/studio/calculator": "Cost modeling",
   "/estimates": "Calculator estimates",
   "/catalog": "Service catalog",
   "/capacity": "Capacity requests",
@@ -299,7 +299,7 @@ export function Shell({
           <input ref={searchRef} name="q" type="search" placeholder="Search Azure services" aria-label="Search services" aria-keyshortcuts="/" />
           <kbd aria-hidden="true">/</kbd>
         </form>
-        <span className="portal-meta">Retail rates · USD</span>
+        <span className="portal-meta">{pathname === "/studio/calculator" ? "Modeling" : "Retail rates · USD"}</span>
         <div className="portal-account" ref={accountRef}>
           {viewer ? (
             <>

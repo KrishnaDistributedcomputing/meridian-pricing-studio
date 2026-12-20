@@ -19,6 +19,10 @@ export function formatEstimateAmount(raw: string | null | undefined, currency: s
   return formatMoney(value, currency || "USD");
 }
 
+export function isTotalLabel(value: string): boolean {
+  return /^(?:grand|estimatedmonthly|estimatedupfront)?total$/.test(value.toLowerCase().replace(/[^a-z0-9]+/g, ""));
+}
+
 export function isSupportLine(line: { service?: string | null }): boolean {
   const service = (line.service ?? "").trim().toLowerCase();
   return service === "support" || service.startsWith("support ");
@@ -46,7 +50,7 @@ export function repairShiftedRegion<T extends { service: string; label: string; 
 
 export function visibleServiceLines<T extends { service: string; label: string; region: string }>(lines: T[]): T[] {
   return lines
-    .filter((line) => !isSupportLine(line) && line.service.trim() !== "" && !CREATED_LINE.test(line.service))
+    .filter((line) => !isTotalLabel(line.service) && !isSupportLine(line) && line.service.trim() !== "" && !CREATED_LINE.test(line.service))
     .map((line) => repairShiftedRegion(line));
 }
 

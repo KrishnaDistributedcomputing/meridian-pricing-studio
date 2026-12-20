@@ -1,6 +1,8 @@
 import ExcelJS from "exceljs";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { CalculatorPlan } from "./calculator-builder";
+import { compare } from "./calculator/comparison";
+import type { Comparison, QuoteState } from "./calculator/types";
 import { buildCalculatorWorkbook } from "./calculator-workbook";
 
 const plan: CalculatorPlan = {
@@ -58,5 +60,127 @@ describe("calculator input workbook", () => {
 
   it("rejects an empty estimate", async () => {
     await expect(buildCalculatorWorkbook({ ...plan, lines: [] })).rejects.toThrow("Add a service");
+  });
+});
+
+describe("architecture workbook", () => {
+  const terms = { customer: "=1+2", agreement: "EA", discountPct: 10, discountCommitments: false };
+  const machine: QuoteState = { quote: {
+    currency: "CAD", source: "live", fetchedAt: "2026-12-01T12:00:00Z",
+    parts: [{ label: "Compute", payg: 100, flexible: true, ri1: 70, sp1: 80, sp3: 60 }],
+  } };
+  const disk: QuoteState = { quote: {
+    currency: "CAD", source: "stale", fetchedAt: "2026-11-02T12:00:00Z", parts: [{ label: "Disk", payg: 20 }],
+  } };
+  const comparison = compare([machine, disk], terms, plan.currency);
+
+  async function open(data: Comparison) {
+    const workbook = new ExcelJS.Workbook();
+    const bytes = await buildCalculatorWorkbook(plan, data);
+    await workbook.xlsx.load(Uint8Array.from(bytes).buffer);
+    return workbook.worksheets;
+  }
+
+  it("guides the user through the five options and separates projections from confirmed costs", async () => {
+    const [guide, summary, details, costs, configuration] = await open(comparison);
+    expect([guide, summary, details, costs, configuration].map((s) => s.name)).toEqual(["Guide", "Comparison", "By service", "Costing", "Configuration"]);
+    expect(guide.getCell("C5").text).toContain("CAD");
+    expect(guide.getCell("C6").text).toContain("10% off PAYG charges only");
+    expect(guide.getCell("C6").formula).toBeUndefined();
+    expect(guide.getCell("C7").text).toContain("Canada Central");
+    expect(summary.getCell("A3").text).toContain("=1+2");
+    expect(summary.getCell("A3").formula).toBeUndefined();
+    expect(summary.getCell("A11").text).toContain("stale");
+    expect([5, 6, 7, 8, 9].map((r) => summary.getCell("D" + r).value)).toEqual([108, 88, "—", 98, 78]);
+    expect(summary.getCell("E6").value).toBe(1056);
+    expect(summary.getCell("F6").value).toBe(20);
+    expect(summary.getCell("G7").value).toBe("Term unavailable");
+    expect(details.getCell("H6").text).toContain("1 of 1");
+    expect(details.getCell("F7").value).toBe("—");
+    expect(details.getCell("F11").value).toBe(18);
+    expect(details.getCell("H11").value).toBe("PAYG only");
+    expect(details.getCell("I11").text).toContain("stale · 2026-11-02");
+    expect(costs.getCell("G5").value).toBeNull();
+    expect(costs.getCell("G7").formula).toContain("COUNT");
+    expect(configuration.getCell("D5").value).toBe("Standard_D4s_v5");
+  });
+
+  it("leaves totals unavailable if an input is missing and preserves the reason literally", async () => {
+    const [, summary, details] = await open(compare(
+      [machine, { error: "=meter unavailable" }], { ...terms, discountCommitments: true }, plan.currency,
+    ));
+    expect(summary.getCell("A3").text).toContain("PAYG and commitments");
+    expect(summary.getCell("D5").value).toBe("—");
+    expect(summary.getCell("G5").value).toBe("Unpriced lines");
+    expect(details.getCell("F5").value).toBe(90);
+    expect(details.getCell("F10").value).toBe("—");
+    expect(details.getCell("I10").text).toBe("=meter unavailable");
+    expect(details.getCell("I10").formula).toBeUndefined();
+  });
+
+  it("marks uncovered parts in a mixed portfolio and shows higher costs as negative savings", async () => {
+    const other: QuoteState = { quote: {
+      currency: "CAD", source: "cache", fetchedAt: "2026-12-01", parts: [{ label: "Capacity", payg: 20, flexible: true, ri3: 19 }],
+    } };
+    const [, summary, details] = await open(compare([machine, other], terms, plan.currency));
+    expect(summary.getCell("G6").text).toBe("1 of 2 eligible parts");
+    expect(summary.getCell("F7").value).toBe(-1);
+    expect(details.getCell("H11").text).toBe("Term unavailable · PAYG used");
+    expect(details.getCell("F11").value).toBe(18);
+    expect(details.getCell("F12").value).toBe(19);
+  });
+
+  function workbookModel(applyDiscount = false): Comparison {
+    const quote = { currency: "CAD", source: "workbook" as const, fetchedAt: "" };
+    const states = [
+      { quote: { ...quote, parts: [{ label: "Compute", payg: 100, ri1: 70, sp3: 54, flexible: true }] } },
+      { quote: { ...quote, parts: [{ label: "Disk", payg: 20, ri1: 20, flexible: true }] } },
+    ];
+    const effective = { ...terms, discountPct: applyDiscount ? 10 : 0, discountCommitments: true };
+    return {
+      ...compare(states, effective, plan.currency),
+      basis: { files: { payg: "=base.xlsx", "ri-1": "Reservation.xlsx", "sp-3": "Partial.xlsx" }, applyDiscount },
+    };
+  }
+
+  it("attributes imported rates by scenario and preserves the calculator prices by default", async () => {
+    const [guide, summary, details, costs, configuration] = await open(workbookModel());
+    expect(guide.getCell("A3").text).toContain("imported Azure Pricing Calculator");
+    expect(guide.getCell("C6").text).toContain("no additional discount");
+    expect(guide.getCell("C10").text).toContain("upfront charge divided by 12 or 36");
+    expect(summary.getCell("C4").text).toBe("Source / month");
+    expect(summary.getCell("D5").value).toBe(120);
+    expect(summary.getCell("D6").value).toBe(90);
+    expect(summary.getCell("F6").value).toBe(30);
+    expect(summary.getCell("G6").text).toBe("2 of 2 lines");
+    expect(details.getCell("I5").value).toBe("=base.xlsx");
+    expect(details.getCell("I5").formula).toBeUndefined();
+    expect(details.getCell("I6").value).toBe("Reservation.xlsx");
+    expect(costs.getCell("G5").value).toBeNull();
+    expect(costs.getCell("F4").text).toBe("Copies");
+    expect(configuration.getCell("E6").text).toBe("Copies");
+    expect(configuration.getCell("A3").text).toContain("original Azure Pricing Calculator");
+    for (const sheet of [guide, summary, details]) {
+      sheet.eachRow((row) => row.eachCell((cell) => expect(cell.text).not.toMatch(/retail|730 commitment|PAYG used/i)));
+    }
+  });
+
+  it("withholds incomplete workbook totals without filling gaps with PAYG or silent discounts", async () => {
+    const [, summary, details] = await open(workbookModel(true));
+    expect(summary.getCell("A3").text).toContain("Additional discount of 10% on PAYG and commitments");
+    expect(summary.getCell("C6").value).toBe(90);
+    expect(summary.getCell("D6").value).toBe(81);
+    expect(summary.getCell("D7").value).toBe("—");
+    expect(summary.getCell("G7").value).toBe("No export");
+    expect(summary.getCell("G9").value).toBe("1 of 2 lines");
+    expect(summary.getCell("D9").value).toBe("—");
+    expect(details.getCell("F9").value).toBeCloseTo(48.6);
+    expect(details.getCell("H14").text).toBe("Missing line");
+    expect(details.getCell("F14").value).toBe("—");
+  });
+
+  it("rejects comparisons for the wrong currency or number of lines", async () => {
+    await expect(buildCalculatorWorkbook({ ...plan, currency: "USD" }, comparison)).rejects.toThrow(/refresh pricing/i);
+    await expect(buildCalculatorWorkbook({ ...plan, lines: [plan.lines[0]] }, comparison)).rejects.toThrow(/refresh pricing/i);
   });
 });

@@ -1,5 +1,8 @@
 import ExcelJS from "exceljs";
 import type { CalculatorPlan } from "./calculator-builder";
+import { MODELS } from "./calculator/comparison";
+import type { Comparison, Scenario } from "./calculator/types";
+import { PLAN_LABEL, type PlanOption } from "./commitment-plan";
 
 const CALCULATOR = "https://azure.microsoft.com/en-us/pricing/calculator/";
 const HEADER = 4;
@@ -52,18 +55,156 @@ function addLine(tab: ExcelJS.Worksheet, id: number, values: (string | number)[]
   return row;
 }
 
+function importTerms({ terms, basis }: Comparison) {
+  const account = [terms.customer, terms.agreement === "Public retail" ? "" : terms.agreement].filter(Boolean).join(" · ");
+  const discount = basis?.applyDiscount
+    ? `Additional discount of ${terms.discountPct}% on ${terms.discountCommitments ? "PAYG and commitments" : "PAYG only"}`
+    : "Prices as exported, with no additional discount";
+  return [account, discount].filter(Boolean).join(" · ");
+}
+
+function guideSheet(book: ExcelJS.Workbook, plan: CalculatorPlan, comparison: Comparison) {
+  const { terms, basis } = comparison;
+  const guide = sheet(book, plan, "Guide", [10, 32, 96], ["Step", "Task", "What to do"], basis
+    ? "This model uses imported Azure Pricing Calculator estimates. By service identifies the source files. Use Costing to confirm your chosen estimate."
+    : "Recreate your design in Azure Pricing Calculator. Comparison and By service contain planning estimates. Costing is for confirmed calculator amounts.");
+  const steps = [
+    ["Start an estimate", `Open the link above. Name the estimate “${plan.name}” and set the currency to ${plan.currency}. Sign in to check your negotiated pricing if available.`],
+    ["Check the agreement", basis
+      ? `${importTerms(comparison)}. Verify any negotiated prices already reflected in the source estimates. Never apply a discount twice.`
+      : `${terms.customer || "Retail pricing"} · ${terms.agreement}. Meridian assumes ${terms.discountPct}% off ${terms.discountCommitments ? "PAYG and commitments" : "PAYG charges only"}. Check those terms with the customer. Never apply a discount twice.`],
+    ["Add products", `Open Configuration and filter by line number. Search for each service in the calculator. Add the product and name it after the role. Start with ${plan.lines[0].service} in ${plan.lines[0].region}.`],
+    ["Match each configuration", basis
+      ? "Each copy represents one full exported configuration. The exported quantity is already included. Multiply the monthly and upfront charges per copy only by the number of copies on the canvas."
+      : "Choose the region and SKU or meter. Set quantity, usage, hours and licensing where applicable. Check disk and transfer charges separately. Avoid adding the same charge twice."],
+    ["Compare purchase options", "Start with pay as you go (PAYG). For eligible charges try the one-year and three-year reservations and savings plans. Check availability for the selected SKU and region, then choose a term and billing frequency."],
+    ["Review the assumptions", basis
+      ? "Each commitment’s monthly equivalent equals its exported monthly charge plus the upfront charge divided by 12 or 36 months. Compare options on the same scope, currency and usage."
+      : "Comparison spreads reservation prices over 12 or 36 months and assumes 730 commitment hours per month for savings plans. An upfront purchase can change your payment schedule. Check actual utilization before committing."],
+    ["Verify each price", basis
+      ? "Match the source file in By service to the original export. Check the charges and settings in Configuration. To fill a missing option, export a matching estimate for that purchase option from the calculator."
+      : "By service identifies cached, live or stale Azure retail rates and missing prices. Check stale or unpriced items in the calculator. Confirm quota, eligibility, support and any additional costs separately."],
+    ["Complete Costing", "Enter each entire line’s monthly and upfront charges in the blue cells. Include zero only when confirmed. Check both totals against your calculator estimate. Review any difference in support or other fees."],
+    ["Save the result", "Export the estimate from Azure Pricing Calculator and keep that file with this workbook. You can upload Microsoft’s export under Calculator estimates in Meridian."],
+  ];
+  steps.forEach((step, i) => {
+    const row = addLine(guide, i + 1, step);
+    row.height = Math.max(48, (row.height ?? 0) + 9);
+    row.getCell(2).font = { ...row.getCell(2).font, bold: true };
+  });
+}
+
+function coverage(option: PlanOption, scenario: Scenario | undefined) {
+  if (option === "payg") return "PAYG baseline";
+  if (!scenario?.eligible) return "PAYG only";
+  if (!scenario.covered) return "Term unavailable";
+  return `${scenario.covered} of ${scenario.eligible} eligible parts`;
+}
+
+function styleAmounts(row: ExcelJS.Row, first: number, last: number) {
+  for (let i = first; i <= last; i++) {
+    const cell = row.getCell(i);
+    cell.numFmt = MONEY;
+    cell.alignment = { ...cell.alignment, horizontal: "right" };
+    if (i === first + 1 && typeof cell.value === "number") {
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFDEF5EF" } };
+      cell.font = { ...cell.font, bold: true, color: { argb: TEAL } };
+    }
+  }
+}
+
+// Even a partially matched option must never borrow charges from the PAYG export.
+function importedScenario(line: Comparison["lines"][number], model: PlanOption, basis: NonNullable<Comparison["basis"]>) {
+  if (!basis.files[model] || line.state.quote?.source !== "workbook") return;
+  return line.scenarios.find((s) => s.model === model && s.monthly != null && (model === "payg" || s.covered >= s.eligible));
+}
+
+function comparisonSheets(book: ExcelJS.Workbook, plan: CalculatorPlan, data: Comparison) {
+  if (data.lines.length !== plan.lines.length || data.lines.some(({ state }) => state.quote && state.quote.currency !== plan.currency)) {
+    throw new Error("Refresh pricing for the current configuration and currency before exporting.");
+  }
+  guideSheet(book, plan, data);
+  const { terms, lines, basis } = data;
+  const sourceHeader = basis ? "Source / month" : "List / month";
+  const summary = sheet(book, plan, "Comparison", [10, 30, 19, 19, 19, 19, 30], [
+    "Option", "Purchase option", sourceHeader, "Net / month", "Net / year", "Saved / month", basis ? "Source coverage" : "Coverage",
+  ], basis
+    ? `Imported Azure Pricing Calculator estimates · ${importTerms(data)}. Savings are measured against net PAYG. Annual amounts assume the same usage each month.`
+    : `${terms.customer || "Retail pricing"} · ${terms.agreement} · ${terms.discountPct}% off ${terms.discountCommitments ? "PAYG and commitments" : "PAYG only"} · Savings are measured against net PAYG. Annual amounts assume the same usage each month.`);
+  summary.getRow(3).height = 60;
+  const details = sheet(book, plan, "By service", [9, 26, 27, 26, 17, 17, 17, 26, 30], [
+    "Line", "Service and role", "SKU and region", "Purchase option", sourceHeader, "Net / month", "Saved / month", "Coverage", basis ? "Calculator export" : "Retail source and date",
+  ], basis
+    ? "Each price comes from the named Azure Pricing Calculator file. Source amounts include amortized upfront charges for commitments. Missing options stay unpriced."
+    : "Filter by option to compare lines. Uncovered charges stay on PAYG when other charges use a commitment. A dash means the price is unavailable.");
+  const incomplete = lines.some(({ state }) => !state.quote);
+  const stale = lines.some(({ state }) => state.quote?.source === "stale");
+  MODELS.forEach((model, index) => {
+    const scenario = data.scenarios.find((s) => s.model === model);
+    const matched = basis ? lines.filter((line) => importedScenario(line, model, basis)).length : 0;
+    const available = basis ? matched === lines.length : model === "payg" || !!scenario?.covered;
+    const price = !incomplete && scenario?.monthly != null && available ? scenario : null;
+    let status = incomplete ? "Unpriced lines" : coverage(model, scenario);
+    if (basis) status = basis.files[model] ? `${matched} of ${lines.length} lines` : "No export";
+    const row = addLine(summary, index + 1, [
+      PLAN_LABEL[model], price?.list ?? "—", price?.monthly ?? "—",
+      price?.monthly != null ? price.monthly * 12 : "—", price?.saving ?? "—",
+      status,
+    ]);
+    styleAmounts(row, 3, 6);
+    row.height = 42;
+  });
+  const note = summary.getRow(summary.rowCount + 2);
+  summary.mergeCells(note.number, 1, note.number, 7);
+  const flags = [incomplete && "Resolve unpriced lines before comparing totals.", stale && "Recheck stale rates before quoting."];
+  note.getCell(1).value = basis
+    ? "Source is the monthly equivalent from each Azure Pricing Calculator export, before any additional discount. A dash means the estimate is missing or incomplete. See By service for the source files."
+    : [...flags.filter(Boolean), "The Azure Retail Prices API supplies list rates. Uncovered charges remain on PAYG. A dash marks an unavailable result. See By service for details."].join(" ");
+  paint(note.getCell(1), incomplete || stale ? "FFFFF3D6" : "FFEAF3FE", NAVY, true);
+  note.height = 48;
+
+  const usedTerms = new Set(lines.flatMap(({ scenarios }) => scenarios.filter((s) => s.covered > 0).map((s) => s.model)));
+  lines.forEach(({ state, scenarios }, i) => {
+    const item = plan.lines[i];
+    for (const model of MODELS) {
+      let price = scenarios.find((s) => s.model === model);
+      let status = state.quote ? coverage(model, price) : "Unpriced";
+      let source = state.quote ? `${state.quote.source} · ${state.quote.fetchedAt}` : state.error || "Pricing pending";
+      if (basis) {
+        price = importedScenario(lines[i], model, basis);
+        source = basis.files[model] ?? "—";
+        status = price ? "From export" : basis.files[model] ? "Missing line" : "No export";
+      } else if (state.quote && model !== "payg" && !price?.covered && usedTerms.has(model)) {
+        if (price?.eligible) status = "Term unavailable · PAYG used";
+        price = scenarios.find((s) => s.model === "payg");
+      }
+      const row = addLine(details, i + 1, [
+        `${item.service} · ${item.role}`, `${item.sku} · ${item.region}`, PLAN_LABEL[model],
+        price?.list ?? "—", price?.monthly ?? "—", price?.saving ?? "—", status, source,
+      ]);
+      styleAmounts(row, 5, 7);
+    }
+  });
+  details.autoFilter = `A${HEADER}:I${details.rowCount}`;
+}
+
 /** Create a local working copy for manual calculator entry. Only Excel's total cells contain formulas. */
-export async function buildCalculatorWorkbook(plan: CalculatorPlan): Promise<Uint8Array> {
+export async function buildCalculatorWorkbook(plan: CalculatorPlan, comparison?: Comparison): Promise<Uint8Array> {
   if (!plan.lines.length) throw new Error("Add a service before exporting.");
   const book = new ExcelJS.Workbook();
   book.creator = "Meridian Pricing Studio";
   book.calcProperties.fullCalcOnLoad = true;
+  if (comparison) comparisonSheets(book, plan, comparison);
   const cost = sheet(book, plan, "Costing", [9, 26, 23, 29, 21, 10, 19, 19], [
-    "Line", "Service", "Role", "SKU or meter", "Region", "Qty", `Monthly (${plan.currency})`, `Upfront (${plan.currency})`,
-  ], "Use Configuration to recreate each line in Azure Pricing Calculator. Enter the full line costs in blue, including 0 when confirmed. Totals appear once both columns are complete.");
+    "Line", "Service", "Role", "SKU or meter", "Region", comparison?.basis ? "Copies" : "Qty", `Monthly (${plan.currency})`, `Upfront (${plan.currency})`,
+  ], comparison?.basis
+    ? "Choose one source estimate. Enter its confirmed monthly and upfront charges separately in blue. Use zero only when confirmed. Keep amortized amounts in Comparison."
+    : "Use Configuration to recreate each line in Azure Pricing Calculator. Enter the full line costs in blue, including 0 when confirmed. Totals appear once both columns are complete.");
   const config = sheet(book, plan, "Configuration", [9, 25, 22, 26, 30, 42], [
     "Line", "Service", "Role", "SKU or meter", "Setting", "Value",
-  ], "Match the line number to Costing. Set the region, quantity and product options in the calculator, then check the currency and pricing agreement before recording costs.");
+  ], comparison?.basis
+    ? "Check original Azure Pricing Calculator charges and settings here. Match each line to By service for the source estimate, then verify the region, billing frequency and agreement."
+    : "Match the line number to Costing. Set the region, quantity and product options in the calculator, then check the currency and pricing agreement before recording costs.");
 
   plan.lines.forEach((line, index) => {
     const id = index + 1;
@@ -79,7 +220,7 @@ export async function buildCalculatorWorkbook(plan: CalculatorPlan): Promise<Uin
       };
     }
     addLine(config, id, [...identity, "Region", line.region]);
-    addLine(config, id, [...identity, "Quantity", line.quantity]);
+    addLine(config, id, [...identity, comparison?.basis ? "Copies" : "Quantity", line.quantity]);
     for (const setting of line.settings) addLine(config, id, [...identity, setting.label, setting.value]);
     if (line.notes) addLine(config, id, [...identity, "Notes", line.notes]);
   });

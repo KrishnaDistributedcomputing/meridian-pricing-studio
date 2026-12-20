@@ -1,143 +1,174 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
-import { calculatorLine, newDraft, SERVICES, type Draft, type Service } from "@/lib/calculator-builder";
-import { CURRENCIES } from "@/lib/pricing/types";
-import { Field } from "../ui";
-import { Configuration, Regions } from "./configuration";
-import { Icon, ServiceIcon } from "./icons";
-import styles from "./builder.module.css";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { calculatorLine, newDraft, type Draft } from "@/lib/calculator-builder";
+import { Traffic } from "./traffic";
+import { zoneLabels, type Zone } from "@/lib/topology";
+import { sampleNodes, sampleEdges, origins, withSource, type Origin } from "@/lib/calculator/blueprint";
+import { gridPoint } from "@/lib/architecture-layout";
+import type { PlanOption } from "@/lib/commitment-plan";
+import { importedLine, importedPrice, prepareBook, sourceIcon, sourceServices, type Books, type SourceBook } from "@/lib/calculator/imports";
+import { compare } from "@/lib/calculator/comparison";
+import { formatMoney } from "@/lib/format";
+import { Architecture, nextPosition } from "./architecture";
+import { Configuration } from "./configuration";
+import { defaults, EstimateSettings, pricingTerms, type Settings } from "./estimate-settings";
+import { CopyForm } from "./copy-form";
+import { ImportPanel } from "./import-panel";
+import { Topology } from "./topology";
+import { Guide } from "./guide";
+import { Icon } from "./icons";
+import { Pricing } from "./pricing";
+import { usePrices } from "./use-prices";
+import s from "./builder.module.css";
 
-type Selection = { initial: Draft; index?: number };
+type Resource = { id: string; draft: Draft; x: number; y: number; origin?: Origin; zone?: Zone };
+type Edge = { from: string; to: string };
+type Stage = "Design" | "Compare" | "Guide & export";
+const stages: Stage[] = ["Design", "Compare", "Guide & export"];
 
-function Picker({ onPick }: { onPick: (service: Service) => void }) {
-  const [term, setTerm] = useState("");
-  const matches = SERVICES.filter((item) =>
-    `${item.name} ${item.id} ${item.description}`.toLowerCase().includes(term.trim().toLowerCase()),
-  );
-  return (
-    <>
-      <div className={styles.pickerHead}>
-        <h2>Choose a service</h2>
-        <label className={styles.filter}>
-          <Icon name="search" />
-          <input type="search" className="text-input" aria-label="Filter services" placeholder="Filter services" value={term} onChange={(e) => setTerm(e.target.value)} />
-        </label>
-      </div>
-      <div className={styles.grid}>
-        {matches.map((service) => (
-          <button key={service.id} className={styles.tile} onClick={() => onPick(service)}>
-            <ServiceIcon id={service.id} />
-            <span><strong>{service.name}</strong><small>{service.description}</small></span>
-            <Icon name="plus" />
-          </button>
-        ))}
-      </div>
-      {!matches.length && <div className={styles.lookup}>
-        <p>No guided form matches that search. Look up the service in the Azure retail catalog.</p>
-        <button type="button" className="btn" onClick={() => onPick(SERVICES.find((s) => s.id === "catalog")!)}>Other Azure service</button>
-      </div>}
-    </>
-  );
-}
-
-function Review({ drafts, onEdit, busy }: { drafts: Draft[]; onEdit: (index: number) => void; busy: boolean }) {
-  return (
-    <div className={styles.review}>
-      <h2>Review configuration</h2>
-      <p>Verify SKUs, region availability and licensing in Azure Pricing Calculator. Service options here do not confirm quota or pricing eligibility.</p>
-      {drafts.map((draft, index) => {
-        const line = calculatorLine(draft);
-        return (
-          <article key={index} className={styles.details}>
-            <div className={styles.heading}>
-              <ServiceIcon id={draft.service.id} />
-              <div><h3>{index + 1}. {line.role}</h3><p>{line.service} · {line.sku}</p></div>
-              <button className="btn" disabled={busy} onClick={() => onEdit(index)} aria-label={`Edit line ${index + 1}`}>Edit</button>
-            </div>
-            <dl>
-              <div><dt>Region</dt><dd>{line.region}</dd></div>
-              <div><dt>Quantity</dt><dd>{line.quantity}</dd></div>
-              {line.settings.map((item) => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}
-              {line.notes && <div className={styles.full}><dt>Notes</dt><dd>{line.notes}</dd></div>}
-            </dl>
-          </article>
-        );
-      })}
-    </div>
-  );
-}
-
-export function CalculatorBuilder() {
-  const [name, setName] = useState("Azure estimate");
-  const [region, setRegion] = useState("canadacentral");
-  const [currency, setCurrency] = useState("USD");
-  const [drafts, setDrafts] = useState<Draft[]>([]);
-  const [selection, setSelection] = useState<Selection | null>(null);
-  const [review, setReview] = useState(false);
+export function CalculatorBuilder({ initialCustomer = "" }: { initialCustomer?: string }) {
+  const [workbook, setWorkbook] = useState(true);
+  const [books, setBooks] = useState<Books>({});
+  const [apply, setApply] = useState(false);
+  const [threeD, setThreeD] = useState(false);
+  const [settings, setSettings] = useState(defaults);
+  const [resources, setResources] = useState<Resource[]>([]);
+  const [edges, setEdges] = useState<Edge[]>([]);
+  const [selection, setSelection] = useState<Resource | null>(null);
+  const [stage, setStage] = useState<Stage>("Design");
+  const [removed, setRemoved] = useState<{ resources: Resource[]; edges: Edge[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [downloaded, setDownloaded] = useState(false);
-  const [removed, setRemoved] = useState<{ draft: Draft; index: number } | null>(null);
   const panel = useRef<HTMLElement>(null);
-  const summary = useRef<HTMLElement>(null);
-  const lines = drafts.map(calculatorLine);
-  const count = lines.length;
-  const stage = selection ? 1 : review ? 2 : 0;
+  const serial = useRef(0);
+  const region = settings.region;
+  const currency = books.payg?.currency ?? settings.currency;
+  const services = books.payg ? sourceServices(books.payg) : undefined;
+  const { states: retail, refresh } = usePrices(workbook ? [] : resources.map((r) => r.draft), currency);
+  const states = workbook ? resources.map((r) => importedPrice(books, r.draft)) : retail;
+  const terms = pricingTerms(settings);
+  if (terms && workbook) {
+    if (!apply) { terms.discountPct = 0; terms.discountCommitments = false; }
+    if (!settings.customerId) terms.agreement = books.payg?.agreement || "As exported";
+  }
+  const comparison = terms ? compare(states, terms, currency) : null;
+  if (workbook && comparison) comparison.basis = {
+    files: Object.fromEntries(Object.entries(books).map(([key, book]) => [key, book.fileName])),
+    applyDiscount: apply && comparison.terms.discountPct > 0,
+  };
+  const lines = resources.map(({ draft, id, zone, origin }) => {
+    const line = workbook ? importedLine(books, draft) : calculatorLine(draft);
+    const links = edges.filter((edge) => edge.from === id).map((edge) => resources.findIndex((r) => r.id === edge.to) + 1);
+    if (origin) line.settings.push({ label: "Traffic source", value: origins[origin] });
+    if (zone && zone !== "unassigned") line.settings.push({ label: "Logical security zone", value: zoneLabels[zone] });
+    if (links.length) line.settings.push({ label: "Connects to service", value: links.join(", ") });
+    return line;
+  });
+  const plan = { name: settings.name.trim(), currency, lines };
+  const count = resources.length;
+  const monthly = comparison?.scenarios[0].monthly;
+  const missing = states.filter((item) => item.error).length;
+  const stale = states.some((item) => item.quote?.source === "stale");
   const warnOnLeave = !downloaded && (count > 0 || !!selection);
   useEffect(() => {
     if (!warnOnLeave) return;
-    function warn(event: BeforeUnloadEvent) {
-      event.preventDefault();
-      event.returnValue = true;
-    }
+    function warn(event: BeforeUnloadEvent) { event.preventDefault(); event.returnValue = true; }
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [warnOnLeave]);
 
+  const update = useCallback((patch: Partial<Settings>) => {
+    if (patch.customerId !== undefined) setApply(false);
+    setSettings((old) => ({ ...old, ...patch }));
+    setDownloaded(false);
+  }, []);
   function focusPanel() {
     requestAnimationFrame(() => {
       panel.current?.focus({ preventScroll: true });
       panel.current?.scrollIntoView({ block: "start" });
     });
   }
-  function select(initial: Draft, index?: number) {
-    setSelection({ initial, index });
+  function show(next: Stage) {
+    setStage(next);
+    setSelection(null);
     setError("");
     setRemoved(null);
-    setDownloaded(false);
     focusPanel();
   }
-  function changeLines(next: Draft[]) {
-    setDrafts(next);
+  function configure(item: Resource) {
+    setSelection(item);
     setDownloaded(false);
-    setError("");
     setRemoved(null);
-    if (!next.length) setReview(false);
+    focusPanel();
+  }
+  function edit(i: number) { configure(resources[i]); }
+  function change(next: Resource[], links = edges) {
+    setResources(next);
+    setEdges(links);
+    setDownloaded(false);
+    setRemoved(null);
+    setError("");
+  }
+  function resetModel(mode: boolean) {
+    change([], []);
+    setBooks({});
+    setWorkbook(mode);
+    setApply(false);
+    setThreeD(false);
+    update({ name: defaults.name, discountCommitments: false });
+    setStage("Design");
+  }
+  function source(mode: boolean) {
+    if (mode === workbook) return;
+    if ((count || books.payg) && !window.confirm("Switching the price source clears this model and its connections. Continue?")) return;
+    resetModel(mode);
+  }
+  function onImport(model: PlanOption, input: SourceBook) {
+    const book = prepareBook(model, input, books.payg);
+    if (typeof book === "string") return book;
+    if (model === "payg") {
+      update({ name: book.name.slice(0, 90) });
+      setApply(false);
+    }
+    setBooks((previous) => ({ ...previous, [model]: book }));
+    setDownloaded(false);
+    return null;
+  }
+  function removeBook(model: PlanOption) {
+    if (model === "payg") return resetModel(true);
+    const next = { ...books };
+    delete next[model];
+    setBooks(next);
+    setDownloaded(false);
+  }
+  function addAll() {
+    if (!services || count) return;
+    change(services.map((service, index) => ({
+      id: String(++serial.current), draft: newDraft(service, region), ...gridPoint(index, 3),
+    })));
+    setThreeD(false);
+    focusPanel();
   }
   function save(draft: Draft) {
-    const index = selection?.index;
-    changeLines(index === undefined ? [...drafts, draft] : drafts.map((item, i) => i === index ? draft : item));
-    setSelection(null);
-    focusPanel();
-  }
-  function showReview(show: boolean) {
-    setReview(show);
-    setRemoved(null);
-    setError("");
-    focusPanel();
+    if (!selection) return;
+    const item = { ...selection, draft };
+    change(item.id ? resources.map((r) => r.id === item.id ? item : r) :
+      [...resources, { ...item, id: String(++serial.current) }]);
+    show(stage);
   }
   async function download() {
-    if (!count || !name.trim() || selection || busy) return;
+    if (!count || !plan.name || selection || busy || !comparison) return;
     setBusy(true);
     setError("");
     try {
       const { buildCalculatorWorkbook } = await import("@/lib/calculator-workbook");
-      const bytes = await buildCalculatorWorkbook({ name: name.trim(), currency, lines });
+      const bytes = await buildCalculatorWorkbook(plan, comparison);
       const url = URL.createObjectURL(new Blob([Uint8Array.from(bytes)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
       const link = document.createElement("a");
-      link.download = `${name.trim().replace(/[^\p{L}\p{N}_-]+/gu, "-").slice(0, 80)}-${currency}.xlsx`;
+      link.download = `${plan.name.replace(/[^\p{L}\p{N}_-]+/gu, "-").slice(0, 80)}-${currency}.xlsx`;
       link.href = url;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 30000);
@@ -148,114 +179,114 @@ export function CalculatorBuilder() {
       setBusy(false);
     }
   }
+  const nodes = resources.map((r, index) => {
+    const price = comparison?.lines[index].scenarios[0].monthly;
+    const share = price != null && monthly != null && monthly > 0 ? price / monthly : undefined;
+    return { ...r, line: lines[index], share, price: price != null ? formatMoney(price, currency) + "/mo" :
+      !terms ? "Check discount" : states[index].error ? "Unpriced" : "Pricing…" };
+  });
 
+  const scene = withSource(nodes.map(({ id, draft, x, y, line, price, origin, zone }) => ({
+    id, x, y, origin, zone, name: line.role, region: line.region, sku: line.quantity + " × " + line.sku, price, kind: sourceIcon(draft.service),
+  })), edges);
+  const ready = !workbook || !!books.payg;
   return (
-    <div className={`page ${styles.builder}`}>
-      <div className={styles.top}>
-        <Link href="/studio" onNavigate={(event) => {
+    <div className={`page ${s.builder}`}>
+      <div className={s.top}>
+        <Link href={initialCustomer ? `/studio?customer=${initialCustomer}` : "/studio"} onNavigate={(event) => {
           if (warnOnLeave && !window.confirm("Leave this draft? Any changes since the last download will be lost.")) event.preventDefault();
         }}><Icon name="back" size={15} /> New estimate</Link>
-        <ol className={styles.steps} aria-label="Estimate steps">
-          {["Services", "Configure", "Review & export"].map((label, i) => (
-            <li key={label} aria-current={i === stage ? "step" : undefined} data-past={i < stage}>
-              <span>{i < stage ? <Icon name="check" size={14} /> : i + 1}</span>{label}
-            </li>
+        <nav className={s.steps} aria-label="Estimate steps">
+          {stages.map((item, i) => (
+            <button key={item} aria-current={stage === item ? "step" : undefined} disabled={busy || !!selection || (i > 0 && (!count || !terms))}
+              onClick={() => show(item)}><span>{i + 1}</span>{item}</button>
           ))}
-        </ol>
+        </nav>
       </div>
-      <h1>Azure configuration builder</h1>
-      <p className={styles.description}>Choose services and export the settings you’ll enter in Azure Pricing Calculator.</p>
-      <fieldset className={styles.meta} disabled={busy}>
-        <legend className="sr-only">Estimate details</legend>
-        <Field label="Estimate name">
-          <input className="text-input" maxLength={90} required value={name} onChange={(e) => { setName(e.target.value); setDownloaded(false); }} />
-        </Field>
-        <Field label="Default region for new lines">
-          <select className="text-input" value={region} disabled={!!selection} onChange={(e) => setRegion(e.target.value)}><Regions /></select>
-        </Field>
-        <Field label="Workbook currency">
-          <select className="text-input" value={currency} onChange={(e) => { setCurrency(e.target.value); setDownloaded(false); }}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</select>
-        </Field>
-      </fieldset>
-      <div className={styles.layout}>
-        <section tabIndex={-1} ref={panel} className={styles.panel} aria-label="Service configuration">
-          {count > 0 && !selection && (
-            <div className={styles.shortcut}>
-              <span>{count} {count === 1 ? "line" : "lines"} · {currency}</span>
-              {review ? (
-                <button className="btn" onClick={() => {
-                  summary.current?.focus({ preventScroll: true });
-                  summary.current?.scrollIntoView({ block: "start" });
-                }}>Go to Excel export <Icon name="arrow" /></button>
-              ) : (
-                <button className="btn primary" disabled={!name.trim()} onClick={() => showReview(true)}>Review estimate <Icon name="arrow" /></button>
-              )}
-            </div>
-          )}
-          {selection ? <Configuration initial={selection.initial} editing={selection.index !== undefined} onSave={save}
-            onCancel={() => { setSelection(null); focusPanel(); }} /> :
-            review ? <Review drafts={drafts} busy={busy} onEdit={(index) => select(drafts[index], index)} /> :
-            <Picker onPick={(service) => select(newDraft(service, region))} />}
-        </section>
-        <aside ref={summary} tabIndex={-1} className={styles.rail} aria-label="Estimate summary">
-          <div className={styles.railTitle}>
-            <h2>{stage === 2 ? "Excel workbook" : "Your estimate"}</h2>
-            <span aria-live="polite">{count} {count === 1 ? "line" : "lines"}</span>
-          </div>
-          {stage === 2 ? (
-            <div className={styles.guide}>
-              <div className={styles.file}><Icon name="sheet" size={26} /><strong>{name.trim() || "Estimate"} · {currency}</strong></div>
-              <p><b>Configuration</b> lists the SKU, region, quantity and settings for each service.</p>
-              <p><b>Costing</b> has blue cells for monthly and upfront amounts. Enter a confirmed zero where applicable to complete the totals.</p>
-              <p>Enter settings manually in the <a href="https://azure.microsoft.com/en-us/pricing/calculator/" target="_blank" rel="noreferrer">Azure Pricing Calculator</a>. This workbook is a planning aid.</p>
-            </div>
-          ) : !count ? (
-            <div className={styles.empty}>
-              <Icon name="sheet" size={32} />
-              <strong>Start with a service</strong>
-              <p>Configured lines will appear here for review.</p>
-            </div>
-          ) : (
-            <ol className={styles.cart}>
-              {lines.map((line, index) => (
-                <li key={index}>
-                  <ServiceIcon id={drafts[index].service.id} />
-                  <div>
-                    <strong>{line.role}</strong>
-                    <span>{line.quantity} × {line.sku}</span>
-                    <span>{line.region}</span>
-                    {!selection && <div className={styles.actions}>
-                      <button aria-label={`Edit line ${index + 1}`} onClick={() => select(drafts[index], index)}>Edit</button>
-                      <button aria-label={`Duplicate line ${index + 1}`} onClick={() => changeLines([...drafts, { ...drafts[index], role: `${line.role.slice(0, 93)} (copy)` }])}>Duplicate</button>
-                      <button aria-label={`Remove line ${index + 1}`} onClick={() => {
-                        changeLines(drafts.filter((_, i) => i !== index));
-                        setRemoved({ draft: drafts[index], index });
-                      }}>Remove</button>
-                    </div>}
-                  </div>
-                </li>
-              ))}
-            </ol>
-          )}
-          {removed && <div className={styles.undo}>Line removed. <button onClick={() => changeLines([...drafts.slice(0, removed.index), removed.draft, ...drafts.slice(removed.index)])}>Undo</button></div>}
-          <div className={styles.footer}>
-            {!name.trim() && <p className={styles.error} role="alert">Enter an estimate name.</p>}
-            {error && <p className={styles.error} role="alert">{error}</p>}
-            {stage === 2 ? (
-              <>
-                <button className="btn primary" disabled={busy || !name.trim()} onClick={() => void download()}>
-                  <Icon name="download" />{busy ? "Creating workbook…" : "Download Excel"}
-                </button>
-                <button className="btn" disabled={busy} onClick={() => showReview(false)}>Back to services</button>
-                {downloaded && <p role="status">Download started. After pricing, you can <Link href="/estimates">save Microsoft’s export</Link> in Meridian.</p>}
-              </>
-            ) : (
-              <button className="btn primary" disabled={!count || !!selection || !name.trim()} onClick={() => showReview(true)}>Review &amp; export <Icon name="arrow" /></button>
-            )}
-            <small>This draft stays in this tab. Download it before leaving.</small>
-          </div>
-        </aside>
+      <div className={s.row}>
+        <h1>Azure cost modeling</h1>
+        <span className={s.note}>Draft in this tab · Export before leaving</span>
       </div>
+      {stage === "Design" && !selection && <>
+        <div className={s.sources} role="group" aria-label="Price source">
+          <button aria-pressed={workbook} onClick={() => source(true)}>Calculator exports</button>
+          <button aria-pressed={!workbook} onClick={() => source(false)}>Explore retail prices</button>
+        </div>
+        {workbook ? <ImportPanel books={books} onImport={onImport} onRemove={removeBook} /> :
+          <p className={s.note}>Retail sandbox · Azure Retail Prices API estimates are separate from the customer’s calculator exports.</p>}
+      </>}
+      <div hidden={!ready}><EstimateSettings settings={settings} initialCustomer={initialCustomer} onChange={update} locked={busy || !!selection}
+        workbookCurrency={workbook ? currency : undefined} apply={apply} toggle={(enabled) => { setApply(enabled); update({ discountCommitments: false }); }} /></div>
+      <section tabIndex={-1} ref={panel} className={s.panel} aria-label="Estimate workspace">
+        {!ready ? <div className={s.sample}>
+          <div className={s.row}><h2>Explore a prebuilt web application</h2><span className={s.note}>3D example · No customer prices</span></div>
+          <Topology nodes={sampleNodes} edges={sampleEdges} currency="" />
+        </div> : selection ? (
+          <div className={s.configure}>
+            {workbook ? <CopyForm books={books} initial={selection.draft} editing={!!selection.id} onSave={save} onCancel={() => show(stage)} /> :
+              <Configuration initial={selection.draft} editing={!!selection.id} onSave={save} onCancel={() => show(stage)} />}
+            <aside className={s.tip}>
+              <h2>Pricing this service</h2>
+              {workbook ? <p>Use the service exactly as exported. Each copy repeats the complete monthly charge. Editing the card leaves your source workbook unchanged.</p> :
+              <p>Choose your region, size and usage. Add the service to see matching Azure retail prices in {currency}.</p>}
+              {selection.draft.values.osDisk && <p>Include an LRS OS disk here or add a separate disk card. Avoid counting the disk twice.</p>}
+              <p>Compare PAYG, reservations and savings plans after adding your services. Check quota and licensing before committing.</p>
+            </aside>
+          </div>
+        ) : <>
+          <div className={s.toolbar}>
+            {stage !== "Design" && <button className="btn" disabled={busy} onClick={() => show(stage === "Compare" ? "Design" : "Compare")}>
+              <Icon name="back" size={16} />{stage === "Compare" ? "Back to canvas" : "Back to comparison"}
+            </button>}
+            <div className={s.summary} role="status">
+              <span>PAYG · {currency} / month</span>
+              <strong>{!count ? "Add a service" : !terms ? "Check discount" : monthly != null ? formatMoney(monthly, currency) :
+                missing ? `${missing} unpriced` : "Pricing…"}</strong>
+              {stale && <span>Stale rates · verify</span>}
+            </div>
+            {stage !== "Guide & export" && <button className="btn primary" disabled={!count || !terms}
+              onClick={() => show(stage === "Design" ? "Compare" : "Guide & export")}>
+              {stage === "Design" ? "Compare costs" : "Create costing sheet"} <Icon name="arrow" size={16} />
+            </button>}
+          </div>
+          {stage === "Design" && <>
+            {removed && <div className={s.undo}>Service removed. <button onClick={() => change(removed.resources, removed.edges)}>Undo</button></div>}
+            <div className={s.view}>
+              <div role="group" aria-label="Architecture view" className={s.sources}>
+                <button aria-pressed={!threeD} onClick={() => setThreeD(false)}>Design canvas</button>
+                <button aria-pressed={threeD} onClick={() => setThreeD(true)}>{count ? "3D view" : "3D example"}</button>
+              </div>
+              {workbook && !count && <button className="btn" onClick={addAll}>Add all services</button>}
+            </div>
+            {count > 0 && <Traffic nodes={nodes.map(({ id, origin, zone, line }) => ({ id, origin, zone, name: line.role }))}
+              setOrigin={(id, origin) => change(resources.map((item) => ({ ...item, origin: item.id === id ? origin : undefined })))}
+              setZone={(id, zone) => change(resources.map((item) => item.id === id ? { ...item, zone } : item))} />}
+            {threeD ? <Topology nodes={count ? scene.nodes : sampleNodes} edges={count ? scene.edges : sampleEdges} currency={count ? currency : ""} /> :
+            <Architecture services={services} nodes={nodes} edges={edges}
+              onAdd={(service, point) => configure({ id: "", draft: newDraft(service, region), ...point })}
+              onEdit={(id) => edit(resources.findIndex((r) => r.id === id))}
+              onDuplicate={(id) => {
+                const { draft, zone } = resources.find((item) => item.id === id)!;
+                change([...resources, { id: String(++serial.current), ...nextPosition(resources), zone,
+                  draft: { ...draft, role: draft.role.trim().slice(0, 93) + " (copy)" } }]);
+              }}
+              onRemove={(id) => {
+                change(resources.filter((r) => r.id !== id), edges.filter((edge) => edge.from !== id && edge.to !== id));
+                setRemoved({ resources, edges });
+              }}
+              onMove={(positions) => {
+                setResources(resources.map((item) => ({ ...item, ...positions[item.id] })));
+                setRemoved(null);
+              }}
+              onEdges={(links) => change(resources, links)} />}
+            {missing > 0 && <p className={s.error}>Open Compare costs to check the missing prices and retry.</p>}
+          </>}
+          {stage === "Compare" && comparison && <Pricing data={comparison} currency={currency} lines={lines} edit={edit}
+            refresh={() => { refresh(); setDownloaded(false); }} />}
+          {stage === "Guide & export" && comparison && <Guide plan={plan} data={comparison} edit={edit} download={() => void download()}
+            busy={busy} downloaded={downloaded} error={error} />}
+        </>}
+      </section>
     </div>
   );
 }

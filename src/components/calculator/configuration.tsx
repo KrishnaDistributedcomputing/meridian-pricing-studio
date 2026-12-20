@@ -29,7 +29,7 @@ function MeterSearch({ region, onSelect }: { region: string; onSelect: (row: Cat
       const query = new URLSearchParams({ region, q: term.trim(), currency: "USD" });
       const { items } = await api<{ items: CatalogRow[] }>(`/api/catalog/rates?${query}`, { signal });
       if (signal.aborted) return;
-      const found = items.filter((item) => item.armRegionName === region || (region === "global" && !item.armRegionName));
+      const found = items.filter((item) => item.armRegionName?.toLowerCase() === region || (region === "global" && !item.armRegionName));
       setResults(found);
       setStatus(found.length ? "Choose a meter to fill the fields below." : "No match in this region. Try a different name or type the details below.");
     } catch {
@@ -145,6 +145,7 @@ export function Configuration({ initial, editing, onSave, onCancel }: Props) {
         </div>
       </div>
       {error && <p role="alert" className={styles.error}>{error}</p>}
+      {values.plan && <p className={styles.note}>Your purchase option goes into the calculator guide. The comparison models all five options separately.</p>}
       <div className={styles.formActions}>
         <button type="button" className="btn" onClick={onCancel}>Cancel</button>
         <button className="btn primary" type="submit"><Icon name={editing ? "check" : "plus"} />{editing ? "Save changes" : "Add to estimate"}</button>

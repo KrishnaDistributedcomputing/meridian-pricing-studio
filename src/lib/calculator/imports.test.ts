@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import { newDraft } from "../calculator-builder";
+import type { ParsedLine } from "../estimates/parser";
+import { compare } from "./comparison";
+import { importedLine, importedPrice, prepareBook, sourceServices, type SourceBook } from "./imports";
+
+function line(name: string, monthly: string, upfront = "0"): ParsedLine {
+  return {
+    lineOrder: 1, service: "Virtual Machines", label: name + " — Windows Server", region: "Canada Central",
+    sku: "Standard_D4s_v5", quantity: "4", usage: "730 hours", licensing: "", term: "", meterIds: [], rates: {},
+    monthlyCost: monthly, upfrontCost: upfront, originalSettings: { "Custom name": name },
+  };
+}
+function book(...lines: ParsedLine[]): SourceBook {
+  return { name: "Example", fileName: "example.xlsx", currency: "CAD", lines, createdUtc: null, monthlyTotal: null,
+    upfrontTotal: null, agreement: "EA" };
+}
+const original = book(line("Front", "300"), line("Back", "50"));
+const terms = { customer: "", agreement: "As exported", discountPct: 0, discountCommitments: false };
+
+describe("Azure Calculator modeling", () => {
+  it("aligns reordered services by name and amortizes the full upfront cost once per copy", () => {
+    const match = prepareBook("ri-3", book(line("Back", "11"), line("Front", "10", "3600")), original);
+    if (typeof match === "string") throw Error(match);
+    const books = { payg: original, "ri-3": match };
+    const work = newDraft(sourceServices(original)[0], "");
+    work.quantity = "2";
+    const data = compare([importedPrice(books, work)], terms, "CAD");
+    expect(data.scenarios.map((s) => s.monthly)).toEqual([600, null, 220, null, null]);
+    expect(importedLine(books, work)).toMatchObject({ sku: "Standard_D4s_v5", quantity: 2, region: "Canada Central", role: "Front" });
+    expect(original.lines[0].monthlyCost).toBe("300");
+  });
+
+  it("keeps a genuine zero and leaves an absent alternative unavailable", () => {
+    const input = book(line("App", "0"));
+    const state = importedPrice({ payg: input }, newDraft(sourceServices(input)[0], ""));
+    expect(compare([state], terms, "CAD").scenarios.map((s) => s.monthly)).toEqual([0, null, null, null, null]);
+  });
+
+  it("refuses currencies, quantities and configurations that do not match", () => {
+    for (const mismatch of [{ sku: "D8s" }, { region: "Canada East" }, { quantity: "2" }, { usage: "365 hours" }]) {
+      expect(prepareBook("sp-1", book({ ...original.lines[0], ...mismatch }, original.lines[1]), original)).toMatch(/No exact/);
+    }
+    expect(prepareBook("ri-1", { ...original, currency: "USD" }, original)).toMatch(/currency/);
+    expect(prepareBook("ri-1", book(original.lines[0]), original)).toMatch(/number/);
+  });
+
+  it("never guesses the order of duplicate Azure lines", () => {
+    const ambiguous = book(line("A", "1"), line("A", "2"));
+    expect(prepareBook("ri-3", ambiguous, ambiguous)).toMatch(/unique/);
+  });
+
+  it("requires a priced PAYG workbook before comparison and never drops prepaid amounts", () => {
+    expect(prepareBook("ri-1", original)).toMatch(/PAYG/);
+    expect(prepareBook("payg", book(line("Reserved", "0", "1234")))).toMatch(/upfront/);
+    expect(prepareBook("payg", book({ ...original.lines[0], monthlyCost: null }))).toMatch(/monthly/);
+  });
+});
