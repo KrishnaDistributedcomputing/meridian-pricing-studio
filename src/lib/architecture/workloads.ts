@@ -1,7 +1,7 @@
 import type { Design } from "./types";
 
 // A row can group several meters. The order of the budgets follows the order of the roles.
-// The four walkthrough designs retain their PAYG examples at template-line granularity.
+// Monthly USD retail snapshot, 2026-12-20. Live public prices replace these initial values.
 export const workloads: Record<string, Design> = {
   "three-tier": {
     title: "Three-tier web app with Azure SQL",
@@ -14,11 +14,11 @@ export const workloads: Record<string, Design> = {
     exclusions: "The SQL price includes base compute and the zone redundancy charge. Allow for SQL storage, backups, internal load balancing and logs.",
     source: "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/n-tier",
     nodes: [
-      ["Gateway + web firewall", "network", -1, ["Application Gateway WAF v2", "WAF v2 capacity units (10)", "Standard public IP"], [325, 105, 5], "SE", "Secure"],
-      ["Web VMs", "vm", 0, ["Web tier"], [155], "RE", "Ready"],
-      ["Application VMs", "app", 1, ["Application tier"], [360], "PE", "Adopt"],
-      ["Azure SQL HA", "sql", 2, ["SQL Database HA"], [853.39], "RE", "Manage"],
-      ["VM data disks", "disk", 2, ["Data disks"], [270], "CO", "Plan"],
+      ["Gateway + web firewall", "network", -1, ["Application Gateway WAF v2", "WAF v2 capacity units (10)", "Standard public IP"], [315.36, 105.12, 3.65], "SE", "Secure"],
+      ["Web VMs", "vm", 0, ["Web tier"], [156.22], "RE", "Ready"],
+      ["Application VMs", "app", 1, ["Application tier"], [359.078664], "PE", "Adopt"],
+      ["Azure SQL HA", "sql", 2, ["SQL Database HA"], [853.38752], "RE", "Manage"],
+      ["VM data disks", "disk", 2, ["Data disks"], [270.34], "CO", "Plan"],
     ],
   },
   aks: {
@@ -32,10 +32,10 @@ export const workloads: Record<string, Design> = {
     exclusions: "Add search data volumes, snapshots, registry, outbound traffic, load balancer data processing and monitoring.",
     source: "https://learn.microsoft.com/en-us/azure/architecture/reference-architectures/containers/aks/baseline-aks",
     nodes: [
-      ["Load balancer", "network", -1, ["Standard load balancer"], [20], "RE", "Ready"],
-      ["Application workers", "aks", 0, ["AKS: Shared application workers"], [1320], "CO", "Govern"],
-      ["System pool", "vm", 1, ["AKS: System pool"], [510], "OE", "Manage"],
-      ["Elasticsearch pool", "search", 1, ["AKS: Elasticsearch data"], [900], "PE", "Plan"],
+      ["Load balancer", "network", -1, ["Standard load balancer"], [18.25], "RE", "Ready"],
+      ["Application workers", "aks", 0, ["AKS: Shared application workers"], [1179.796], "CO", "Govern"],
+      ["System pool", "vm", 1, ["AKS: System pool"], [477.73133333], "OE", "Manage"],
+      ["Elasticsearch pool", "search", 1, ["AKS: Elasticsearch data"], [697.148], "PE", "Plan"],
     ],
   },
   "serverless-api": {
@@ -46,14 +46,15 @@ export const workloads: Record<string, Design> = {
     waf: "Replay 1,000 duplicate events after a consumer restart. Require zero duplicate business records and measure the extra database writes.",
     caf: "Assign event schema ownership, define the replay procedure and set API quotas before teams onboard their first consumers.",
     lever: "Track cost per million calls across gateway requests, execution time and database operations. Check how many events each call emits.",
-    exclusions: "Allow for downstream consumers, Functions host storage, additional log retention and cross-region recovery. Verify execution meter units.",
+    exclusions: "The estimate assumes unused monthly allowances for API Management, Functions and log ingestion. Add host storage transactions, downstream consumers, extra log retention, outbound traffic and recovery capacity.",
     source: "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/event-driven",
     nodes: [
-      ["API Management", "network", -1, ["API Management Consumption (50M calls)"], [175], "SE", "Secure"],
-      ["Azure Functions", "app", 0, ["Functions execution time (6M GB-s)", "Functions executions (50M)"], [95, 10], "CO", "Adopt"],
-      ["Event Hubs", "network", 1, ["Event Hubs Standard (2 throughput units)", "Event Hubs ingress (500M events)"], [45, 15], "PE", "Plan"],
-      ["Cosmos DB", "sql", 1, ["Operational data, Cosmos DB 2000 RU/s", "Operational data, Cosmos DB storage 100 GB"], [120, 25], "RE", "Ready"],
-      ["Log Analytics", "monitor", 1, ["Log Analytics ingestion (50 GB)"], [125], "OE", "Manage"],
+      ["API Management", "network", -1, ["API Management Consumption"], [0.0], "SE", "Secure"],
+      ["Azure Functions", "app", 0, ["Functions execution time", "Functions executions"], [0.0, 0.0], "CO", "Adopt"],
+      ["Event Hubs", "network", 1, ["Event Hubs Standard throughput", "Event Hubs ingress"], [21.9, 0.028], "PE", "Plan"],
+      ["Cosmos DB", "sql", 1, ["Cosmos DB throughput", "Cosmos DB storage"], [23.36, 2.5], "RE", "Ready"],
+      ["Log Analytics", "monitor", 1, ["Log Analytics ingestion"], [0.0], "OE", "Manage"],
+      ["Blob Storage", "blob", 1, ["Functions host storage"], [0.104], "RE", "Ready"],
     ],
   },
   "iot-streaming": {
@@ -67,12 +68,12 @@ export const workloads: Record<string, Design> = {
     exclusions: "Budget separately for device provisioning, edge connectivity, long-term replay, storage transactions and fleet management.",
     source: "https://learn.microsoft.com/en-us/azure/architecture/reference-architectures/data/stream-processing-stream-analytics",
     nodes: [
-      ["IoT Hub", "network", -1, ["IoT Hub S1 (4 units)"], [100], "SE", "Secure"],
-      ["Event Hubs", "network", 0, ["Event Hubs Standard (4 throughput units)", "Event Hubs ingress (2B events)"], [90, 55], "RE", "Ready"],
-      ["Stream Analytics", "app", 1, ["Stream Analytics (6 streaming units)"], [480], "PE", "Plan"],
-      ["Telemetry lake", "blob", 2, ["Telemetry lake, Hot LRS 10 TB"], [195], "CO", "Govern"],
-      ["Device state", "sql", 2, ["Device state, Cosmos DB 2000 RU/s", "Device state, Cosmos DB storage 100 GB"], [120, 25], "RE", "Adopt"],
-      ["Log Analytics", "monitor", 2, ["Log Analytics ingestion (50 GB)"], [125], "OE", "Manage"],
+      ["IoT Hub", "network", -1, ["IoT Hub S1 (4 units)"], [100.0], "SE", "Secure"],
+      ["Event Hubs", "network", 0, ["Event Hubs Standard (4 throughput units)", "Event Hubs ingress (2B events)"], [87.6, 56.0], "RE", "Ready"],
+      ["Stream Analytics", "app", 1, ["Stream Analytics (6 streaming units)"], [481.8], "PE", "Plan"],
+      ["Telemetry lake", "blob", 2, ["Telemetry lake, Hot LRS 10 TB"], [208.0], "CO", "Govern"],
+      ["Device state", "sql", 2, ["Device state, Cosmos DB 2000 RU/s", "Device state, Cosmos DB storage 100 GB"], [116.8, 25.0], "RE", "Adopt"],
+      ["Log Analytics", "monitor", 2, ["Log Analytics ingestion (50 GB)"], [103.5], "OE", "Manage"],
     ],
   },
   ecommerce: {
@@ -86,11 +87,11 @@ export const workloads: Record<string, Design> = {
     exclusions: "Add payment processing, a media CDN if used, registry, backups and regional failover. Validate public IP and database storage charges.",
     source: "https://learn.microsoft.com/en-us/azure/architecture/databases/idea/combine-relational-nosql",
     nodes: [
-      ["Gateway + egress", "network", -1, ["Application Gateway WAF v2", "WAF v2 capacity units (20)", "Internet egress 5 TB"], [325, 210, 425], "SE", "Secure"],
-      ["AKS storefront", "aks", 0, ["AKS: System pool", "AKS: Storefront and checkout", "Log Analytics ingestion (100 GB)"], [510, 1320, 260], "OE", "Manage"],
-      ["Redis carts", "sql", 1, ["Managed Redis B10 (sessions, carts)"], [500], "PE", "Plan"],
-      ["Product catalog", "catalog", 1, ["Product catalog, Cosmos DB 4000 RU/s", "Product catalog, Cosmos DB storage 200 GB", "Product images, Hot LRS 2 TB"], [235, 50, 40], "CO", "Govern"],
-      ["SQL orders", "sql", 1, ["SQL Database orders, GP 4 vCore"], [375], "RE", "Ready"],
+      ["Gateway + egress", "network", -1, ["Application Gateway WAF v2", "WAF v2 capacity units (20)", "Internet egress 5 TB"], [262.8, 210.24, 426.3], "SE", "Secure"],
+      ["AKS storefront", "aks", 0, ["AKS: System pool", "AKS: Storefront and checkout", "Log Analytics ingestion (100 GB)"], [458.74333333, 1103.65333333, 218.5], "OE", "Manage"],
+      ["Redis carts", "sql", 1, ["Managed Redis B10 (sessions, carts)"], [459.9], "PE", "Plan"],
+      ["Product catalog", "catalog", 1, ["Product catalog, Cosmos DB 4000 RU/s", "Product catalog, Cosmos DB storage 200 GB", "Product images, Hot LRS 2 TB"], [233.6, 50.0, 41.6], "CO", "Govern"],
+      ["SQL orders", "sql", 1, ["SQL Database orders, GP 4 vCore"], [444.47364], "RE", "Ready"],
     ],
   },
   "web-postgres": {
@@ -105,8 +106,8 @@ export const workloads: Record<string, Design> = {
     source: "https://learn.microsoft.com/en-us/azure/well-architected/service-guides/postgresql",
     nodes: [
       ["Load balancer", "network", -1, ["Standard load balancer"], [18.25], "RE", "Ready"],
-      ["App VMs + disks", "vm", 0, ["App tier"], [357.67], "PE", "Adopt"],
-      ["PostgreSQL", "sql", 1, ["PostgreSQL Flexible Server"], [289.08], "RE", "Manage"],
+      ["App VMs + disks", "vm", 0, ["App tier"], [357.66496], "PE", "Adopt"],
+      ["PostgreSQL", "sql", 1, ["PostgreSQL Flexible Server"], [288.496], "RE", "Manage"],
       ["Internet egress", "network", 1, ["Internet egress"], [34.8], "CO", "Govern"],
     ],
   },
@@ -118,11 +119,11 @@ export const workloads: Record<string, Design> = {
     waf: "Drain one user node during peak traffic. Target at least 99.9% successful requests and verify disruption budgets allow the upgrade to finish.",
     caf: "Set namespace owners, define who patches each node pool and record how teams split the shared cluster fee.",
     lever: "Compare pod requests with observed consumption before reserving the minimum node count. Price upgrade surge capacity separately.",
-    exclusions: "The sample includes the cluster fee. Add node OS disks, ingress, registry, backups, monitoring and upgrade capacity.",
+    exclusions: "The estimate includes the cluster fee and node OS disks. Add ingress, registry, backups, monitoring and upgrade capacity.",
     source: "https://learn.microsoft.com/en-us/azure/well-architected/service-guides/azure-kubernetes-service",
     nodes: [
-      ["System pool + fee", "aks", -1, ["AKS system pool"], [541.66], "OE", "Manage"],
-      ["User pool", "vm", 0, ["AKS user pool"], [1249.76], "PE", "Plan"],
+      ["System pool + fee", "aks", -1, ["AKS system pool"], [761.308], "OE", "Manage"],
+      ["User pool", "vm", 0, ["AKS user pool"], [1542.624], "PE", "Plan"],
       ["Managed Redis", "sql", 1, ["Managed Redis B10"], [500.78], "RE", "Adopt"],
       ["Persistent volumes", "disk", 1, ["Premium SSD persistent volumes"], [540.68], "RE", "Ready"],
       ["Internet egress", "network", 1, ["Internet egress"], [78.3], "CO", "Govern"],
@@ -141,8 +142,8 @@ export const workloads: Record<string, Design> = {
     nodes: [
       ["Cassandra workers", "sql", -1, ["Cassandra E8s v5 workers"], [1655.64], "PE", "Adopt"],
       ["Data disks", "disk", 0, ["Premium data disks"], [811.02], "RE", "Ready"],
-      ["Analytics lake", "blob", 0, ["Analytics lake"], [115], "CO", "Govern"],
-      ["Backup transfer", "network", 0, ["Cross-region backup"], [20], "RE", "Manage"],
+      ["Analytics lake", "blob", 0, ["Analytics lake"], [100.0], "CO", "Govern"],
+      ["Backup transfer", "network", 0, ["Cross-region backup"], [20.0], "RE", "Manage"],
     ],
   },
   "ai-rag": {
@@ -159,7 +160,7 @@ export const workloads: Record<string, Design> = {
       ["Orchestration", "app", -1, ["Orchestration"], [312.44], "OE", "Manage"],
       ["GPU in East US", "vm", 0, ["GPU inference"], [383.98], "PE", "Plan"],
       ["Private endpoints", "network", 0, ["Private endpoints"], [14.6], "SE", "Secure"],
-      ["Document corpus", "blob", 2, ["Document corpus"], [46], "SE", "Govern"],
+      ["Document corpus", "blob", 2, ["Document corpus"], [40.0], "SE", "Govern"],
       ["Internet egress", "network", 0, ["Internet egress"], [8.7], "CO", "Ready"],
     ],
   },

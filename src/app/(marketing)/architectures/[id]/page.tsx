@@ -4,9 +4,11 @@ import { JsonLd } from "@/components/json-ld";
 import { pageMeta, SITE_URL } from "@/lib/agent/site";
 import { catalog, designBudget } from "@/lib/architecture/catalog";
 import { componentCosts } from "@/lib/architecture/costs";
-import { calculatorPath } from "@/lib/calculator-links";
-import { formatMoney } from "@/lib/format";
-import { Model, Share } from "./model";
+import { costModels } from "@/lib/cost-models/catalog";
+import { workloadReview } from "@/lib/cost-models/review";
+import { BATCH_SIZE } from "@/lib/cost-models/types";
+import { ServerlessGuide } from "@/components/serverless-guide";
+import { Model } from "./model";
 import s from "../architectures.module.css";
 
 type Props = { params: Promise<{ id: string }> };
@@ -19,7 +21,7 @@ export async function generateMetadata({ params }: Props) {
   if (!entry) notFound();
   return pageMeta({
     path: "/architectures/" + id, title: entry.design.title + " | Azure architecture and cost example | Meridian",
-    description: entry.design.purpose + " See an animated diagram, sample costs and design checks.",
+    description: entry.design.purpose + " See an animated diagram, Azure retail charges, security boundaries and recovery planning.",
   });
 }
 
@@ -28,7 +30,8 @@ export default async function ArchitecturePage({ params }: Props) {
   if (!catalog.some(item => item.id === id)) notFound();
   const design = designBudget(id);
   const url = SITE_URL + "/architectures/" + id;
-  const total = design.lines.reduce((sum, line) => sum + line.monthly, 0);
+  const index = costModels.findIndex(model => model.id === id);
+  const review = workloadReview(id);
   const components = componentCosts(design, design.lines.map(line => ({ ...line, id: line.role, name: line.role, detail: line.basis })));
   const related = catalog.filter(entry => entry.category === design.category && entry.id !== id).slice(0, 3);
   const crumbs = [
@@ -48,23 +51,18 @@ export default async function ArchitecturePage({ params }: Props) {
       {crumbs.slice(0, -1).map(crumb => <Link key={crumb.path} href={crumb.path}>{crumb.name}</Link>)}
       <span aria-current="page">{design.title}</span>
     </nav>
-    <header className={s.feature}>
-      <div className={s.intro}>
-        <h1>{design.title}</h1>
-        <p>{design.purpose}</p>
-        <div className={s.actions}>
-          <Link className="btn primary" href={calculatorPath(id)} prefetch={false}>Open in calculator</Link>
-          <Share key={id} url={url} />
-        </div>
+    <Model key={id} nodes={components} lines={design.lines} model={costModels[index]} batch={Math.floor(index / BATCH_SIZE)} url={url} />
+    <section className={s.review} id="operations">
+      <h2>Security, storage and recovery</h2>
+      <p>Review the starting configuration with the {design.owner} team. The cost table identifies what is included. Recovery tests and additional resources require separate planning.</p>
+      <div>
+        <div><h3>Security boundary</h3><p>{review.security}</p></div>
+        <div><h3>Storage</h3><p>{review.storage}</p></div>
+        <div><h3>High availability</h3><p>{review.ha}</p></div>
+        <div><h3>Disaster recovery</h3><p>{review.dr}</p></div>
       </div>
-      <aside className={s.budget}>
-        <span>Illustrative budget · USD</span>
-        <div><b>{formatMoney(total, "USD")}</b> per month</div>
-        <div>{formatMoney(total * 12, "USD")} for 12 identical months</div>
-      </aside>
-    </header>
-    <p className={s.explanation}>Select a component to see its charges. These amounts are examples. For current Azure rates, sign in to the calculator, open <b>Tags &amp; pricing</b> and select <b>Create priced sheet</b>.</p>
-    <Model key={id} nodes={components} lines={design.lines} />
+    </section>
+    {id === "serverless-api" && <ServerlessGuide />}
     <section className={s.review}>
       <h2>What should you check before deployment?</h2>
       <div>

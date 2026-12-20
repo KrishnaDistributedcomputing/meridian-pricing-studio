@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useStartingQuotes } from "@/components/starting-quotes";
 import { Icon } from "@/components/calculator/icons";
 import { formatMoney } from "@/lib/format";
 import { TEMPLATE_CATEGORIES, type TemplateCategory } from "@/lib/template-categories";
@@ -12,7 +13,8 @@ type Entry = {
   icons: string[]; search: string; monthly: number;
 };
 
-export function Library({ entries }: { entries: Entry[] }) {
+export function Library({ entries, order }: { entries: Entry[]; order: { id: string }[] }) {
+  const { results } = useStartingQuotes(order);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const terms = query.toLowerCase().trim().split(/\s+/);
@@ -30,7 +32,7 @@ export function Library({ entries }: { entries: Entry[] }) {
       </label>
     </div>
     <div className={s.result}><span role="status">{shown.length} of {entries.length} designs</span>
-      <span>Illustrative monthly budgets in USD</span></div>
+      <span>Monthly USD · Azure retail rates cached up to 6 hours</span></div>
     {!shown.length && <p>No matching designs. <button className={s.link} type="button" onClick={() => { setQuery(""); setCategory(""); }}>Clear filters</button></p>}
     <div className={s.grid}>
       {shown.map(entry => <Link href={"/architectures/" + entry.id} prefetch={false} key={entry.id} data-category={entry.category} className={s.card}>
@@ -40,7 +42,9 @@ export function Library({ entries }: { entries: Entry[] }) {
         </div>
         <h2>{entry.title}</h2>
         <p>{entry.purpose}</p>
-        <div className={s.cardFoot}><b>{formatMoney(entry.monthly, "USD")}</b> / mo · {entry.icons.length} components <Icon name="arrow" /></div>
+        <div className={s.cardFoot}><b data-live-total={results[entry.id]?.quote?.monthly}>{results[entry.id]?.quote
+          ? formatMoney(results[entry.id].quote!.monthly, "USD")
+          : formatMoney(entry.monthly, "USD") + " (Dec 20, 2026 snapshot)"}</b> / mo · {entry.icons.length} components <Icon name="arrow" /></div>
       </Link>)}
     </div>
   </>;

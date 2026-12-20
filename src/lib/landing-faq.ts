@@ -6,11 +6,15 @@ export const LANDING_FAQ = [
   },
   {
     question: "What can I use without signing in?",
-    answer: "You can browse architectures, look up Azure service prices, compare virtual machines and estimate AI token costs. Sign in to work with private estimates, upload workbooks and share customer quotes.",
+    answer: "You can customize a cost model, browse architectures, look up Azure service prices, compare virtual machines and estimate AI token costs. Sign in to save or share quotes and upload workbooks.",
   },
   {
     question: "Where do the Azure prices come from?",
-    answer: "Meridian uses Microsoft’s Azure Retail Prices API for list prices. Architecture examples use sample budgets until you request pricing. Your bill can differ because of usage, agreement terms, taxes and price changes.",
+    answer: "Meridian uses Microsoft’s Azure Retail Prices API. The homepage diagram and 34 architecture pages start with a Dec 20, 2026 snapshot in USD and update when retail rates load. Meridian can reuse rates for up to six hours. Choose Refresh prices for a new lookup. Your bill depends on usage, agreement terms and taxes.",
+  },
+  {
+    question: "How do I customize and save an Azure cost model?",
+    answer: "Open a workload, check its regions and change the quantities. Review the monthly, annual and upfront charges, name the quote and select Save quote. Sign in to keep it in What-if sheets. Saving alone creates no public link.",
   },
   {
     question: "Can I refresh an existing Azure Pricing Calculator estimate?",
@@ -26,6 +30,6 @@ export const LANDING_FAQ = [
   },
   {
     question: "What can I share with a customer?",
-    answer: "Send a public design link to explain the architecture. To share actual costs, create a read-only quote link from a what-if sheet. Anyone with that link can view the quote until you revoke it or it expires after 90 days.",
+    answer: "Send a public design link to explain the architecture. To share your customized costs, choose Share quote, confirm access and copy the read-only link. Anyone with it can see the saved sheet and later edits until you revoke the link or it expires after 90 days.",
   },
 ];

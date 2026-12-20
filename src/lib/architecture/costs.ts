@@ -1,4 +1,6 @@
 import { toCsv } from "../format";
+import { currentRole } from "./roles";
+import type { designBudget } from "./catalog";
 import type { EstimateDocument, SheetCost } from "../pricing/types";
 import { AREAS, PILLARS, type Design } from "./types";
 
@@ -17,13 +19,29 @@ export function budgetAmount(value: string | undefined, fallback: number): numbe
   return Number(value);
 }
 
+// Retain the workbook’s own labels and quantities. In particular, an older
+// budget has no host storage row and must never inherit the new sample cost.
+export function budgetRows(design: ReturnType<typeof designBudget>, edits: Budget, supplied?: Budget): Row[] {
+  const roles = new Map(Object.keys(supplied ?? {}).map(role => [currentRole(design.id, role), role]));
+  return design.lines.flatMap(line => {
+    const original = roles.get(line.role);
+    if (supplied && !original) return [];
+    const id = original ?? line.role;
+    return [{
+      ...line, id, name: id, originalRole: original, detail: id === line.role ? line.basis : "Original workbook quantities",
+      monthly: budgetAmount(edits[id], Number(supplied?.[id] ?? line.monthly)),
+    }];
+  });
+}
+
 export function sheetRows(doc: EstimateDocument, cost: SheetCost, design: Design): Row[] {
   return doc.items.map((line, i) => {
     const amount = cost.lines[i];
+    const role = currentRole(doc.architectureId, line.architectureRole ?? "");
     return {
       id: line.id, name: line.role || line.serviceName, detail: line.spec, originalRole: line.architectureRole,
       service: line.serviceName, group: line.group, region: line.region, source: line.priceSource,
-      node: design.nodes.findIndex(node => node[3].some(role => role === line.architectureRole)),
+      node: design.nodes.findIndex(node => node[3].includes(role)),
       monthly: !amount || amount.unpriced || line.priceSource === "unpriced" ? null : amount.monthly,
       tags: { owner: line.owner || "", environment: line.environment || "", costCenter: line.costCenter || "" },
     };

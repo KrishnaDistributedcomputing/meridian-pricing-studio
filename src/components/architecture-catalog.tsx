@@ -8,7 +8,7 @@ import { formatMoney } from "@/lib/format";
 import { catalog, designBudget, designFor } from "@/lib/architecture/catalog";
 import { AREAS, PILLARS, type Design } from "@/lib/architecture/types";
 import {
-  breakdown, budgetAmount, componentCosts, costCsv, sheetRows, sum, workbookRows,
+  breakdown, budgetRows, componentCosts, costCsv, sheetRows, sum, workbookRows,
   type Assignment, type Budget, type Row, type Tags, type Workbook,
 } from "@/lib/architecture/costs";
 import { api } from "./api";
@@ -117,7 +117,7 @@ function Viewer({ id, design, rows, currency, source, tags, update, amounts, con
   return <section className={s.content} aria-label="Architecture cost model">
     <header className={s.head}>
       <div className={s.intro}>
-        <div className={s.kicker}>{onSheet ? "What-if sheet" : book ? "PAYG workbook" : planName ? "Excel budget" : "Illustrative budget"} · {currency}
+        <div className={s.kicker}>{onSheet ? "What-if sheet" : book ? "PAYG workbook" : planName ? "Excel budget" : "Editable retail snapshot"} · {currency}
           {regions.length > 0 && " · " + regions.join(" + ")}</div>
         <h2>{design.title}</h2>
         <p>{design.purpose}</p>
@@ -152,7 +152,7 @@ function Viewer({ id, design, rows, currency, source, tags, update, amounts, con
       </> : onSheet ? <>
         <p>Monthly service charges before support and upfront purchases. Each tile follows the current price of its linked lines. Edit tags in the sheet.</p>
         {connected.length < rows.length && <p className={s.alert}>{rows.length - connected.length} lines outside this design are included in the sheet subtotal.</p>}
-      </> : <p>{planName ? "Budget from " + planName + ". Unchanged rows use the workbook samples. " : "Figures are examples in USD. "}Edit a monthly amount or select a component to see its charges. The annual run rate assumes 12 identical months.</p>}
+      </> : <p>{planName ? "Budget from " + planName + ". Unchanged rows use the workbook samples. " : "Starting amounts use Microsoft Azure retail prices from December 20, 2026. "}Edit a monthly amount or select a component to see its charges. Totals use unrounded amounts and 12 identical months.</p>}
       {selected !== null && <p className={s.chips}><b>{PILLARS[design.nodes[selected][5]]}</b><b>{AREAS[design.nodes[selected][6]]}</b>
         <span>{design.nodes[selected][3].join(" · ")}</span></p>}
       <div className={s.table} role="table" aria-label="Tagged costs">
@@ -173,7 +173,7 @@ function Viewer({ id, design, rows, currency, source, tags, update, amounts, con
             </div>
             <div role="cell" className={s.number}>
               {amounts ? <input aria-label={row.name + " monthly USD"} inputMode="decimal" maxLength={15}
-                aria-invalid={row.monthly === null} value={amounts[row.id] ?? row.monthly ?? ""}
+                aria-invalid={row.monthly === null} value={amounts[row.id] ?? row.monthly?.toFixed(2) ?? ""}
                 onChange={e => update?.({ amounts: { ...amounts, [row.id]: e.target.value } })} />
                 : <strong>{row.monthly === null ? "Needs price" : money(row.monthly)}</strong>}
             </div>
@@ -234,8 +234,7 @@ export function ArchitectureCatalog({ workbook, initialId, context, plan, onDesi
   useEffect(() => { onDesignChange?.(visibleId); }, [visibleId, onDesignChange]);
   const { tags = { owner: design.owner, costCenter: design.costCenter, environment: design.environment }, amounts = {} } = { tags: plan?.data[id]?.tags, ...edits[id] };
   const rows: Row[] = workbook ? workbookRows(workbook, assignments, id) :
-    design.lines.map(line => ({ ...line, id: line.role, name: line.role, detail: line.basis,
-      monthly: budgetAmount(amounts[line.role], Number(plan?.data[id]?.amounts?.[line.role] ?? line.monthly)) }));
+    budgetRows(design, amounts, plan?.data[id]?.amounts);
   function assign(line: string, node: number) {
     const next = { ...assignments };
     if (node < 0) delete next[line];
@@ -272,7 +271,7 @@ export function ArchitectureCatalog({ workbook, initialId, context, plan, onDesi
       {shown.length === 0 ? <div className={s.section}>
         <h3>No designs match these filters</h3><button type="button" className={s.text} onClick={() => { setCategory(""); query(""); }}>Clear filters</button>
       </div> : <Viewer key={id} id={id} design={design} currency={workbook?.currency || "USD"}
-        rows={rows} planName={plan?.name} source={workbook?.name || plan?.name || "Illustrative monthly budget"} tags={tags}
+        rows={rows} planName={plan?.name} source={workbook?.name || plan?.name || "Retail snapshot · 2026-12-20"} tags={tags}
         update={patch => edit(prev => ({ ...prev, [id]: { ...prev[id], ...patch } }))}
         assignments={assignments} assign={workbook ? assign : undefined} amounts={workbook ? undefined : amounts}
         context={context} />}

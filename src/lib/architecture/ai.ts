@@ -1,6 +1,6 @@
 import type { Design } from "./types";
 
-// Amounts are editable example budgets per role, in USD per month.
+// Monthly USD retail snapshot by role, 2026-12-20.
 // Performance and quality targets are proposed acceptance tests for these designs.
 export const ai: Record<string, Design> = {
   "ai": {
@@ -14,9 +14,9 @@ export const ai: Record<string, Design> = {
     exclusions: "Add indexing, identity integration, private networking and monitoring before a production rollout.",
     source: "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/architecture/basic-microsoft-foundry-chat",
     nodes: [
-      ["Chat application", "app", -1, ["RAG application"], [310], "OE", "Adopt"],
-      ["Document corpus", "blob", 0, ["Document corpus"], [10], "SE", "Govern"],
-      ["GPT-4o responses", "app", 0, ["GPT-4o input tokens (5M)", "GPT-4o output tokens (1.5M)"], [15, 15], "CO", "Plan"],
+      ["Chat application", "app", -1, ["RAG application"], [280.32], "OE", "Adopt"],
+      ["Document corpus", "blob", 0, ["Document corpus"], [10.4], "SE", "Govern"],
+      ["GPT-4o responses", "app", 0, ["GPT-4o input tokens (5M)", "GPT-4o output tokens (1.5M)"], [12.5, 15.0], "CO", "Plan"],
     ],
   },
   "ai-copilot": {
@@ -30,20 +30,20 @@ export const ai: Record<string, Design> = {
     exclusions: "Budget separately for document ingestion, permission synchronization, private endpoints and recovery capacity.",
     source: "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/architecture/baseline-microsoft-foundry-chat",
     nodes: [
-      ["App Service", "app", -1, ["App Service P1v3 Linux"], [280], "RE", "Adopt"],
+      ["App Service", "app", -1, ["App Service P1v3 Linux"], [226.3], "RE", "Adopt"],
       ["Routing and answers", "app", 0, [
         "GPT-5 mini routing input (300M)",
         "GPT-5 mini routing output (30M)",
         "GPT-5 input tokens (600M)",
         "GPT-5 output tokens (60M)",
-      ], [75, 60, 750, 600], "CO", "Plan"],
+      ], [75.0, 60.0, 750.0, 600.0], "CO", "Plan"],
       ["Search and ranking", "search", 1, [
         "Embeddings, text-embedding-3-large (100M)",
         "AI Search Standard S1 (3 search units)",
         "Semantic ranker queries (250K)",
-      ], [15, 750, 250], "PE", "Adopt"],
-      ["Chat history", "sql", 0, ["Chat history, Cosmos DB 1000 RU/s", "Chat history, Cosmos DB storage 100 GB"], [60, 25], "RE", "Govern"],
-      ["Keys and logs", "monitor", 0, ["Key Vault operations", "Log Analytics ingestion (100 GB)"], [5, 270], "SE", "Secure"],
+      ], [13.0, 735.84, 250.0], "PE", "Adopt"],
+      ["Chat history", "sql", 0, ["Chat history, Cosmos DB 1000 RU/s", "Chat history, Cosmos DB storage 100 GB"], [58.4, 25.0], "RE", "Govern"],
+      ["Keys and logs", "monitor", 0, ["Key Vault operations", "Log Analytics ingestion (100 GB)"], [3.0, 218.5], "SE", "Secure"],
     ],
   },
   "ai-agents": {
@@ -57,17 +57,17 @@ export const ai: Record<string, Design> = {
     exclusions: "Add external tool fees, human review, private networking and recovery infrastructure where required.",
     source: "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/ai-agent-design-patterns",
     nodes: [
-      ["Hosted agents", "app", -1, ["Hosted agent vCPU (8 vCPU)", "Hosted agent memory (16 GiB)"], [320, 60], "OE", "Ready"],
-      ["AI gateway", "network", 0, ["AI gateway, API Management Standard v2"], [750], "SE", "Secure"],
+      ["Hosted agents", "app", -1, ["Hosted agent vCPU (8 vCPU)", "Hosted agent memory (16 GiB)"], [580.496, 137.824], "OE", "Ready"],
+      ["AI gateway", "network", 0, ["AI gateway, API Management Standard v2"], [699.997], "SE", "Secure"],
       ["Planner and workers", "app", 1, [
         "GPT-5 planner input (300M)",
         "GPT-5 planner output (40M)",
         "GPT-5 mini worker input (800M)",
         "GPT-5 mini worker output (100M)",
-      ], [375, 400, 200, 200], "CO", "Plan"],
-      ["AI Search", "search", 0, ["AI Search Standard S1"], [250], "PE", "Adopt"],
-      ["Agent threads", "sql", 0, ["Agent threads, Cosmos DB 2000 RU/s", "Agent threads, Cosmos DB storage 200 GB"], [120, 50], "RE", "Govern"],
-      ["Run telemetry", "monitor", 1, ["Log Analytics ingestion (150 GB)"], [400], "OE", "Manage"],
+      ], [375.0, 400.0, 200.0, 200.0], "CO", "Plan"],
+      ["AI Search", "search", 0, ["AI Search Standard S1"], [245.28], "PE", "Adopt"],
+      ["Agent threads", "sql", 0, ["Agent threads, Cosmos DB 2000 RU/s", "Agent threads, Cosmos DB storage 200 GB"], [116.8, 50.0], "RE", "Govern"],
+      ["Run telemetry", "monitor", 1, ["Log Analytics ingestion (150 GB)"], [333.5], "OE", "Manage"],
     ],
   },
   "ai-ptu": {
@@ -81,10 +81,10 @@ export const ai: Record<string, Design> = {
     exclusions: "Exclude reservation discounts until confirmed. Price secondary regions and data transfer separately.",
     source: "https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/provisioned-throughput",
     nodes: [
-      ["API Management", "network", -1, ["AI gateway, API Management Premium v2"], [2750], "SE", "Ready"],
-      ["50 provisioned units", "app", 0, ["Provisioned throughput, global (50 PTU)"], [36500], "PE", "Plan"],
-      ["Metered overflow", "app", 0, ["Spillover GPT-4.1 input (500M)", "Spillover GPT-4.1 output (80M)"], [1000, 640], "RE", "Adopt"],
-      ["Usage logs", "monitor", 0, ["Log Analytics ingestion (300 GB)"], [810], "CO", "Manage"],
+      ["API Management", "network", -1, ["AI gateway, API Management Premium v2"], [2800.0026], "SE", "Ready"],
+      ["50 provisioned units", "app", 0, ["Provisioned throughput, global (50 PTU)"], [36500.0], "PE", "Plan"],
+      ["Metered overflow", "app", 0, ["Spillover GPT-4.1 input (500M)", "Spillover GPT-4.1 output (80M)"], [1000.0, 640.0], "RE", "Adopt"],
+      ["Usage logs", "monitor", 0, ["Log Analytics ingestion (300 GB)"], [678.5], "CO", "Manage"],
     ],
   },
   "ai-docs": {
@@ -98,20 +98,20 @@ export const ai: Record<string, Design> = {
     exclusions: "Allow for manual review, queueing, retries, storage transactions and retention beyond the working set.",
     source: "https://learn.microsoft.com/en-us/azure/ai-services/document-intelligence/overview?view=doc-intel-4.0.0",
     nodes: [
-      ["Incoming files", "blob", -1, ["Document store, Hot LRS 5 TB"], [100], "SE", "Govern"],
-      ["Azure Functions", "app", 0, ["Functions execution time (4M GB-s)", "Functions executions (10M)"], [65, 5], "RE", "Adopt"],
+      ["Incoming files", "blob", -1, ["Document store, Hot LRS 5 TB"], [104.0], "SE", "Govern"],
+      ["Azure Functions", "app", 0, ["Functions execution time (4M GB-s)", "Functions executions (10M)"], [57.6, 1.8], "RE", "Adopt"],
       ["Document Intelligence", "search", 1, [
         "Document Intelligence read (500K pages)",
         "Document Intelligence prebuilt (100K pages)",
-      ], [750, 1000], "PE", "Plan"],
+      ], [750.0, 1000.0], "PE", "Plan"],
       ["Field normalization", "app", 1, [
         "GPT-4.1 mini extraction input (400M)",
         "GPT-4.1 mini extraction output (50M)",
-      ], [160, 80], "CO", "Adopt"],
+      ], [160.0, 80.0], "CO", "Adopt"],
       ["Extracted results", "sql", 1, [
         "Extracted results, Cosmos DB 1000 RU/s",
         "Extracted results, Cosmos DB storage 200 GB",
-      ], [60, 50], "OE", "Manage"],
+      ], [58.4, 50.0], "OE", "Manage"],
     ],
   },
   "ai-contact-center": {
@@ -125,21 +125,21 @@ export const ai: Record<string, Design> = {
     exclusions: "Add carrier charges, session border controllers, application hosting, call recording storage and human review.",
     source: "https://learn.microsoft.com/en-us/azure/ai-services/speech-service/call-center-overview",
     nodes: [
-      ["Direct Routing", "network", -1, ["Direct Routing inbound (480K minutes)"], [1950], "RE", "Ready"],
+      ["Direct Routing", "network", -1, ["Direct Routing inbound (480K minutes)"], [1920.0], "RE", "Ready"],
       ["Speech services", "app", 0, [
         "Speech to text, real time (8,000 audio hours)",
         "Neural text to speech (200M characters)",
-      ], [8000, 3000], "PE", "Adopt"],
+      ], [8000.0, 3000.0], "PE", "Adopt"],
       ["Agent suggestions", "app", 1, [
         "GPT-4.1 mini agent assist input (300M)",
         "GPT-4.1 mini agent assist output (60M)",
-      ], [120, 95], "CO", "Plan"],
-      ["Text safety checks", "search", 1, ["Content Safety text checks (1M records)"], [375], "SE", "Secure"],
+      ], [120.0, 96.0], "CO", "Plan"],
+      ["Text safety checks", "search", 1, ["Content Safety text checks (1M records)"], [375.0], "SE", "Secure"],
       ["Summaries and records", "sql", 1, [
         "Call summaries, Language (200K records)",
         "Call records, Cosmos DB 1000 RU/s",
         "Call records, Cosmos DB storage 100 GB",
-      ], [200, 60, 25], "OE", "Govern"],
+      ], [400.0, 58.4, 25.0], "OE", "Govern"],
     ],
   },
   "ai-gpu-aks": {
@@ -153,11 +153,11 @@ export const ai: Record<string, Design> = {
     exclusions: "Price model licensing, registry transfers, private connectivity and spare GPU capacity separately.",
     source: "https://learn.microsoft.com/en-us/azure/architecture/reference-architectures/containers/aks-gpu/gpu-aks",
     nodes: [
-      ["Gateway and balancer", "network", -1, ["API gateway, API Management Basic v2", "Standard load balancer"], [150, 20], "SE", "Secure"],
-      ["AKS inference pool", "aks", 0, ["AKS GPU pool, NC24ads A100 v4"], [5400], "PE", "Plan"],
-      ["Model weights", "blob", 1, ["Model weights, Hot LRS 2 TB"], [40], "CO", "Adopt"],
-      ["Container Registry", "catalog", 1, ["Container Registry Premium"], [50], "SE", "Govern"],
-      ["System pool and logs", "monitor", 1, ["AKS system pool", "Log Analytics ingestion (100 GB)"], [500, 270], "OE", "Manage"],
+      ["Gateway and balancer", "network", -1, ["API gateway, API Management Basic v2", "Standard load balancer"], [150.0004, 18.25], "SE", "Secure"],
+      ["AKS inference pool", "aks", 0, ["AKS GPU pool, NC24ads A100 v4"], [5509.02], "PE", "Plan"],
+      ["Model weights", "blob", 1, ["Model weights, Hot LRS 2 TB"], [41.6], "CO", "Adopt"],
+      ["Container Registry", "catalog", 1, ["Container Registry Premium"], [50.69241667], "SE", "Govern"],
+      ["System pool and logs", "monitor", 1, ["AKS system pool", "Log Analytics ingestion (100 GB)"], [458.74333333, 218.5], "OE", "Manage"],
     ],
   },
   "ai-training": {
@@ -171,11 +171,11 @@ export const ai: Record<string, Design> = {
     exclusions: "Allow for checkpoint storage, dataset transfers, failed runs, evaluation jobs and additional GPU hours beyond the schedule.",
     source: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/gpu-accelerated/ndh100v5-series",
     nodes: [
-      ["Job scheduler", "vm", -1, ["Head node and scheduler"], [450], "OE", "Manage"],
-      ["H100 training nodes", "vm", 0, ["Training nodes, ND96isr H100 v5 (300 h)"], [58500], "PE", "Plan"],
-      ["Training data", "blob", 1, ["Training data, Hot LRS 20 TB"], [380], "SE", "Govern"],
-      ["Container Registry", "catalog", 1, ["Container Registry Premium"], [50], "RE", "Ready"],
-      ["Run logs", "monitor", 0, ["Log Analytics ingestion (50 GB)"], [140], "CO", "Manage"],
+      ["Job scheduler", "vm", -1, ["Head node and scheduler"], [415.49], "OE", "Manage"],
+      ["H100 training nodes", "vm", 0, ["Training nodes, ND96isr H100 v5 (300 h)"], [58992.0], "PE", "Plan"],
+      ["Training data", "blob", 1, ["Training data, Hot LRS 20 TB"], [416.0], "SE", "Govern"],
+      ["Container Registry", "catalog", 1, ["Container Registry Premium"], [50.69241667], "RE", "Ready"],
+      ["Run logs", "monitor", 0, ["Log Analytics ingestion (50 GB)"], [103.5], "CO", "Manage"],
     ],
   },
   "ai-mlops": {
@@ -192,12 +192,12 @@ export const ai: Record<string, Design> = {
       ["Training pools", "vm", -1, [
         "CPU training cluster, D16s v5 (250 h)",
         "GPU training cluster, NC4as T4 v3 (200 h)",
-      ], [850, 210], "CO", "Plan"],
-      ["Workspace data", "blob", 0, ["Workspace data, Hot LRS 5 TB"], [95], "SE", "Govern"],
-      ["Container Registry", "catalog", 0, ["Container Registry Premium"], [50], "OE", "Adopt"],
-      ["Online endpoint", "app", 2, ["Online endpoint, D4s v5"], [315], "PE", "Adopt"],
-      ["Endpoint logs", "monitor", 3, ["Log Analytics ingestion (80 GB)"], [210], "RE", "Manage"],
-      ["Key Vault", "catalog", 0, ["Key Vault operations"], [5], "SE", "Secure"],
+      ], [768.0, 210.4], "CO", "Plan"],
+      ["Workspace data", "blob", 0, ["Workspace data, Hot LRS 5 TB"], [104.0], "SE", "Govern"],
+      ["Container Registry", "catalog", 0, ["Container Registry Premium"], [50.69241667], "OE", "Adopt"],
+      ["Online endpoint", "app", 2, ["Online endpoint, D4s v5"], [288.365184], "PE", "Adopt"],
+      ["Endpoint logs", "monitor", 3, ["Log Analytics ingestion (80 GB)"], [172.5], "RE", "Manage"],
+      ["Key Vault", "catalog", 0, ["Key Vault operations"], [1.5], "SE", "Secure"],
     ],
   },
   "ai-content": {
@@ -211,11 +211,11 @@ export const ai: Record<string, Design> = {
     exclusions: "Add human review, storage for asynchronous document translation, network transfer and any publishing integrations.",
     source: "https://learn.microsoft.com/en-us/azure/ai-services/translator/document-translation/overview",
     nodes: [
-      ["Publishing API", "app", -1, ["App Service P1v3 Linux"], [280], "RE", "Ready"],
-      ["Draft generation", "app", 0, ["GPT-4.1 nano drafting input (500M)", "GPT-4.1 nano drafting output (100M)"], [50, 40], "CO", "Plan"],
-      ["Translation", "app", 0, ["Translator text (500M characters)", "Translator documents (50M characters)"], [5000, 750], "PE", "Adopt"],
-      ["Text and image checks", "search", 2, ["Content Safety text (3M records)", "Content Safety images (500K)"], [1125, 500], "SE", "Govern"],
-      ["Operational logs", "monitor", 0, ["Log Analytics ingestion (50 GB)"], [140], "OE", "Manage"],
+      ["Publishing API", "app", -1, ["App Service P1v3 Linux"], [226.3], "RE", "Ready"],
+      ["Draft generation", "app", 0, ["GPT-4.1 nano drafting input (500M)", "GPT-4.1 nano drafting output (100M)"], [50.0, 40.0], "CO", "Plan"],
+      ["Translation", "app", 0, ["Translator text (500M characters)", "Translator documents (50M characters)"], [5000.0, 750.0], "PE", "Adopt"],
+      ["Text and image checks", "search", 2, ["Content Safety text (3M records)", "Content Safety images (500K)"], [1125.0, 375.0], "SE", "Govern"],
+      ["Operational logs", "monitor", 0, ["Log Analytics ingestion (50 GB)"], [103.5], "OE", "Manage"],
     ],
   },
   "ai-search": {
@@ -229,18 +229,18 @@ export const ai: Record<string, Design> = {
     exclusions: "Budget for catalogue ingestion, index rebuilds, observability and recovery capacity in another region.",
     source: "https://learn.microsoft.com/en-us/azure/search/hybrid-search-overview",
     nodes: [
-      ["Application Gateway", "network", -1, ["Application Gateway WAF v2", "WAF v2 capacity units (10)"], [325, 105], "SE", "Secure"],
-      ["Storefront API", "app", 0, ["Storefront API, App Service P2v3 Linux"], [825], "RE", "Adopt"],
+      ["Application Gateway", "network", -1, ["Application Gateway WAF v2", "WAF v2 capacity units (10)"], [262.8, 105.12], "SE", "Secure"],
+      ["Storefront API", "app", 0, ["Storefront API, App Service P2v3 Linux"], [678.9], "RE", "Adopt"],
       ["Search and embeddings", "search", 1, [
         "AI Search Standard S2 (2 search units)",
         "Embeddings, text-embedding-3-small (2B)",
         "Semantic ranker queries (1M)",
-      ], [1980, 40, 1000], "PE", "Plan"],
+      ], [1962.24, 40.0, 1000.0], "PE", "Plan"],
       ["Product catalogue", "sql", 1, [
         "Product catalog, Cosmos DB 4000 RU/s",
         "Product catalog, Cosmos DB storage 500 GB",
-      ], [235, 125], "OE", "Govern"],
-      ["Internet egress", "network", 1, ["Internet egress"], [150], "CO", "Manage"],
+      ], [233.6, 125.0], "OE", "Govern"],
+      ["Internet egress", "network", 1, ["Internet egress"], [165.3], "CO", "Manage"],
     ],
   },
   "ai-vision": {
@@ -254,11 +254,11 @@ export const ai: Record<string, Design> = {
     exclusions: "Add event ingress volume, image transactions, result storage, camera connectivity and any data transfer charges.",
     source: "https://learn.microsoft.com/en-us/azure/architecture/reference-architectures/containers/aks-gpu/gpu-aks",
     nodes: [
-      ["Event Hubs", "network", -1, ["Event Hubs Standard (2 throughput units)"], [35], "RE", "Ready"],
+      ["Event Hubs", "network", -1, ["Event Hubs Standard (2 throughput units)"], [43.8], "RE", "Ready"],
       ["AKS preprocessing", "aks", 0, ["AKS: Pre-processing"], [2269.72], "PE", "Adopt"],
-      ["Image and video lake", "blob", 1, ["Image and video lake, Hot LRS 20 TB"], [380], "SE", "Govern"],
-      ["A100 inference", "vm", 1, ["AKS: GPU inference (A100)"], [3400], "CO", "Plan"],
-      ["AKS operations", "monitor", 1, ["AKS: System pool", "Log Analytics ingestion (50 GB)"], [500, 140], "OE", "Manage"],
+      ["Image and video lake", "blob", 1, ["Image and video lake, Hot LRS 20 TB"], [416.0], "SE", "Govern"],
+      ["A100 inference", "vm", 1, ["AKS: GPU inference (A100)"], [2136.49555556], "CO", "Plan"],
+      ["AKS operations", "monitor", 1, ["AKS: System pool", "Log Analytics ingestion (50 GB)"], [458.74333333, 103.5], "OE", "Manage"],
     ],
   },
 };

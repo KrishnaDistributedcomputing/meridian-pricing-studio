@@ -86,10 +86,11 @@ export async function queryPrices(query: PriceQuery): Promise<RetailResult> {
     return live;
   }
   const hit = memory.get(key);
-  if (hit && hit.expires > now) return { items: hit.items, source: "cache", fetchedAt: hit.fetchedAt };
+  // A catalogue search may have cached this filter longer than the quote permits.
+  if (hit && hit.expires > now && Date.parse(hit.fetchedAt) + ttlMs > now) return { items: hit.items, source: "cache", fetchedAt: hit.fetchedAt };
 
   const dbHit = await readDbCache(key);
-  if (dbHit && Date.parse(dbHit.freshUntil) > now) {
+  if (dbHit && Date.parse(dbHit.freshUntil) > now && Date.parse(dbHit.fetchedAt) + ttlMs > now) {
     remember(key, dbHit.items, dbHit.fetchedAt, Math.min(ttlMs, Date.parse(dbHit.freshUntil) - now));
     return { items: dbHit.items, source: "cache", fetchedAt: dbHit.fetchedAt };
   }

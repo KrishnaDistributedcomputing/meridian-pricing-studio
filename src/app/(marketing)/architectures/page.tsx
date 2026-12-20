@@ -2,11 +2,12 @@ import Link from "next/link";
 import { JsonLd } from "@/components/json-ld";
 import { pageMeta, SITE_URL } from "@/lib/agent/site";
 import { catalog, designBudget } from "@/lib/architecture/catalog";
+import { costModels } from "@/lib/cost-models/catalog";
 import { Library } from "./library";
 import s from "./architectures.module.css";
 
 const title = "Azure architecture library";
-const description = `Explore ${catalog.length} Azure architectures with animated diagrams, example budgets, service quantities and design checks based on Microsoft’s Well-Architected and Cloud Adoption frameworks.`;
+const description = `Explore ${catalog.length} Azure architectures with animated diagrams, Azure retail prices, service quantities and design checks based on Microsoft’s Well-Architected and Cloud Adoption frameworks.`;
 export const metadata = pageMeta({ path: "/architectures", title: title + " and cost examples | Meridian", description });
 
 export default function ArchitecturesPage() {
@@ -36,6 +37,6 @@ export default function ArchitecturesPage() {
       <h1>{title}</h1>
       <p>Explore {entries.length} designs. Follow the animated connections, see what each service contributes to the budget and review Microsoft’s guidance before you size your workload.</p>
     </header>
-    <Library entries={entries} />
+    <Library entries={entries} order={costModels.map(({ id }) => ({ id }))} />
   </main>;
 }

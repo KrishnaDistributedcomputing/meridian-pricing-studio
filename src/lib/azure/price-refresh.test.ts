@@ -109,3 +109,18 @@ describe("manual Azure price reviews", () => {
     expect(fetch).toHaveBeenCalledTimes(3);
   });
 });
+
+it("honours the quote freshness window when a catalogue previously requested a longer cache lifetime", async () => {
+  const { queryPrices } = await import("./client");
+  const filter = "serviceName eq 'quote-freshness'";
+  await db.query(
+    "insert into price_cache (cache_key, payload, fetched_at, fresh_until) values ($1, $2, now() - interval '7 hours', now() + interval '17 hours')",
+    ["USD|4|" + filter, JSON.stringify([item(0.19)])],
+  );
+  const query = { currency: "USD", filter };
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ Items: [item(0.26)] })));
+  expect((await queryPrices({ ...query, ttlMs: 86400000 })).source).toBe("cache");
+  const result = await queryPrices(query);
+  expect(result.source).toBe("live");
+  expect(result.items[0].retailPrice).toBe(0.26);
+});

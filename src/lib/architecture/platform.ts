@@ -1,6 +1,6 @@
 import type { Design } from "./types";
 
-// The amounts are editable training budgets in monthly USD. Each entry follows
+// Monthly USD retail snapshot, 2026-12-20. Each entry follows
 // the matching role in the same tuple. The targets below are example test goals.
 export const platform: Record<string, Design> = {
   "landing-zone": {
@@ -14,13 +14,13 @@ export const platform: Record<string, Design> = {
     exclusions: "VpnGw2 includes the first ten site-to-site tunnels. Both sites fit within that allowance. Add spoke resources, peering, private DNS and extended log retention. The hub covers only part of a landing zone.",
     source: "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/",
     nodes: [
-      ["Hub firewall", "network", -1, ["Azure Firewall Standard", "Firewall data processed (5 TB)"], [915, 80], "SE", "Secure"],
-      ["Site VPN", "network", 0, ["VPN Gateway VpnGw2", "Site-to-site connections"], [355, 0], "RE", "Ready"],
-      ["DDoS protection", "network", 1, ["DDoS Network Protection plan"], [2950], "SE", "Secure"],
-      ["Central logs", "monitor", 0, ["Log Analytics ingestion (300 GB)"], [815], "OE", "Manage"],
-      ["Admin access", "vm", 0, ["Azure Bastion Standard"], [215], "SE", "Ready"],
-      ["Server protection", "monitor", 4, ["Defender for Servers P2 (20 servers)"], [300], "SE", "Secure"],
-      ["Key Vault", "catalog", 4, ["Key Vault operations"], [5], "SE", "Govern"],
+      ["Hub firewall", "network", -1, ["Azure Firewall Standard", "Firewall data processed (5 TB)"], [912.5, 80.0], "SE", "Secure"],
+      ["Site VPN", "network", 0, ["VPN Gateway VpnGw2", "Site-to-site connections"], [357.7, 0.0], "RE", "Ready"],
+      ["DDoS protection", "network", 1, ["DDoS Network Protection plan"], [2943.54834], "SE", "Secure"],
+      ["Central logs", "monitor", 0, ["Log Analytics ingestion (300 GB)"], [678.5], "OE", "Manage"],
+      ["Admin access", "vm", 0, ["Azure Bastion Standard"], [211.7], "SE", "Ready"],
+      ["Server protection", "monitor", 4, ["Defender for Servers P2 (20 servers)"], [292.0], "SE", "Secure"],
+      ["Key Vault", "catalog", 4, ["Key Vault operations"], [3.0], "SE", "Govern"],
     ],
   },
   avd: {
@@ -34,10 +34,10 @@ export const platform: Record<string, Design> = {
     exclusions: "The FSLogix allowance covers 2,000 GB of Azure Files Hot ZRS storage. Add transactions, backups and any required performance uplift. Verify eligible user licenses or applicable external access charges, Windows rights and app licenses.",
     source: "https://learn.microsoft.com/en-us/azure/virtual-desktop/store-fslogix-profile",
     nodes: [
-      ["Session hosts", "vm", -1, ["AVD session hosts"], [1930], "PE", "Plan"],
-      ["FSLogix profiles", "blob", 0, ["FSLogix profiles"], [75], "PE", "Ready"],
-      ["Admin via Bastion", "network", 0, ["Azure Bastion"], [215], "SE", "Secure"],
-      ["Session diagnostics", "monitor", 0, ["Log Analytics"], [1650], "OE", "Manage"],
+      ["Session hosts", "vm", -1, ["AVD session hosts"], [1928.33333333], "PE", "Plan"],
+      ["FSLogix profiles", "blob", 0, ["FSLogix profiles"], [75.0], "PE", "Ready"],
+      ["Admin via Bastion", "network", 0, ["Azure Bastion"], [211.7], "SE", "Secure"],
+      ["Session diagnostics", "monitor", 0, ["Log Analytics"], [1642.2], "OE", "Manage"],
     ],
   },
   "canada-dr": {
@@ -51,11 +51,11 @@ export const platform: Record<string, Design> = {
     exclusions: "Add traffic routing, drills and temporary scale-up. Validate the 500 GB transfer allowance against separately billable traffic.",
     source: "https://learn.microsoft.com/en-us/azure/azure-sql/database/active-geo-replication-overview?view=azuresql",
     nodes: [
-      ["Central app", "app", -1, ["Primary app"], [750], "PE", "Ready"],
-      ["Central SQL", "sql", 0, ["Primary SQL"], [750], "RE", "Ready"],
-      ["East SQL replica", "sql", 1, ["Passive SQL"], [370], "RE", "Manage"],
-      ["East standby app", "app", 0, ["Passive app"], [315], "RE", "Plan"],
-      ["Regional transfer", "network", 0, ["Inter-region replication"], [10], "CO", "Govern"],
+      ["Central app", "app", -1, ["Primary app"], [655.84], "PE", "Ready"],
+      ["Central SQL", "sql", 0, ["Primary SQL"], [533.3672], "RE", "Ready"],
+      ["East SQL replica", "sql", 1, ["Passive SQL"], [266.6836], "RE", "Manage"],
+      ["East standby app", "app", 0, ["Passive app"], [312.44], "RE", "Plan"],
+      ["Regional transfer", "network", 0, ["Inter-region replication"], [10.0], "CO", "Govern"],
     ],
   },
   "windows-migration": {
@@ -69,13 +69,13 @@ export const platform: Record<string, Design> = {
     exclusions: "Budget for SQL Server licensing, backup, migration tooling and overlap with the original environment. Check Windows license entitlements.",
     source: "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/migration/preparation-compatibility",
     nodes: [
-      ["Business app", "app", -1, ["Line-of-business app servers"], [690], "PE", "Plan"],
-      ["Directory", "vm", 0, ["Domain controllers"], [145], "RE", "Ready"],
-      ["Admin access", "network", 1, ["Azure Bastion Standard"], [215], "SE", "Secure"],
-      ["File servers", "vm", 0, ["File servers"], [500], "PE", "Ready"],
-      ["Defender for 11 VMs", "monitor", 3, ["Defender for Servers P2 (11 servers)"], [165], "SE", "Secure"],
-      ["SQL Server", "sql", 0, ["SQL Server VM"], [990], "RE", "Plan"],
-      ["Central logs", "monitor", 5, ["Log Analytics ingestion (100 GB)"], [265], "OE", "Manage"],
+      ["Business app", "app", -1, ["Line-of-business app servers"], [637.26], "PE", "Plan"],
+      ["Directory", "vm", 0, ["Domain controllers"], [125.92], "RE", "Ready"],
+      ["Admin access", "network", 1, ["Azure Bastion Standard"], [211.7], "SE", "Secure"],
+      ["File servers", "vm", 0, ["File servers"], [787.4], "PE", "Ready"],
+      ["Defender for 11 VMs", "monitor", 3, ["Defender for Servers P2 (11 servers)"], [160.6], "SE", "Secure"],
+      ["SQL Server", "sql", 0, ["SQL Server VM"], [974.84666667], "RE", "Plan"],
+      ["Central logs", "monitor", 5, ["Log Analytics ingestion (100 GB)"], [218.5], "OE", "Manage"],
     ],
   },
   "backup-archive": {
@@ -89,10 +89,10 @@ export const platform: Record<string, Design> = {
     exclusions: "Add backup software, protected instances, copy operations and restores. Validate immutability and the volume that must be recoverable at once.",
     source: "https://learn.microsoft.com/en-us/azure/storage/blobs/archive-rehydrate-overview",
     nodes: [
-      ["Recent backups", "blob", -1, ["Recent backups, Cool LRS 50 TB"], [500], "RE", "Manage"],
-      ["Long-term archive", "blob", 0, ["Long-term archive, Archive LRS 500 TB"], [510], "CO", "Govern"],
-      ["Geo copy", "blob", 0, ["Geo copy, Cool GRS 50 TB"], [1000], "RE", "Plan"],
-      ["Encryption keys", "catalog", 0, ["Key Vault operations"], [5], "SE", "Secure"],
+      ["Recent backups", "blob", -1, ["Recent backups, Cool LRS 50 TB"], [760.0], "RE", "Manage"],
+      ["Long-term archive", "blob", 0, ["Long-term archive, Archive LRS 500 TB"], [495.0], "CO", "Govern"],
+      ["Geo copy", "blob", 0, ["Geo copy, Cool GRS 50 TB"], [1670.0], "RE", "Plan"],
+      ["Encryption keys", "catalog", 0, ["Key Vault operations"], [3.0], "SE", "Secure"],
     ],
   },
   "sap-hana": {
@@ -106,12 +106,12 @@ export const platform: Record<string, Design> = {
     exclusions: "Include SAP and OS licenses, supported shared storage, cluster components, backup operations and off-site disaster recovery.",
     source: "https://learn.microsoft.com/en-us/azure/architecture/guide/sap/sap-s4hana",
     nodes: [
-      ["Web dispatch", "network", -1, ["Standard load balancer", "SAP Web Dispatcher"], [20, 95], "RE", "Ready"],
-      ["SAP application", "app", 0, ["SAP application servers"], [1150], "PE", "Plan"],
-      ["ASCS and ERS", "vm", 1, ["ASCS / ERS cluster"], [185], "RE", "Ready"],
-      ["HANA pair", "sql", 1, ["HANA database, HA pair", "HANA shared volume"], [6250, 520], "RE", "Ready"],
-      ["HANA backups", "blob", 3, ["HANA backups, Cool LRS 20 TB"], [200], "RE", "Manage"],
-      ["Monitoring", "monitor", 1, ["Log Analytics ingestion (100 GB)"], [265], "OE", "Manage"],
+      ["Web dispatch", "network", -1, ["Standard load balancer", "SAP Web Dispatcher"], [18.25, 55.38888889], "RE", "Ready"],
+      ["SAP application", "app", 0, ["SAP application servers"], [1241.50666667], "PE", "Plan"],
+      ["ASCS and ERS", "vm", 1, ["ASCS / ERS cluster"], [184.75333333], "RE", "Ready"],
+      ["HANA pair", "sql", 1, ["HANA database, HA pair", "HANA shared volume"], [3805.36, 518.0914], "RE", "Ready"],
+      ["HANA backups", "blob", 3, ["HANA backups, Cool LRS 20 TB"], [304.0], "RE", "Manage"],
+      ["Monitoring", "monitor", 1, ["Log Analytics ingestion (100 GB)"], [218.5], "OE", "Manage"],
     ],
   },
   "hpc-batch": {
@@ -125,11 +125,11 @@ export const platform: Record<string, Design> = {
     exclusions: "Include rendering licenses, data movement, storage transactions, retries and any fallback capacity.",
     source: "https://learn.microsoft.com/en-us/azure/batch/batch-spot-vms",
     nodes: [
-      ["Job schedulers", "app", -1, ["Job scheduler"], [320], "RE", "Ready"],
-      ["Spot workers", "vm", 0, ["Render / compute workers (Spot)"], [3850], "CO", "Plan"],
-      ["Scratch storage", "blob", 1, ["Scratch and input data, Hot LRS 20 TB"], [370], "PE", "Ready"],
-      ["Rendered output", "blob", 1, ["Finished output, Cool LRS 50 TB"], [500], "CO", "Govern"],
-      ["Job diagnostics", "monitor", 0, ["Log Analytics ingestion (20 GB)"], [45], "OE", "Manage"],
+      ["Job schedulers", "app", -1, ["Job scheduler"], [319.74], "RE", "Ready"],
+      ["Spot workers", "vm", 0, ["Render / compute workers (Spot)"], [4430.1072], "CO", "Plan"],
+      ["Scratch storage", "blob", 1, ["Scratch and input data, Hot LRS 20 TB"], [416.0], "PE", "Ready"],
+      ["Rendered output", "blob", 1, ["Finished output, Cool LRS 50 TB"], [760.0], "CO", "Govern"],
+      ["Job diagnostics", "monitor", 0, ["Log Analytics ingestion (20 GB)"], [34.5], "OE", "Manage"],
     ],
   },
   "dev-test": {
@@ -143,12 +143,12 @@ export const platform: Record<string, Design> = {
     exclusions: "Add pipeline licenses, artifact storage, container registry, identity integration and network controls.",
     source: "https://learn.microsoft.com/en-us/azure/devtest-labs/devtest-lab-set-lab-policy",
     nodes: [
-      ["Developer VMs", "vm", -1, ["Developer VMs"], [640], "CO", "Govern"],
-      ["Build agents", "app", 0, ["Build agents"], [280], "OE", "Ready"],
-      ["Test cluster", "aks", 1, ["AKS: Test cluster"], [590], "PE", "Ready"],
-      ["Test SQL", "sql", 2, ["SQL Database test, GP 4 vCore"], [750], "CO", "Plan"],
-      ["Test data", "blob", 2, ["Test data, Hot LRS 500 GB"], [10], "SE", "Secure"],
-      ["Build logs", "monitor", 1, ["Log Analytics ingestion (20 GB)"], [45], "OE", "Manage"],
+      ["Developer VMs", "vm", -1, ["Developer VMs"], [703.36], "CO", "Govern"],
+      ["Build agents", "app", 0, ["Build agents"], [280.32], "OE", "Ready"],
+      ["Test cluster", "aks", 1, ["AKS: Test cluster"], [385.74333333], "PE", "Ready"],
+      ["Test SQL", "sql", 2, ["SQL Database test, GP 4 vCore"], [444.47364], "CO", "Plan"],
+      ["Test data", "blob", 2, ["Test data, Hot LRS 500 GB"], [10.4], "SE", "Secure"],
+      ["Build logs", "monitor", 1, ["Log Analytics ingestion (20 GB)"], [34.5], "OE", "Manage"],
     ],
   },
   "web-active-active": {
@@ -162,13 +162,13 @@ export const platform: Record<string, Design> = {
     exclusions: "Add global routing such as Front Door, DNS and certificates. The Standard Load Balancer line covers regional rules only.",
     source: "https://learn.microsoft.com/en-us/azure/aks/reliability-multi-region-deployment-models",
     nodes: [
-      ["Regional gateways", "network", -1, ["Primary: Application Gateway WAF v2", "Primary: WAF v2 capacity units (10)", "Secondary: Application Gateway WAF v2", "Secondary: WAF v2 capacity units (10)", "Standard load balancer"], [325, 105, 325, 105, 20], "SE", "Secure"],
-      ["Primary AKS", "aks", 0, ["Primary: AKS app pool"], [815], "PE", "Ready"],
-      ["Primary Cosmos DB", "sql", 1, ["Primary, Cosmos DB 2000 RU/s", "Primary, Cosmos DB storage 100 GB"], [120, 25], "RE", "Plan"],
-      ["Secondary AKS", "aks", 0, ["Secondary: AKS app pool"], [815], "RE", "Ready"],
-      ["Secondary Cosmos DB", "sql", 3, ["Secondary, Cosmos DB 2000 RU/s", "Secondary, Cosmos DB storage 100 GB"], [120, 25], "RE", "Plan"],
-      ["Transfer", "network", 0, ["Inter-region replication 1 TB", "Internet egress 4 TB"], [20, 340], "CO", "Govern"],
-      ["Traffic monitoring", "monitor", 5, ["Log Analytics ingestion (150 GB)"], [400], "OE", "Manage"],
+      ["Regional gateways", "network", -1, ["Primary: Application Gateway WAF v2", "Primary: WAF v2 capacity units (10)", "Secondary: Application Gateway WAF v2", "Secondary: WAF v2 capacity units (10)", "Standard load balancer"], [262.8, 105.12, 262.8, 105.12, 18.25], "SE", "Secure"],
+      ["Primary AKS", "aks", 0, ["Primary: AKS app pool"], [808.76888889], "PE", "Ready"],
+      ["Primary Cosmos DB", "sql", 1, ["Primary, Cosmos DB 2000 RU/s", "Primary, Cosmos DB storage 100 GB"], [116.8, 25.0], "RE", "Plan"],
+      ["Secondary AKS", "aks", 0, ["Secondary: AKS app pool"], [765.35111111], "RE", "Ready"],
+      ["Secondary Cosmos DB", "sql", 3, ["Secondary, Cosmos DB 2000 RU/s", "Secondary, Cosmos DB storage 100 GB"], [116.8, 25.0], "RE", "Plan"],
+      ["Transfer", "network", 0, ["Inter-region replication 1 TB", "Internet egress 4 TB"], [20.0, 339.3], "CO", "Govern"],
+      ["Traffic monitoring", "monitor", 5, ["Log Analytics ingestion (150 GB)"], [333.5], "OE", "Manage"],
     ],
   },
   "enterprise-bom": {
@@ -182,13 +182,13 @@ export const platform: Record<string, Design> = {
     exclusions: "Validate ingress, private connectivity, backup and disaster recovery. Confirm protected server count and operating system entitlements.",
     source: "https://learn.microsoft.com/en-us/azure/architecture/reference-architectures/containers/aks/baseline-aks",
     nodes: [
-      ["API and egress", "app", -1, ["Virtual Machines: API tier", "Internet egress 2 TB"], [460, 170], "PE", "Ready"],
-      ["Messaging", "vm", 0, ["Virtual Machines: GMB / AMQ (VM) - 3 VM", "Virtual Machines: background workers"], [240, 740], "RE", "Plan"],
-      ["Data and cache", "sql", 1, ["Azure Managed Instance for Apache Cassandra", "Azure Managed Redis B20", "Azure Managed Redis B10", "SQL Database GP 4 vCore", "Hot blob, 2 TB"], [8500, 570, 490, 750, 45], "PE", "Ready"],
-      ["AKS and search", "aks", 0, ["AKS: System pool", "AKS: Shared application workers", "AKS: Elasticsearch data workers", "AKS: Elasticsearch master"], [420, 1550, 1100, 155], "PE", "Ready"],
-      ["Managed disks", "disk", 3, ["Managed disks P10", "Managed disks P20", "Managed disks P50", "Managed disks E1", "Managed disks E4", "Managed disks E6", "Managed disks E10", "Managed disks E15", "Managed disks E20", "Managed disks E40", "Managed disks S15"], [80, 610, 1020, 5, 20, 30, 30, 80, 80, 305, 25], "CO", "Govern"],
-      ["Admin and security", "network", 0, ["Virtual Machines: Windows admin", "Key Vault operations", "Defender for Servers P2", "Azure Bastion Standard"], [255, 5, 15, 215], "SE", "Secure"],
-      ["Central logs", "monitor", 5, ["Log Analytics ingestion"], [1650], "OE", "Manage"],
+      ["API and egress", "app", -1, ["Virtual Machines: API tier", "Internet egress 2 TB"], [539.64177778, 169.476], "PE", "Ready"],
+      ["Messaging", "vm", 0, ["Virtual Machines: GMB / AMQ (VM) - 3 VM", "Virtual Machines: background workers"], [151.09666667, 740.5], "RE", "Plan"],
+      ["Data and cache", "sql", 1, ["Azure Managed Instance for Apache Cassandra", "Azure Managed Redis B20", "Azure Managed Redis B10", "SQL Database GP 4 vCore", "Hot blob, 2 TB"], [8078.65, 450.72222222, 500.78, 533.3672, 40.96], "PE", "Ready"],
+      ["AKS and search", "aks", 0, ["AKS: System pool", "AKS: Shared application workers", "AKS: Elasticsearch data workers", "AKS: Elasticsearch master"], [477.73133333, 1573.06133333, 1208.44, 178.55266667], "PE", "Ready"],
+      ["Managed disks", "disk", 3, ["Managed disks P10", "Managed disks P20", "Managed disks P50", "Managed disks E1", "Managed disks E4", "Managed disks E6", "Managed disks E10", "Managed disks E15", "Managed disks E20", "Managed disks E40", "Managed disks S15"], [78.848, 585.728, 991.24, 3.6, 15.84, 21.12, 63.36, 84.48, 168.96, 337.92, 49.844], "CO", "Govern"],
+      ["Admin and security", "network", 0, ["Virtual Machines: Windows admin", "Key Vault operations", "Defender for Servers P2", "Azure Bastion Standard"], [248.66666667, 3.0, 14.6, 211.7], "SE", "Secure"],
+      ["Central logs", "monitor", 5, ["Log Analytics ingestion"], [1642.2], "OE", "Manage"],
     ],
   },
 };

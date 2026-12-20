@@ -111,9 +111,9 @@ export function softwareNode() {
     applicationCategory: "BusinessApplication",
     operatingSystem: "Web",
     url: SITE_URL,
-    description: "Compare Azure retail prices, explore architecture budgets and review pricing changes before saving an estimate.",
+    description: "Customize Azure workloads with retail prices, save itemized quotes and share costs with a read-only link.",
     featureList: [
-      "Interactive Azure cost models",
+      "Customizable Azure cost models with live retail pricing",
       "Regional Azure VM and service pricing",
       "Animated Azure architectures with itemized costs",
       "Azure OpenAI token cost modeling",
@@ -205,10 +205,10 @@ export function isPrivatePath(path: string) {
 
 export function sitemapEntries(): { url: string; lastModified?: string }[] {
   // Omit unknown modification dates. Regenerating the sitemap is not a page edit.
-  const updated = ["/", "/guide", "/engines", "/catalog", "/architectures", "/docs/cost-modeling",
+  const updated = ["/", "/guide", "/engines", "/catalog", "/architectures", "/contact", "/docs", "/docs/cost-modeling", "/docs/api", "/docs/api-routes",
     ...catalog.map(({ id }) => "/architectures/" + id)];
   const other = [
-    "/about", "/contact", "/privacy", "/ai", "/docs",
+    "/about", "/privacy", "/ai",
     ...DOCS.map(({ slug }) => "/docs/" + slug).filter(path => !updated.includes(path)),
     ...POPULAR_VM_SKUS.map(sku => "/vm/" + encodeURIComponent(sku)),
     ...POPULAR_COMPARE_PAIRS.map(pair => "/compare/" + encodeURIComponent(pair)),

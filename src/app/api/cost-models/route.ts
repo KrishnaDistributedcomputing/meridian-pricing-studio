@@ -1,0 +1,70 @@
+import { assertSameOrigin, clientKey, rateLimit } from "@/lib/auth";
+import { withLivePrices } from "@/lib/azure/client";
+import { costModels } from "@/lib/cost-models/catalog";
+import { priceModel } from "@/lib/cost-models/pricing";
+import { BATCH_SIZE, type ModelResult } from "@/lib/cost-models/types";
+import { RETAIL_LIMITS } from "@/lib/retail-limit";
+import { failure, readInput, respond, unavailable } from "./shared";
+
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
+// Only public defaults can be shared across visitors. Coalesce concurrent page
+// loads without storing personalized inputs, documents or failed prices.
+const pending = new Map<number, Promise<ModelResult[]>>();
+function defaults(start: number) {
+  const existing = pending.get(start);
+  if (existing) return existing;
+  const work = Promise.all(costModels.slice(start, start + BATCH_SIZE).map(async (model): Promise<ModelResult> => {
+    try {
+      const { quote } = await priceModel(model, model.inputs.map(input => input.initial));
+      return { id: model.id, quote };
+    } catch {
+      return { id: model.id, error: unavailable };
+    }
+  })).finally(() => pending.delete(start));
+  pending.set(start, work);
+  return work;
+}
+
+export async function GET(request: Request) {
+  const params = new URL(request.url).searchParams;
+  const batch = params.get("batch") ?? "0";
+  const start = Number(batch) * BATCH_SIZE;
+  if (!/^(0|[1-9]\d*)$/.test(batch) || start >= costModels.length ||
+      [...params.keys()].some(key => key !== "batch") || params.getAll("batch").length > 1) {
+    return respond({ error: "Choose a valid group of cost models." }, 400);
+  }
+  try {
+    if (!(await rateLimit(`models:defaults:${clientKey(request)}`, 60, 60))) {
+      return respond({ error: RETAIL_LIMITS.lookup.message }, 429);
+    }
+    const results = await defaults(start);
+    // Do not extend the six-hour retail cache or cache partial outages.
+    const oldest = Math.min(...results.map(result => result.quote ? Date.parse(result.quote.pricedAt) : 0));
+    const lifetime = Math.min(300, Math.floor((oldest + 6 * 60 * 60 * 1000 - Date.now()) / 1000));
+    return respond({ results }, 200, lifetime);
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function POST(request: Request) {
+  try { assertSameOrigin(request); } catch { return respond({ error: "Start this action in Meridian." }, 403); }
+  try {
+    const { model, values, input } = await readInput(request, ["refresh"]);
+    if (input.refresh !== undefined && typeof input.refresh !== "boolean") return respond({ error: "Invalid refresh option." }, 400);
+    const action = input.refresh ? "quote" : "lookup";
+    const limit = RETAIL_LIMITS[action];
+    if (!(await rateLimit(`models:${action}:${clientKey(request)}`, limit.limit, limit.windowSec))) {
+      return respond({ id: model.id, error: limit.message }, 429);
+    }
+    const price = () => priceModel(model, values);
+    const result = await (input.refresh ? withLivePrices(price) : price()).catch(() => null);
+    return result
+      ? respond({ id: model.id, quote: result.quote }, 200)
+      : respond({ id: model.id, error: unavailable }, 503);
+  } catch (error) {
+    return failure(error);
+  }
+}

@@ -29,4 +29,21 @@ describe("Azure price refresh help", () => {
     expect(model?.html).toContain("same sheet");
     expect(model?.html).toContain("negotiated");
   });
+
+  it("connects the public gallery, pricing guide and quote sharing instructions", async () => {
+    const guide = renderToStaticMarkup(createElement(GuidePage));
+    const model = await loadDoc("cost-modeling");
+    expect(guide).toContain('href="/docs/cost-modeling#customize-and-share-a-cost-model"');
+    expect(model?.headings).toContainEqual({ id: "customize-and-share-a-cost-model", text: "Customize and share a cost model", level: 2 });
+    for (const text of [guide, model?.html]) {
+      expect(text).toContain('href="/#cost-models"');
+      expect(text).toContain("Save quote");
+      expect(text).toContain("Share quote");
+      expect(text).toContain("six hours");
+      expect(text).toContain("90 days");
+      expect(text).toContain("Dec 20, 2026 snapshot");
+      expect(text).toContain('href="/architectures/serverless-api#serverless-guide"');
+      expect(text).toContain("High traffic");
+    }
+  });
 });

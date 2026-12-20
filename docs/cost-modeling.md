@@ -1,6 +1,28 @@
 # Model Azure costs
 
-Link an Azure estimate to an animated design, compare purchasing options and review updated retail prices before saving.
+Build a quote from an Azure workload, link an estimate to an animated design or review updated retail prices before saving.
+
+## Customize and share a cost model
+
+1. Open the [Azure cost models](/#cost-models) and select a workload. You can preview all 40 models without signing in. Check the regions, purchase terms and exclusions before changing quantities.
+2. Under **Customize workload**, adjust the quantities. For example, change the number of session hosts in the [Azure Virtual Desktop model](/?model=avd#cost-models). Check the monthly change against the starting estimate. Profile storage and log ingestion have their own controls.
+3. Check the unit rates and usage in **Monthly breakdown**. Review the monthly and annual totals and any upfront charges in USD. Meridian can reuse rates from Microsoft’s Azure Retail Prices API for up to six hours. Choose **Refresh prices** for a new lookup. If a rate is unavailable, retry before quoting.
+4. Name the quote and select **Save quote**. Sign in if prompted. Meridian checks the rates again. If a cost changes, review the new amount before saving. Find the result under [What-if sheets](/sheets). Your organization’s sheet access rules apply. Saving alone creates no public link.
+5. To give someone access, select **Share quote**, confirm **Create read-only link** and choose **Copy link**. Anyone with the link can view the sheet’s current amounts and download the line items, including later edits. The link expires after 90 days. Revoke it sooner from the sheet’s sharing controls.
+
+The homepage diagram and [architecture library](/architectures) start with a Dec 20, 2026 snapshot of Azure retail prices in USD covering 261 lines across 34 designs. The interactive pages request current rates. If a price lookup fails, check the source label and retry before relying on the estimate. Markdown retains the dated snapshot.
+
+### Which serverless profile should I use?
+
+Open the [serverless API walkthrough](/architectures/serverless-api#serverless-guide). The model uses one HTTP invocation and 0.12 GB-seconds per call in East US. Each profile includes 5 GB of Hot LRS host blob capacity. Price transactions, any file share, downstream processing and regional recovery separately.
+
+| Profile | Monthly calls | Monthly events | Throughput units | Cosmos DB RU/s | Data | Logs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Starter](/?model=serverless-api&profile=starter#cost-models) | 1 million | 1 million | 1 | 400 | 10 GB | 5 GB |
+| [Growth](/?model=serverless-api&profile=growth#cost-models) | 10 million | 30 million | 1 | 800 | 25 GB | 15 GB |
+| [High traffic](/?model=serverless-api&profile=high#cost-models) | 50 million | 500 million | 2 | 2,000 | 100 GB | 50 GB |
+
+Choose the closest traffic profile and adjust the quantities. Check peak event counts and bytes per second, database request units and any shared free allowances. All three profiles use one region. Review security, storage, high availability and disaster recovery for the selected workload before setting service targets.
 
 ## Refresh Azure pricing
 
@@ -45,9 +67,9 @@ Open [the calculator](/calculator) and select **Copy calculator link**. To share
 
 [Open the architecture library](/calculator/private-app) or choose **Architectures** under Cost modeling. Search by service, region or design. Arrows show logical dependencies, including monitoring and management. Select a component to see its billable roles.
 
-1. **Explore a budget.** The library starts with example monthly USD amounts. Edit a charge to recalculate its component and the annual run rate. There is no assumed agreement discount. Annual run rate is the recurring monthly amount multiplied by twelve. Upfront purchases, support, taxes and costs called out under exclusions require separate review.
+1. **Explore a budget.** The calculator starts with the Dec 20, 2026 USD retail snapshot unless you load a workbook. Edit a charge to recalculate its component and the annual run rate. Totals use unrounded monthly charges and assume 12 identical months. Review upfront purchases, support, taxes, agreement discounts and excluded services separately.
 2. **Review the decision.** Under **WAF & CAF**, compare cost by primary pillar or by adoption focus. The two breakdowns allocate the same lines. Keep them separate. The checks, thresholds and mappings are Meridian examples. They do not certify a workload.
-3. **Create a priced sheet.** Open **Tags & pricing**, set the owner, environment and cost centre, and choose **Create priced sheet**. The sheet uses the template configuration with its own purchase assumptions and Azure price lookups. Workbook overrides and sample budgets stay separate. Verify any reference prices, unpriced lines, licensing and regional availability before sharing.
+3. **Create a priced sheet.** Open **Tags & pricing**, set the owner, environment and cost centre, and choose **Create priced sheet**. The sheet uses the template configuration with its own purchase assumptions and Azure price lookups. Workbook overrides and manual budget edits stay separate. Verify any reference prices, unpriced lines, licensing and regional availability before sharing.
 4. **Trace a real estimate.** Open the sheet and select **View architecture**. The original template role keeps a charge attached to its component if you rename a line. Review additional lines shown outside the design. Per-line tags remain editable in the bill of materials. These tags apply in Meridian and exports only.
 5. **Use an Azure export.** For a PAYG workbook, import through **Model** first and then select **Architectures**. Assign each original monthly charge to one component. Reassigning a line moves it between designs. Check the unassigned balance, then save **Assigned CSV** for each design. This view uses the original workbook charges independently of canvas copies, discounts and the 3D hub.
 
@@ -150,6 +172,7 @@ For review criteria, see [How to evaluate project change requests](https://suppo
 
 | Symptom | What to check |
 | --- | --- |
+| A shared model opens with its starting quantities | A public model URL opens the workload defaults. Use **Share quote** to send the saved quantities and costs. |
 | A line kept its earlier price | Read the reason in the preview. Check the service, region, SKU, quantity, usage and purchase term in the source export. |
 | Someone saved a newer version | Open the latest version and refresh again to review the new comparison. |
 | A term is unavailable | Check the export slot, currency and unique line names. For retail comparisons, inspect each meter. Some charges remain PAYG. |

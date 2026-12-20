@@ -1,4 +1,5 @@
 import { catalog, designFor } from "@/lib/architecture/catalog";
+import { currentRole, legacyServerlessRoles } from "@/lib/architecture/roles";
 import { budgetAmount, type Budget, type Tags } from "@/lib/architecture/costs";
 import { ENVIRONMENTS } from "@/lib/pricing/types";
 import { WorkbookError, type Grid } from "./read-xlsx";
@@ -34,14 +35,22 @@ export function readBudget(sheets: Grid[], name: string): BudgetFile | undefined
     data[id] = { tags: { owner, costCenter, environment }, amounts: Object.create(null) };
   }
   for (const [, id, label, role, sample, override] of costs[0]) {
-    const node = designFor(id)?.nodes.find(n => n[0] === label && n[3].includes(role));
+    const resolved = currentRole(id, role);
+    const node = designFor(id)?.nodes.find(n => n[0] === label && n[3].includes(resolved));
     const entry = data[id];
     if (!node || !entry || Object.hasOwn(entry.amounts, role) || !sample ||
       budgetAmount(override || sample, 0) === null) invalid();
     entry.amounts[role] = override || sample;
     if (override) overrides++;
   }
-  if (catalog.some(item => Object.keys(data[item.id].amounts).length !== item.lines)) invalid();
+  // Accept the complete original eight-line workload or the current nine.
+  // Reject a mixture so a renamed role cannot mask a missing cost or override.
+  for (const item of catalog) {
+    const roles = Object.keys(data[item.id].amounts);
+    if (item.id === "serverless-api" && roles.some(role => legacyServerlessRoles.has(role))) {
+      if (roles.length !== legacyServerlessRoles.size || !roles.every(role => legacyServerlessRoles.has(role))) invalid();
+    } else if (roles.length !== item.lines) invalid();
+  }
   const selected = sheets.flat().find(row => row[1] === "Select a design ID")?.[2] || "";
   return { name, data, selected: designFor(selected) ? selected : "private-app", overrides };
 }

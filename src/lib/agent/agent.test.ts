@@ -9,11 +9,14 @@ import { ComparePage } from "@/components/compare-page";
 import { VmPage } from "@/components/vm-page";
 import { LoginScreen } from "@/app/login/page";
 import GuidePage from "@/app/(workspace)/guide/page";
-import { gate, llmsTxt, markdownNotFound, prefersMarkdown } from "./negotiate";
+import { gate, llmsFullTxt, llmsTxt, markdownNotFound, prefersMarkdown } from "./negotiate";
 import { releaseLine } from "@/lib/release";
 import { SITE_URL, isPrivatePath, pageMeta, siteGraph, sitemapEntries } from "./site";
 import robots from "@/app/robots";
 import { catalog, designBudget } from "@/lib/architecture/catalog";
+import { costModels } from "@/lib/cost-models/catalog";
+import { workloadReview } from "@/lib/cost-models/review";
+import { apiProfiles } from "@/lib/cost-models/serverless";
 import { LANDING_FAQ } from "@/lib/landing-faq";
 import { DOCS } from "@/lib/docs-index";
 import { GET as readDocument } from "@/app/markdown/[slug]/route";
@@ -73,9 +76,12 @@ describe("agent negotiation", () => {
     expect(text).toContain("[Homepage Markdown](https://pricing.azuretools.wiki/index.md)");
     expect(text).toContain("[About](https://pricing.azuretools.wiki/about)");
     expect(text).toContain("learn.microsoft.com");
-    expect(text).toContain("illustrative USD amounts");
-    expect(text).toContain("/#cost-models");
+    expect(text).toContain("Dec 20, 2026 snapshot covers 261 cost lines across 34 designs");
+    expect(text).toContain("[40 interactive Azure cost models](https://pricing.azuretools.wiki/#cost-models)");
+    expect(text).toContain("/#pricing-mandate");
     expect(text).toContain("Save quote");
+    expect(text).toContain("Share quote");
+    expect(text).toContain("six hours");
     const lists = text.split("\n").filter((line) => line.startsWith("- "));
     expect(lists.length).toBeGreaterThan(10);
     for (const line of lists) {
@@ -87,6 +93,23 @@ describe("agent negotiation", () => {
       } else {
         expect(["learn.microsoft.com", "azure.microsoft.com"]).toContain(url.hostname);
       }
+    }
+  });
+
+  it("links directly to every public cost model and identifies the retail snapshot", () => {
+    const home = gate("/", "text/markdown", false);
+    if (home.action !== "markdown") throw new Error("Missing homepage");
+    expect(home.body).toContain("Dec 20, 2026 snapshot");
+    expect(home.body).toContain("Price consistency and transparency over price purity.");
+    expect(home.body).toContain("quantities, unit rates and assumptions");
+    expect(home.body).toContain("retail pricing");
+    expect(home.body).toContain("read-only link");
+    expect(home.body.match(/\?model=[\w-]+#cost-models/g)).toHaveLength(40);
+    for (const { id, title } of costModels) {
+      expect(home.body).toContain(`[${title}](${SITE_URL}/?model=${id}#cost-models)`);
+    }
+    for (const { id } of catalog) {
+      expect(costModels.some(model => model.id === id)).toBe(true);
     }
   });
 });
@@ -125,6 +148,7 @@ describe("discovery files and schema", () => {
   it("lists every public design with its budget, assumptions and source", () => {
     const text = llmsTxt();
     const urls = sitemapEntries().map(entry => entry.url);
+    const full = llmsFullTxt();
     for (const { id, design } of catalog) {
       const path = "/architectures/" + id;
       expect(urls).toContain(SITE_URL + path);
@@ -133,10 +157,26 @@ describe("discovery files and schema", () => {
       if (page.action !== "markdown") throw new Error("Missing design " + id);
       const total = designBudget(id).lines.reduce((sum, line) => sum + line.monthly, 0);
       for (const part of [design.title, design.source, design.waf, design.caf, design.exclusions,
-        "illustrative USD", total.toFixed(2), (total * 12).toFixed(2)]) expect(page.body).toContain(part);
+        "Dec 20, 2026 snapshot", total.toFixed(2), (total * 12).toFixed(2)]) expect(page.body).toContain(part);
+      for (const note of Object.values(workloadReview(id))) {
+        expect(page.body).toContain(note);
+        expect(full).toContain(note);
+      }
+      for (const note of costModels.find(model => model.id === id)!.assumptions) expect(page.body).toContain(note);
     }
     for (const path of ["/architectures/unknown", "/architectures/__proto__", "/vm/%bad", "/compare/a/b/c"]) {
       expect(gate(path, "text/markdown", false)).toMatchObject({ status: 404 });
+    }
+  });
+
+  it("publishes the serverless sizing profiles and recovery boundaries", () => {
+    const page = gate("/architectures/serverless-api", "text/markdown", false);
+    if (page.action !== "markdown") throw new Error("Missing serverless guide");
+    for (const text of [page.body, llmsFullTxt()]) {
+      for (const { name, id } of apiProfiles) expect(text).toContain(`[${name}](${SITE_URL}/?model=serverless-api&profile=${id}#cost-models)`);
+      expect(text).toContain("50M | 10 | 500M | 2 | 2000 | 100 | 50");
+      expect(text).toContain("copies metadata only");
+      expect(text).toContain("5 GB of Hot LRS");
     }
   });
 

@@ -1,6 +1,9 @@
 import { contactParagraphs, privacyParagraphs } from "./copy";
 import { ABOUT_FAQS, GUIDE_FAQS, POPULAR_COMPARE_PAIRS, POPULAR_VM_SKUS, SITE_URL, SUPPORT_EMAIL, isPrivatePath } from "./site";
 import { catalog, designBudget, designFor } from "@/lib/architecture/catalog";
+import { costModels } from "@/lib/cost-models/catalog";
+import { workloadReview } from "@/lib/cost-models/review";
+import { apiProfiles } from "@/lib/cost-models/serverless";
 import { DOCS } from "@/lib/docs-index";
 import { LANDING_FAQ } from "@/lib/landing-faq";
 import { LEARN } from "@/lib/learn-links";
@@ -96,7 +99,10 @@ function mdLink(title: string, path: string): string {
   return `- [${title}](${SITE_URL}${path})`;
 }
 
-const budgetNote = "The sample budgets are illustrative USD amounts. Annual run rate equals 12 monthly budgets. Check the configuration and exclusions, then request current Azure rates for your own estimate.";
+const budgetNote = `The Dec 20, 2026 snapshot covers ${catalog.reduce((sum, design) => sum + design.lines, 0)} cost lines across ${catalog.length} designs at Azure retail prices in USD. Markdown preserves that snapshot. Interactive pages request current retail pricing and can reuse rates for up to six hours. Choose Refresh prices for a new lookup. Monthly totals use unrounded charges. The annual run rate assumes 12 identical months.`;
+const modelNote = `Open one of ${costModels.length} Azure cost models without signing in. Adjust the quantities for the listed regions and review monthly, annual and upfront costs in USD. Meridian can reuse rates from Microsoft’s Azure Retail Prices API for up to six hours. Refresh prices for a new lookup.`;
+const shareNote = "Sign in and choose Save quote to keep a named what-if sheet. Choose Share quote and confirm to create a read-only link. Anyone with the link can see later changes until you revoke it or it expires after 90 days. A public model URL opens the starting assumptions.";
+const modelLink = (title: string, id: string) => mdLink(title, "/?model=" + encodeURIComponent(id) + "#cost-models");
 const refreshNote = "On an eligible saved estimate, choose Refresh Azure pricing. Review the old and proposed monthly, annual and upfront amounts. Unmatched lines keep their saved values. Confirm to save a new version, or cancel to keep the estimate unchanged. For negotiated rates, use a new agreement export. Confirming on a what-if sheet updates that sheet in place.";
 const sources = [
   `- [Microsoft Azure Retail Prices API](${LEARN.retailApi.href})`,
@@ -107,22 +113,58 @@ const sources = [
 
 const architectureLinks = () => catalog.map(({ id, design }) => mdLink(design.title, "/architectures/" + id));
 
+function reviewMarkdown(id: string) {
+  const review = workloadReview(id);
+  return [
+    "### Security boundary", "", review.security, "",
+    "### Storage", "", review.storage, "",
+    "### High availability", "", review.ha, "",
+    "### Disaster recovery", "", review.dr, "",
+  ];
+}
+
+function serverlessMarkdown() {
+  return [
+    "## Serverless API traffic profiles", "",
+    "The snapshot prices Starter in East US. Use the profile links for current Azure retail rates. Each call invokes one classic Consumption Function for an estimated 0.12 GB-s. Capacity runs for 730 hours. Each profile includes 5 GB of Hot LRS blob storage for the host. Add storage operations, any file share, consumers, checkpoints and extra retention separately.", "",
+    "| Profile | Calls/month | Events/call | Events/month | Event Hubs TU | Cosmos DB RU/s | Data GB | Logs GB |",
+    "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ...apiProfiles.map(({ id, name, values: [logs, calls, units, events, throughput, storage] }) =>
+      `| [${name}](${SITE_URL}/?model=serverless-api&profile=${id}#cost-models) | ${calls}M | ${events} | ${calls * events}M | ${units} | ${throughput} | ${storage} | ${logs} |`), "",
+    "Authenticate the caller at API Management, authorize the gateway identity at the Function and persist an operation ID before publishing events. Acknowledge acceptance after the broker confirms the send. Deduplicate retries and checkpoint only after the business change succeeds or the event is safely quarantined.", "",
+    "Validate peak bytes and event counts, request units per operation and partition load. At ten times the High traffic average over 30 days, 2 KB events produce about 3.86 MB/s. This exceeds the two Standard throughput units included in that profile.", "",
+    "API Management Consumption and classic Functions Consumption lack zone redundancy. Event Hubs Standard geo-disaster recovery copies metadata only. Budget a second region, a recoverable event source and a tested single-writer cutover before relying on regional recovery.", "",
+    "Example drill targets include 99.9% of valid writes accepted within two seconds, a recovery point objective of 15 minutes and a recovery time objective of two hours. Measure these independently. The recovery objectives assume a funded standby.", "",
+    mdLink("Walk through the request, event and recovery paths", "/architectures/serverless-api#serverless-guide"),
+    "- [API Management reliability](https://learn.microsoft.com/en-us/azure/reliability/reliability-api-management)",
+    "- [Azure Functions reliability](https://learn.microsoft.com/en-us/azure/reliability/reliability-functions)",
+    "- [Event Hubs quotas](https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-quotas)",
+    "- [Event Hubs recovery](https://learn.microsoft.com/en-us/azure/reliability/reliability-event-hubs)", "",
+  ];
+}
+
 function designMarkdown(id: string): string | null {
-  if (!designFor(id)) return null;
+  const model = costModels.find(item => item.id === id);
+  if (!designFor(id) || !model) return null;
   const d = designBudget(id);
   const monthly = d.lines.reduce((amount, line) => amount + line.monthly, 0);
   const cell = (text: string) => text.replaceAll("|", "\\|");
   return [
-    "# " + d.title, "", d.purpose, "",
-    "## Example budget", "", budgetNote, "",
+    "# " + d.title, "", model.purpose, "",
+    "## Retail price snapshot", "", budgetNote, "",
+    "## Workload assumptions", "", model.assumptions[0], "",
+    ...model.inputs.map(input => `- ${input.label} · ${input.initial.toLocaleString("en-US")}`), "",
     `Monthly USD ${monthly.toFixed(2)} · Annual USD ${(monthly * 12).toFixed(2)}`, "",
     "| Component | Cost item | Region | Sizing | WAF pillar | CAF focus | Monthly USD |",
     "| --- | --- | --- | --- | --- | --- | ---: |",
-    ...d.lines.map(line => "| " + [line.component, line.role, line.region, line.basis, line.pillar, line.area, line.monthly.toFixed(2)].map(cell).join(" | ") + " |"), "",
+    ...d.lines.map(line => "| " + [line.component, line.role, line.region, line.basis, line.pillar, line.area, String(line.monthly)].map(cell).join(" | ") + " |"), "",
+    "## Security, storage and recovery", "", ...reviewMarkdown(id),
+    ...(id === "serverless-api" ? serverlessMarkdown() : []),
     "## Well-Architected Framework review", "", d.waf, "",
     "## Cloud Adoption Framework guidance", "", d.caf, "",
-    "## Cost controls and exclusions", "", d.lever, "", d.exclusions, "",
+    "## Cost controls and exclusions", "", d.lever, "", ...new Set([model.assumptions[1], d.exclusions]), "",
     `- [Microsoft Learn guidance](${d.source})`,
+    modelLink("Customize with Azure retail prices", id),
     mdLink("View this design", "/architectures/" + id), mdLink("All designs", "/architectures"), "",
   ].join("\n");
 }
@@ -153,19 +195,21 @@ export function llmsTxt(): string {
   return [
     "# Meridian — Azure Pricing Studio",
     "",
-    "> Meridian is an independent Azure pricing and FinOps tool from AzureTools.wiki. It compares regional service rates, architecture budgets and Azure Pricing Calculator estimates.",
+    "> Meridian is an independent Azure pricing and FinOps tool from AzureTools.wiki. It compares regional service rates, architecture costs and Azure Pricing Calculator estimates.",
     "",
     "## When to use Meridian (pricing.azuretools.wiki)",
     "",
     "Compare Azure VM sizes in 40+ regions, model reservations or savings plans, explore Azure OpenAI token costs and review an itemized design. Rate availability varies by service, term and region.",
     "",
-    budgetNote, "",
+    modelNote, "", budgetNote, "",
     "Microsoft’s Azure Retail Prices API supplies public list rates. Check the currency, region, SKU, pricing date and whether a price came from cache. Actual charges depend on usage, licensing, agreements, credits and taxes. The public rates exclude customer-specific discounts.",
     "",
     "## Public tools and explanations",
     "",
     mdLink("Home", "/"),
-    mdLink("20 interactive Azure cost models", "/#cost-models"),
+    mdLink(`${costModels.length} interactive Azure cost models`, "/#cost-models"),
+    mdLink("Pricing mandate", "/#pricing-mandate"),
+    mdLink("Customize and share a quote", "/docs/cost-modeling#customize-and-share-a-cost-model"),
     mdLink("Service pricing catalog", "/catalog"),
     mdLink("VM comparison", "/compare/" + POPULAR_COMPARE_PAIRS[0]),
     mdLink("Azure OpenAI token cost estimator", "/ai"),
@@ -191,7 +235,8 @@ export function llmsTxt(): string {
     "",
     "Public articles support `Accept: text/markdown`. Interactive tools return a description of the calculation in Markdown. Use the HTML page to run a comparison. Public developer endpoints such as `/api/vm/{armSkuName}` and `/api/azure-news` are rate limited. Respect the site’s robots rules for crawling.",
     "",
-    "Sign in to the AI costs page to use Save quote. Saved workspaces require sign-in. Customer estimates and links containing private quote or invitation tokens are outside this public guide.",
+    shareNote, "",
+    "The separate AI costs page saves token quotes to Calculator estimates. Customer estimates and links containing private quote or invitation tokens are outside this public guide.",
     "",
     mdLink("Homepage Markdown", "/index.md"), mdLink("Full notes", "/llms-full.txt"), mdLink("Sitemap", "/sitemap.xml"),
     "",
@@ -204,7 +249,10 @@ export function llmsTxt(): string {
 }
 
 export function llmsFullTxt(): string {
-  return [llmsTxt(), homeMarkdown(), guideMarkdown(), enginesMarkdown(), aiMarkdown(), aboutMarkdown()].join("\n");
+  return [llmsTxt(), homeMarkdown(), guideMarkdown(), enginesMarkdown(), aiMarkdown(), aboutMarkdown(),
+    "# Architecture deployment checks", "", budgetNote, "",
+    ...catalog.flatMap(({ id, design }) => [`## [${design.title}](${SITE_URL}/architectures/${id})`, "", ...reviewMarkdown(id)]),
+    ...serverlessMarkdown()].join("\n");
 }
 
 function homeMarkdown(): string {
@@ -212,7 +260,11 @@ function homeMarkdown(): string {
     "# Meridian — Azure Pricing Calculator & FinOps Studio", "",
     `Explore ${catalog.length} animated Azure designs, import a calculator workbook or compare services and regions. Each architecture maps components to costs, Azure Well-Architected Framework pillars and Cloud Adoption Framework guidance.`,
     "", budgetNote, "", refreshNote, "",
-    "Try 20 interactive Azure cost models on the homepage. Adjust one cost driver at a time to compare monthly and annual sample budgets. For a token-based workload, use AI costs and select Save quote after signing in.", "",
+    "## Pricing mandate", "",
+    "Price consistency and transparency over price purity. Use outcome pricing only when the provider controls every material step and both parties can define and verify success consistently. Otherwise, price measurable units such as input and output tokens, VM hours or GB of storage, and show the quantities, unit rates and assumptions.", "",
+    mdLink("Read the pricing mandate", "/#pricing-mandate"), "",
+    "## Customize an Azure cost model", "", modelNote, "", shareNote, "",
+    ...costModels.map(model => modelLink(model.title, model.id)), "",
     "## Pricing questions", "",
     ...LANDING_FAQ.flatMap(item => ["### " + item.question, "", item.answer, ""]),
     "## Public tools", "",
@@ -254,6 +306,9 @@ function guideMarkdown(): string {
     "",
     "Meridian reads Microsoft's public Retail Prices API at https://prices.azure.com/api/retail/prices?api-version=2023-01-01-preview and turns those meters into a project bill of materials. USD is the currency Microsoft publishes as authoritative. CAD, EUR, and GBP are estimated from the same API.",
     "",
+    "## How do I customize an Azure quote?", "", modelNote, "", shareNote, "",
+    mdLink("Open the cost models", "/#cost-models"),
+    mdLink("Customize and share a quote", "/docs/cost-modeling#customize-and-share-a-cost-model"), "",
     "## Refresh Azure pricing", "", refreshNote, "",
     "## Commitment and discount models",
     "",

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { billingBasis } from "@/lib/pricing/basis";
 import { costSheet } from "@/lib/pricing/engine";
 import { MODEL_SHORT, SUPPORT_LABEL, type EstimateDocument } from "@/lib/pricing/types";
 import { formatPercent } from "@/lib/format";
@@ -71,7 +72,9 @@ export function QuoteView({
         {document.hybridBenefit ? " · Hybrid Benefit default" : ""}
       </p>
       {cost.byFamily.length ? <Donut slices={cost.byFamily.map((family) => ({ label: family.family, value: family.monthly + family.upfront / 12 }))} /> : null}
-      <table className="data" style={{ marginTop: 18 }}>
+      <p className="muted">Calculations show unit rates before any agreement discount. Totals use unrounded amounts.</p>
+      <div style={{ overflowX: "auto" }}>
+      <table className="data" style={{ marginTop: 12 }}>
         <thead>
           <tr>
             <th>Role</th>
@@ -90,7 +93,12 @@ export function QuoteView({
                   <b>{line.role}</b>
                   <div className="muted">{line.serviceName} · {MODEL_SHORT[line.model]} · {regionLabel(line.region)}</div>
                 </td>
-                <td style={{ whiteSpace: "normal", maxWidth: 360 }}>{line.spec}</td>
+                <td style={{ whiteSpace: "normal", minWidth: 230, maxWidth: 360 }}>
+                  {line.spec}
+                  {!row.unpriced && <div className="num" style={{ whiteSpace: "normal", marginTop: 5 }}>{billingBasis(line, document)}</div>}
+                  {line.pricedAt && Number.isFinite(Date.parse(line.pricedAt)) &&
+                    <div className="muted">{line.priceSource} · {new Date(line.pricedAt).toISOString().slice(0, 16).replace("T", " ")} UTC</div>}
+                </td>
                 <td className="right num">{row.unpriced ? "—" : <Money value={row.upfront} currency={document.currency} />}</td>
                 <td className="right num">{row.unpriced ? "—" : <Money value={row.monthly} currency={document.currency} />}</td>
                 <td className="right num">{row.unpriced ? "—" : <Money value={row.annual} currency={document.currency} />}</td>
@@ -99,10 +107,11 @@ export function QuoteView({
           })}
         </tbody>
       </table>
+      </div>
       {cost.unpricedCount ? <p className="warn">{cost.unpricedCount} lines have no published rate and are excluded from the totals.</p> : null}
       {cost.savingsVsPaygPct != null ? <p>Commitment savings versus pay as you go, before support: <b className="num">{formatPercent(cost.savingsVsPaygPct)}</b>.</p> : null}
-      {document.notes ? <p>{document.notes}</p> : null}
-      <p className="faint">Rates are Microsoft retail prices. A reservation’s retail price is the full term commitment. USD is authoritative; other currencies are estimates.</p>
+      {document.notes ? <p style={{ whiteSpace: "pre-line" }}>{document.notes}</p> : null}
+      <p className="faint">Rates are Microsoft retail prices. A reservation’s retail price is the full term commitment. USD is authoritative. Other currencies are estimates.</p>
       <p className="no-print"><Link href="/guide">How these numbers are built</Link></p>
     </article>
   );

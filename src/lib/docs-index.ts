@@ -1,7 +1,7 @@
 /** The documents in docs/, in reading order, with how the documentation centre presents them. */
 export const DOCS = [
   { slug: "overview", file: "overview.md", label: "Overview", group: "Get started", blurb: "How the app fits together: layers, tenancy and how a price flows through it.", hue: "#0078d4", icon: "◇" },
-  { slug: "cost-modeling", file: "cost-modeling.md", label: "Model Azure costs", group: "Get started", blurb: "Connect services to an Azure architecture, compare commitments and review pricing changes before saving.", hue: "#0078d4", icon: "◎" },
+  { slug: "cost-modeling", file: "cost-modeling.md", label: "Model Azure costs", group: "Get started", blurb: "Customize and share a workload quote, link costs to an architecture and review pricing changes before saving.", hue: "#0078d4", icon: "◎" },
   { slug: "code-map", file: "code-map.md", label: "Code map", group: "Get started", blurb: "Every page, component and module, grouped by what it does.", hue: "#0078d4", icon: "▦" },
   { slug: "operations", file: "operations.md", label: "Build, deploy and run", group: "Get started", blurb: "Run it locally, deploy it, schedule its jobs and configure it.", hue: "#0078d4", icon: "▶" },
   { slug: "api-routes", file: "api-routes.md", label: "API routes", group: "Reference", blurb: "Every API route at a glance, public and signed in, and the scheduled jobs.", hue: "#8764b8", icon: "⇄" },

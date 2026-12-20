@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LANDING_FAQ } from "@/lib/landing-faq";
 import { designBudget, catalog } from "@/lib/architecture/catalog";
+import { formatMoney } from "@/lib/format";
 import { Landing } from "./landing";
 
 describe("public pricing studio", () => {
@@ -14,6 +15,8 @@ describe("public pricing studio", () => {
       expect(html).toContain(`href="${target}"`);
     }
     expect(html).toContain(`${catalog.length} animated architectures`);
+    expect(html).toContain('href="#cost-models">40 cost models</a>');
+    expect(html).toContain("Share quote");
     expect(html).toContain('id="cost-models"');
     expect(html).toContain("Refresh Azure pricing");
     expect(html).toContain("Save a new version");
@@ -21,9 +24,9 @@ describe("public pricing studio", () => {
 
   it("uses the serverless design's actual example budget and renders the motion controls", () => {
     const sample = designBudget("serverless-api");
-    expect(html).toContain("Sample budget");
+    expect(html).toContain("Dec 20, 2026 snapshot");
     expect(html).toContain(sample.title);
-    expect(html).toContain("$" + sample.lines.reduce((sum, line) => sum + line.monthly, 0));
+    expect(html).toContain(formatMoney(sample.lines.reduce((sum, line) => sum + line.monthly, 0), "USD"));
     for (const [label] of sample.nodes) expect(html).toContain(label);
     expect(html.match(/data-flow-dot/g)?.length).toBeGreaterThanOrEqual(sample.nodes.length - 1);
     expect(html).toContain('aria-label="Play flow"');

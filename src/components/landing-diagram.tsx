@@ -2,18 +2,21 @@
 
 import { useState, type CSSProperties } from "react";
 import Link from "next/link";
+import { formatMoney } from "@/lib/format";
+import { useStartingQuotes } from "./starting-quotes";
 import type { Component } from "@/lib/architecture/types";
 import { FlowDot, useFlowMotion } from "./flow-motion";
 import s from "./landing.module.css";
 
-// The sample uses the same dependency tree and editable budget as the design library.
+// The sample uses the same dependency tree and retail quote as the design library.
 // Coordinates mark platform centres in the 600 × 336 diagram.
 const layout = [
   { x: 104, y: 75, tint: "#42dbec" },
-  { x: 300, y: 159, tint: "#58b7ff" },
+  { x: 300, y: 75, tint: "#58b7ff" },
   { x: 496, y: 75, tint: "#a998ff" },
   { x: 496, y: 244, tint: "#44e2c1" },
   { x: 104, y: 244, tint: "#7bb4ff" },
+  { x: 300, y: 244, tint: "#ffbc81" },
 ];
 
 const icons = [
@@ -22,6 +25,7 @@ const icons = [
   <g key="events"><path d="M0-28v26M-6-21v12M6-21v12M-12-26v22M12-26v22M-18-18v6M18-18v6" /></g>,
   <g key="data"><ellipse cy="-25" rx="14" ry="5" /><path d="M-14-25v20c0 7 28 7 28 0v-20M-14-15c0 7 28 7 28 0" /></g>,
   <path key="logs" d="M-16-28V-1H16M-9-8v-6m8 6v-15M7-8v-9M15-8v-21" />,
+  <path key="blob" d="M-15-30H15V0H-15ZM-15-18H15M-9-24H-6M-9-8H-6" />,
 ];
 
 function Platform({ index }: { index: number }) {
@@ -40,16 +44,21 @@ function Platform({ index }: { index: number }) {
   );
 }
 
-export function LandingDiagram({ title, nodes }: { title: string; nodes: Component[] }) {
+export function LandingDiagram({ title, nodes, order }: { title: string; nodes: Component[]; order: { id: string }[] }) {
+  const { results } = useStartingQuotes(order);
+  const result = results["serverless-api"];
+  const quote = result?.quote;
+  const prices = new Map(quote?.lines.map(line => [line.architectureRole, line.monthly]));
+  const charges = nodes.map(node => node[3].map((role, i) => prices.get(role) ?? node[4][i]));
   const [playing, toggle] = useFlowMotion();
   const [selected, select] = useState<number | null>(null);
-  const amounts = nodes.map(node => node[4].reduce((sum, cost) => sum + cost, 0));
+  const amounts = charges.map(items => items.reduce((sum, cost) => sum + cost, 0));
   const total = amounts.reduce((sum, cost) => sum + cost, 0);
   return (
     <figure className={s.sample}>
       <figcaption>
-        <span><strong>{title}</strong>Sample budget · USD per month</span>
-        <strong>${total.toLocaleString("en-US")}</strong>
+        <span><strong>{title}</strong>{quote ? "Azure retail" : "Dec 20, 2026 snapshot"} · 1M calls/mo · USD</span>
+        <strong>{formatMoney(total, "USD")}</strong>
       </figcaption>
       <div className={s.diagram} role="group" aria-label="Select a service to inspect its costs">
         <svg viewBox="0 0 600 336" preserveAspectRatio="none" className={s.edges} aria-hidden="true">
@@ -67,20 +76,20 @@ export function LandingDiagram({ title, nodes }: { title: string; nodes: Compone
         </svg>
         {nodes.map(([label], i) => (
           <button type="button" key={label} aria-pressed={selected === i}
-            aria-label={label + ", " + amounts[i] + " USD per month"} aria-controls="service-costs"
+            aria-label={label + ", " + formatMoney(amounts[i], "USD") + " per month"} aria-controls="service-costs"
             data-node={i}
             onClick={() => select(selected === i ? null : i)}
             style={{ left: layout[i].x / 6 + "%", top: layout[i].y / 3.36 + "%", "--tint": layout[i].tint } as CSSProperties}>
             <Platform index={i} />
-            <span>{label}<b>${amounts[i]}</b></span>
+            <span>{label}<b>{formatMoney(amounts[i], "USD")}</b></span>
           </button>
         ))}
       </div>
       <div className={s.sampleBar}>
         <div aria-live="polite" id="service-costs">
           {selected === null
-            ? <>Select a service for details. <Link href="/architectures/serverless-api">View design</Link></>
-            : nodes[selected][3].map((role, i) => <span key={role}>{role} · ${nodes[selected][4][i]}</span>)}
+            ? <>{result?.error ? "Live rates unavailable." : "Select a service for details."} <Link href="/architectures/serverless-api">View design</Link></>
+            : nodes[selected][3].map((role, i) => <span key={role}>{role} · {formatMoney(charges[selected][i], "USD")}</span>)}
         </div>
         <button type="button" onClick={toggle} aria-label={playing ? "Pause flow" : "Play flow"}>
           <svg aria-hidden="true" viewBox="0 0 12 12" width="11" height="11" fill="currentColor">

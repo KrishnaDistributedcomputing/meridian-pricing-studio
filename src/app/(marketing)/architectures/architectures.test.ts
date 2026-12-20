@@ -8,7 +8,7 @@ import ArchitecturePage, { generateMetadata, generateStaticParams } from "./[id]
 describe("public architecture library", () => {
   it("lists every reference without requiring a browser session or JavaScript", () => {
     const html = renderToStaticMarkup(ArchitecturesPage());
-    expect(html).toContain("Illustrative monthly budgets in USD");
+    expect(html).toContain("Monthly USD · Azure retail rates");
     expect(generateStaticParams()).toEqual(catalog.map(({ id }) => ({ id })));
     for (const { id } of catalog) expect(html).toContain('href="/architectures/' + id + '"');
   });
@@ -21,7 +21,8 @@ describe("public architecture library", () => {
       const html = renderToStaticMarkup(await ArchitecturePage(props));
       const total = design.lines.reduce((sum, line) => sum + line.monthly, 0);
       expect(meta.alternates?.canonical).toBe("https://pricing.azuretools.wiki/architectures/" + id);
-      expect(html).toContain("Illustrative budget");
+      expect(html).toContain("Dec 20, 2026 snapshot");
+      for (const heading of ["Workload assumptions", "Security boundary", "Storage", "High availability", "Disaster recovery"]) expect(html).toContain(heading);
       expect(html).toContain(formatMoney(total, "USD"));
       expect(html).toContain(formatMoney(total * 12, "USD"));
       expect(html.match(/data-component=/g)).toHaveLength(design.nodes.length);
@@ -30,7 +31,11 @@ describe("public architecture library", () => {
       expect(html).toContain("Cloud Adoption Framework");
       expect(html).toContain('href="' + design.source.replaceAll("&", "&amp;") + '"');
       expect(html).toContain('href="/calculator/' + id + '"');
-      expect(html).not.toMatch(/\/api\/|\/shared\/|\/estimates\/|\/s\//);
+      expect(html).toContain('href="/?model=' + id + '#cost-models"');
+      const internal = Array.from(html.matchAll(/href="([^"]+)"/g), match => new URL(match[1], "https://pricing.azuretools.wiki"));
+      for (const link of internal.filter(link => link.hostname === "pricing.azuretools.wiki")) {
+        expect(link.pathname).not.toMatch(/^\/(api|shared|estimates|s)\//);
+      }
     }
   });
 

@@ -1,6 +1,6 @@
 # Meridian HTTP API Reference
 
-This document details the HTTP endpoints exposed by Meridian, as defined in `src/app/api/[...slug]/route.ts`, `src/app/api/admin/[[...path]]/route.ts`, `src/app/api/estimates/[[...path]]/route.ts`, `src/app/index.md/route.ts`, `src/app/llms.txt/route.ts`, and `src/app/llms-full.txt/route.ts`.
+This document covers Meridian’s HTTP endpoints in `src/app/api` and the machine-readable routes for `/index.md`, `/llms.txt` and `/llms-full.txt`.
 
 ---
 
@@ -34,6 +34,8 @@ Served primarily by `src/app/api/[...slug]/route.ts`.
 | `GET` | `/api/catalog` or `/api/catalog/services` | Public | List available Azure services grouped by family. |
 | `GET` | `/api/catalog/products` | Public | Lists products filtered by `service` and query `q`. |
 | `GET` | `/api/catalog/rates`, `/api/prices`, `/api/prices/search` | Public (Rate-limited) | Meter pricing rates for a service, product, and region. |
+| `GET` | `/api/cost-models?batch=0` | Public (Rate-limited) | Batches 0–9 each return four default workloads in `results`. Each entry has an `id` and either a `quote` or an `error`. Complete batches can be cached for up to five minutes within the six-hour retail rate window. |
+| `POST` | `/api/cost-models` | Public (Same origin, rate-limited) | Send `id` and a numeric `values` array in the model’s input order. Set `refresh` to `true` to request fresh Azure rates. The response includes the itemized USD quote and its fingerprint. Custom previews use `private, no-store`. |
 | `GET` | `/api/pricing-context` | Public | Search Azure pricing context list. |
 | `GET` | `/api/pricing-context/service` | Public | Fetch detailed pricing context for a service query param `name`. |
 | `GET` | `/api/pricing-context/cron` | `Bearer CRON_SECRET` | Cron trigger to refresh catalog and pricing context steps. |
@@ -115,6 +117,7 @@ Served by `src/app/api/[...slug]/route.ts`.
 | `GET` | `/api/sheets` | Authenticated (in org) | Lists sheets visible to user in current organization. |
 | `POST` | `/api/sheets` | `sheets:create` | Creates a new what-if sheet document. |
 | `POST` | `/api/sheets/template` | `sheets:create` | Creates and auto-quotes a sheet from a predefined template. |
+| `POST` | `/api/cost-models/save` | `sheets:create` | Send `id`, `values`, `name` and the reviewed `quote.fingerprint` as `expected`. The server checks Azure rates again. HTTP 409 returns a changed quote for review. HTTP 201 returns `sheetId` for a new what-if sheet. Create a read-only link separately with `POST /api/sheets/[id]/links`. |
 | `POST` | `/api/sheets/import` | `sheets:create` | Imports an existing sheet document definition. |
 | `GET` | `/api/sheets/[id]` | Sheet Viewer/Editor/Owner | Retrieves one sheet document by ID. |
 | `PATCH` | `/api/sheets/[id]` | `sheets:edit` | Updates sheet document contents. |

@@ -109,3 +109,20 @@
   .costs tbody td:last-child { grid-column: 1 / -1; text-align: left; }
   .costs tbody td:last-child::after { content: " USD / month"; }
 }
+.budget small { display: block; margin-top: 10px; color: #bfdef1; }
+.inputs { border-block: 1px solid var(--line); margin-top: 26px; padding: 18px 0; }
+.inputs .subhead { margin: 0 0 15px; }
+.inputs dl { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); margin: 0 0 14px; gap: 8px; }
+.inputs dl div { border-radius: 9px; padding: 12px 15px; background: var(--bg-elev); border: 1px solid var(--line); }
+.inputs dt { font-size: 13px; color: var(--muted); }
+.inputs dd { font-size: 20px; margin: 2px 0 0; font-weight: 630; font-variant-numeric: tabular-nums; }
+.inputs p, .review > p { margin: 8px 0; font-size: 14px; color: var(--muted); max-width: 105ch; }
+.inputs strong { color: var(--ink); }
+.inputs .link { font-size: 14px; }
+.review { scroll-margin-top: 85px; }
+.costs .formula { color: var(--ink); white-space: pre-line; font-variant-numeric: tabular-nums; margin-top: 7px; font-weight: 550; }
+@media (max-width: 610px) {
+  .inputs dl { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .inputs dl div { padding: 9px 10px; }
+  .feature .budget { min-width: 0; }
+}

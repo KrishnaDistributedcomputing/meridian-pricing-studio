@@ -1,42 +1,43 @@
-import { designBudget } from "@/lib/architecture/catalog";
 import { SITE_URL } from "@/lib/agent/site";
+import { costModels } from "@/lib/cost-models/catalog";
+import { workloadReview } from "@/lib/cost-models/review";
 import { JsonLd } from "./json-ld";
 import { ModelExplorer } from "./model-explorer";
+import s from "./pricing-mandate.module.css";
 
-// The public scenarios use the same example budgets as the 34 architecture pages.
-// Only one named component changes at a time, with no live or customer rates here.
-const definitions: [string, string, string, string, number, number][] = [
-  ["three-tier", "Apps", "Web VMs", "Web servers", 2, 1],
-  ["avd", "Infrastructure", "Session hosts", "Session hosts", 20, 5],
-  ["ai", "AI", "GPT-4o responses", "Million input tokens, with 300k output per million", 5, 1],
-  ["backup-archive", "Data", "Long-term archive", "TB in archive storage", 500, 50],
-  ["private-app", "Apps", "App Service", "App Service workers", 3, 1],
-  ["landing-zone", "Infrastructure", "Server protection", "Protected servers", 20, 5],
-  ["ai-docs", "AI", "Document Intelligence", "Thousand pages read, with 20% extracted", 500, 50],
-  ["iot-streaming", "Data", "Stream Analytics", "Streaming units", 6, 1],
-  ["web-postgres", "Apps", "App VMs + disks", "App servers with disks", 2, 1],
-  ["windows-migration", "Infrastructure", "Business app", "Application servers", 6, 1],
-  ["ai-copilot", "AI", "App Service", "Assistant app workers", 2, 1],
-  ["data-platform", "Data", "Analytics lake", "TB in the analytics lake", 5, 1],
-  ["aks-prod", "Apps", "User pool", "AKS application nodes", 4, 1],
-  ["dev-test", "Infrastructure", "Developer VMs", "Development VMs", 10, 2],
-  ["ai-gpu-aks", "AI", "AKS inference pool", "GPU nodes", 2, 1],
-  ["sql-ag", "Data", "SQL backups", "TB of database backups", 2, 1],
-  ["serverless-api", "Apps", "Log Analytics", "GB of logs per month", 50, 10],
-  ["canada-dr", "Infrastructure", "East standby app", "Warm standby servers", 2, 1],
-  ["ai-vision", "AI", "AKS preprocessing", "Preprocessing nodes", 4, 1],
-  ["ecommerce", "Apps", "SQL orders", "Order databases", 1, 1],
-];
-
-export const costModels = definitions.map(([id, category, component, unit, initial, step]) => {
-  const design = designBudget(id);
-  const components = design.nodes.map(([name, , , , values]) => ({
-    name, cents: values.reduce((sum, value) => sum + Math.round(value * 100), 0),
-  }));
-  const driver = components.findIndex((item) => item.name === component);
-  if (driver < 0) throw new Error("Missing cost driver for " + id);
-  return { id, category, title: design.title, driver, unit, initial, step, components, purpose: design.purpose };
-});
+function PricingMandate() {
+  return (
+    <details className={s.mandate}>
+      <summary>Our pricing mandate <span>Every charge should be verifiable.</span></summary>
+      <div className={s.body}>
+        <div>
+          <h3 id="pricing-mandate">Price consistency and transparency over price purity.</h3>
+          <p>A buyer should be able to reproduce a quote, explain what changed and decide whether the result is worth the cost.</p>
+          <h4>When can we charge for an outcome?</h4>
+          <p>Only when the provider controls every material step and both sides can verify success using the same rule every time. Agree on the scope, quality threshold, exceptions and dispute process before setting a price.</p>
+          <p>For example, a support team can count one approved reply delivered per eligible ticket. Exclude duplicate sends, retries and escalations. A delivered reply and a resolved issue are different outcomes.</p>
+          <h4>When should we charge for usage?</h4>
+          <p>General-purpose AI handles tasks of very different complexity. Show input, cached input and output tokens separately, with each rate and any Batch discount. Apply the same discipline to VM hours, storage and data transfer.</p>
+        </div>
+        <div>
+          <h4>What should a quote show?</h4>
+          <p>Identify the source, date, currency, region and SKU. Show units, quantities, rates, pricing tiers, commitments and exclusions. Separate recurring costs from upfront payments. Flag missing prices and review changes before saving.</p>
+          <div className={s.example}>
+            <strong>Example AI bill</strong>
+            <small>Illustrative USD rates per million tokens</small>
+            <dl>
+              <div><dt>Uncached input · 1M × $2.00</dt><dd>$2.00</dd></div>
+              <div><dt>Cached input · 0.5M × $0.50</dt><dd>$0.25</dd></div>
+              <div><dt>Output · 0.25M × $6.00</dt><dd>$1.50</dd></div>
+              <div><dt>Total for this workload</dt><dd>$3.75</dd></div>
+            </dl>
+            <p>For 75 verified replies, that works out to $0.05 per reply. Use that figure to compare value. The bill is based on measured tokens.</p>
+          </div>
+        </div>
+      </div>
+    </details>
+  );
+}
 
 export function LandingCostModels() {
   return (
@@ -45,10 +46,11 @@ export function LandingCostModels() {
         "@context": "https://schema.org", "@type": "ItemList", "@id": SITE_URL + "/#cost-models",
         name: "Azure cost models", numberOfItems: costModels.length,
         itemListElement: costModels.map((model, index) => ({
-          "@type": "ListItem", position: index + 1, name: model.title, url: SITE_URL + "/architectures/" + model.id,
+          "@type": "ListItem", position: index + 1, name: model.title,
+          description: model.purpose, url: SITE_URL + "/?model=" + model.id + "#cost-models",
         })),
       }} />
-      <ModelExplorer models={costModels} />
+      <ModelExplorer models={costModels.map(model => ({ ...model, review: workloadReview(model.id) }))}><PricingMandate /></ModelExplorer>
     </section>
   );
 }

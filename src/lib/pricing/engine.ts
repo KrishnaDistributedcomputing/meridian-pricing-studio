@@ -77,6 +77,13 @@ type RawCost = {
   unpriced: boolean;
 };
 
+/** The rate for one billing unit, or the full term for a reservation. */
+export function modelRate(book: PriceBook, model: PricingModel): number | undefined {
+  const key = { "ri-1m": "rim", "ri-1": "ri1", "ri-3": "ri3", "sp-1": "sp1", "sp-3": "sp3",
+    spot: "spot", low: "low", payg: "payg" } as const;
+  return book[key[model]];
+}
+
 export function costBook(
   book: PriceBook,
   model: PricingModel,
@@ -93,7 +100,7 @@ export function costBook(
   const paygKnown = finite(book.payg) || Boolean(book.tiers && book.tiers.length);
 
   if (model === "ri-1m" || model === "ri-1" || model === "ri-3") {
-    const commitment = model === "ri-1m" ? book.rim : model === "ri-1" ? book.ri1 : book.ri3;
+    const commitment = modelRate(book, model);
     if (!finite(commitment)) {
       return { listUpfront: 0, listMonthly: 0, amortizedMonthly: 0, paygMonthly, unpriced: true };
     }
@@ -122,8 +129,7 @@ export function costBook(
     };
   }
 
-  const rate =
-    model === "spot" ? book.spot : model === "low" ? book.low : model === "sp-1" ? book.sp1 : model === "sp-3" ? book.sp3 : book.payg;
+  const rate = modelRate(book, model);
   if (!finite(rate)) {
     return { listUpfront: 0, listMonthly: 0, amortizedMonthly: 0, paygMonthly: paygKnown ? paygMonthly : 0, unpriced: true };
   }
@@ -231,14 +237,14 @@ function costOne(
   return applyDiscount(raw, factor, model, riBilling);
 }
 
-function componentModel(line: BomLine, component: BomComponent): { model: PricingModel; riBilling: RiBilling } {
+export function componentModel(line: BomLine, component: BomComponent): { model: PricingModel; riBilling: RiBilling } {
   if (!component.followParent) return { model: component.model, riBilling: component.riBilling };
   return { model: line.model, riBilling: line.riBilling };
 }
 
 // These resolvers put the entire bill in components. A VM always needs its own
 // compute rate, even if the disks and network charges were quoted successfully.
-function componentOnly(line: BomLine): boolean {
+export function componentOnly(line: BomLine): boolean {
   return line.components.length > 0 && ["aks", "bandwidth", "cassandra", "disk"].includes(line.kind);
 }
 

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { catalog, designBudget } from "@/lib/architecture/catalog";
+import { costModels } from "@/lib/cost-models/catalog";
 import { LANDING_FAQ } from "@/lib/landing-faq";
 import { LandingCostModels } from "./landing-cost-models";
 import { LandingDiagram } from "./landing-diagram";
@@ -61,14 +62,14 @@ export function Landing() {
           <div className={s.intro}>
             <span className={s.eyebrow}>Azure pricing &amp; FinOps studio</span>
             <h1 id="home-title">What will your <em>Azure</em> design cost?</h1>
-            <p>Start with one of <Link href="/architectures">{catalog.length} animated architectures</Link> or import an Azure Pricing Calculator workbook. Compare options and share a cost breakdown your team can review.</p>
+            <p>Customize a workload with Azure retail prices and share an itemized quote. Explore <Link href="/architectures">{catalog.length} animated architectures</Link> or import your Azure Pricing Calculator workbook.</p>
             <div className={s.actions}>
               <Link className={s.primary} href="/calculator">Open calculator <Arrow /></Link>
-              <a className={s.secondary} href="#cost-models">20 cost models</a>
+              <a className={s.secondary} href="#cost-models">{costModels.length} cost models</a>
             </div>
             <p className={s.credit}>List prices from <a href="https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices">Microsoft’s Azure Retail Prices API</a></p>
           </div>
-          <LandingDiagram title={sample.title} nodes={sample.nodes} />
+          <LandingDiagram order={costModels.map(({ id }) => ({ id }))} title={sample.title} nodes={sample.nodes} />
         </section>
       </div>
 

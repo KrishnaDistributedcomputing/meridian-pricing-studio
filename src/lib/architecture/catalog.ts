@@ -5,6 +5,7 @@ import { platform } from "./platform";
 import { ai } from "./ai";
 import { workloads } from "./workloads";
 import { patterns } from "./patterns";
+import { currentRole } from "./roles";
 
 const designs = new Map(Object.entries({ ...patterns, ...platform, ...workloads, ...ai }));
 export const designFor = (id: string): Design | undefined => designs.get(id);
@@ -14,7 +15,8 @@ export const catalog = templateList()
   .sort((a, b) => a.design.title.localeCompare(b.design.title, "en"));
 
 export function componentFor(id: string, role?: string) {
-  const entry = designFor(id)?.nodes.find(node => role && node[3].includes(role));
+  const resolved = currentRole(id, role ?? "");
+  const entry = designFor(id)?.nodes.find(node => node[3].includes(resolved));
   return entry && { component: entry[0], pillar: PILLARS[entry[5]], area: AREAS[entry[6]] };
 }
 
@@ -31,6 +33,17 @@ function basis(d: Draft) {
   if (d.quantity === 0 && d.notes) return String(d.notes);
   if (d.includeBaseCompute) return d.skuEquals + " · base compute plus zone redundancy · " + d.hoursPerMonth + " h";
   if (d.productName === "Files v2") return "Azure Files · " + d.skuEquals + " · " + number(d.usage) + " GB";
+  // Spell out retail meter blocks on the public architecture and workbook.
+  switch (d.meterName) {
+    case "Consumption Calls": return number(Number(d.usage) * 10_000) + " API calls";
+    case "Standard Execution Time": return number(d.usage) + " GB-seconds";
+    case "Standard Total Executions": return number(Number(d.usage) * 10) + " invocations";
+    case "Standard Throughput Unit": return number(d.quantity) + " TU × " + number(d.hoursPerMonth) + " h";
+    case "Standard Ingress Events": return number(Number(d.usage) * 1_000_000) + " events";
+    case "100 RU/s": return number(Number(d.quantity) * 100) + " RU/s × " + number(d.hoursPerMonth) + " h";
+    case "Data Stored": return number(d.usage) + " GB stored";
+    case "Analytics Logs Data Ingestion": return number(d.usage) + " GB ingested";
+  }
   switch (d.kind) {
     case "vm": return [capacity, ...disks].join(" · ");
     case "aks": return [capacity, String(d.tier), d.includeClusterFee && d.tier !== "free" && "cluster fee"].filter(Boolean).join(" · ");
