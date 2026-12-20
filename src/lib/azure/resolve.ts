@@ -1,3 +1,4 @@
+import { meterLabel } from "@/lib/catalog-labels";
 import "server-only";
 
 import { randomUUID } from "node:crypto";
@@ -716,7 +717,7 @@ async function quoteMeter(draft: WorkDraft, currency: string, warnings: string[]
     riBilling: billingOf(draft.riBilling),
     hybridBenefit: draft.hybridBenefit === true ? true : draft.hybridBenefit === false ? false : null,
     spec: sample
-      ? `${sample.productName} · ${sample.skuName} · ${sample.meterName} · ${sample.unitOfMeasure}`
+      ? [sample.productName, sample.skuName, meterLabel(sample.skuName, sample.meterName), sample.unitOfMeasure].filter((part, index, parts) => part && parts.indexOf(part) === index).join(" · ")
       : "No matching retail meter was returned for this configuration",
     sku: sample?.armSkuName || text(draft.sku) || null,
     prices: { standard: book, devtest: dev ? { unit: unitOf(dev.unitOfMeasure), payg: dev.retailPrice, usage } : undefined },
