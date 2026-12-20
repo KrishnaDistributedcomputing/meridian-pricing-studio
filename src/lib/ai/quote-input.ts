@@ -1,11 +1,15 @@
 import { REGIONS } from "../azure/regions";
-import { AI_MODELS, WORKLOAD_PRESETS, type AiCost, type AiWorkload } from "./cost";
+import { CURRENCIES, type CurrencyCode } from "../pricing/types";
+import { AI_MODELS, WORKLOAD_PRESETS, parseAiDiscount, type AiCost, type AiWorkload } from "./cost";
 
 export type AiQuoteInput = {
   presetId: string;
   modelId: string;
   embeddingId: string;
   region: string;
+  /** Legacy saved quotes used USD for every region and no discount. */
+  currency?: CurrencyCode;
+  discountPct?: number;
   workload: AiWorkload;
 };
 
@@ -22,18 +26,19 @@ export const OPTIONS = {
 /** Whitelist inputs from both the browser and the original settings of a saved quote. */
 export function quoteInput(raw: unknown): AiQuoteInput | null {
   if (!raw || typeof raw !== "object") return null;
-  const { presetId, modelId, embeddingId, region, workload } = raw as AiQuoteInput;
+  const { presetId, modelId, embeddingId, region, currency = "USD", discountPct = 0, workload } = raw as AiQuoteInput;
   const preset = WORKLOAD_PRESETS.find(item => item.id === presetId);
   if (!preset || !AI_MODELS.some(item => item.kind === "chat" && item.id === modelId)
       || !AI_MODELS.some(item => item.kind === "embedding" && item.id === embeddingId)
-      || !REGIONS.some(item => item.featured && item.id === region)
+      || !REGIONS.some(item => item.id !== "global" && item.id === region)
+      || !CURRENCIES.includes(currency) || !Number.isFinite(discountPct) || parseAiDiscount(String(discountPct)) === null
       || !workload || workload.embeddingTokens !== preset.workload.embeddingTokens) return null;
   const clean = {} as AiWorkload;
   for (const key of Object.keys(OPTIONS) as (keyof AiWorkload)[]) {
     if (!OPTIONS[key].includes(workload[key])) return null;
     clean[key] = workload[key];
   }
-  return { presetId, modelId, embeddingId, region, workload: clean };
+  return { presetId, modelId, embeddingId, region, currency, discountPct, workload: clean };
 }
 
 // Keep sub-cent token costs. Round only for display.
@@ -44,5 +49,7 @@ export function quoteAmounts(cost: AiCost) {
     input: amount(cost.input), cached: amount(cost.cached), output: amount(cost.output),
     embedding: amount(cost.embedding), monthly: amount(cost.monthly), annual: amount(cost.monthly * 12),
     saved: amount(cost.saved),
+    // Include the retail amount in the reviewed totals even when a full discount makes net zero.
+    ...(cost.discountPct > 0 ? { retailMonthly: amount(cost.retailMonthly), discountAmount: amount(cost.discountAmount) } : {}),
   };
 }

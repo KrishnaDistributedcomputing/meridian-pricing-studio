@@ -75,6 +75,10 @@ type Charges = {
   cached: number;
   output: number;
   embedding: number;
+  /** Retail subtotal after caching and Batch, before any agreement discount. */
+  retailMonthly: number;
+  discountAmount: number;
+  discountPct: number;
   monthly: number;
   perThousandRequests: number;
   /** What the Batch and caching choices save a month against sending everything at the standard rate. */
@@ -87,8 +91,15 @@ export type AiCost = { modelId: string; monthlyRequests: number } & (
 
 export const BATCH_DISCOUNT = 0.5;
 
+/** Blank is list price. Reject malformed values instead of silently changing an estimate. */
+export function parseAiDiscount(value: string): number | null {
+  if (value === "") return 0;
+  return /^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(value) && Number(value) <= 100 ? Number(value) : null;
+}
+
 /** Monthly cost of a workload on one model. Embeddings, if any, are priced on the chosen embedding model. */
-export function aiCost(model: AiModel, workload: AiWorkload, rates: TokenRates, embeddingModel?: AiModel): AiCost {
+export function aiCost(model: AiModel, workload: AiWorkload, rates: TokenRates, embeddingModel?: AiModel, discountPct = 0): AiCost {
+  if (!Number.isFinite(discountPct) || parseAiDiscount(String(discountPct)) === null) throw new RangeError("Invalid agreement discount.");
   const requests = Math.max(0, workload.requestsPerDay) * Math.max(0, workload.daysPerMonth);
   const millions = (tokens: number) => (tokens * requests) / 1_000_000;
   const inputRate = rates[model.meters.input];
@@ -106,7 +117,7 @@ export function aiCost(model: AiModel, workload: AiWorkload, rates: TokenRates, 
   if (missing.length) return {
     modelId: model.id, priced: false, missing, monthlyRequests: requests,
     input: null, cached: null, output: null, embedding: null,
-    monthly: null, perThousandRequests: null, saved: null,
+    retailMonthly: null, discountAmount: null, discountPct: null, monthly: null, perThousandRequests: null, saved: null,
   };
   const cachedShare = model.kind === "embedding" ? 0 : Math.min(100, Math.max(0, workload.cachedPct)) / 100;
   const batchFactor = 1 - (Math.min(100, Math.max(0, workload.batchPct)) / 100) * BATCH_DISCOUNT;
@@ -115,20 +126,25 @@ export function aiCost(model: AiModel, workload: AiWorkload, rates: TokenRates, 
   const cached = cachedShare ? millions(inputTokens * cachedShare) * (cachedRate ?? 0) * batchFactor : 0;
   const output = model.kind === "embedding" ? 0 : millions(workload.outputTokens) * (outputRate ?? 0) * batchFactor;
   const embedding = model.kind === "chat" && workload.embeddingTokens > 0 ? millions(workload.embeddingTokens) * (embeddingRate ?? 0) : 0;
-  const monthly = input + cached + output + embedding;
+  const retailMonthly = input + cached + output + embedding;
+  const factor = (100 - discountPct) / 100;
+  const monthly = retailMonthly * factor;
   const standard = millions(inputTokens) * (inputRate ?? 0) + (model.kind === "embedding" ? 0 : millions(workload.outputTokens) * (outputRate ?? 0)) + embedding;
   return {
     modelId: model.id,
     priced: true,
     missing: [],
     monthlyRequests: requests,
-    input,
-    cached,
-    output,
-    embedding,
+    input: input * factor,
+    cached: cached * factor,
+    output: output * factor,
+    embedding: embedding * factor,
+    retailMonthly,
+    discountAmount: retailMonthly - monthly,
+    discountPct,
     monthly,
     perThousandRequests: requests > 0 ? (monthly / requests) * 1000 : 0,
-    saved: Math.max(0, standard - monthly),
+    saved: Math.max(0, standard - retailMonthly),
   };
 }
 

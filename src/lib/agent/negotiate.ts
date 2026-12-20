@@ -204,6 +204,7 @@ function catalogMarkdown() {
 function aiMarkdown() {
   return ["# Azure OpenAI cost estimator", "",
     "Set the model, region, requests per day, days per month and tokens per request. Monthly requests equal daily requests multiplied by days. Price input, cached input, output and applicable embedding tokens separately. For a rate per million tokens, multiply tokens by the rate and divide by one million.",
+    "", "Selecting a region sets the currency, which you can override. Enter an optional MACC discount only when it covers all token charges. It applies after caching and Batch savings.",
     "", "Signed-in users can choose Save quote on the AI costs page to keep the priced workload.",
     "", "Compare the same workload across available models. Review the assumptions for prompt caching and Batch usage. Provisioned throughput requires a separate estimate.",
     "", mdLink("Open the interactive estimator", "/ai"), mdLink("AI cost method", "/docs/ai-costs"), sources[0], ""].join("\n");
