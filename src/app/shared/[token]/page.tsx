@@ -2,15 +2,12 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PrintButton } from "@/components/print-button";
 import { QuoteView } from "@/components/quote";
+import { QuoteTime } from "@/components/quote-display";
 import { sheetFromToken } from "@/lib/sheets";
 
 export const metadata: Metadata = { robots: { index: false, follow: false }, referrer: "no-referrer" };
 
 export const dynamic = "force-dynamic";
-
-function shareExpiry(value: string): string {
-  return new Date(value).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
-}
 
 export default async function SharedPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
@@ -24,7 +21,7 @@ export default async function SharedPage({ params }: { params: Promise<{ token: 
           <a className="btn quiet" href={`/api/shared/${token}/csv`}>Download CSV</a>
         </div>
       </div>
-      <QuoteView document={sheet.document} shareNote={`Read-only quote. This link stops working on ${shareExpiry(sheet.expiresAt)}. The owner can revoke it sooner.`} />
+      <QuoteView document={sheet.document} shareNote={<>Read-only quote. This link expires on <QuoteTime value={sheet.expiresAt} />. The owner can revoke it sooner.</>} />
     </main>
   );
 }

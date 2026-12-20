@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useStartingQuotes } from "@/components/starting-quotes";
 import { Icon } from "@/components/calculator/icons";
-import { formatMoney } from "@/lib/format";
+import { useDisplayFormat } from "@/lib/display-client";
 import { TEMPLATE_CATEGORIES, type TemplateCategory } from "@/lib/template-categories";
 import s from "./architectures.module.css";
 
@@ -14,6 +14,7 @@ type Entry = {
 };
 
 export function Library({ entries, order }: { entries: Entry[]; order: { id: string }[] }) {
+  const { money, date } = useDisplayFormat();
   const { results } = useStartingQuotes(order);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
@@ -52,8 +53,8 @@ export function Library({ entries, order }: { entries: Entry[]; order: { id: str
         <h2>{entry.title}</h2>
         <p>{entry.purpose}</p>
         <div className={s.cardFoot}><b data-live-total={results[entry.id]?.quote?.monthly}>{results[entry.id]?.quote
-          ? formatMoney(results[entry.id].quote!.monthly, "USD")
-          : formatMoney(entry.monthly, "USD") + " (Dec 20, 2026 snapshot)"}</b> / mo · {entry.icons.length} components <Icon name="arrow" /></div>
+          ? money(results[entry.id].quote!.monthly, "USD")
+          : money(entry.monthly, "USD") + ` (${date("2026-12-20")} snapshot)`}</b> / mo · {entry.icons.length} components <Icon name="arrow" /></div>
       </Link>)}
     </div>
   </>;

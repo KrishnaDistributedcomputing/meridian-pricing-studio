@@ -2,6 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { costModels } from "@/lib/cost-models/catalog";
+import { DisplayContext } from "@/lib/display-client";
+import { createDisplayFormat, defaultDisplay } from "@/lib/display-format";
 import { LandingCostModels } from "./landing-cost-models";
 
 describe("public Azure cost models", () => {
@@ -20,7 +22,15 @@ describe("public Azure cost models", () => {
     expect(html).toContain('id="pricing-mandate"');
     expect(html).toContain("controls every material step");
     expect(html).toContain("Illustrative USD rates per million tokens");
-    expect(html).toContain("$3.75");
-    expect(html).toContain("$0.05 per reply");
+    const text = html.replace(/<[^>]*>/g, "");
+    expect(text).toContain("USD 3.75");
+    expect(text).toContain("USD 0.05 per reply");
+  });
+  it("uses the viewer's saved formats for the example and per-reply rate", () => {
+    const value = createDisplayFormat({ ...defaultDisplay, locale: "de-DE", precision: "4" });
+    const text = renderToStaticMarkup(createElement(DisplayContext.Provider, { value }, createElement(LandingCostModels)))
+      .replace(/<[^>]*>/g, "");
+    expect(text).toContain("USD 3,7500");
+    expect(text).toContain("USD 0,0500 per reply");
   });
 });

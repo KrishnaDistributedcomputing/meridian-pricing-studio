@@ -13,7 +13,8 @@ import {
   type DemoArchitecture,
   type DemoModel,
 } from "@/lib/demo/architectures";
-import { formatMoney, formatPercent } from "@/lib/format";
+import { formatPercent } from "@/lib/format";
+import { useDisplayFormat } from "@/lib/display-client";
 import { SampleFlow } from "./sample-flow";
 import styles from "./sample-flow.module.css";
 
@@ -24,6 +25,7 @@ const MODELS: { id: DemoModel; label: string }[] = [
 ];
 
 export function ArchitectureDemo({ initialIndex = 0 }: { initialIndex?: number }) {
+  const { money } = useDisplayFormat();
   const [index, setIndex] = useState(initialIndex);
   const [model, setModel] = useState<DemoModel>("ri-3");
   const [focusId, setFocusId] = useState(ARCHITECTURES[0].id);
@@ -66,9 +68,9 @@ export function ArchitectureDemo({ initialIndex = 0 }: { initialIndex?: number }
           <aside className="demo-callout">
             <b>{shownModel === "payg" ? "Pay as you go" : shownModel === "year-1" ? "1-year reservation" : "3-year reservation"}</b>
             <p>
-              {formatMoney(savings.selected, "USD")} a month in this sample.
-              {savings.delta > 0 ? ` ${formatMoney(savings.delta, "USD")} below pay as you go (${formatPercent(savings.ratio)}).` : " This is the pay-as-you-go reference."}
-              {optimizing && model === "year-1" && plan != null ? ` The 1-year savings plan on the D4s v5 lines in this sample is ${formatMoney(plan, "USD")} a month, and it can move across families.` : ""}
+              {money(savings.selected, "USD")} a month in this sample.
+              {savings.delta > 0 ? ` ${money(savings.delta, "USD")} below pay as you go (${formatPercent(savings.ratio)}).` : " This is the pay-as-you-go reference."}
+              {optimizing && model === "year-1" && plan != null ? ` The 1-year savings plan on the D4s v5 lines in this sample is ${money(plan, "USD")} a month, and it can move across families.` : ""}
             </p>
           </aside>
           {optimizing ? (
@@ -77,7 +79,7 @@ export function ArchitectureDemo({ initialIndex = 0 }: { initialIndex?: number }
               <Link className="btn quiet" href="/vm/Standard_D4s_v5?region=canadacentral">Explore D4s v5</Link>
             </div>
           ) : (
-            <p className="muted">Pay as you go on this sample is {formatMoney(savings.payg, "USD")}. The 3-year column is the reservation, amortized monthly. Disks, transfer, and the load balancer stay on the list rate.</p>
+            <p className="muted">Pay as you go on this sample is {money(savings.payg, "USD")}. The 3-year column is the reservation, amortized monthly. Disks, transfer, and the load balancer stay on the list rate.</p>
           )}
         </div>
         <div className="demo-nav">
@@ -102,6 +104,7 @@ function ArchitectureBody({
   onModel: (model: DemoModel) => void;
   onFocus: (id: string) => void;
 }) {
+  const { money } = useDisplayFormat();
   const active = optimizing ? model : "ri-3";
   return (
     <div className="demo-body">
@@ -145,23 +148,23 @@ function ArchitectureBody({
                 <td>{line.role}</td>
                 <td>{line.spec}</td>
                 <td className="num">{line.quantity}</td>
-                <td className="num">{formatMoney(line.payg, "USD")}</td>
-                {optimizing ? <td className="num">{formatMoney(line.ri1, "USD")}</td> : null}
-                <td className="num">{formatMoney(line.ri3, "USD")}</td>
+                <td className="num">{money(line.payg, "USD")}</td>
+                {optimizing ? <td className="num">{money(line.ri1, "USD")}</td> : null}
+                <td className="num">{money(line.ri3, "USD")}</td>
               </tr>
             ))}
           </tbody>
           <tfoot>
             <tr>
               <th colSpan={3}>Sample monthly total</th>
-              <th className="num">{formatMoney(architectureTotal(architecture.lines, "payg"), "USD")}</th>
-              {optimizing ? <th className="num">{formatMoney(architectureTotal(architecture.lines, "year-1"), "USD")}</th> : null}
-              <th className="num">{formatMoney(architectureTotal(architecture.lines, "ri-3"), "USD")}</th>
+              <th className="num">{money(architectureTotal(architecture.lines, "payg"), "USD")}</th>
+              {optimizing ? <th className="num">{money(architectureTotal(architecture.lines, "year-1"), "USD")}</th> : null}
+              <th className="num">{money(architectureTotal(architecture.lines, "ri-3"), "USD")}</th>
             </tr>
           </tfoot>
         </table>
       </div>
-      <p className="faint">Highlighted model this step: {active === "year-1" ? "1-year reservation" : active === "ri-3" ? "3-year reservation" : "pay as you go"} · {formatMoney(lineAmount(architecture.lines[0], active), "USD")} on the first line.</p>
+      <p className="faint">Highlighted model this step: {active === "year-1" ? "1-year reservation" : active === "ri-3" ? "3-year reservation" : "pay as you go"} · {money(lineAmount(architecture.lines[0], active), "USD")} on the first line.</p>
     </div>
   );
 }

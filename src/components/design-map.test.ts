@@ -17,7 +17,7 @@ describe("architecture component map", () => {
     const components = markup.split('data-component="').slice(1);
     expect(components.map(part => part[0])).toEqual(["0", "1", "3", "2"]);
     expect(components[2]).toContain("Linked from Application");
-    expect(components[2]).toContain("CA$0.00");
+    expect(components[2]).toContain("CAD 0.00");
     expect(components[3]).toContain("Needs price");
     expect(components[3]).toContain('aria-pressed="true"');
     expect(markup).toContain("Play flow");

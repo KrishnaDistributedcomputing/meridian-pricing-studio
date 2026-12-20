@@ -1,9 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { catalog, designBudget } from "@/lib/architecture/catalog";
-import { formatMoney } from "@/lib/format";
+import { createDisplayFormat } from "@/lib/display-format";
 import ArchitecturesPage from "./page";
 import ArchitecturePage, { generateMetadata, generateStaticParams } from "./[id]/page";
+
+const { money } = createDisplayFormat();
 
 describe("public architecture library", () => {
   it("lists every reference without requiring a browser session or JavaScript", () => {
@@ -23,8 +25,8 @@ describe("public architecture library", () => {
       expect(meta.alternates?.canonical).toBe("https://pricing.azuretools.wiki/architectures/" + id);
       expect(html).toContain("Dec 20, 2026 snapshot");
       for (const heading of ["Workload assumptions", "Security boundary", "Storage", "High availability", "Disaster recovery"]) expect(html).toContain(heading);
-      expect(html).toContain(formatMoney(total, "USD"));
-      expect(html).toContain(formatMoney(total * 12, "USD"));
+      expect(html).toContain(money(total, "USD"));
+      expect(html).toContain(money(total * 12, "USD"));
       expect(html.match(/data-component=/g)).toHaveLength(design.nodes.length);
       expect(html.match(/<th scope="row"/g)).toHaveLength(design.lines.length + 1);
       expect(html).toContain("Well-Architected Framework");

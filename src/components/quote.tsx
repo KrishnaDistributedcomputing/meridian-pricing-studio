@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { billingBasis } from "@/lib/pricing/basis";
+import { QuoteFormula, QuoteTime } from "./quote-display";
+import { billingBasisParts } from "@/lib/pricing/basis";
 import { costSheet } from "@/lib/pricing/engine";
 import { MODEL_SHORT, SUPPORT_LABEL, type EstimateDocument } from "@/lib/pricing/types";
 import { formatPercent } from "@/lib/format";
@@ -14,7 +15,7 @@ export function QuoteView({
   customer,
 }: {
   document: EstimateDocument;
-  shareNote?: string;
+  shareNote?: React.ReactNode;
   /** Only passed on the signed-in print page: public share links do not show customer contacts. */
   customer?: Customer | null;
 }) {
@@ -95,9 +96,9 @@ export function QuoteView({
                 </td>
                 <td style={{ whiteSpace: "normal", minWidth: 230, maxWidth: 360 }}>
                   {line.spec}
-                  {!row.unpriced && <div className="num" style={{ whiteSpace: "normal", marginTop: 5 }}>{billingBasis(line, document)}</div>}
+                  {!row.unpriced && <div className="num" style={{ whiteSpace: "normal", marginTop: 5 }}><QuoteFormula parts={billingBasisParts(line, document)} currency={document.currency} /></div>}
                   {line.pricedAt && Number.isFinite(Date.parse(line.pricedAt)) &&
-                    <div className="muted">{line.priceSource} · {new Date(line.pricedAt).toISOString().slice(0, 16).replace("T", " ")} UTC</div>}
+                    <div className="muted">{line.priceSource} · <QuoteTime value={line.pricedAt} /></div>}
                 </td>
                 <td className="right num">{row.unpriced ? "—" : <Money value={row.upfront} currency={document.currency} />}</td>
                 <td className="right num">{row.unpriced ? "—" : <Money value={row.monthly} currency={document.currency} />}</td>

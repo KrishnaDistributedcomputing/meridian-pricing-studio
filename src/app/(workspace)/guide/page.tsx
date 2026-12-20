@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { JsonLd } from "@/components/json-ld";
 import { GUIDE_FAQS, faqGraph, pageMeta } from "@/lib/agent/site";
-import { formatMoney } from "@/lib/format";
+import { Money } from "@/components/ui";
 import { LEARN, LEARNING_PATH, type LearnLink } from "@/lib/learn-links";
 import { costLine, costSheet } from "@/lib/pricing/engine";
 import { blankDocument, type BomLine, type PricingModel } from "@/lib/pricing/types";
@@ -67,7 +67,7 @@ function sample(model: PricingModel, quantity = 1): BomLine {
   };
 }
 
-const usd = (value: number, digits?: number) => formatMoney(value, "USD", digits);
+const usd = (value: number, digits?: number) => <Money value={value} currency="USD" digits={digits} />;
 const pct = (value: number) => `${Math.round(value * 100)}%`;
 
 function LearnChip({ link }: { link: LearnLink }) {
@@ -178,7 +178,7 @@ export default function GuidePage() {
               <figcaption>Monthly cost of one VM, by purchase model</figcaption>
               <ul className="guide-bars">
                 {rows.map((row) => (
-                  <li key={row.model} title={`${row.label}: ${usd(row.monthly)} a month`}>
+                  <li key={row.model}>
                     <span className="guide-bar-label">{row.label}</span>
                     <span className="guide-bar-track"><span className={`guide-bar${row.model === "payg" ? " base" : ""}`} style={{ width: `${Math.max(2, (row.monthly / widest) * 100)}%` }} /></span>
                     <span className="guide-bar-value">{usd(row.monthly)}<small>{row.model === "payg" ? "baseline" : `${pct((payg - row.monthly) / payg)} less`}</small></span>
@@ -221,7 +221,7 @@ export default function GuidePage() {
               <i aria-hidden="true">=</i>
               <span className="total"><b>{usd(payg)}</b><small>a month</small></span>
             </div>
-            <p>Reservations are published as the whole term. Meridian spreads them evenly: a 1-year price ÷ 12 and a 3-year price ÷ 36 per month. So {usd(SNAPSHOT.ri3, 0)} for three years is {usd(SNAPSHOT.ri3 / 36)} a month. Paid upfront, the whole amount shows now and the months show {usd(0)}.</p>
+            <p>Reservations are published as the whole term. Meridian spreads them evenly: a 1-year price ÷ 12 and a 3-year price ÷ 36 per month. So {usd(SNAPSHOT.ri3)} for three years is {usd(SNAPSHOT.ri3 / 36)} a month. Paid upfront, the whole amount shows now and the months show {usd(0)}.</p>
             <p>Hours you set on a line are used as typed. A dev environment run 10 hours a day on weekdays is about 217 hours, not 730:</p>
             <ul className="guide-bars compact" aria-label="Always on versus a weekday schedule">
               <li><span className="guide-bar-label">Always on · 730 h</span><span className="guide-bar-track"><span className="guide-bar base" style={{ width: "100%" }} /></span><span className="guide-bar-value">{usd(payg)}</span></li>
@@ -318,7 +318,7 @@ export default function GuidePage() {
             <p>A Windows VM&apos;s meter includes the Windows Server licence. If you already own licences with Software Assurance, Azure Hybrid Benefit removes that part. Dev/Test subscriptions remove it too. If both apply, the licence comes off once.</p>
             <figure className="guide-chart">
               <figcaption>One D4s v5 for a month: what the Windows meter is made of</figcaption>
-              <div className="guide-stack" role="img" aria-label={`Windows ${usd(windowsMonth)}: compute ${usd(linuxMonth)} plus licence ${usd(licence)}`}>
+              <div className="guide-stack" role="group" aria-label="Windows monthly cost by component">
                 <span className="seg compute" style={{ width: `${(linuxMonth / windowsMonth) * 100}%` }}>Compute {usd(linuxMonth)}</span>
                 <span className="seg licence" style={{ width: `${(licence / windowsMonth) * 100}%` }}>Licence {usd(licence)}</span>
               </div>

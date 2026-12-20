@@ -1,3 +1,4 @@
+import { Money } from "./ui";
 import { SITE_URL } from "@/lib/agent/site";
 import { costModels } from "@/lib/cost-models/catalog";
 import { workloadReview } from "@/lib/cost-models/review";
@@ -26,12 +27,12 @@ function PricingMandate() {
             <strong>Example AI bill</strong>
             <small>Illustrative USD rates per million tokens</small>
             <dl>
-              <div><dt>Uncached input · 1M × $2.00</dt><dd>$2.00</dd></div>
-              <div><dt>Cached input · 0.5M × $0.50</dt><dd>$0.25</dd></div>
-              <div><dt>Output · 0.25M × $6.00</dt><dd>$1.50</dd></div>
-              <div><dt>Total for this workload</dt><dd>$3.75</dd></div>
+              <div><dt>Uncached input · 1M × <Money value={2.00} currency="USD" digits={2} /></dt><dd><Money value={2.00} currency="USD" digits={2} /></dd></div>
+              <div><dt>Cached input · 0.5M × <Money value={0.50} currency="USD" digits={2} /></dt><dd><Money value={0.25} currency="USD" digits={2} /></dd></div>
+              <div><dt>Output · 0.25M × <Money value={6.00} currency="USD" digits={2} /></dt><dd><Money value={1.50} currency="USD" digits={2} /></dd></div>
+              <div><dt>Total for this workload</dt><dd><Money value={3.75} currency="USD" digits={2} /></dd></div>
             </dl>
-            <p>For 75 verified replies, that works out to $0.05 per reply. Use that figure to compare value. The bill is based on measured tokens.</p>
+            <p>For 75 verified replies, that works out to <Money value={0.05} currency="USD" digits={2} /> per reply. Use that figure to compare value. The bill is based on measured tokens.</p>
           </div>
         </div>
       </div>
