@@ -100,6 +100,47 @@ Sync scripts reside in `scripts/` and can either update static JSON snapshots in
 - OR `AZURE_ACCESS_TOKEN`
 - OR an existing pre-saved payload via `--from <file.json>`
 
+### Set up the `meridian-vm-sync` service principal
+
+The weekly `vm-skus.yml` workflow needs a service principal with the **Reader** role on one subscription. Until its four secrets exist, `src/lib/vm/azure-sku-specs.json` stays empty and every VM spec is derived from the size's name.
+
+Prerequisites: the Azure CLI signed in (`az login`) and the GitHub CLI signed in (`gh auth login`). Check that `az account show` points at the subscription you want before running.
+
+**PowerShell**
+
+```powershell
+$repo = "KrishnaDistributedcomputing/meridian-pricing-studio"
+$sub  = az account show --query id -o tsv
+$sp   = az ad sp create-for-rbac --name "meridian-vm-sync" --role Reader --scopes "/subscriptions/$sub" | ConvertFrom-Json
+
+gh secret set AZURE_TENANT_ID       --repo $repo --body $sp.tenant
+gh secret set AZURE_CLIENT_ID       --repo $repo --body $sp.appId
+gh secret set AZURE_CLIENT_SECRET   --repo $repo --body $sp.password
+gh secret set AZURE_SUBSCRIPTION_ID --repo $repo --body $sub
+
+gh workflow run "Refresh VM sizes and availability zones from Microsoft" --repo $repo
+```
+
+**Bash**
+
+```bash
+repo="KrishnaDistributedcomputing/meridian-pricing-studio"
+sub=$(az account show --query id -o tsv)
+sp=$(az ad sp create-for-rbac --name "meridian-vm-sync" --role Reader --scopes "/subscriptions/$sub")
+
+gh secret set AZURE_TENANT_ID       --repo "$repo" --body "$(jq -r .tenant   <<<"$sp")"
+gh secret set AZURE_CLIENT_ID       --repo "$repo" --body "$(jq -r .appId    <<<"$sp")"
+gh secret set AZURE_CLIENT_SECRET   --repo "$repo" --body "$(jq -r .password <<<"$sp")"
+gh secret set AZURE_SUBSCRIPTION_ID --repo "$repo" --body "$sub"
+unset sp
+
+gh workflow run "Refresh VM sizes and availability zones from Microsoft" --repo "$repo"
+```
+
+Neither script prints the client secret. The workflow then opens a pull request with the refreshed `azure-sku-specs.json`, `azure-sku-regions.json` and `zones.json` (or, with a `DATABASE_URL` secret, writes straight to the database). It runs again every Monday at 06:17 UTC.
+
+These Reader credentials are separate from the `AZURE_DEPLOY_*` secrets that `provision.sh --github` sets for deploying. To rotate the secret later: `az ad sp credential reset --id <appId>`, then set `AZURE_CLIENT_SECRET` again.
+
 ### GitHub Workflows
 
 - `.github/workflows/vm-sku-list.yml`:
