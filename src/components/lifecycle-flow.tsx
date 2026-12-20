@@ -23,7 +23,7 @@ export function LifecycleFlow({ words }: { words: OrgTerms }) {
         <div className="lc-source lc-primary">
           <span className="lc-badge">Primary costing engine</span>
           <b>Azure Pricing Calculator</b>
-          <span>All pricing is done in Microsoft&apos;s calculator. Export the estimate and <Link href="/estimates">upload it</Link>; Meridian keeps its lines, totals and share link as read-only versions and adds the details around them.</span>
+          <span>All pricing is done in Microsoft&apos;s calculator. Export the estimate and <Link href="/estimates">upload it</Link>; Meridian keeps its lines, totals and share link as read-only versions and adds the details around them. <Link href="/guide#primary">Why the calculator is primary</Link></span>
         </div>
         <div className="lc-source lc-check">
           <span className="lc-badge">Validation only</span>

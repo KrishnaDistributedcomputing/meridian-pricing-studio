@@ -317,17 +317,18 @@ export function OrganizationPage() {
       {canManage ? (
         <section className="card pad org-section" aria-labelledby="org-kind-title">
           <div className="org-section-head">
-            <h2 id="org-kind-title">Who you price Azure for</h2>
+            <h2 id="org-kind-title">How you use Azure</h2>
             <p className="muted">Sets what the central records are called and which tags sheets and Azure calculator imports carry. Agreement terms work the same either way.</p>
           </div>
           <fieldset className="org-kinds" disabled={busy === "kind"}>
-            <legend className="sr-only">Who you price Azure for</legend>
-            {ORG_KINDS.map((kind) => {
+            <legend className="sr-only">How you use Azure</legend>
+            {/* Two choices: partner, or customer with business units and departments. Departments-only stays for organizations that already use it. */}
+            {ORG_KINDS.filter((kind) => kind !== "department" || orgKindOf(org.kind) === "department").map((kind) => {
               const terms = orgTerms(kind);
               return (
                 <label key={kind} className="check-line">
                   <input type="radio" name="org-kind" checked={orgKindOf(org.kind) === kind} onChange={() => void chooseKind(kind)} />
-                  <span><b>{terms.records}</b> <span className="muted">{terms.summary} Tags: {[terms.record, ...terms.tags.map((tag) => TAG_LABEL[tag])].join(", ")}.</span></span>
+                  <span><b>{terms.title}</b> <span className="muted">{terms.summary} Sheets and imports are tagged by {[terms.record, ...terms.tags.map((tag) => TAG_LABEL[tag])].map((label) => label.toLowerCase()).join(", ").replace(/, ([^,]*)$/, " and $1")}.</span></span>
                 </label>
               );
             })}

@@ -28,6 +28,8 @@ export type OrgTerms = {
   recordsLower: string;
   /** Tags offered below the record, in order. A record is never repeated as a tag. */
   tags: TagKey[];
+  /** The choice as the admin would say it, e.g. "I am a partner". */
+  title: string;
   /** One line for admins choosing the kind. */
   summary: string;
 };
@@ -40,7 +42,8 @@ const TERMS: Record<OrgKind, OrgTerms> = {
     recordLower: "customer",
     recordsLower: "customers",
     tags: ["businessUnit", "department"],
-    summary: "We are a partner (reseller, MSP or consultancy) and price Azure for our customers.",
+    title: "I am a partner",
+    summary: "I host Azure for my customers (as a reseller, MSP or consultancy) and price it for each of them.",
   },
   business_unit: {
     kind: "business_unit",
@@ -49,7 +52,8 @@ const TERMS: Record<OrgKind, OrgTerms> = {
     recordLower: "business unit",
     recordsLower: "business units",
     tags: ["department"],
-    summary: "We are the customer and split Azure cost by business unit.",
+    title: "I am a customer",
+    summary: "I use Azure for my own company and split its cost by business unit and department.",
   },
   department: {
     kind: "department",
@@ -58,7 +62,8 @@ const TERMS: Record<OrgKind, OrgTerms> = {
     recordLower: "department",
     recordsLower: "departments",
     tags: [],
-    summary: "We are the customer and split Azure cost by department.",
+    title: "I am a customer (departments only)",
+    summary: "I use Azure for my own company and split its cost by department.",
   },
 };
 
