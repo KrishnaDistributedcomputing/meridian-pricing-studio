@@ -48,6 +48,8 @@ The script creates the resource group, App Service, and Postgres, generates `MER
 
 Default sizes are App Service B1 and Postgres Burstable B1ms.
 
+Platform administrators can view Azure Monitor metrics at `/azure-resources`. The template configures the app identity and resource IDs. [Enable read access for these three resources](docs/azure-resources.md) through Azure IAM or the optional Bicep parameter.
+
 ## Checks
 
 ```bash

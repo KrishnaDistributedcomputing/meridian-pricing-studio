@@ -14,6 +14,13 @@ describe("app navigation", () => {
     expect(accountNav("admin").map((item) => item.href)).toEqual(["/audit", "/feedback", "/customers", "/organization", "/admin", "/settings"]);
   });
 
+  it("reserves deployment usage for platform administrators", () => {
+    const link = { href: "/azure-resources" };
+    expect(accountNav("admin", false)).not.toContainEqual(expect.objectContaining(link));
+    expect(accountNav("member", true)).toContainEqual(expect.objectContaining(link));
+    expect(isNavActive("/azure-resources", link.href)).toBe(true);
+  });
+
   it("highlights the section a nested page belongs to", () => {
     expect(isNavActive("/overview", "/overview")).toBe(true);
     expect(isNavActive("/catalog", "/overview")).toBe(false);

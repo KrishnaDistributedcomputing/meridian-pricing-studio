@@ -52,13 +52,14 @@ export function appNav(role: AppRole): NavItem[] {
 }
 
 /** Account and administration, pinned to the bottom of the sidebar. */
-export function accountNav(_role: AppRole): NavItem[] {
+export function accountNav(_role: AppRole, platformAdmin = false): NavItem[] {
   return [
     { href: "/audit", label: "Audit trail" },
     { href: "/feedback", label: "Feedback" },
     { href: "/customers", label: "Customers", hint: "Each customer's agreement, discount, currency and region, set once." },
     { href: "/organization", label: "Organization" },
     { href: "/admin", label: "Admin" },
+    ...(platformAdmin ? [{ href: "/azure-resources", label: "Azure resources", hint: "Deployment details and Azure Monitor usage for Meridian." }] : []),
     { href: "/settings", label: "Settings" },
   ];
 }

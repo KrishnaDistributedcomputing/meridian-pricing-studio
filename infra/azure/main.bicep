@@ -27,11 +27,15 @@ param cronSecret string
 @description('App Service plan SKU. B1 is the smallest tier with Always On.')
 param appServiceSku string = 'B1'
 
+@description('Grant the app identity Monitoring Reader on the site, its plan and the PostgreSQL server. Requires roleAssignments/write on each resource.')
+param assignMonitoringReader bool = false
+
 var suffix = uniqueString(resourceGroup().id)
 var siteName = '${name}-${substring(suffix, 0, 6)}'
 var dbServerName = '${name}-db-${substring(suffix, 0, 6)}'
 var dbName = 'meridian'
 var databaseUrl = 'postgres://${dbAdminLogin}:${uriComponent(dbAdminPassword)}@${dbServerName}.postgres.database.azure.com:5432/${dbName}?sslmode=require'
+var monitoringReaderRoleId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '43d0d8ad-25c7-4714-9337-8ba259a9fe05')
 
 resource plan 'Microsoft.Web/serverfarms@2023-12-01' = {
   name: '${name}-plan'
@@ -92,6 +96,9 @@ resource site 'Microsoft.Web/sites@2023-12-01' = {
   name: siteName
   location: location
   kind: 'app,linux'
+  identity: {
+    type: 'SystemAssigned'
+  }
   properties: {
     serverFarmId: plan.id
     httpsOnly: true
@@ -107,6 +114,10 @@ resource site 'Microsoft.Web/sites@2023-12-01' = {
         { name: 'MERIDIAN_ACCESS_SECRET', value: accessSecret }
         { name: 'CRON_SECRET', value: cronSecret }
         { name: 'APP_ORIGIN', value: 'https://${siteName}.azurewebsites.net' }
+        // Construct the site ID without making the site depend on itself.
+        { name: 'MERIDIAN_AZURE_SITE_ID', value: resourceId('Microsoft.Web/sites', siteName) }
+        { name: 'MERIDIAN_AZURE_PLAN_ID', value: plan.id }
+        { name: 'MERIDIAN_AZURE_POSTGRES_ID', value: db.id }
         { name: 'NODE_ENV', value: 'production' }
         { name: 'HOSTNAME', value: '0.0.0.0' }
         { name: 'PORT', value: '8080' }
@@ -116,6 +127,37 @@ resource site 'Microsoft.Web/sites@2023-12-01' = {
         { name: 'WEBSITE_RUN_FROM_PACKAGE', value: '1' }
       ]
     }
+  }
+}
+
+// Keep each grant at resource scope. The deployment identity needs no RBAC write access by default.
+resource siteMonitoring 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (assignMonitoringReader) {
+  name: guid(site.id, monitoringReaderRoleId)
+  scope: site
+  properties: {
+    roleDefinitionId: monitoringReaderRoleId
+    principalId: site.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource planMonitoring 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (assignMonitoringReader) {
+  name: guid(plan.id, site.id, monitoringReaderRoleId)
+  scope: plan
+  properties: {
+    roleDefinitionId: monitoringReaderRoleId
+    principalId: site.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource dbMonitoring 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (assignMonitoringReader) {
+  name: guid(db.id, site.id, monitoringReaderRoleId)
+  scope: db
+  properties: {
+    roleDefinitionId: monitoringReaderRoleId
+    principalId: site.identity.principalId
+    principalType: 'ServicePrincipal'
   }
 }
 
