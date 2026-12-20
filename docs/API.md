@@ -1,6 +1,6 @@
 # Meridian HTTP API Reference
 
-This document details the HTTP endpoints exposed by Meridian, as defined in `src/app/api/[...slug]/route.ts`, `src/app/api/admin/[[...path]]/route.ts`, `src/app/api/estimates/[[...path]]/route.ts`, `src/app/index.md/route.ts`, `src/app/llms.txt/route.ts`, and `src/app/llms-full.txt/route.ts`.
+Each domain under `src/app/api` uses an optional catch-all route (`[[...path]]/route.ts`) for the collection and its subpaths. The `[...slug]/route.ts` fallback handles the remaining endpoints. See [API routes](api-routes.md) for the route map.
 
 ---
 
@@ -23,12 +23,13 @@ Authentication, permissions, and tenancy enforcement are handled via shared util
 
 ## Public & System Routes
 
-Served primarily by `src/app/api/[...slug]/route.ts`.
+The catalog, prices and pricing-context handlers serve public reads and scheduled jobs alongside the fallback route.
 
 | Method | Path | Auth / Permissions | Purpose |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/health` | Public | Healthcheck probe; returns `{ ok: true }`. |
 | `GET` | `/api/reference` | Public | Azure reference data (cached up to 300s). |
+| `GET` | `/api/ai/prices` | Public (rate-limited) | Returns token prices per million for the AI cost engine. |
 | `GET` | `/api/azure-news` | Public (Rate-limited) | Fetches Azure news feed items. |
 | `GET` | `/api/vm/[sku]` | Public (Rate-limited) | Price and spec lookup for a specific VM SKU. |
 | `GET` | `/api/catalog` or `/api/catalog/services` | Public | List available Azure services grouped by family. |
@@ -46,7 +47,7 @@ Served primarily by `src/app/api/[...slug]/route.ts`.
 
 ## Authentication Endpoints
 
-Served by `src/app/api/[...slug]/route.ts`.
+Served by `src/app/api/[...slug]/auth.ts`.
 
 | Method | Path | Auth / Permissions | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -71,7 +72,7 @@ Served by `src/app/api/[...slug]/route.ts`.
 
 ## Organization & Platform Management
 
-Served by `src/app/api/[...slug]/route.ts`.
+Served by `src/app/api/[...slug]/organizations.ts`.
 
 | Method | Path | Auth / Permissions | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -95,7 +96,7 @@ Served by `src/app/api/[...slug]/route.ts`.
 
 ## User Management
 
-Scoped to the current organization context in `src/app/api/[...slug]/route.ts`.
+Scoped to the current organization in `src/app/api/users/[[...path]]/route.ts`.
 
 | Method | Path | Auth / Permissions | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -108,7 +109,7 @@ Scoped to the current organization context in `src/app/api/[...slug]/route.ts`.
 
 ## Sheets (Costing Sheets)
 
-Served by `src/app/api/[...slug]/route.ts`.
+Served by `src/app/api/sheets/[[...path]]/route.ts`.
 
 | Method | Path | Auth / Permissions | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -134,7 +135,7 @@ Served by `src/app/api/[...slug]/route.ts`.
 
 ## Retail Pricing & VM Operations
 
-Served by `src/app/api/[...slug]/route.ts`.
+Served by `src/app/api/prices/[[...path]]/route.ts`, `catalog/[[...path]]/route.ts`, `pricing-context/[[...path]]/route.ts` and the `[...slug]/route.ts` fallback under `src/app/api`.
 
 | Method | Path | Auth / Permissions | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -153,7 +154,7 @@ Served by `src/app/api/[...slug]/route.ts`.
 
 ## Capacity Requests & Quotas
 
-Served by `src/app/api/[...slug]/route.ts`.
+Served by `src/app/api/capacity/[[...path]]/route.ts`.
 
 | Method | Path | Auth / Permissions | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -169,7 +170,7 @@ Served by `src/app/api/[...slug]/route.ts`.
 
 ## Customers & Feedback
 
-Served by `src/app/api/[...slug]/route.ts`.
+Served by `src/app/api/customers/[[...path]]/route.ts` and `src/app/api/feedback/[[...path]]/route.ts`.
 
 | Method | Path | Auth / Permissions | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -188,7 +189,7 @@ Served by `src/app/api/[...slug]/route.ts`.
 
 ## Teams & Activity
 
-Served by `src/app/api/[...slug]/route.ts`.
+Served by `src/app/api/teams/[[...path]]/route.ts` and the activity handler in `src/app/api/[...slug]/route.ts`.
 
 | Method | Path | Auth / Permissions | Purpose |
 | :--- | :--- | :--- | :--- |
