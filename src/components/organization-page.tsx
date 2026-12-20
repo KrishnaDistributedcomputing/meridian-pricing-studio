@@ -335,6 +335,8 @@ export function OrganizationPage() {
         </section>
       ) : null}
 
+      <WeeklyReportSetting />
+
       <section className="card pad org-section org-danger" aria-labelledby="org-leave-title">
         <div className="org-section-head">
           <h2 id="org-leave-title">Leave organization</h2>
@@ -362,5 +364,38 @@ export function OrganizationPage() {
         </div>
       </section>
     </div>
+  );
+}
+
+/** Opt in to a weekly summary email for this organization. */
+function WeeklyReportSetting() {
+  const [state, setState] = useState<{ on: boolean; emailReady: boolean } | null>(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    void api<{ on: boolean; emailReady: boolean }>("/api/org/weekly-report").then(setState).catch(() => setState(null));
+  }, []);
+  if (!state) return null;
+  return (
+    <section className="card pad org-section" aria-labelledby="org-weekly-title">
+      <div className="org-section-head">
+        <h2 id="org-weekly-title">Weekly summary email</h2>
+        <p className="muted">Every Monday: calculator estimate totals, estimates and what-if sheets changed that week, and capacity requests awaiting approval or approved. Sent to your account&apos;s email address.</p>
+      </div>
+      <label className="check-line">
+        <input
+          type="checkbox"
+          checked={state.on}
+          disabled={saving}
+          onChange={(event) => {
+            setSaving(true);
+            void api<{ on: boolean }>("/api/org/weekly-report", { method: "PATCH", body: JSON.stringify({ on: event.target.checked }) })
+              .then((next) => setState({ ...state, on: next.on }))
+              .finally(() => setSaving(false));
+          }}
+        />
+        <span>Email me the weekly summary for this organization</span>
+      </label>
+      {!state.emailReady ? <p className="muted small">Email is not set up on this server yet, so nothing is sent until an administrator configures it.</p> : null}
+    </section>
   );
 }
