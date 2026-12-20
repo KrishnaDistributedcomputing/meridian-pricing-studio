@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { assertSameOrigin, rateLimit, userFromRequest } from "@/lib/auth";
+import { BodyError, readBoundedBody, readBoundedJson } from "@/lib/bounded-body";
 import { memberByUsername } from "@/lib/orgs";
 import { orgId, runInOrg } from "@/lib/tenant";
 import { withActivity } from "@/lib/activity";
@@ -53,6 +54,10 @@ export async function DELETE(request: Request, ctx: Ctx) {
 async function handle(request: Request, ctx: Ctx) {
   try {
     if (request.method !== "GET" && request.method !== "HEAD") assertSameOrigin(request);
+  } catch {
+    return json({ error: "Start this action in Meridian." }, 403);
+  }
+  try {
     const user = await userFromRequest(request);
     if (!user) return json({ error: "Sign in required." }, 401);
     if (!user.orgId) return json({ error: "Join or create an organization to continue.", code: "no_org" }, 403);
@@ -99,26 +104,47 @@ async function handle(request: Request, ctx: Ctx) {
       return json({ error: "That estimates action does not exist." }, 404);
     }));
   } catch (error) {
-    const status = error instanceof Error && "status" in error ? Number((error as { status?: number }).status) : 500;
-    return json({ error: error instanceof Error ? error.message : "Request failed." }, status >= 400 && status < 600 ? status : 500);
+    if (error instanceof BodyError) return json({ error: error.message }, error.status);
+    return json({ error: "The estimate request could not be completed." }, 500);
+  }
+}
+
+// The parser caps each file at 15 MiB. Bound the whole request before materializing form data.
+const MAX_FILE = 15 * 1024 * 1024;
+const MAX_FORM = MAX_FILE + 64 * 1024;
+
+async function uploadForm(request: Request) {
+  const type = request.headers.get("content-type") ?? "";
+  if (type.split(";")[0].trim().toLowerCase() !== "multipart/form-data") {
+    throw new BodyError("Send the workbook as a multipart upload.", 415);
+  }
+  const bytes = await readBoundedBody(request, MAX_FORM);
+  try {
+    return await new Response(bytes, { headers: { "content-type": type } }).formData();
+  } catch {
+    throw new BodyError("Could not read the upload. Choose the file again.");
   }
 }
 
 async function preview(request: Request, userId: string) {
   if (!(await rateLimit(`estimate-upload:${userId}`, 20, 60))) return json({ error: "Too many uploads. Wait a minute." }, 429);
   const content = request.headers.get("content-type") ?? "";
-  if (content.includes("application/json")) {
-    const body = (await request.json()) as { paste?: string; mappedRows?: Record<string, string>[] };
+  if (content.split(";")[0].trim().toLowerCase() === "application/json") {
+    const body = (await readBoundedJson(request, MAX_FILE)) as { paste?: string; mappedRows?: Record<string, string>[] } | null;
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new BodyError("Send saved rows as a table.");
     if (Array.isArray(body.mappedRows)) {
+      if (!body.mappedRows.every((row) => row && typeof row === "object" && !Array.isArray(row)
+        && Object.values(row).every((field) => typeof field === "string"))) throw new BodyError("Check the mapped rows.");
       const rows = body.mappedRows.map((fields, index) => classifyRow(index + 2, fields));
       return json({ ok: true, kind: "bulk", rows, counts: bulkCounts(rows), importId: randomUUID() });
     }
-    const parsed = parsePaste(body.paste ?? "");
+    if (typeof body.paste !== "string") throw new BodyError("Paste saved rows as a table.");
+    const parsed = parsePaste(body.paste);
     if (!parsed.ok) return json(parsed, parsed.code === "mapping" ? 200 : 400);
     if (parsed.kind !== "bulk") return json({ error: "Paste saved rows as a table." }, 400);
     return json({ ok: true, kind: "bulk", rows: parsed.rows, counts: bulkCounts(parsed.rows), importId: randomUUID() });
   }
-  const form = await request.formData();
+  const form = await uploadForm(request);
   const file = form.get("file");
   if (!(file instanceof File)) return json({ error: "Choose an .xlsx workbook or a UTF-8 CSV file." }, 400);
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -133,7 +159,7 @@ async function preview(request: Request, userId: string) {
 async function createSingle(request: Request, userId: string) {
   if (!(await checkPermission(userId, "sheets:create", { resourceType: "workspace" }))) return json({ error: "You do not have permission to create a saved estimate." }, 403);
   if (!(await rateLimit(`estimate-upload:${userId}`, 20, 60))) return json({ error: "Too many uploads. Wait a minute." }, 429);
-  const form = await request.formData();
+  const form = await uploadForm(request);
   const file = form.get("file");
   if (!(file instanceof File)) return json({ error: "Choose an .xlsx workbook or a UTF-8 CSV file." }, 400);
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -152,14 +178,23 @@ async function createSingle(request: Request, userId: string) {
   return stored(saved, 201);
 }
 
+async function readObject(request: Request, limit: number) {
+  const body = await readBoundedJson(request, limit);
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new BodyError("Send a JSON object.");
+  return body;
+}
+
 async function bulk(request: Request, userId: string) {
   if (!(await checkPermission(userId, "sheets:create", { resourceType: "workspace" }))) return json({ error: "You do not have permission to create a saved estimate." }, 403);
   if (!(await rateLimit(`estimate-upload:${userId}`, 20, 60))) return json({ error: "Too many uploads. Wait a minute." }, 429);
-  const body = (await request.json()) as {
+  const body = (await readObject(request, MAX_FILE)) as {
     importId?: string;
     rows?: { rowNumber: number; selected: boolean; fields: Record<string, string> }[];
   };
-  if (!body.importId || !Array.isArray(body.rows)) return json({ error: "Choose the rows to save." }, 400);
+  if (typeof body.importId !== "string" || !body.importId || !Array.isArray(body.rows)
+    || !body.rows.every(row => row && Number.isInteger(row.rowNumber) && typeof row.selected === "boolean"
+      && row.fields && typeof row.fields === "object" && !Array.isArray(row.fields)
+      && Object.values(row.fields).every(value => typeof value === "string"))) return json({ error: "Choose the rows to save." }, 400);
   const saved = await saveBulk(appDb(), userId, body.importId, body.rows);
   return json(saved);
 }
@@ -176,7 +211,7 @@ async function estimateRoutes(request: Request, userId: string, path: string[]) 
   }
   if (!action && request.method === "PATCH") {
     if (!(await checkPermission(userId, "sheets:edit", { resourceType: "estimate", resourceId: id }))) return json({ error: "You can view this import, not change it." }, 403);
-    const body = (await request.json()) as { customer?: unknown; businessUnit?: unknown; department?: unknown };
+    const body = (await readObject(request, 64 * 1024)) as { customer?: unknown; businessUnit?: unknown; department?: unknown };
     return stored(await setEstimateTags(db, userId, id, body));
   }
   if (action === "download" && request.method === "GET") {
@@ -198,7 +233,7 @@ async function estimateRoutes(request: Request, userId: string, path: string[]) 
   if (action === "comments") {
     if (!(await checkPermission(userId, "sheets:read", { resourceType: "estimate", resourceId: id }))) return json({ error: "That saved estimate is not available to you." }, 403);
     if (request.method === "GET" && path.length === 2) return stored(await listComments(db, userId, id));
-    if (request.method === "POST" && path.length === 2) return stored(await addComment(db, userId, id, (await request.json()) as { body?: unknown; version?: unknown }), 201);
+    if (request.method === "POST" && path.length === 2) return stored(await addComment(db, userId, id, (await readObject(request, 64 * 1024)) as { body?: unknown; version?: unknown }), 201);
     if (request.method === "DELETE" && path[2]) return stored(await deleteComment(db, userId, id, decodeURIComponent(path[2])));
   }
   if (action === "compare" && request.method === "GET") {
@@ -226,7 +261,7 @@ async function estimateRoutes(request: Request, userId: string, path: string[]) 
   }
   if (action === "transfer" && request.method === "POST") {
     if (!(await checkPermission(userId, "sheets:delete", { resourceType: "estimate", resourceId: id }))) return json({ error: "Only the owner can transfer this estimate." }, 403);
-    const body = (await request.json()) as { username?: string };
+    const body = (await readObject(request, 64 * 1024)) as { username?: string };
     // Only people in this organization can own its estimates.
     const next = await memberByUsername(orgId(), body.username ?? "");
     if (!next) return json({ error: "No one in this organization uses that username." }, 404);
@@ -234,7 +269,7 @@ async function estimateRoutes(request: Request, userId: string, path: string[]) 
   }
   if (action === "url" && (request.method === "POST" || request.method === "DELETE")) {
     if (!(await checkPermission(userId, "sheets:edit", { resourceType: "estimate", resourceId: id }))) return json({ error: "You can view this estimate, not edit it." }, 403);
-    const body = request.method === "DELETE" ? { version: Number(url.searchParams.get("v")), url: "" } : ((await request.json()) as { version?: number; url?: string });
+    const body = request.method === "DELETE" ? { version: Number(url.searchParams.get("v")), url: "" } : ((await readObject(request, 64 * 1024)) as { version?: number; url?: string });
     return stored(await setCostingUrl(db, userId, id, Number(body.version), body.url ?? ""));
   }
   if (action === "grants" && request.method === "GET") {
@@ -255,7 +290,7 @@ async function estimateRoutes(request: Request, userId: string, path: string[]) 
 async function postVersion(request: Request, userId: string, id: string) {
   if (!(await checkPermission(userId, "sheets:edit", { resourceType: "estimate", resourceId: id }))) return json({ error: "You can view this estimate, not edit it." }, 403);
   if (!(await rateLimit(`estimate-upload:${userId}`, 20, 60))) return json({ error: "Too many uploads. Wait a minute." }, 429);
-  const form = await request.formData();
+  const form = await uploadForm(request);
   const file = form.get("file");
   if (!(file instanceof File)) return json({ error: "Choose the revised .xlsx workbook." }, 400);
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -279,7 +314,7 @@ async function postVersion(request: Request, userId: string, id: string) {
 }
 
 async function postGrant(request: Request, userId: string, id: string) {
-  const body = (await request.json()) as {
+  const body = (await readObject(request, 64 * 1024)) as {
     granteeType?: "user" | "team";
     username?: string;
     granteeId?: string;
@@ -317,7 +352,7 @@ async function postGrant(request: Request, userId: string, id: string) {
 
 async function patchGrant(request: Request, userId: string, id: string, grantId: string) {
   if (!(await checkPermission(userId, "sheets:share", { resourceType: "estimate", resourceId: id }))) return json({ error: "Only the owner can change access." }, 403);
-  const body = (await request.json()) as { canAccessUrl?: boolean; canDownloadFile?: boolean; canViewNegotiated?: boolean; expiresAt?: string | null };
+  const body = (await readObject(request, 64 * 1024)) as { canAccessUrl?: boolean; canDownloadFile?: boolean; canViewNegotiated?: boolean; expiresAt?: string | null };
   return stored(await updateGrant(appDb(), userId, id, grantId, body, true));
 }
 
@@ -361,5 +396,5 @@ function stored(result: { ok: boolean; code?: string; error?: string }, status =
 }
 
 function json(body: unknown, status = 200) {
-  return Response.json(body, { status });
+  return Response.json(body, { status, headers: { "cache-control": "private, no-store" } });
 }

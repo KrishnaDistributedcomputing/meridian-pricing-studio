@@ -1,4 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST } from "@/app/api/calculator/quote/route";
+import * as auth from "../auth";
+import * as azure from "../azure/client";
+import { orgId } from "../tenant";
 import type { PriceQuery, RetailItem } from "../azure/client";
 import { newDraft, SERVICES } from "../calculator-builder";
 import { quoteBatch, readBatch } from "./quote";
@@ -41,7 +45,7 @@ describe("calculator price request", () => {
       expect(() => readBatch(malformed)).toThrow(RateError);
     }
     for (const bad of [null, [], { ...vm, service: "unknown" }, { ...vm, region: "global" }, { ...vm, quantity: "0" },
-      { ...vm, values: [] }, { ...vm, values: {} }, { ...vm, quantity: 1 }, input("vm", { sku: "Standard_ Invalid" }),
+      { ...vm, quantity: "0x10" }, input("vm", { hours: "0xff" }), { ...vm, values: [] }, { ...vm, values: {} }, { ...vm, quantity: 1 }, input("vm", { sku: "Standard_ Invalid" }),
       input("vm", { sku: "Standard_" + "x".repeat(181) }), input("vm", { hours: "Infinity" }),
       input("vm", { sku: "Standard_D4s_v5\n" }), input("blob", { sku: "Standard_ZRS", tier: "Archive" })]) {
       expect(() => readBatch({ currency: "CAD", drafts: [vm, bad] })).toThrow(RateError);
@@ -114,5 +118,89 @@ describe("calculator retail lookups", () => {
     expect(request).toContain("productName eq 'Team''s custom tier'");
     expect(request).toContain("armRegionName eq 'Global'");
     expect(state.quote?.parts[0].payg).toBe(0.75);
+  });
+});
+
+describe("calculator quote endpoint", () => {
+  const currentUser: auth.SessionUser = {
+    id: "u1", username: "test", role: "member", email: "", displayName: "", emailVerified: false,
+    platformAdmin: false, orgId: "active-org", orgName: "Org", orgSlug: "active", orgRole: "member", orgKind: "partner",
+  };
+  const payload = JSON.stringify({ drafts: [vm], currency: "CAD", orgId: "other-org" });
+
+  function request(body: BodyInit, headers: Record<string, string> = {}) {
+    const init: RequestInit & { duplex: "half" } = {
+      method: "POST", body, duplex: "half",
+      headers: { "sec-fetch-site": "same-origin", "content-type": "application/json; charset=UTF-8", ...headers },
+    };
+    return new Request("https://example.test/api/calculator/quote", init);
+  }
+
+  beforeEach(() => {
+    vi.spyOn(auth, "userFromRequest").mockResolvedValue(currentUser);
+    vi.spyOn(auth, "rateLimit").mockResolvedValue(true);
+    vi.spyOn(azure, "queryPrices").mockResolvedValue(answer([compute]));
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("requires a same-origin request, a session, an active organization and available quota", async () => {
+    expect((await POST(request(payload, { "sec-fetch-site": "cross-site" }))).status).toBe(403);
+    expect(auth.userFromRequest).not.toHaveBeenCalled();
+    vi.mocked(auth.userFromRequest).mockResolvedValueOnce(null).mockResolvedValueOnce({ ...currentUser, orgId: null });
+    expect((await POST(request(payload))).status).toBe(401);
+    expect((await POST(request(payload))).status).toBe(403);
+    expect(auth.rateLimit).not.toHaveBeenCalled();
+    vi.mocked(auth.rateLimit).mockResolvedValueOnce(false);
+    expect((await POST(request(payload))).status).toBe(429);
+    expect(auth.rateLimit).toHaveBeenCalledWith("retail:quote:u1", 20, 60);
+    expect(azure.queryPrices).not.toHaveBeenCalled();
+  });
+
+  it("prices exclusively in the authenticated organization and never allows shared response caching", async () => {
+    const scopes: string[] = [];
+    vi.mocked(azure.queryPrices).mockImplementation(async () => {
+      scopes.push(orgId());
+      return answer([compute]);
+    });
+    const response = await POST(request(payload.padEnd(64_000)));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(scopes).toEqual(["active-org"]);
+    expect(await response.json()).toMatchObject({ results: [{ quote: { currency: "CAD" } }] });
+  });
+
+  it("stops reading at the byte limit with missing or incorrect content length", async () => {
+    for (const declared of [null, "10"]) {
+      const cancel = vi.fn();
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("é".repeat(32_000)));
+          controller.enqueue(new Uint8Array([32]));
+        },
+        cancel,
+      });
+      const response = await POST(request(body, declared ? { "content-length": declared } : {}));
+      expect(response.status).toBe(413);
+      expect(cancel).toHaveBeenCalledOnce();
+    }
+    expect((await POST(request(payload, { "content-length": "64001" }))).status).toBe(413);
+    expect(azure.queryPrices).not.toHaveBeenCalled();
+  });
+
+  it("refuses unsupported encodings, damaged JSON and invalid UTF-8", async () => {
+    expect((await POST(request(payload, { "content-type": "text/plain" }))).status).toBe(415);
+    expect((await POST(request(payload, { "content-encoding": "gzip" }))).status).toBe(415);
+    expect((await POST(request(payload, { "content-length": "2" }))).status).toBe(400);
+    expect((await POST(request("{"))).status).toBe(400);
+    expect((await POST(request(new Uint8Array([0xff])))).status).toBe(400);
+    expect(azure.queryPrices).not.toHaveBeenCalled();
+  });
+
+  it("keeps internal errors out of the response", async () => {
+    vi.mocked(auth.userFromRequest).mockRejectedValueOnce(new SyntaxError("internal session details"));
+    const response = await POST(request(payload));
+    expect(response.status).toBe(503);
+    expect(await response.text()).not.toContain("internal session details");
+    expect(response.headers.get("cache-control")).toContain("no-store");
   });
 });

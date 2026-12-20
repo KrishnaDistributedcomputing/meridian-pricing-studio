@@ -21,7 +21,9 @@ export function pricingTerms(settings: Settings): Terms | null {
   return { customer, agreement, discountPct: Number(discount), discountCommitments: Number(discount) > 0 && discountCommitments };
 }
 
-function choose(customer: Customer | undefined, id: string): Partial<Settings> {
+type PricingCustomer = Pick<Customer, "id" | "name" | "agreement" | "discountPct" | "currency" | "region">;
+
+function choose(customer: PricingCustomer | undefined, id: string): Partial<Settings> {
   if (!customer) return { customerId: id, customer: "", agreement: id ? "Custom assumption" : "Public retail", discount: "0", discountCommitments: false };
   const region = REGIONS.find((r) => r.id === customer.region && r.id !== "global");
   return {
@@ -42,18 +44,17 @@ type Props = {
 };
 
 export function EstimateSettings({ settings, initialCustomer, onChange, locked, workbookCurrency, apply, toggle }: Props) {
-  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [customers, setCustomers] = useState<PricingCustomer[]>([]);
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(true);
   const terms = useOrgTerms();
   useEffect(() => {
     const controller = new AbortController();
-    void api<{ customers: Customer[] }>("/api/customers", { signal: controller.signal }).then((data) => {
+    void api<{ customers: PricingCustomer[] }>("/api/calculator/customers", { signal: controller.signal, cache: "no-store" }).then((data) => {
       if (controller.signal.aborted) return;
-      const active = data.customers.filter((customer) => customer.status === "active");
-      setCustomers(active);
+      setCustomers(data.customers);
       if (initialCustomer) {
-        const selected = active.find((item) => item.id === initialCustomer);
+        const selected = data.customers.find((item) => item.id === initialCustomer);
         if (selected) onChange(choose(selected, initialCustomer));
         else setMessage("The selected account is unavailable. Using public retail prices.");
       }

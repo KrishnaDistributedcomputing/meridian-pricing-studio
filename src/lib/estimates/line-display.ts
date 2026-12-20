@@ -89,13 +89,13 @@ export function summarizeConfiguration(text: string): { summary: string; full: s
   return { summary: expandable ? summary : full, full, expandable };
 }
 
-export function displayTotal(explicit: string | null | undefined, parts: (string | null | undefined)[], currency: string): string {
-  if (explicit != null && String(explicit).trim() !== "") return formatEstimateAmount(explicit, currency);
+export function displayTotal(explicit: string | null | undefined, parts: (string | null | undefined)[], currency: string, formatter = formatEstimateAmount): string {
+  if (explicit != null && String(explicit).trim() !== "") return formatter(explicit, currency);
   const numbers = parts
     .map((value) => (value == null || String(value).trim() === "" ? null : Number(String(value).replace(/,/g, ""))))
     .filter((value): value is number => value != null && Number.isFinite(value));
   if (!numbers.length) return "—";
-  return formatMoney(numbers.reduce((sum, value) => sum + value, 0), currency || "USD");
+  return formatter(String(numbers.reduce((sum, value) => sum + value, 0)), currency);
 }
 
 function looksLikeAzureRegion(value: string): boolean {

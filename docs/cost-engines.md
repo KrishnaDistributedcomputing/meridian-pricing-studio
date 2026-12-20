@@ -16,7 +16,7 @@ Each engine answers one question. The in-app page is `/engines`.
 
 ## Model Azure costs
 
-Choose **New estimate → Model Azure costs** (`/studio/calculator`). The 3D example shows a browser request reaching an application through a gateway, with separate data and monitoring paths. The example adds no services or prices to your model.
+Choose **New estimate → Model Azure costs** or [open the guided demo](/studio/calculator?demo=1). The hub and spoke example uses a fictional CAD budget. The web application example shows browser, data and monitoring paths. See the [cost modeling guide](cost-modeling.md) to link your own charges, explore outcomes and request changes to a saved what-if sheet.
 
 ### From estimate to costing sheet
 

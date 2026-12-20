@@ -217,7 +217,15 @@ export async function saveSheet(id: string, userId: string, input: unknown): Pro
   const current = await getSheet(id, userId);
   if (!current || current.permission === "view") return null;
   const document = await withCustomerTerms(sanitizeDocument(input, current.document));
-  await sql("update sheets set name = $1, document = $2, updated_at = now() where id = $3 and org_id = $4", [document.name, JSON.stringify(document), id, orgId()]);
+  // The private register belongs to the changes API. Preserve the latest row's copy even on a delayed autosave.
+  await sql(
+    `update sheets set name = $1, updated_at = now(),
+       document = case when document::jsonb ? 'projectChanges'
+         then jsonb_set($2::text::jsonb, '{projectChanges}', document::jsonb -> 'projectChanges')::text
+         else $2::text end
+     where id = $3 and org_id = $4`,
+    [document.name, JSON.stringify(document), id, orgId()],
+  );
   return getSheet(id, userId);
 }
 

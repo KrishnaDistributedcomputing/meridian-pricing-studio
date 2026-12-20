@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { REGIONS } from "@/lib/azure/regions";
-import { formatMoney } from "@/lib/format";
+import { useDisplayFormat } from "@/lib/display-client";
 import { TEMPLATE_CATEGORIES, type TemplateCategory } from "@/lib/template-categories";
 import { api } from "./api";
 
@@ -43,20 +43,8 @@ function regionLabel(id: string): string {
   return REGIONS.find((region) => region.id === id)?.name ?? id;
 }
 
-function stamp(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
-}
-
-function moneyLabel(amount: string | null, currency: string): string {
-  if (amount == null || amount === "") return "—";
-  const value = Number(amount);
-  if (!Number.isFinite(value)) return amount;
-  return formatMoney(value, currency || "USD");
-}
-
 export function Home() {
+  const { money, dateTime } = useDisplayFormat();
   const router = useRouter();
   const params = useSearchParams();
   const started = useRef(false);
@@ -207,7 +195,7 @@ export function Home() {
               {latest ? (
                 <>
                   <strong>{latest.name}</strong>
-                  <p className="studio-meta">{regionLabel(latest.region)} · {latest.currency} · {formatMoney(latest.monthly, latest.currency)} / mo · {latest.items} {latest.items === 1 ? "line" : "lines"} · {stamp(latest.updatedAt)}</p>
+                  <p className="studio-meta">{regionLabel(latest.region)} · {money(latest.monthly, latest.currency)} / mo · {latest.items} {latest.items === 1 ? "line" : "lines"} · {dateTime(latest.updatedAt)}</p>
                   <Link className="btn quiet" href={`/s/${latest.id}`}>Resume</Link>
                   {recentSheets.length ? <p className="studio-meta">{recentSheets.length} more recent {recentSheets.length === 1 ? "sheet" : "sheets"}</p> : null}
                 </>
@@ -224,7 +212,7 @@ export function Home() {
                 <div key={estimate.id} className="studio-estimate">
                   <Link href={`/estimates/${estimate.id}`}>{estimate.name} <span className="pill">v{estimate.currentVersion}</span></Link>
                   <span className="studio-meta">
-                    {estimate.monthlyTotal == null ? "Prices hidden" : `${moneyLabel(estimate.monthlyTotal, estimate.currency)} / mo`}
+                    {estimate.monthlyTotal == null ? "Prices hidden" : `${money(estimate.monthlyTotal, estimate.currency || "USD")} / mo`}
                     {estimate.missingUrl ? " · URL missing" : ""}
                   </span>
                   {estimate.costingUrl && !estimate.missingUrl ? (

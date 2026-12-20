@@ -1,5 +1,6 @@
 "use client";
 
+import { useDisplayFormat } from "@/lib/display-client";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -36,11 +37,6 @@ const PLACEHOLDER: Record<FeedbackCategory, string> = {
   other: "What should we know?",
 };
 
-function stamp(value: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
-}
-
 function fromParams(params: URLSearchParams): Draft {
   const category = FEEDBACK_CATEGORIES.includes(params.get("category") as FeedbackCategory) ? (params.get("category") as FeedbackCategory) : "missing-price";
   const get = (key: string, max: number) => (params.get(key) ?? "").slice(0, max);
@@ -58,6 +54,7 @@ function fromParams(params: URLSearchParams): Draft {
 }
 
 export function FeedbackPage() {
+  const { dateTime } = useDisplayFormat();
   const params = useSearchParams();
   const [draft, setDraft] = useState<Draft>(() => fromParams(new URLSearchParams(params.toString())));
   const [mine, setMine] = useState<FeedbackItem[]>([]);
@@ -163,7 +160,7 @@ export function FeedbackPage() {
                       <b>{item.summary}</b>
                       <span className={`pill status-${item.status}`}>{STATUS_LABEL[item.status]}</span>
                     </div>
-                    <div className="muted">{CATEGORY_LABEL[item.category]} · {stamp(item.createdAt)}</div>
+                    <div className="muted">{CATEGORY_LABEL[item.category]} · {dateTime(item.createdAt)}</div>
                     {item.adminNote ? <p className="feedback-note">{item.adminNote}</p> : null}
                   </li>
                 ))}
@@ -177,6 +174,7 @@ export function FeedbackPage() {
 }
 
 function Inbox() {
+  const { dateTime } = useDisplayFormat();
   const [items, setItems] = useState<FeedbackItem[] | null>(null);
   const [status, setStatus] = useState<FeedbackStatus | "open" | "all">("open");
   const [category, setCategory] = useState<FeedbackCategory | "all">("all");
@@ -238,7 +236,7 @@ function Inbox() {
                 <b>{item.summary}</b>
                 <span className={`pill status-${item.status}`}>{STATUS_LABEL[item.status]}</span>
               </div>
-              <div className="muted">{CATEGORY_LABEL[item.category]} · {item.author} · {stamp(item.createdAt)}</div>
+              <div className="muted">{CATEGORY_LABEL[item.category]} · {item.author} · {dateTime(item.createdAt)}</div>
               {item.service || item.sku || item.region || item.expected ? (
                 <dl className="feedback-facts">
                   {item.service ? <><dt>Service</dt><dd>{item.service}</dd></> : null}

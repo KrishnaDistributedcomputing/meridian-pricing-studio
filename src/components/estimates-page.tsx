@@ -1,5 +1,6 @@
 "use client";
 
+import { useDisplayFormat } from "@/lib/display-client";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Pager, SortTh, useTable, type Sorters } from "./data-table";
@@ -37,6 +38,7 @@ export function EstimatesPage() {
   const [view, setView] = useState<View>("all");
   const [category, setCategory] = useState("");
   const [tags, setTags] = useState({ customer: "", businessUnit: "", department: "" });
+  const { money, dateTime } = useDisplayFormat();
   const terms = useOrgTerms();
   const [items, setItems] = useState<ListItem[]>([]);
   const [error, setError] = useState("");
@@ -79,6 +81,7 @@ export function EstimatesPage() {
           <h1>Calculator estimates</h1>
           <p>The official estimates: Azure Pricing Calculator exports you uploaded, each kept read-only with its versions, original file and share link. For quick drafts priced in Meridian, use <Link href="/sheets">What-if sheets</Link>.</p>
         </div>
+        <Link className="btn quiet" href="/settings#formats">Display formats</Link>
       </header>
       {error ? <p className="warn">{error}</p> : null}
       <div className="estimate-toolbar">
@@ -128,9 +131,9 @@ export function EstimatesPage() {
                   <td>{item.name}</td>
                   <td>{[item.customer, item.businessUnit, item.department].filter(Boolean).join(" · ") || <span className="muted">Not tagged</span>}</td>
                   <td>{item.category || "General"}</td>
-                  <td className="num">{money(item.currency, item.monthlyTotal)}</td>
-                  <td className="num">{money(item.currency, item.upfrontTotal)}</td>
-                  <td>{updatedLabel(item.updatedAt)}</td>
+                  <td className="num">{money(item.monthlyTotal, item.currency)}</td>
+                  <td className="num">{money(item.upfrontTotal, item.currency)}</td>
+                  <td>{dateTime(item.updatedAt)}</td>
                   <td><Link className="btn quiet" href={`/estimates/${item.id}`}>View</Link></td>
                 </tr>
               ))}
@@ -141,16 +144,4 @@ export function EstimatesPage() {
       )}
     </div>
   );
-}
-
-function money(currency: string, value: string | null): string {
-  if (value == null || value === "") return "—";
-  return currency ? `${currency} ${value}` : value;
-}
-
-function updatedLabel(value: string | null): string {
-  if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }

@@ -6,7 +6,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { forgetSheet, rememberSheet } from "@/lib/recent";
 import { costSheet, lineSupportsModel } from "@/lib/pricing/engine";
 import { CURRENCIES, ENVIRONMENTS, ENVIRONMENT_LABEL, MODEL_SHORT, type BomLine, type Environment, type EstimateDocument, type PricingModel } from "@/lib/pricing/types";
-import { formatMoney, formatPercent } from "@/lib/format";
+import { formatPercent } from "@/lib/format";
+import { useDisplayFormat } from "@/lib/display-client";
 import { regionLabel, REGIONS } from "@/lib/azure/regions";
 import type { WorkDraft } from "@/lib/azure/resolve";
 import { PAGE_SIZES, pageCount, sortRows, type SortState, type Sorters } from "./data-table";
@@ -32,6 +33,7 @@ function reservable(line: BomLine): string {
 const MODELS: PricingModel[] = ["payg", "ri-1m", "ri-1", "ri-3", "sp-1", "sp-3", "spot", "low"];
 
 export function Editor({ id }: { id: string }) {
+  const { money: formatMoney } = useDisplayFormat();
   const router = useRouter();
   const [doc, setDoc] = useState<EstimateDocument | null>(null);
   const [permission, setPermission] = useState("view");
@@ -548,6 +550,7 @@ function downloadJson(doc: EstimateDocument) {
 }
 
 function ShareDialog({ id, open, owner, onClose }: { id: string; open: boolean; owner: boolean; onClose: () => void }) {
+  const { dateTime } = useDisplayFormat();
   const [username, setUsername] = useState("");
   const [permission, setPermission] = useState("view");
   const [shares, setShares] = useState<{ username: string; permission: string }[]>([]);
@@ -595,7 +598,7 @@ function ShareDialog({ id, open, owner, onClose }: { id: string; open: boolean; 
         {links.filter((link) => !link.revoked && !link.expired).map((link) => (
           <li key={link.token}>
             <a href={`/shared/${link.token}`}>{`/shared/${link.token.slice(0, 8)}…`}</a>
-            {link.expiresAt ? <span className="muted">Expires {new Date(link.expiresAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}</span> : null}
+            {link.expiresAt ? <span className="muted">Expires {dateTime(link.expiresAt)}</span> : null}
             <button type="button" className="btn quiet" onClick={() => confirm({
               title: "Revoke share link",
               item: `/shared/${link.token.slice(0, 8)}…`,
@@ -647,6 +650,7 @@ function MailDialog({ id, open, name, onClose }: { id: string; open: boolean; na
 
 /** Prices the sheet again from Microsoft's current list prices and shows the lines that moved. */
 function PriceCheckDialog({ id, currency, onClose, onApply }: { id: string; currency: string; onClose: () => void; onApply: (fresh: EstimateDocument) => void }) {
+  const { money: formatMoney } = useDisplayFormat();
   const [result, setResult] = useState<{ changes: PriceChange[]; document: EstimateDocument; warnings: string[] } | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -769,7 +773,8 @@ function SiteRecoveryFields({ line, readOnly, onRequote }: { line: BomLine; read
 
 /** For a VM line: how its cost is reached, and how to design for capacity (Microsoft Well-Architected). */
 function VmGuide({ line, sheetTerms, currency }: { line: BomLine; sheetTerms: { eaDiscountPct: number; devTest: boolean; hybridBenefit: boolean }; currency: string }) {
-  const steps = costSteps(line, sheetTerms, (value) => formatMoney(value, currency, value > 0 && value < 1 ? 4 : 2));
+  const { rate } = useDisplayFormat();
+  const steps = costSteps(line, sheetTerms, (value) => rate(value, currency, value > 0 && value < 1 ? 4 : 2));
   const tips = capacityTips(line);
   return (
     <div className="vm-guide span-all">

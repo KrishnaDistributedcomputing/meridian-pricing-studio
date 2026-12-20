@@ -6,6 +6,7 @@ import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
 import { PasswordFields } from "./credential-hints";
 import { Field } from "./ui";
+import { FormatSettings } from "./format-settings";
 import { AppearanceSettings } from "./appearance-settings";
 
 type Me = { username: string; role: "admin" | "member"; displayName: string; email: string };
@@ -14,6 +15,7 @@ const SETTINGS_TABS = [
   { id: "profile", label: "Profile" },
   { id: "password", label: "Password" },
   { id: "appearance", label: "Appearance" },
+  { id: "formats", label: "Formats" },
 ] as const;
 type SettingsTab = (typeof SETTINGS_TABS)[number]["id"];
 
@@ -103,6 +105,7 @@ export function Settings() {
         {tab === "profile" ? <ProfileForm me={me} onSaved={setMe} /> : null}
         {tab === "password" ? <PasswordForm username={me?.username ?? ""} /> : null}
         {tab === "appearance" ? <AppearanceSettings /> : null}
+        {tab === "formats" ? <FormatSettings /> : null}
       </div>
     </div>
   );

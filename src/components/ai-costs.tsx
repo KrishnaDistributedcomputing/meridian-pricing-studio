@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { AI_MODELS, aiCost, WORKLOAD_PRESETS, type AiWorkload, type TokenRates } from "@/lib/ai/cost";
 import { REGIONS } from "@/lib/azure/regions";
-import { formatMoney } from "@/lib/format";
+import { useDisplayFormat } from "@/lib/display-client";
 import { LEARN } from "@/lib/learn-links";
 import { Field } from "./ui";
 
@@ -15,7 +15,6 @@ const CACHED = [0, 10, 20, 30, 40, 50, 70];
 const BATCH = [0, 25, 30, 50, 75, 100];
 const CHAT_MODELS = AI_MODELS.filter((model) => model.kind === "chat");
 const EMBED_MODELS = AI_MODELS.filter((model) => model.kind === "embedding");
-const number = (value: number) => value.toLocaleString("en-US");
 const closest = (options: number[], value: number) => options.reduce((best, option) => (Math.abs(option - value) < Math.abs(best - value) ? option : best), options[0]);
 
 const PRACTICES: { title: string; body: string; link?: (typeof LEARN)[keyof typeof LEARN] }[] = [
@@ -30,6 +29,8 @@ const PRACTICES: { title: string; body: string; link?: (typeof LEARN)[keyof type
 
 /** What an AI workload costs a month on Azure OpenAI, by model, from live list prices. */
 export function AiCosts() {
+  const { money, rate, date, settings } = useDisplayFormat();
+  const number = (value: number) => value.toLocaleString(settings.locale);
   const [presetId, setPresetId] = useState(WORKLOAD_PRESETS[0].id);
   const [modelId, setModelId] = useState("gpt-5-mini");
   const [embeddingId, setEmbeddingId] = useState("embed-3-small");
@@ -66,7 +67,6 @@ export function AiCosts() {
   };
   const model = AI_MODELS.find((item) => item.id === modelId)!;
   const embeddingModel = AI_MODELS.find((item) => item.id === embeddingId)!;
-  const money = (value: number, digits = 0) => formatMoney(value, "USD", digits);
   const cost = rates ? aiCost(model, workload, rates, embeddingModel) : null;
   const comparison = useMemo(() => {
     if (!rates) return [];
@@ -146,11 +146,11 @@ export function AiCosts() {
         <>
           {!cost.priced ? <p className="warn">Microsoft does not list {model.label} in this region. Pick another region or model.</p> : null}
           <dl className="roi-kpis ai-kpis">
-            <div><dt>A month</dt><dd>{money(cost.monthly)}</dd></div>
-            <div><dt>A year</dt><dd>{money(cost.monthly * 12)}</dd></div>
-            <div><dt>Per 1,000 requests</dt><dd>{money(cost.perThousandRequests, 2)}</dd></div>
+            <div><dt>A month</dt><dd>{money(cost.monthly, "USD")}</dd></div>
+            <div><dt>A year</dt><dd>{money(cost.monthly * 12, "USD")}</dd></div>
+            <div><dt>Per 1,000 requests</dt><dd>{rate(cost.perThousandRequests, "USD", 2)}</dd></div>
             <div><dt>Requests a month</dt><dd>{number(cost.monthlyRequests)}</dd></div>
-            <div><dt>Saved by caching and Batch</dt><dd className="roi-pos">{money(cost.saved)}</dd></div>
+            <div><dt>Saved by caching and Batch</dt><dd className="roi-pos">{money(cost.saved, "USD")}</dd></div>
           </dl>
           <section className="card pad" aria-labelledby="ai-breakdown-title">
             <h3 id="ai-breakdown-title">Where the money goes on {model.label}</h3>
@@ -164,7 +164,7 @@ export function AiCosts() {
                 <div key={label} className="ai-bar">
                   <span>{label}</span>
                   <span className="ai-bar-track"><span style={{ width: `${cost.monthly > 0 ? Math.max(1, (value / cost.monthly) * 100) : 0}%` }} /></span>
-                  <b>{money(value, value < 10 ? 2 : 0)}</b>
+                  <b>{money(value, "USD")}</b>
                 </div>
               ))}
             </div>
@@ -179,9 +179,9 @@ export function AiCosts() {
                   {comparison.map((row) => (
                     <tr key={row.model.id} className={row.model.id === modelId ? "ai-current" : undefined}>
                       <th scope="row"><button type="button" className="link-btn" onClick={() => setModelId(row.model.id)}>{row.model.label}</button></th>
-                      <td className="num">{money(row.cost.monthly)}</td>
-                      <td className="num">{money(row.cost.perThousandRequests, 2)}</td>
-                      <td className="num">{cheapest > 0 ? `${(row.cost.monthly / cheapest).toFixed(1)}×` : "—"}</td>
+                      <td className="num">{money(row.cost.monthly, "USD")}</td>
+                      <td className="num">{rate(row.cost.perThousandRequests, "USD", 2)}</td>
+                      <td className="num">{cheapest > 0 ? `${(row.cost.monthly / cheapest).toLocaleString(settings.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}×` : "—"}</td>
                       <td className="muted small">{row.model.note}</td>
                     </tr>
                   ))}
@@ -189,7 +189,7 @@ export function AiCosts() {
               </table>
             </div>
             <p className="muted small">
-              Microsoft retail list prices for Global Standard deployments in USD{fetchedAt ? `, fetched ${new Date(fetchedAt).toLocaleDateString("en-US", { dateStyle: "medium" })}` : ""}. Agreement discounts and provisioned throughput are not included; for the official figure, price the deployment in the Azure calculator and upload it under <Link href="/estimates">Calculator estimates</Link>.
+              Microsoft retail list prices for Global Standard deployments in USD{fetchedAt ? `, fetched ${date(fetchedAt)}` : ""}. Agreement discounts and provisioned throughput are not included; for the official figure, price the deployment in the Azure calculator and upload it under <Link href="/estimates">Calculator estimates</Link>.
             </p>
           </section>
         </>

@@ -236,7 +236,7 @@ function LinkPath({ from, to, scene, active, telemetry }: { from: Site; to: Site
     <path d={path} stroke={color} strokeWidth={active ? 3.2 : 2} strokeDasharray={telemetry ? "5 4" : undefined} />
     <path d={path} stroke={telemetry ? "#fff0b8" : "#fff"} strokeWidth={3.5} strokeLinecap="round" strokeDasharray="3 28" className={s.flow} />
     <path d="M-5 -5L1 0L-5 5" stroke={telemetry ? "#ffcf7e" : "#b9faff"} strokeWidth="2.7" strokeLinecap="round" strokeLinejoin="round"
-      transform={`translate(${a.x*.4 + b.x*.6} ${a.y*.4 + b.y*.6}) rotate(${angle})`} />
+      transform={`translate(${a.x*.4 + b.x*.6} ${a.y*.4 + b.y*.6}) rotate(${angle.toFixed(6)})`} />
   </g>;
 }
 

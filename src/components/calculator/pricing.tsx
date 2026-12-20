@@ -1,7 +1,8 @@
+import { useDisplayFormat } from "../../lib/display-client";
 import { useState } from "react";
 import type { CalculatorLine } from "@/lib/calculator-builder";
 import { PLAN_LABEL, PLAN_SHORT, type PlanOption } from "@/lib/commitment-plan";
-import { formatMoney, formatPercent } from "@/lib/format";
+import { formatPercent } from "@/lib/format";
 import { discountFactor } from "@/lib/pricing/engine";
 import type { Comparison, Scenario } from "@/lib/calculator/types";
 import { CostMix } from "./cost-mix";
@@ -16,7 +17,7 @@ type Props = {
   refresh: () => void;
 };
 
-function difference(scenario: Scenario, baseline: number | null, currency: string) {
+function difference(scenario: Scenario, baseline: number | null, currency: string, formatMoney: ReturnType<typeof useDisplayFormat>["money"]) {
   const { saving } = scenario;
   if (saving == null || baseline == null) return "No matching term";
   if (Math.abs(saving) < .005) return "Same as PAYG";
@@ -25,6 +26,7 @@ function difference(scenario: Scenario, baseline: number | null, currency: strin
 }
 
 export function Pricing({ data, currency, lines, edit, refresh }: Props) {
+  const { money: formatMoney, dateTime } = useDisplayFormat();
   const [active, setActive] = useState<PlanOption>("payg");
   const { scenarios, terms, basis } = data;
   const baseline = scenarios[0].monthly;
@@ -51,7 +53,7 @@ export function Pricing({ data, currency, lines, edit, refresh }: Props) {
               <strong>{monthly == null ? "Unavailable" : amount(monthly)}</strong>
               <span className={s.track}><i style={{ width: `${monthly != null && max > 0 ? 100 * monthly / max : 0}%` }} /></span>
               {model === "payg" && list != null ? <small>{basis ? `Exported ${amount(list)}` : list === monthly ? "Retail baseline" : `List ${amount(list)}`}</small> :
-                <small data-saving={saving != null && saving > 0}>{basis && monthly == null ? "Add this export" : difference(scenario, baseline, currency)}</small>}
+                <small data-saving={saving != null && saving > 0}>{basis && monthly == null ? "Add this export" : difference(scenario, baseline, currency, formatMoney)}</small>}
               {best && <span className={s.low}>Lowest monthly cost</span>}
             </button>;
           })}
@@ -93,7 +95,7 @@ export function Pricing({ data, currency, lines, edit, refresh }: Props) {
               <div className={s.amount}>{amount(value)}/mo</div>
               <p>{scenario.monthly == null ? "PAYG retained · no matching term" : PLAN_SHORT[selected]}</p>
               <p className={s.source} data-stale={quote.source === "stale"}>
-                {basis ? basis.files[selected] : <>{quote.source === "stale" ? "Stale rate · verify before use" : quote.source === "cache" ? "Cached retail" : "Azure retail"} · {new Date(quote.fetchedAt).toLocaleString()}</>}
+                {basis ? basis.files[selected] : <>{quote.source === "stale" ? "Stale rate · verify before use" : quote.source === "cache" ? "Cached retail" : "Azure retail"} · {dateTime(quote.fetchedAt)}</>}
               </p>
               <details><summary>View charges</summary>
                 {quote.parts.map((part, j) => {

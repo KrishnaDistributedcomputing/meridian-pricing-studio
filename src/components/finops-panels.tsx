@@ -9,7 +9,8 @@ import { governanceBicep } from "@/lib/finops/governance-kit";
 import { HORIZONS, planOf } from "@/lib/finops/plan";
 import { LIFECYCLE, readiness, type CheckStatus } from "@/lib/finops/readiness";
 import { DIMENSION_LABEL, showback, showbackCsv, type ShowbackDimension, type ShowbackRow } from "@/lib/finops/showback";
-import { formatMoney, formatPercent } from "@/lib/format";
+import { useDisplayFormat } from "@/lib/display-client";
+import { formatPercent } from "@/lib/format";
 import type { EstimateDocument, FinopsPlan, MigrationWave, SheetCost } from "@/lib/pricing/types";
 import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { Field, Segmented } from "./ui";
@@ -75,6 +76,7 @@ export function FinopsTabs({ value, onChange, recs, score }: { value: FinopsView
 }
 
 export function FinopsSummary({ doc, finops, onOpen }: { doc: EstimateDocument; finops: ReturnType<typeof useFinops>; onOpen: (view: FinopsView) => void }) {
+  const { money: formatMoney } = useDisplayFormat();
   const plan = planOf(doc);
   const fc = finops.forecast;
   return (
@@ -113,6 +115,7 @@ const KIND_LABEL: Record<Recommendation["kind"], string> = {
 };
 
 export function OptimizePanel({ doc, cost, readOnly, update, finops }: PanelProps & { finops: ReturnType<typeof useFinops> }) {
+  const { money: formatMoney } = useDisplayFormat();
   const { recs, savings, coverage } = finops;
   const current = cost.monthly;
   const applyable = recs.filter((rec) => rec.patches.length);
@@ -182,6 +185,7 @@ export function OptimizePanel({ doc, cost, readOnly, update, finops }: PanelProp
 /* ------------------------- Budget & forecast ------------------------- */
 
 export function ForecastPanel({ doc, cost, readOnly, update, finops }: PanelProps & { finops: ReturnType<typeof useFinops> }) {
+  const { money: formatMoney } = useDisplayFormat();
   const plan = planOf(doc);
   const fc = finops.forecast;
   const groups = useMemo(() => workloadGroups(doc, cost), [doc, cost]);
@@ -288,6 +292,7 @@ export function ForecastPanel({ doc, cost, readOnly, update, finops }: PanelProp
 }
 
 function ForecastChart({ fc, currency }: { fc: Forecast; currency: string }) {
+  const { money: formatMoney } = useDisplayFormat();
   const width = 720;
   const height = 220;
   const pad = { top: 12, right: 8, bottom: 24, left: 8 };
@@ -334,6 +339,7 @@ function forecastCsv(doc: EstimateDocument, fc: Forecast): string {
 /* ------------------------------ Showback ----------------------------- */
 
 export function ShowbackPanel({ doc, cost }: PanelProps) {
+  const { money: formatMoney } = useDisplayFormat();
   const [dimension, setDimension] = useState<ShowbackDimension>("costCenter");
   const [spread, setSpread] = useState(true);
   const data = useMemo(() => showback(doc, dimension, spread, cost), [doc, dimension, spread, cost]);

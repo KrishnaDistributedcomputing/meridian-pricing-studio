@@ -142,7 +142,7 @@ export default function GuidePage() {
       <header className="guide-hero">
         <div className="kicker">Pricing guide</div>
         <h1>How an Azure price is built</h1>
-        <p>Every figure in Meridian comes from Microsoft&apos;s public price list and a few plain rules. Follow one virtual machine through them below, then go deeper on Microsoft Learn.</p>
+        <p>Follow one virtual machine through the public retail pricing calculation below. To work with an Azure Pricing Calculator export, <Link href="/docs/cost-modeling">read the cost modeling guide</Link> or <Link href="/studio/calculator?demo=1">open the guided demo</Link>.</p>
         <p className="guide-snapshot">Worked example: <b>{SNAPSHOT.label}</b>, prices captured {SNAPSHOT.captured}. Other sizes and regions differ.</p>
       </header>
 

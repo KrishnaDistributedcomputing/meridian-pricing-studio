@@ -1,7 +1,8 @@
 "use client";
 
+import { useDisplayFormat } from "../../lib/display-client";
 import { useId, useState } from "react";
-import { currencyDigits, formatMoney, formatPercent } from "@/lib/format";
+import { currencyDigits, formatPercent } from "@/lib/format";
 import s from "./cost-mix.module.css";
 
 type Item = { id: string; name: string; value: number };
@@ -25,6 +26,8 @@ function percentage(share: number) {
 }
 
 export function CostMix({ items, currency }: { items: Item[]; currency: string }) {
+  const { money: formatMoney, settings } = useDisplayFormat();
+  const displayDigits = settings.precision === "auto" ? currencyDigits(currency) : Number(settings.precision);
   const [selected, setSelected] = useState<string | null>(null);
   const title = useId();
   const total = items.reduce((sum, item) => sum + item.value, 0);
@@ -37,11 +40,11 @@ export function CostMix({ items, currency }: { items: Item[]; currency: string }
   });
   const current = slices.find((item) => item.id === selected);
   const value = current?.value ?? total;
-  const money = (n: number) => n > 0 && n < 10 ** -currencyDigits(currency)
-    ? `<${formatMoney(10 ** -currencyDigits(currency), currency)}` : formatMoney(n, currency);
+  const money = (n: number) => n > 0 && n < 10 ** -displayDigits
+    ? `<${formatMoney(10 ** -displayDigits, currency)}` : formatMoney(n, currency);
   const amount = money(value);
   const short = amount.length > 11
-    ? new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 2 }).format(value)
+    ? new Intl.NumberFormat(settings.locale, { notation: "compact", maximumFractionDigits: 2 }).format(value)
     : amount;
   function toggle(id: string) {
     setSelected((prev) => prev === id ? null : id);

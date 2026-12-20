@@ -1,15 +1,15 @@
 "use client";
 
+import { useDisplayFormat } from "@/lib/display-client";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 
 type Run = { id: number; trigger: string; startedAt: string; finishedAt: string | null; checked: number; refreshed: number; changed: number; failed: number; pruned: number; remaining: number; error: string | null };
 type Stats = { saved: number; inUse: number; due: number; oldest: string | null; newest: string | null };
 
-const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }) : "—");
-
 /** Platform admins: the saved retail prices and the scheduled job that keeps them fresh. */
 export function SavedPricesAdmin() {
+  const { dateTime } = useDisplayFormat();
   const [stats, setStats] = useState<Stats | null>(null);
   const [runs, setRuns] = useState<Run[]>([]);
   const [busy, setBusy] = useState(false);
@@ -54,11 +54,11 @@ export function SavedPricesAdmin() {
           <dt>Due for refresh</dt>
           <dd>{stats.due.toLocaleString()}</dd>
           <dt>Fetched</dt>
-          <dd>Oldest {when(stats.oldest)} · newest {when(stats.newest)}</dd>
+          <dd>Oldest {dateTime(stats.oldest)} · newest {dateTime(stats.newest)}</dd>
           <dt>Last run</dt>
           <dd>
             {last
-              ? `${when(last.startedAt)} (${last.trigger}): ${last.refreshed} refreshed, ${last.changed} with new prices, ${last.failed} failed, ${last.pruned} removed, ${last.remaining} still due${last.error ? `. Error: ${last.error}` : ""}`
+              ? `${dateTime(last.startedAt)} (${last.trigger}): ${last.refreshed} refreshed, ${last.changed} with new prices, ${last.failed} failed, ${last.pruned} removed, ${last.remaining} still due${last.error ? `. Error: ${last.error}` : ""}`
               : "Not run yet"}
           </dd>
         </dl>

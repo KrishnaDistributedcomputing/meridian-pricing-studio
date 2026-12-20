@@ -56,3 +56,39 @@ describe("Azure Calculator modeling", () => {
     expect(prepareBook("payg", book({ ...original.lines[0], monthlyCost: null }))).toMatch(/monthly/);
   });
 });
+
+describe("workbook comparison integrity", () => {
+  it("checks description-only sizing but permits the purchase option to change", () => {
+    const row = { ...line("App", "300"), sku: "", usage: "", quantity: null };
+    const baseline = book({ ...row, label: "App — D4s v5, 730 hours, pay as you go" });
+    const option = book({ ...row, label: "App — D4s v5, 730 hours, 3-year reservation" });
+    expect(prepareBook("ri-3", option, baseline)).toEqual(option);
+    for (const label of ["App — D8s v5, 730 hours", "App — D4s v5, 365 hours"]) {
+      expect(prepareBook("ri-3", book({ ...row, label }), baseline)).toMatch(/No exact/);
+    }
+  });
+
+  it("rejects explicitly different terms without interpreting a workload name as a term", () => {
+    const row = line("Three-year reservation analysis", "150");
+    expect(prepareBook("payg", book(row))).toEqual(book(row));
+    expect(prepareBook("sp-1", book({ ...row, term: "Pay as you go" }), book(row))).toMatch(/PAYG/);
+    const reserved = book({ ...row, term: "1 Year Reserved Instance" });
+    expect(prepareBook("payg", reserved)).toMatch(/commitment/);
+    expect(prepareBook("ri-3", reserved, book(row))).toMatch(/commitment/);
+    expect(prepareBook("sp-1", reserved, book(row))).toMatch(/commitment/);
+    expect(prepareBook("ri-1", reserved, book(row))).toEqual(reserved);
+    const savings = book({ ...row, label: row.label + ", 3 year savings plan" });
+    expect(prepareBook("ri-3", savings, book(row))).toMatch(/commitment/);
+    expect(prepareBook("sp-1", savings, book(row))).toMatch(/commitment/);
+    expect(prepareBook("sp-3", savings, book(row))).toEqual(savings);
+  });
+
+  it("refuses nondecimal, invalid and unallocated amounts", () => {
+    for (const monthlyCost of ["0x10", "1e300", "-5", "1,000", " ", "10000000000000000000"]) {
+      expect(prepareBook("payg", book({ ...original.lines[0], monthlyCost }))).toMatch(/monthly/);
+    }
+    expect(prepareBook("payg", book({ ...original.lines[0], quantity: "-2" }))).toMatch(/quantity/);
+    expect(prepareBook("ri-3", { ...original, upfrontTotal: "100" }, original)).toMatch(/upfront/);
+    expect(prepareBook("payg", { ...original, monthlyTotal: "-1" })).toMatch(/totals/);
+  });
+});

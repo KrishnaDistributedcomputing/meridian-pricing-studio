@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import { projectOutcomes, type Runway } from "./calculator/outcomes";
 import type { CalculatorPlan } from "./calculator-builder";
 import { MODELS } from "./calculator/comparison";
 import type { Comparison, Scenario } from "./calculator/types";
@@ -188,8 +189,42 @@ function comparisonSheets(book: ExcelJS.Workbook, plan: CalculatorPlan, data: Co
   details.autoFilter = `A${HEADER}:I${details.rowCount}`;
 }
 
+type OutcomeCase = Omit<Runway,"monthly"> & { unit: string };
+
+function addOutcomes(book: ExcelJS.Workbook, plan: CalculatorPlan, comparison: Comparison | undefined, model: OutcomeCase) {
+  const monthly = comparison?.scenarios.find((item) => item.model === "payg")?.monthly;
+  const data = monthly == null ? null : projectOutcomes({ ...model, monthly });
+  if (!data || monthly == null || !model.unit.trim()) throw new Error("Complete the outcome assumptions and PAYG pricing first.");
+  const report = sheet(book, plan, "Outcomes", [11, 18, 18, 20, 20, 20, 20],
+    ["Month", "Attempts", "Successes", "Phased", "Day one", "Phased to date", "Day one to date"],
+    "Expected outcomes at net PAYG rates. Fixed costs apply throughout. Both models include the setup amount once. Budget scenario only.");
+  for (const m of data.months) {
+    const row = addLine(report, m.month, [m.demand, m.outcomes, m.staged, m.full, m.stagedCumulative, m.fullCumulative]);
+    for (let j = 2; j <= 7; j++) row.getCell(j).numFmt = MONEY;
+  }
+  const fields = [
+    ["Success unit", model.unit], ["Full monthly PAYG", monthly], ["Fixed share (%)", model.fixedPct],
+    ["One-time setup", model.upfront], ["Target attempts per month", model.target], ["Opening demand (%)", model.startPct],
+    ["Month at full demand", model.rampMonths], ["Success rate (%)", model.successPct], ["Contribution per success", model.value],
+    ["Expected successes", data.outcomes], ["Phased cost per success", data.stagedUnit ?? "Unavailable"],
+    ["Day-one cost per success", data.fullUnit ?? "Unavailable"], ["Year-one spend avoided", data.saved],
+    ["Phased net contribution", data.stagedNet], ["Day-one net contribution", data.fullNet],
+  ] as const;
+  fields.forEach(([label,value],i) => {
+    const row = report.addRow([]);
+    report.mergeCells(row.number,1,row.number,3);
+    report.mergeCells(row.number,4,row.number,7);
+    row.height = 25;
+    row.getCell(1).value = label;
+    row.getCell(4).value = value;
+    paint(row.getCell(1),NAVY,"FFFFFFFF",true);
+    paint(row.getCell(4),i%2 ? "FFFFFFFF" : "FFF2F6FA",NAVY);
+    if (typeof value === "number") row.getCell(4).numFmt = "#,##0.00####";
+  });
+}
+
 /** Create a local working copy for manual calculator entry. Only Excel's total cells contain formulas. */
-export async function buildCalculatorWorkbook(plan: CalculatorPlan, comparison?: Comparison): Promise<Uint8Array> {
+export async function buildCalculatorWorkbook(plan: CalculatorPlan, comparison?: Comparison, outcome?: OutcomeCase): Promise<Uint8Array> {
   if (!plan.lines.length) throw new Error("Add a service before exporting.");
   const book = new ExcelJS.Workbook();
   book.creator = "Meridian Pricing Studio";
@@ -240,5 +275,6 @@ export async function buildCalculatorWorkbook(plan: CalculatorPlan, comparison?:
     paint(cell, NAVY, "FFFFFFFF", true);
     cell.numFmt = MONEY;
   }
+  if (outcome) addOutcomes(book, plan, comparison, outcome);
   return new Uint8Array(await book.xlsx.writeBuffer());
 }

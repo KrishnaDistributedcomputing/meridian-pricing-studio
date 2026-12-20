@@ -1,5 +1,6 @@
 "use client";
 
+import { useDisplayFormat } from "@/lib/display-client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -36,13 +37,6 @@ function regionLabel(id: string): string {
   return REGIONS.find((region) => region.id === id)?.name ?? id;
 }
 
-function stamp(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  const sameYear = date.getFullYear() === new Date().getFullYear();
-  return date.toLocaleDateString(undefined, sameYear ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
-}
-
 const SHEET_SORTERS: Sorters<SheetCard> = {
   name: (sheet) => sheet.name,
   team: (sheet) => sheet.teamNames.join(", "),
@@ -54,6 +48,7 @@ const SHEET_SORTERS: Sorters<SheetCard> = {
 };
 
 export function SheetsPage() {
+  const { date, dateTime } = useDisplayFormat();
   const router = useRouter();
   const [sheets, setSheets] = useState<SheetCard[]>([]);
   const [query, setQuery] = useState("");
@@ -226,7 +221,7 @@ export function SheetsPage() {
                   {showUpfront ? <td className="right" data-label="Upfront">{sheet.upfront ? <Money value={sheet.upfront} currency={sheet.currency} /> : "—"}</td> : null}
                   <td className="right" data-label="Monthly"><b><Money value={sheet.monthly} currency={sheet.currency} /></b></td>
                   <td className="right" data-label="Annual"><Money value={sheet.annual} currency={sheet.currency} /></td>
-                  <td className="num" data-label="Updated" title={new Date(sheet.updatedAt).toLocaleString()}>{stamp(sheet.updatedAt)}</td>
+                  <td className="num" data-label="Updated" title={dateTime(sheet.updatedAt)}>{date(sheet.updatedAt)}</td>
                   <td className="sheet-row-actions">
                     <MoreMenu
                       label="⋯"
@@ -234,6 +229,7 @@ export function SheetsPage() {
                       align="right"
                       items={[
                         { label: "Open", href: `/s/${sheet.id}` },
+                        { label: "Change requests", href: `/studio/changes?sheetId=${encodeURIComponent(sheet.id)}` },
                         { label: "Duplicate", onSelect: () => void duplicate(sheet) },
                         ...(sheet.permission === "owner" ? [{
                           label: "Delete",

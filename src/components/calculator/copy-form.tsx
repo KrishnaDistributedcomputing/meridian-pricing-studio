@@ -1,13 +1,14 @@
+import { useDisplayFormat } from "../../lib/display-client";
 import { useState } from "react";
 import type { Draft } from "@/lib/calculator-builder";
 import { importedLine, type Books } from "@/lib/calculator/imports";
-import { formatMoney } from "@/lib/format";
 import { Field } from "../ui";
 import s from "./builder.module.css";
 
 type Props = { books: Books; initial: Draft; editing: boolean; onSave: (draft: Draft) => void; onCancel: () => void };
 
 export function CopyForm({ books, initial, editing, onSave, onCancel }: Props) {
+  const { money: formatMoney } = useDisplayFormat();
   const [draft, set] = useState(initial);
   const line = importedLine(books, initial);
   const book = books.payg!;

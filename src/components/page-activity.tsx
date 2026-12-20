@@ -1,5 +1,6 @@
 "use client";
 
+import { useDisplayFormat } from "@/lib/display-client";
 import "./page-activity.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, CHANGED_EVENT } from "./api";
@@ -22,6 +23,7 @@ const AREAS: [string, string][] = [
 
 /** The organization's audit trail on its own page: who changed what, and when. */
 export function ActivityPage() {
+  const { dateTime } = useDisplayFormat();
   const [area, setArea] = useState("all");
   const [items, setItems] = useState<Item[] | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -80,7 +82,7 @@ export function ActivityPage() {
                   <strong>{item.actor}</strong> {item.action}
                   {item.subject ? <> {item.href ? <a href={item.href}>{item.subject}</a> : <em>{item.subject}</em>}</> : null}
                 </span>
-                <time className="page-activity-time" dateTime={item.at} title={new Date(item.at).toLocaleString()}>{timeAgo(item.at, now)}</time>
+                <time className="page-activity-time" dateTime={item.at} title={dateTime(item.at)}>{timeAgo(item.at, now)}</time>
               </li>
             ))}
           </ol>

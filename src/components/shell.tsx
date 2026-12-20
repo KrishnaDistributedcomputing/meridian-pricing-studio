@@ -15,6 +15,7 @@ const TITLES: Record<string, string> = {
   "/sheets": "What-if sheets",
   "/studio": "New estimate",
   "/studio/calculator": "Cost modeling",
+  "/studio/changes": "Change requests",
   "/estimates": "Calculator estimates",
   "/catalog": "Service catalog",
   "/capacity": "Capacity requests",
@@ -48,7 +49,7 @@ function NavIcon({ href }: { href: string }) {
       </svg>
     );
   }
-  if (href === "/sheets") {
+  if (href === "/sheets" || href === "/studio/changes") {
     return (
       <svg viewBox="0 0 20 20" aria-hidden="true">
         <path d="M5 3.5h7l3 3V16.5H5z" {...common} />
@@ -89,7 +90,7 @@ function NavIcon({ href }: { href: string }) {
       </svg>
     );
   }
-  if (href === "/studio") {
+  if (href === "/studio" || href === "/studio/calculator") {
     return (
       <svg viewBox="0 0 20 20" aria-hidden="true">
         <path d="M4 14.5l4.2-4.2 2.1 2.1L15 7.7" {...common} />
@@ -299,7 +300,7 @@ export function Shell({
           <input ref={searchRef} name="q" type="search" placeholder="Search Azure services" aria-label="Search services" aria-keyshortcuts="/" />
           <kbd aria-hidden="true">/</kbd>
         </form>
-        <span className="portal-meta">{pathname === "/studio/calculator" ? "Modeling" : "Retail rates · USD"}</span>
+        <span className="portal-meta">{pathname === "/studio/calculator" ? "Modeling" : pathname === "/studio/changes" ? "Review" : "Retail rates · USD"}</span>
         <div className="portal-account" ref={accountRef}>
           {viewer ? (
             <>

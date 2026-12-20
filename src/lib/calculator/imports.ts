@@ -1,16 +1,12 @@
-import type { ParsedEstimate } from "../estimates/parser";
-import type { PlanOption } from "../commitment-plan";
+import type { ParsedEstimate, ParsedLine } from "../estimates/parser";
+import { PLAN_SHORT, type PlanOption } from "../commitment-plan";
 import { CURRENCIES, type CurrencyCode } from "../pricing/types";
-import type { ParsedLine } from "../estimates/parser";
-import { PLAN_SHORT } from "../commitment-plan";
 import type { CalculatorLine, Draft, Service } from "../calculator-builder";
 import { MODELS } from "./comparison";
 import type { QuoteState, RatePart } from "./types";
 
-
 export type SourceBook = Pick<ParsedEstimate, "name" | "currency" | "monthlyTotal" | "upfrontTotal" | "createdUtc" | "lines" | "agreement"> & { fileName: string };
 export type Books = Partial<Record<PlanOption, SourceBook>>;
-
 
 function customName(row: ParsedLine) {
   const entry = Object.entries(row.originalSettings ?? {}).find(([key]) =>
@@ -18,28 +14,68 @@ function customName(row: ParsedLine) {
   return entry?.[1]?.trim() ?? "";
 }
 
+// Calculator exports often put the SKU, OS and runtime in Description alone.
+// Ignore only explicit purchase option text when aligning the same workload.
+const paygText = /\b(?:pay[ -]as[ -]you[ -]go|payg)\b/gi;
+const commitmentText = /\b(?:[13][ -]?(?:years?|yrs?|y)[ -]+)?(?:reserved instances?|reservations?|reserved|savings? plans?|ri)\b(?:[ -]+[13][ -]?(?:years?|yrs?|y)\b)?/gi;
+
+function description(row: ParsedLine) {
+  const name = customName(row);
+  const label = row.label.trim();
+  if (name && label === name) return "";
+  return name && label.startsWith(name + " — ") ? label.slice(name.length + 3) : label;
+}
+
 function identity(row: ParsedLine) {
-  return JSON.stringify([row.service, customName(row), row.region, row.sku, row.licensing, row.usage,
+  const configuration = description(row).replace(paygText, "").replace(commitmentText, "")
+    .replace(/\(\s*\)/g, "").replace(/[,;\s]+/g, " ");
+  return JSON.stringify([row.service, customName(row), row.region, row.sku, row.licensing, row.usage, configuration,
     row.quantity == null ? "" : String(Number(row.quantity))].map((v) => v.trim().toLowerCase()));
 }
 
+function conflictsWithTerm(row: ParsedLine, model: PlanOption) {
+  const terms: string[] = description(row).match(commitmentText) ?? [];
+  if (row.term.trim()) terms.push(row.term.trim());
+  return terms.some((term) => {
+    const years = /\b([13])[ -]?(?:years?|yrs?|y)\b/i.exec(term)?.[1];
+    const kind = /\bsavings? plans?\b/i.test(term) ? "sp" :
+      /\b(?:reservations?|reserved|ri)\b/i.test(term) ? "ri" : undefined;
+    return (years && !model.endsWith(years)) || (kind && !model.startsWith(kind));
+  });
+}
+
 function validAmount(amount: string | null) {
-  return amount != null && amount.trim() !== "" && Number.isFinite(Number(amount)) && Number(amount) >= 0;
+  return amount != null && /^\d+(?:\.\d+)?$/.test(amount) && Number(amount) <= Number.MAX_SAFE_INTEGER;
 }
 
 /** Align against the baseline by identity, never by position or price. Keep ambiguous rows out of comparisons. */
 export function prepareBook(model: PlanOption, input: SourceBook, base?: SourceBook): SourceBook | string {
   if (!input.lines.length) return "Choose an itemized calculator export.";
   if (!CURRENCIES.includes(input.currency as CurrencyCode)) return "Select a supported workbook currency.";
-  if (input.lines.some((row) => !row.service || !validAmount(row.monthlyCost) ||
+  if ([input.monthlyTotal, input.upfrontTotal].some((amount) => amount != null && !validAmount(amount))) {
+    return "Check the monthly and upfront totals in the original export.";
+  }
+  if (input.lines.some((row) => !row.service.trim() || !validAmount(row.monthlyCost) ||
     (row.upfrontCost != null && !validAmount(row.upfrontCost)))) {
     return "Each service needs a valid monthly cost and a nonnegative upfront amount if present. Check the original export.";
+  }
+  if (input.lines.some((row) => row.quantity != null && !validAmount(row.quantity))) {
+    return "Each exported quantity must be a nonnegative number.";
+  }
+  if (input.lines.some((row) => conflictsWithTerm(row, model))) {
+    return `A purchase option in this workbook conflicts with ${PLAN_SHORT[model]}. Check the commitment type and term.`;
+  }
+  if (Number(input.upfrontTotal) > 0 && !input.lines.some((row) => Number(row.upfrontCost) > 0)) {
+    return "The workbook includes upfront charges without itemized amounts. Export the upfront cost for each service.";
   }
   if (model === "payg") {
     if (input.lines.some((line) => Number(line.upfrontCost) > 0)) return "Use a PAYG baseline without upfront charges. Add prepaid commitments under their own term.";
     return input;
   }
   if (!base) return "Add the PAYG export first.";
+  if (input.lines.every((row) => (row.term + " " + description(row)).match(paygText))) {
+    return "All services are labeled PAYG. Export a workbook with the selected commitment.";
+  }
   if (base.currency !== input.currency) return "Use the same currency as the PAYG export.";
   if (base.lines.length !== input.lines.length) return "The number of services differs from PAYG. Export the same workload for each option.";
   const matches = new Map(input.lines.map((row) => [identity(row), row]));
@@ -49,7 +85,7 @@ export function prepareBook(model: PlanOption, input: SourceBook, base?: SourceB
   const lines: ParsedLine[] = [];
   for (const line of base.lines) {
     const match = matches.get(identity(line));
-    if (!match) return `No exact match for ${customName(line) || line.service}. Check names, regions, SKUs, quantities, usage and licensing.`;
+    if (!match) return `No exact match for ${customName(line) || line.service}. Check names, descriptions, regions, SKUs, quantities, usage and licensing.`;
     lines.push(match);
   }
   return { ...input, lines };

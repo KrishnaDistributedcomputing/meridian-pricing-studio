@@ -1,10 +1,11 @@
+import { useDisplayFormat } from "../../lib/display-client";
 import { useId, useState } from "react";
 import { PLAN_SHORT } from "@/lib/commitment-plan";
 import type { Scenario } from "@/lib/calculator/types";
-import { formatMoney } from "@/lib/format";
 import s from "./outlook.module.css";
 
 export function Outlook({ current, baseline, currency, workbook }: { workbook: boolean; current: Scenario; baseline: Scenario; currency: string }) {
+  const { money: formatMoney } = useDisplayFormat();
   const id = useId();
   const months = current.model.endsWith("-3") ? 36 : 12;
   const [month, setMonth] = useState(months);

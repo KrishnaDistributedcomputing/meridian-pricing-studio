@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { formatMoney } from "@/lib/format";
+import { useDisplayFormat } from "@/lib/display-client";
 
 const REGIONS = [
   { id: "canadacentral", name: "Canada Central" },
@@ -18,6 +18,7 @@ const SNAPSHOT = { payg: 0.214, ri1: 1157, ri3: 2221 };
 type Live = { payg?: number; ri1?: number; ri3?: number };
 
 export function CostSnapshot({ compact = false }: { compact?: boolean }) {
+  const { money: formatMoney } = useDisplayFormat();
   const [region, setRegion] = useState("canadacentral");
   const [currency, setCurrency] = useState("USD");
   const [live, setLive] = useState<Live | null>(null);

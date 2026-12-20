@@ -1,10 +1,11 @@
 "use client";
 
+import { useDisplayFormat } from "../../lib/display-client";
 import { useEffect, useRef, useState } from "react";
 import type { Books, SourceBook } from "@/lib/calculator/imports";
 import { PLAN_LABEL, type PlanOption } from "@/lib/commitment-plan";
 import type { ParsedEstimate } from "@/lib/estimates/parser";
-import { formatEstimateAmount, visibleServiceLines } from "@/lib/estimates/line-display";
+import { visibleServiceLines } from "@/lib/estimates/line-display";
 import { CURRENCIES } from "@/lib/pricing/types";
 import { api } from "../api";
 import { useConfirm } from "../confirm-dialog";
@@ -18,6 +19,8 @@ type Props = {
 };
 type Saved = { id: string; name: string; currentVersion: number; currency: string };
 type Opened = {
+  id: string;
+  role: string;
   name: string;
   pricingHidden: boolean;
   status: string;
@@ -34,8 +37,9 @@ async function preview(file: File, signal: AbortSignal): Promise<SourceBook> {
   const form = new FormData();
   form.set("file", file);
   const response = await fetch("/api/estimates/preview", { method: "POST", body: form, signal });
-  const result: { ok: boolean; kind?: string; estimate?: ParsedEstimate; error?: string } = await response.json();
-  if (!response.ok || !result.ok) throw new Error(result.error || "Could not read this workbook.");
+  if (response.status >= 500) throw new Error("Workbook preview is temporarily unavailable.");
+  const result: { ok: boolean; kind?: string; estimate?: ParsedEstimate; error?: string } | null = await response.json().catch(() => null);
+  if (!response.ok || !result?.ok) throw new Error(result?.error || "Could not read this workbook.");
   if (result.kind !== "single" || !result.estimate || result.estimate.summaryOnly) {
     throw new Error("Choose one itemized estimate from Azure Pricing Calculator.");
   }
@@ -44,8 +48,10 @@ async function preview(file: File, signal: AbortSignal): Promise<SourceBook> {
 }
 
 async function openSaved(item: Saved, signal: AbortSignal): Promise<SourceBook> {
-  const data = await api<Opened>(`/api/estimates/${encodeURIComponent(item.id)}?v=${item.currentVersion}`, { signal });
-  if (data.pricingHidden !== false || data.status !== "active") throw new Error("Prices for this estimate are unavailable.");
+  const data = await api<Opened>(`/api/estimates/${encodeURIComponent(item.id)}?v=${item.currentVersion}`, { signal, cache: "no-store" });
+  if (data.id !== item.id || data.role !== "owner" || data.pricingHidden !== false || data.status !== "active") {
+    throw new Error("Prices for this estimate are unavailable.");
+  }
   const { currency, monthlyTotal, upfrontTotal, originalPricingDate, agreement, versionNumber, summaryOnly } = data.version;
   if (versionNumber !== item.currentVersion || summaryOnly) throw new Error("Choose an available version with itemized services.");
   return {
@@ -55,6 +61,7 @@ async function openSaved(item: Saved, signal: AbortSignal): Promise<SourceBook> 
 }
 
 export function ImportPanel({ books, onImport, onRemove }: Props) {
+  const { money: formatMoney } = useDisplayFormat();
   const [chooser, setChooser] = useState<PlanOption | null>(null);
   const [estimates, setEstimates] = useState<Saved[]>([]);
   const [pending, setPending] = useState<{ model: PlanOption; book: SourceBook } | null>(null);
@@ -95,7 +102,7 @@ export function ImportPanel({ books, onImport, onRemove }: Props) {
 
   function choose(model: PlanOption) {
     void run(async (signal) => {
-      const result = await api<{ estimates: Saved[] }>("/api/estimates?tab=mine", { signal });
+      const result = await api<{ estimates: Saved[] }>("/api/estimates?tab=mine", { signal, cache: "no-store" });
       if (signal.aborted) return;
       setEstimates(result.estimates);
       setChooser(model);
@@ -118,8 +125,8 @@ export function ImportPanel({ books, onImport, onRemove }: Props) {
               <span>{book.currency} · {book.lines.length} {book.lines.length === 1 ? "line" : "lines"}{book.agreement ? ` · ${book.agreement}` : ""}</span>
             </div>
             <div className={s.totals}>
-              <span>Monthly <b>{formatEstimateAmount(book.monthlyTotal, book.currency!)}</b></span>
-              <span>Upfront <b>{formatEstimateAmount(book.upfrontTotal, book.currency!)}</b></span>
+              <span>Monthly <b>{formatMoney(book.monthlyTotal, book.currency!)}</b></span>
+              <span>Upfront <b>{formatMoney(book.upfrontTotal, book.currency!)}</b></span>
             </div>
             <button className={s.link} disabled={disabled} aria-label={`Remove ${title(model)} workbook`} onClick={() => confirm({
               title: model === "payg" ? "Clear the model, baseline and comparisons?" : "Remove this comparison?",

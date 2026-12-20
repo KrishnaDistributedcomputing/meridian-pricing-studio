@@ -179,6 +179,21 @@ describe("architecture workbook", () => {
     expect(details.getCell("F14").value).toBe("—");
   });
 
+  it("links the optional outcome projection to actual PAYG without changing the confirmed cost sheet", async () => {
+    const model = { unit: "=order", fixedPct: 50, upfront: 100, target: 1000, startPct: 0, rampMonths: 2, successPct: 80, value: 2 };
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(Uint8Array.from(await buildCalculatorWorkbook(plan, workbookModel(), model)).buffer);
+    const sheet = book.getWorksheet("Outcomes")!;
+    expect(sheet.getCell("D5").value).toBe(160);
+    expect(sheet.getCell("E5").value).toBe(220);
+    expect(sheet.getCell("F16").value).toBe(1480);
+    expect(sheet.getCell("G16").value).toBe(1540);
+    expect(sheet.getCell("D17").value).toBe("=order");
+    expect(sheet.getCell("D17").formula).toBeUndefined();
+    expect(book.getWorksheet("Costing")!.getCell("G5").value).toBeNull();
+    await expect(buildCalculatorWorkbook(plan, undefined, model)).rejects.toThrow(/outcome/);
+  });
+
   it("rejects comparisons for the wrong currency or number of lines", async () => {
     await expect(buildCalculatorWorkbook({ ...plan, currency: "USD" }, comparison)).rejects.toThrow(/refresh pricing/i);
     await expect(buildCalculatorWorkbook({ ...plan, lines: [plan.lines[0]] }, comparison)).rejects.toThrow(/refresh pricing/i);

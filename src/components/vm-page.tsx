@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { REGIONS } from "@/lib/azure/regions";
-import { formatHourly, formatMoney, formatPercent } from "@/lib/format";
+import { useDisplayFormat } from "@/lib/display-client";
+import { formatPercent } from "@/lib/format";
 import { HOURS_PER_MONTH } from "@/lib/pricing/types";
 import { computeDetail, getVmSpec } from "@/lib/vm/specs";
 import { Pager, SortTh, useTable, type Sorters } from "./data-table";
@@ -76,6 +77,7 @@ const ALT_SORTERS: Sorters<Alternative> = {
 };
 
 export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = null }: { sku: string; focusRegion?: string; offered?: Offered; offeredAsOf?: string | null }) {
+  const { money, rate, dateTime, settings } = useDisplayFormat();
   const router = useRouter();
   const focusGeo = REGIONS.find((region) => region.id === focusRegion)?.geography ?? "all";
   const [currency, setCurrency] = useState("USD");
@@ -109,6 +111,10 @@ export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = nu
   const spec = view?.spec ?? localSpec(sku);
   const focus = rows[0];
   const start = view?.stats.min ?? null;
+  const priceCurrency = view?.currency ?? currency;
+  const hourly = (value: number) => rate(value, priceCurrency, value >= 1 ? 3 : 4);
+  const formatPrice = (value: number) => period === "hour" ? hourly(value) : money(value, priceCurrency);
+  const month = (value: number) => money(extend(value, "month"), priceCurrency);
   const geos = [...new Set((view?.regions ?? []).map((row) => row.geography))];
   const regionTable = useTable(rows, REGION_SORTERS, { resetKey: `${geo}|${os}|${tier}|${model}` });
   const altTable = useTable(view?.alternatives ?? NO_ALTERNATIVES, ALT_SORTERS);
@@ -145,9 +151,9 @@ export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = nu
         </div>
         <p className="vm-sub">
           {spec.vcpus} vCPU, {spec.memoryGiB} GiB{view ? `, priced in ${view.stats.regionCount} regions` : ""}.
-          {start != null ? ` From ${formatMoney(extend(start, "month"), currency)} a month on Linux pay as you go.` : ""}
+          {start != null ? ` From ${month(start)} a month on Linux pay as you go.` : ""}
         </p>
-        <p className="faint vm-stamp">{view ? `Prices ${view.source === "live" ? "read live" : view.source} · ${new Date(view.fetchedAt).toLocaleString()}` : "Regional rates load from the public Azure Retail Prices API."}</p>
+        <p className="faint vm-stamp">{view ? `Prices ${view.source === "live" ? "read live" : view.source} · ${dateTime(view.fetchedAt)}` : "Regional rates load from the public Azure Retail Prices API."}</p>
         {error ? <p className="warn">{error}</p> : null}
       </header>
       <div className="chips">
@@ -161,7 +167,7 @@ export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = nu
       <section className={`sku-note ${spec.computeClass || "dedicated"}`} aria-label="Key facts">
         <div className="section-label">{spec.seriesTag || spec.family}</div>
         <p>{spec.computeDetail || spec.computeNote}</p>
-        <KeyFacts view={view} currency={currency} sku={spec.sku} />
+        <KeyFacts view={view} month={month} sku={spec.sku} />
       </section>
       {offered ? <OfferedRegions offered={offered} asOf={offeredAsOf} /> : null}
       <div className="split">
@@ -179,7 +185,7 @@ export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = nu
           <div className="section-label">Storage and IOPS · {spec.ioSource}</div>
           <div className="kpi-grid">
             <Gauge label="Data disks" value={`${spec.maxDataDisks}`} width={Math.min(100, spec.maxDataDisks * 3)} note={spec.premiumStorage ? "premium capable" : "standard"} />
-            <Gauge label="IOPS" value={spec.iops.toLocaleString("en-US")} width={Math.min(100, spec.iops / 800)} note={spec.ioSource === "catalog" ? "Microsoft, uncached" : "derived band"} />
+            <Gauge label="IOPS" value={spec.iops.toLocaleString(settings.locale)} width={Math.min(100, spec.iops / 800)} note={spec.ioSource === "catalog" ? "Microsoft, uncached" : "derived band"} />
             <Gauge label="Throughput" value={`${spec.throughputMiBps}`} unit="MiB/s" width={Math.min(100, spec.throughputMiBps / 4)} note={spec.ioSource === "catalog" ? "Microsoft, uncached" : "derived band"} />
             <Gauge label="GPU" value={spec.gpus ? `${spec.gpus}× ${spec.gpuName}` : "None"} width={spec.gpus ? 70 : 4} note={spec.gpus ? "catalog" : "none"} />
           </div>
@@ -215,19 +221,19 @@ export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = nu
         </div>
         {!view ? <p>The table below is the hardware context for this size. Pay-as-you-go, reservation, and savings-plan rates appear here after the Retail Prices response returns.</p> : null}
         {view && view.stats.min != null && view.stats.max != null ? (
-          <p className="muted num">Cheapest {formatMoney(extend(view.stats.min, period), currency)} · median {view.stats.median != null ? formatMoney(extend(view.stats.median, period), currency) : "—"} · highest {formatMoney(extend(view.stats.max, period), currency)} · spread {view.stats.spreadPct != null ? formatPercent(view.stats.spreadPct) : "—"}</p>
+          <p className="muted num">Cheapest {formatPrice(extend(view.stats.min, period))} · median {view.stats.median != null ? formatPrice(extend(view.stats.median, period)) : "—"} · highest {formatPrice(extend(view.stats.max, period))} · spread {view.stats.spreadPct != null ? formatPercent(view.stats.spreadPct) : "—"}</p>
         ) : view ? <p className="warn">No published rate for this combination.</p> : null}
         {viewMode === "chart" ? (
           <>
             {rows.length > 1 ? <p className="muted">Bar length is the spread from the cheapest region to the highest. Green is cheapest, blue is near the median, and amber is highest.</p> : null}
-            <HBars scale="spread" rows={[...rows].sort((a, b) => a.price - b.price).map((row) => ({ label: row.name, value: extend(row.price, period) }))} format={(value) => formatMoney(value, currency)} />
+            <HBars scale="spread" rows={[...rows].sort((a, b) => a.price - b.price).map((row) => ({ label: row.name, value: extend(row.price, period) }))} format={formatPrice} />
           </>
         ) : (
           <div className="table-wrap">
             <table className="data">
               <thead><tr><SortTh table={regionTable} sortKey="name">Region</SortTh><SortTh table={regionTable} sortKey="geography">Geography</SortTh><SortTh table={regionTable} sortKey="price" numeric className="right">Price</SortTh></tr></thead>
               <tbody>
-                {regionTable.rows.map((row) => <tr key={row.region}><td>{row.name}</td><td>{row.geography}</td><td className="right num">{formatMoney(extend(row.price, period), currency)}</td></tr>)}
+                {regionTable.rows.map((row) => <tr key={row.region}><td>{row.name}</td><td>{row.geography}</td><td className="right num">{formatPrice(extend(row.price, period))}</td></tr>)}
               </tbody>
             </table>
             <Pager table={regionTable} label="regions" />
@@ -240,7 +246,7 @@ export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = nu
           <h2>Ways to pay · {focus.name}</h2>
           <HBars
             rows={modelRows(os === "linux" ? focus.linux : focus.windows).map((row) => ({ label: row.label, value: extend(row.hourly, "month"), tone: row.tone }))}
-            format={(value) => formatMoney(value, currency)}
+            format={(value) => money(value, priceCurrency)}
           />
         </section>
       ) : null}
@@ -267,8 +273,8 @@ export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = nu
                   <td style={{ whiteSpace: "normal" }}>{alt.why}</td>
                   <td className="num">{alt.vcpus}</td>
                   <td className="num">{alt.memoryGiB} GiB</td>
-                  <td className="right num">{alt.linuxHourly != null ? formatHourly(alt.linuxHourly, currency) : "—"}</td>
-                  <td className="right num">{alt.windowsHourly != null ? formatHourly(alt.windowsHourly, currency) : "—"}</td>
+                  <td className="right num">{alt.linuxHourly != null ? hourly(alt.linuxHourly) : "—"}</td>
+                  <td className="right num">{alt.windowsHourly != null ? hourly(alt.windowsHourly) : "—"}</td>
                   <td><DiffBar ratio={alt.diffPct} /></td>
                 </tr>
               ))}
@@ -283,13 +289,12 @@ export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = nu
 
 type Fact = { label: string; value: string; note: string; tone?: "good"; href?: string };
 
-function keyFacts(view: View, currency: string): Fact[] {
+function keyFacts(view: View, month: (hourly: number) => string): Fact[] {
   const priced = view.regions.filter((row) => row.linux.payg != null);
   if (!priced.length) return [];
   const lowest = Math.min(...priced.map((row) => row.linux.payg as number));
   const cheapest = priced.filter((row) => row.linux.payg === lowest);
   const home = cheapest[0];
-  const month = (hourly: number) => formatMoney(extend(hourly, "month"), currency);
   const facts: Fact[] = [{
     label: "Lowest price",
     value: `${month(lowest)}/mo`,
@@ -326,9 +331,9 @@ function keyFacts(view: View, currency: string): Fact[] {
   return facts;
 }
 
-function KeyFacts({ view, currency, sku }: { view: View | null; currency: string; sku: string }) {
+function KeyFacts({ view, month, sku }: { view: View | null; month: (hourly: number) => string; sku: string }) {
   if (!view) return <p className="muted vm-facts-empty">Loading prices for {sku.replace("Standard_", "")}…</p>;
-  const facts = keyFacts(view, currency);
+  const facts = keyFacts(view, month);
   if (!facts.length) return <p className="muted vm-facts-empty">No published Linux pay-as-you-go rate for this size.</p>;
   return (
     <dl className="vm-facts">
@@ -417,6 +422,7 @@ function modelRows(rates: Rates): { label: string; hourly: number; tone?: "good"
 
 /** Where Microsoft offers this size, from the Resource SKUs snapshot; zones show where a size can be zonal. */
 function OfferedRegions({ offered, asOf }: { offered: NonNullable<Offered>; asOf: string | null }) {
+  const { date } = useDisplayFormat();
   const names = new Map(REGIONS.map((region) => [region.id, region]));
   const zonal = offered.filter((row) => row.zones.length > 0).length;
   const groups = new Map<string, { region: string; name: string; zones: string[] }[]>();
@@ -444,7 +450,7 @@ function OfferedRegions({ offered, asOf }: { offered: NonNullable<Offered>; asOf
           ))}
         </div>
       )}
-      <p className="muted">From Microsoft&apos;s Resource SKUs API{asOf ? `, ${new Date(asOf).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}` : ""}. A size listed here can still be short of capacity; request it on the <Link href="/capacity">Capacity</Link> page.</p>
+      <p className="muted">From Microsoft&apos;s Resource SKUs API{asOf ? `, ${date(asOf)}` : ""}. A size listed here can still be short of capacity; request it on the <Link href="/capacity">Capacity</Link> page.</p>
     </section>
   );
 }

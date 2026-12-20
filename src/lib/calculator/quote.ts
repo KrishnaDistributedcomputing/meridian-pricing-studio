@@ -1,7 +1,7 @@
 import "server-only";
 import { queryPrices, retailFailureMessage } from "../azure/client";
 import { escapeOData } from "../azure/url";
-import { newDraft, SERVICES, validateDraft, type Draft } from "../calculator-builder";
+import { activeFields, newDraft, SERVICES, validateDraft, type Draft } from "../calculator-builder";
 import { CURRENCIES, type CurrencyCode } from "../pricing/types";
 import { computeRates } from "./compute";
 import { usageRates } from "./usage";
@@ -27,6 +27,11 @@ function readDraft(input: unknown): Draft {
   draft.quantity = field(data.quantity);
   const values = object(data.values);
   for (const { key } of service.fields) draft.values[key] = field(values[key]);
+  const decimal = /^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+  if (!decimal.test(draft.quantity) || activeFields(draft).some(({ key, kind }) =>
+    kind === "number" && !decimal.test(draft.values[key]))) {
+    throw new RateError("Use decimal quantities and usage values.");
+  }
   const error = validateDraft(draft);
   if (error) throw new RateError(error);
   return draft;
@@ -76,7 +81,10 @@ export async function quoteBatch({ drafts, currency }: Batch, query: Query = que
     };
     const resolve = ["vm", "disk", "sql", "app", "aks"].includes(draft.service.id) ? computeRates : usageRates;
     const parts = await resolve(draft, lookup);
-    if (!parts.length || !metadata.length || parts.some((p) => !Number.isFinite(p.payg) || p.payg < 0)) {
+    if (!parts.length || !metadata.length || parts.some((p) =>
+      !Number.isFinite(p.payg) || p.payg < 0 ||
+      [p.ri1, p.ri3, p.sp1, p.sp3, p.spot].some((value) =>
+        value !== undefined && (!Number.isFinite(value) || value < 0)))) {
       throw new RateError("No matching Azure retail price.");
     }
     return {

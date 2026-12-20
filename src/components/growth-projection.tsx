@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { formatMoney } from "@/lib/format";
+import { useDisplayFormat } from "@/lib/display-client";
 import { growthProjection } from "@/lib/growth";
 
 /** What a monthly cost becomes over 1, 3 and 5 years at a yearly growth rate. */
@@ -13,10 +13,11 @@ export function GrowthProjection({ monthly, upfront = 0, currency, growthPct, on
   onGrowthChange?: (pct: number) => void;
   readOnly?: boolean;
 }) {
+  const { money: formatMoney } = useDisplayFormat();
   const [local, setLocal] = useState(growthPct ?? 10);
   const pct = onGrowthChange && growthPct != null ? growthPct : local;
   const rows = growthProjection(monthly, pct, upfront);
-  const money = (value: number) => formatMoney(value, currency, 0);
+  const money = (value: number) => formatMoney(value, currency);
   return (
     <section className="card pad growth-projection" aria-labelledby="growth-title">
       <div className="growth-head">

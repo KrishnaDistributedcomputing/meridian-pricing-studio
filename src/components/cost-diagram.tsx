@@ -1,6 +1,6 @@
 "use client";
 
-import { formatMoney } from "@/lib/format";
+import { useDisplayFormat } from "@/lib/display-client";
 import type { EstimateDocument, SheetCost } from "@/lib/pricing/types";
 
 const HUES = ["#0078d4", "#8764b8", "#038387", "#ca5010", "#107c10", "#c239b3", "#4f6bed", "#986f0b"];
@@ -21,6 +21,7 @@ export function diagramTiers(doc: EstimateDocument, cost: SheetCost) {
 
 /** The sheet as an architecture diagram: one column per group, each service labelled with its monthly cost. */
 export function CostDiagram({ doc, cost }: { doc: EstimateDocument; cost: SheetCost }) {
+  const { money: formatMoney } = useDisplayFormat();
   const tiers = diagramTiers(doc, cost);
   const money = (value: number) => formatMoney(value, doc.currency, value > 0 && value < 10 ? 2 : 0);
   if (!tiers.length) return <p className="muted">Add lines to see the diagram.</p>;
