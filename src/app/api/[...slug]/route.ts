@@ -6,7 +6,7 @@ import { buildStatus, buildStep, listServiceContexts, serviceDetail } from "@/li
 import { priceCacheStats, priceRefreshRuns, refreshPriceCache, retailFailureMessage } from "@/lib/azure/client";
 import { getAzureNews } from "@/lib/azure-news";
 import { REGIONS } from "@/lib/azure/regions";
-import { quoteDrafts, searchMeters, searchMetersWithAge, unitsPerUsd, type WorkDraft } from "@/lib/azure/resolve";
+import { quoteDrafts, searchMeters, searchMetersWithAge, prewarmCatalogPrices, unitsPerUsd, type WorkDraft } from "@/lib/azure/resolve";
 import { catalogRows } from "@/lib/azure/catalog-rows";
 import { buildVmView } from "@/lib/azure/vm-view";
 import { passwordsMatch } from "@/lib/account-policy";
@@ -487,7 +487,11 @@ async function priceRefreshCron(request: Request) {
   const secret = process.env.CRON_SECRET?.trim() ?? "";
   const given = request.headers.get("authorization") ?? "";
   if (!secret || !safeEqual(given, `Bearer ${secret}`)) return json({ error: "Not allowed." }, 401);
-  return json({ ok: true, run: await refreshPriceCache({ budgetMs: 50_000, trigger: "cron" }) });
+  const run = await refreshPriceCache({ budgetMs: 25_000, trigger: "cron" });
+  // Then load the catalog's prices ahead of time, so opening a service doesn't wait on Microsoft.
+  const services = (await listServices("")).services.map((service) => service.serviceName);
+  const prewarm = await prewarmCatalogPrices(services, 25_000);
+  return json({ ok: true, run, prewarm });
 }
 
 function safeEqual(a: string, b: string): boolean {

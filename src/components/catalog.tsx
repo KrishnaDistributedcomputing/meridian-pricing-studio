@@ -1,5 +1,6 @@
 "use client";
 
+import { layoutRates } from "@/lib/catalog-labels";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -462,11 +463,13 @@ export function Catalog() {
                       <section key={productName}>
                         {rateGroups.length > 1 || productName.toLowerCase() !== (rateName || selected).toLowerCase() ? <h4>{productName}</h4> : null}
                         <ul className="catalog-rate-list">
-                          {items.map((rate) => (
+                          {layoutRates(items).map((row) => row.kind === "heading" ? (
+                            <li key={`sku-${row.sku}`} className="catalog-rate-sku">{row.sku}</li>
+                          ) : ((rate) => (
                             <li key={`${rate.skuName}-${rate.meterName}-${rate.unitOfMeasure}`}>
                               <span className="catalog-rate-name">
-                                <b>{rate.skuName || rate.meterName}</b>
-                                {rate.skuName && rate.meterName !== rate.skuName ? <small>{rate.meterName}</small> : null}
+                                <b>{row.title}</b>
+                                {row.detail ? <small>{row.detail}</small> : null}
                               </span>
                               <span className="catalog-rate-price">
                                 {rate.tiers ? <small>from</small> : null}
@@ -483,7 +486,7 @@ export function Catalog() {
                                 </span>
                               ) : null}
                             </li>
-                          ))}
+                          ))(row.rate))}
                         </ul>
                       </section>
                     ))}
@@ -511,7 +514,10 @@ export function Catalog() {
 /** Tiered meters, e.g. data transfer: "First 5 GB free · 5 GB–10 TB $0.087 · …". */
 function TierLadder({ tiers, unit, currency }: { tiers: { from: number; price: number }[]; unit: string; currency: string }) {
   const base = unit.replace(/^1\s*/, "").replace(/^\//, "");
+  // "1/Month" prices a count each month (e.g. activity runs), so the tiers are counts, not months.
+  const perPeriod = /^1\s*\/\s*(hour|day|month)$/i.exec(unit.trim());
   const amount = (value: number) => {
+    if (perPeriod) return value.toLocaleString("en-US");
     if (/^GB$/i.test(base) && value >= 1024) return `${+(value / 1024).toFixed(1)} TB`;
     return `${value.toLocaleString("en-US")} ${base}`;
   };
@@ -519,7 +525,8 @@ function TierLadder({ tiers, unit, currency }: { tiers: { from: number; price: n
     <ol className="catalog-tiers" aria-label="Price tiers">
       {tiers.map((tier, index) => {
         const next = tiers[index + 1];
-        const range = next ? (tier.from === 0 ? `First ${amount(next.from)}` : `${amount(tier.from)} to ${amount(next.from)}`) : `Over ${amount(tier.from)}`;
+        const span = next ? (tier.from === 0 ? `First ${amount(next.from)}` : `${amount(tier.from)} to ${amount(next.from)}`) : `Over ${amount(tier.from)}`;
+        const range = perPeriod ? `${span} a ${perPeriod[1].toLowerCase()}` : span;
         return (
           <li key={tier.from}>
             <span>{range}</span>

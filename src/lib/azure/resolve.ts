@@ -1074,3 +1074,26 @@ function blobRedundancy(value: unknown): string {
   const name = text(value).toUpperCase();
   return name === "ZRS" || name === "GRS" || name === "RA-GRS" ? name : "LRS";
 }
+
+/** Regions whose catalog prices are loaded ahead of time, so the catalog opens without waiting on Microsoft. */
+export const PREWARM_REGIONS = ["canadacentral", "eastus"] as const;
+
+/**
+ * Looks up every catalog service in the prewarm regions so its prices sit in the saved-price cache.
+ * Lookups already cached are cheap; new ones go to Microsoft. Stops when the time budget runs out.
+ */
+export async function prewarmCatalogPrices(services: string[], budgetMs: number, concurrency = 4): Promise<{ checked: number; total: number }> {
+  const started = Date.now();
+  const jobs = PREWARM_REGIONS.flatMap((region) => services.map((serviceName) => ({ serviceName, region })));
+  let next = 0;
+  let checked = 0;
+  const worker = async () => {
+    while (next < jobs.length && Date.now() - started < budgetMs) {
+      const job = jobs[next++];
+      await searchMetersWithAge({ ...job, currency: "USD" }).catch(() => undefined);
+      checked += 1;
+    }
+  };
+  await Promise.all(Array.from({ length: concurrency }, worker));
+  return { checked, total: jobs.length };
+}
