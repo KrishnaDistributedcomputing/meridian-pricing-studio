@@ -1,5 +1,6 @@
 "use client";
 
+import { GrowthProjection } from "./growth-projection";
 import { useMemo, useState } from "react";
 import { forecast, workloadGroups, type Forecast } from "@/lib/finops/forecast";
 import { applyRecommendation, commitmentCoverage, PHASES, phaseOf, recommendations, totalSavings, type Recommendation } from "@/lib/finops/optimize";
@@ -220,6 +221,8 @@ export function ForecastPanel({ doc, cost, readOnly, update, finops }: PanelProp
           </Field>
         </div>
       </div>
+
+      <GrowthProjection monthly={fc.steadyState} upfront={cost.upfront} currency={doc.currency} growthPct={plan.growthPctPerYear} readOnly={readOnly} onGrowthChange={(pct) => setPlan({ growthPctPerYear: Math.min(Math.max(pct, -50), 300) })} />
 
       <div className="finops-kpis">
         <Kpi label="Full run rate" value={`${formatMoney(fc.steadyState, doc.currency)} / mo`} note="Every wave live, before growth" />
