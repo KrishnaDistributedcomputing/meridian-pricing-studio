@@ -117,7 +117,7 @@ export function CustomersPage() {
     try {
       if (editing === "new") {
         await api("/api/customers", { method: "POST", body: JSON.stringify(draft) });
-        setNotice(`${draft.name} was added. Pick it in the ${terms.record} field of any pricing sheet.`);
+        setNotice(`${draft.name} was added. Pick it in the ${terms.record} field of any what-if sheet.`);
       } else if (editing) {
         const result = await api<{ sheetsUpdated: number }>(`/api/customers/${encodeURIComponent(editing)}`, { method: "PATCH", body: JSON.stringify(draft) });
         setNotice(result.sheetsUpdated ? `${draft.name} was saved and ${result.sheetsUpdated} linked ${result.sheetsUpdated === 1 ? "sheet was" : "sheets were"} updated with the new terms.` : `${draft.name} was saved.`);

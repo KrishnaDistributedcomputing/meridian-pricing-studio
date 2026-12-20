@@ -28,8 +28,8 @@ const TITLES: Record<string, string> = {
 };
 
 function pageTitle(pathname: string): string {
-  if (pathname.startsWith("/s/")) return "Pricing sheet";
-  if (pathname.startsWith("/estimates/")) return "Azure calculator import";
+  if (pathname.startsWith("/s/")) return "What-if sheet";
+  if (pathname.startsWith("/estimates/")) return "Azure calculator estimate";
   if (pathname.startsWith("/vm/")) return "VM size";
   if (pathname.startsWith("/compare")) return "Compare";
   return TITLES[pathname] ?? "Meridian";

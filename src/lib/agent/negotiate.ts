@@ -205,7 +205,7 @@ function overviewMarkdown(): string {
   return [
     "# Workspace overview",
     "",
-    "After sign-in, the overview shows the chosen customer's Azure costs: monthly, annual and 3-year totals, their pricing sheets and calculator imports, and one-click new estimates with the customer's terms.",
+    "After sign-in, the overview shows the chosen customer's Azure costs: monthly, annual and 3-year totals, their what-if sheets and calculator estimates, and one-click new estimates with the customer's terms.",
     "",
     `- [What-if sheets](${SITE_URL}/sheets)`,
     `- [New estimate](${SITE_URL}/studio)`,

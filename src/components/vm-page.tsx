@@ -125,7 +125,7 @@ export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = nu
     });
     router.push(`/s/${created.sheet.id}`);
     } catch (reason) {
-      const message = reason instanceof Error ? reason.message : "Could not add that size";
+      const message = reason instanceof Error ? reason.message : "Could not add that size.";
       if (message.toLowerCase().includes("sign in")) {
         router.push(`/login?next=${encodeURIComponent(`/vm/${sku}`)}`);
         return;
@@ -141,7 +141,7 @@ export function VmPage({ sku, focusRegion = "", offered = null, offeredAsOf = nu
         <div className="crumbs"><span>Microsoft Azure</span><span>/</span><span>{spec.sku}</span></div>
         <div className="vm-title-row">
           <h1 className="sku-title">{shortName}</h1>
-          <button type="button" className="btn primary" onClick={() => void addToSheet()}>Add to a pricing sheet</button>
+          <button type="button" className="btn primary" onClick={() => void addToSheet()}>Add to a what-if sheet</button>
         </div>
         <p className="vm-sub">
           {spec.vcpus} vCPU, {spec.memoryGiB} GiB{view ? `, priced in ${view.stats.regionCount} regions` : ""}.

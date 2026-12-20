@@ -31,7 +31,7 @@ export function EstimateComments({ estimateId, version }: { estimateId: string; 
       setDraft("");
       load();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "That comment was not saved");
+      setError(reason instanceof Error ? reason.message : "That comment was not saved.");
     } finally {
       setBusy(false);
     }
@@ -43,7 +43,7 @@ export function EstimateComments({ estimateId, version }: { estimateId: string; 
       await api(`${base}/${encodeURIComponent(commentId)}`, { method: "DELETE" });
       load();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "That comment was not removed");
+      setError(reason instanceof Error ? reason.message : "That comment was not removed.");
     }
   }
 

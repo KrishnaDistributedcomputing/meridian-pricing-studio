@@ -24,7 +24,7 @@ export function QuoteView({
           <div className="kicker">Meridian quote</div>
           <h1>{document.name}</h1>
           <p className="muted">
-            {[document.clientName, document.projectName].filter(Boolean).join(" · ") || "Project pricing sheet"}
+            {[document.clientName, document.projectName].filter(Boolean).join(" · ") || "Project what-if sheet"}
           </p>
         </div>
         <div className="right">

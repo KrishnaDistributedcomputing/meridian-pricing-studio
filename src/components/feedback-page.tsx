@@ -147,7 +147,7 @@ export function FeedbackPage() {
             ) : null}
             <Field label="Details"><textarea className="text-input" rows={5} maxLength={4000} placeholder="Steps, the configuration you tried, or anything that helps us reproduce it." value={draft.details} onChange={(event) => set("details", event.target.value)} /></Field>
             {draft.sheetId ? (
-              <p className="muted feedback-context">Linked to <Link href={`/s/${encodeURIComponent(draft.sheetId)}`}>this pricing sheet</Link>. <button type="button" className="text-btn" onClick={() => setDraft((current) => ({ ...current, sheetId: "", page: "" }))}>Remove link</button></p>
+              <p className="muted feedback-context">Linked to <Link href={`/s/${encodeURIComponent(draft.sheetId)}`}>this what-if sheet</Link>. <button type="button" className="text-btn" onClick={() => setDraft((current) => ({ ...current, sheetId: "", page: "" }))}>Remove link</button></p>
             ) : null}
             <div className="btn-row">
               <button className="btn primary" type="submit" disabled={busy}>{busy ? "Sending…" : "Send feedback"}</button>
@@ -248,7 +248,7 @@ function Inbox() {
                 </dl>
               ) : null}
               {item.details ? <p className="feedback-details">{item.details}</p> : null}
-              {item.sheetId ? <p className="muted">From <Link href={`/s/${encodeURIComponent(item.sheetId)}`}>a pricing sheet</Link> (opens if you have access).</p> : item.page ? <p className="muted">From {item.page}</p> : null}
+              {item.sheetId ? <p className="muted">From <Link href={`/s/${encodeURIComponent(item.sheetId)}`}>a what-if sheet</Link> (opens if you have access).</p> : item.page ? <p className="muted">From {item.page}</p> : null}
               <div className="feedback-triage">
                 <input className="text-input" aria-label="Reply to the person who sent it" placeholder="Reply shown to the person who sent it (optional)" maxLength={2000} value={notes[item.id] ?? item.adminNote} onChange={(event) => setNotes((current) => ({ ...current, [item.id]: event.target.value }))} />
                 {FEEDBACK_STATUSES.filter((value) => value !== "new").map((value) => (

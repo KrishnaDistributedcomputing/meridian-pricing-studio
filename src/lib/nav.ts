@@ -8,7 +8,7 @@ export type NavGroup = { label: string | null; items: NavItem[] };
 export const NEW_ESTIMATE: NavItem = {
   href: "/studio",
   label: "New estimate",
-  hint: "Start a pricing sheet from a sample architecture, a blank sheet, or a JSON file.",
+  hint: "Start a what-if sheet from a sample architecture, a blank sheet, or a JSON file.",
 };
 
 /**

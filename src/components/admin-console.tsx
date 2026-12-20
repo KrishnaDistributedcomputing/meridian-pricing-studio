@@ -177,7 +177,7 @@ function RolesTab() {
       setMessage(editing ? "Role updated." : "Role created.");
       await reload();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not save that role");
+      setError(reason instanceof Error ? reason.message : "Could not save that role.");
     }
   }
 
@@ -276,7 +276,7 @@ function AssignmentForm({ roles, assignments, onChange }: { roles: Role[]; assig
       setExpiresAt("");
       onChange();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not assign that role");
+      setError(reason instanceof Error ? reason.message : "Could not assign that role.");
     }
   }
 
@@ -395,7 +395,7 @@ function AuditTab() {
   return (
     <section className="card pad stack">
       <h2>Recent access events</h2>
-      <p className="muted">Role changes, team changes, and calculator import access. Costing URLs and prices are left out.</p>
+      <p className="muted">Role changes, team changes, and calculator estimate access. Costing URLs and prices are left out.</p>
       {error ? <p className="warn">{error}</p> : null}
       {events.length === 0 && !error ? <p className="muted">No audit events yet.</p> : null}
       {events.length ? (
