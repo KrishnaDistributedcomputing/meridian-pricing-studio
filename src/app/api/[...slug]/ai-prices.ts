@@ -1,7 +1,7 @@
 import { tokenPrices } from "@/lib/ai/token-prices";
 import { REGIONS } from "@/lib/azure/regions";
 import { clientKey, rateLimit } from "@/lib/auth";
-import { withLivePrices } from "@/lib/azure/client";
+import { retailRetrySeconds, withLivePrices } from "@/lib/azure/client";
 import { RETAIL_LIMITS } from "@/lib/retail-limit";
 import { CURRENCIES, type CurrencyCode } from "@/lib/pricing/types";
 import { json, param } from "@/app/api/_shared/http";
@@ -34,6 +34,11 @@ export async function aiPrices(request: Request) {
     const result = await tokenPrices(region, currency);
     return json(result, 200, { "cache-control": "public, s-maxage=3600, stale-while-revalidate=86400" });
   } catch (error) {
+    const retry = retailRetrySeconds(error);
+    if (retry) {
+      return json({ error: `Azure price requests are temporarily limited. Try again in ${retry} ${retry === 1 ? "second" : "seconds"}.` },
+        429, { "retry-after": String(retry) });
+    }
     return json({ error: error instanceof Error ? error.message : "Microsoft's price list did not answer." }, 502);
   }
 }

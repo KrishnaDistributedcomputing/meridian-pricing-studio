@@ -16,6 +16,7 @@ full path to `activity.ts` for audit logging. Price lookups are rate limited per
 | `GET /api/health` | Liveness |
 | `GET /api/catalog`, `/catalog/services`, `/catalog/products`, `/catalog/rates` (`/prices`, `/prices/search`) | Service catalog and live retail rates |
 | `GET /api/ai/prices?region=&currency=`, `POST /api/ai/prices?region=&currency=` | Token prices per million. POST refreshes the selected market. |
+| `GET /api/demo/prices`, `POST /api/demo/prices` | Fixed retail meters for the public tour. POST checks fresh Azure prices for comparison. |
 | `GET /api/prices/display-fx?from=CAD&to=EUR` | Planning comparison ratio and oldest retrieval time. Only currency codes are sent. |
 | `GET /api/cost-models?batch=0` | Batches 0–13 cover 55 Azure workload previews, up to four per batch. |
 | `POST /api/cost-models` | Price a custom workload with `id` and ordered `values`. Send `refresh: true` for a new Azure lookup. |

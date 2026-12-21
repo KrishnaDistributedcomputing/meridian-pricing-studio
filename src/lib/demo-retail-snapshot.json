@@ -1,0 +1,47 @@
+{
+  "hourly": 0.214,
+  "reservedMonthly": 96.41666666666667,
+  "disk": 19.712,
+  "tokens": {
+    "GPT 5 Mini Batch outpt Glbl 1M Tokens": 1,
+    "GPT 5 Mini outpt Glbl 1M Tokens": 2,
+    "GPT 5 Mini Batch Inpt Glbl 1M Tokens": 0.125,
+    "GPT 5 Mini cchd Inpt Glbl 1M Tokens": 0.025,
+    "GPT 5 Mini Inpt Glbl 1M Tokens": 0.25,
+    "GPT 5 Mini Batch Inpt cchd Glbl 1M Tokens": 0.0125
+  },
+  "aiRegion": "eastus",
+  "fabric": {
+    "payg": 0.2,
+    "ri1": 1042,
+    "ri3": 3126,
+    "spark": 0.2,
+    "hot": 0.025,
+    "cool": 0.0138,
+    "cold": 0.005,
+    "hotDr": 0.045,
+    "coolDr": 0.041,
+    "coldDr": 0.0095,
+    "cache": 0.24,
+    "region": "canadacentral",
+    "pricedAt": "2026-12-21T20:55:29.856Z",
+    "source": "live"
+  },
+  "avd": {
+    "payg": 0.612682,
+    "reserved": 0.3779748287671233,
+    "savings": 0.416991,
+    "disk": 28.217728,
+    "files": 0.251944,
+    "apps": 7.87325,
+    "desktop": 14.315,
+    "v2": {
+      "storage": 0.000235,
+      "iops": 6.3e-05,
+      "throughput": 9.3e-05
+    }
+  },
+  "cadPerUsd": 1.4314999999999998,
+  "fetchedAt": "2026-12-21T20:55:29.438Z",
+  "source": "cache"
+}
