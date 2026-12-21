@@ -3,6 +3,8 @@ import "server-only";
 import { AI_MODELS } from "./ai/cost";
 import { tokenPrices } from "./ai/token-prices";
 import { avdRetail } from "./avd/retail";
+import { queryPrices } from "./azure/client";
+import { escapeOData } from "./azure/url";
 import { unitsPerUsd } from "./azure/resolve";
 import { newDraft, SERVICES } from "./calculator-builder";
 import { quoteBatch } from "./calculator/quote";
@@ -20,14 +22,38 @@ function positive(value?: number): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
-async function applicationRates() {
+// The demo uses a fixed set of retail meters. One request per currency avoids
+// exhausting the retail service's request window on a single visit. The usual
+// pricing engines still check the exact product, region, unit, term and tier.
+function basket(names:string[]): typeof queryPrices {
+  const vm = (size:number) => "(serviceName eq 'Virtual Machines' and armSkuName eq 'Standard_D" + size + "s_v5')";
+  const disk = "(serviceName eq 'Storage' and productName eq 'Premium SSD Managed Disks' and meterName eq 'P10 LRS Disk')";
+  const files = "(serviceName eq 'Storage' and productName eq 'Premium Files' and meterName eq 'Premium LRS Provisioned')";
+  const fx = "(serviceName eq 'Virtual Machines' and armSkuName eq 'Standard_D2s_v5' and priceType eq 'Consumption')";
+  const ai = "(serviceName eq 'Foundry Models' and (" + names.map(n => "meterName eq '" + escapeOData(n) + "'").join(" or ") + "))";
+  const requests = new Map<string,ReturnType<typeof queryPrices>>();
+  return ({currency}) => {
+    if (currency !== "USD" && currency !== "CAD") throw Error("Unknown demo currency.");
+    const pending = requests.get(currency);
+    if (pending) return pending;
+    const local = currency === "USD" ? [vm(4), disk, "serviceName eq 'Microsoft Fabric'"] : [vm(8), disk, files];
+    const east = currency === "USD" ? [fx, ai] : [fx];
+    const filter = "(armRegionName eq '" + region + "' and (" + local.join(" or ") + ")) or " +
+      "(armRegionName eq 'eastus' and (" + east.join(" or ") + "))";
+    const result = queryPrices({ filter, currency, maxPages:2, ttlMs:6*60*60*1000 });
+    requests.set(currency,result);
+    return result;
+  };
+}
+
+async function applicationRates(query:typeof queryPrices) {
   const vm = newDraft(SERVICES.find(item => item.id === "vm")!, region);
   const disk = newDraft(SERVICES.find(item => item.id === "disk")!, region);
   Object.assign(vm.values, { sku: "Standard_D4s_v5", os: "Linux", hours: String(HOURS_PER_MONTH), osDisk: "Price separately" });
   const p10 = disk.service.fields.find(field => field.key === "sku")?.options?.find(name => name.startsWith("P10 "));
   if (!p10) throw new Error("Missing P10 configuration.");
   Object.assign(disk.values, { sku: p10, replicas: "LRS", operations: "0" });
-  const [machine, storage] = await quoteBatch({ currency, drafts: [vm, disk] });
+  const [machine, storage] = await quoteBatch({ currency, drafts: [vm, disk] },query);
   function single(result: typeof machine) {
     const { quote } = result;
     if (!quote || result.error || !["live", "cache"].includes(quote.source) ||
@@ -43,8 +69,10 @@ export async function demoPrices(): Promise<DemoPrices> {
   const mini = AI_MODELS.find(model => model.id === "gpt-5-mini")!;
   const names = [...Object.values(mini.meters), ...Object.values(mini.batch!)];
   if (names.length !== 6 || new Set(names).size !== 6) throw new Error("Check the demo token meters.");
+  const query = basket(names);
   const [[machine, disk], ai, fabric, card, fx] = await Promise.all([
-    applicationRates(), tokenPrices(aiRegion, currency, names), fabricRates(region), avdRetail(region), unitsPerUsd("CAD"),
+    applicationRates(query), tokenPrices(aiRegion, currency, names, query), fabricRates(region, false, query),
+    avdRetail(region, () => query({currency:"CAD"})), unitsPerUsd("CAD", query),
   ]);
   // quoteBatch already spreads a reservation over its full term.
   const compute = machine.parts[0];

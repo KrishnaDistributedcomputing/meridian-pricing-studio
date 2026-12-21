@@ -64,10 +64,10 @@ describe("demo rate card", () => {
       os: "Linux", sku: "Standard_D4s_v5", hours: "730", osDisk: "Price separately",
     } });
     expect(disk).toMatchObject({ region, quantity: "1", values: { sku: expect.stringMatching(/^P10 /), replicas: "LRS" } });
-    expect(token.tokenPrices).toHaveBeenCalledWith("eastus", "USD", meters);
-    expect(avd.avdRetail).toHaveBeenCalledWith(region);
-    expect(fabric.fabricRates).toHaveBeenCalledWith(region);
-    expect(fx.unitsPerUsd).toHaveBeenCalledWith("CAD");
+    expect(token.tokenPrices).toHaveBeenCalledWith("eastus", "USD", meters, expect.any(Function));
+    expect(avd.avdRetail).toHaveBeenCalledWith(region, expect.any(Function));
+    expect(fabric.fabricRates).toHaveBeenCalledWith(region, false, expect.any(Function));
+    expect(fx.unitsPerUsd).toHaveBeenCalledWith("CAD", expect.any(Function));
   });
 
   it.each(meters)("refuses to invent a rate for %s", async name => {

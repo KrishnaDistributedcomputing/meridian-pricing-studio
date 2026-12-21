@@ -35,9 +35,9 @@ export class IncompleteFabricRates extends Error {
   constructor(region: string) { super(incompleteFabricMessage(region)); }
 }
 
-export async function fabricRates(region: string, requireLive = false): Promise<FabricRates> {
+export async function fabricRates(region: string, requireLive = false, query = queryPrices): Promise<FabricRates> {
   if (!isFabricRegion(region)) throw new Error("Unsupported Fabric region.");
-  const { items, source, fetchedAt } = await queryPrices({
+  const { items, source, fetchedAt } = await query({
     filter: `serviceName eq 'Microsoft Fabric' and armRegionName eq '${region}'`,
     currency: "USD", maxPages: 2, ttlMs,
   });
