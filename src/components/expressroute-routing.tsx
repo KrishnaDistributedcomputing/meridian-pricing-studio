@@ -32,7 +32,7 @@ export function ExpressRouteRouting() {
   return <details id="expressroute-routing" className={s.routing}>
     <summary>Routing policy · Four BGP sessions, return paths and DNS</summary>
     <div className={s.content}>
-      <p>Connect each regional ErGw2AZ to both circuits for <a href={er + "expressroute-howto-linkvnet-portal-resource-manager"}>four gateway connections</a>.
+      <p>Connect each regional gateway to both circuits for <a href={er + "expressroute-howto-linkvnet-portal-resource-manager"}>four gateway connections</a>.
         {" "}Keep the two Standard circuits and both hubs in one geopolitical region. Verify separate peering locations, access fiber, power and WAN paths.
         Size either circuit and its surviving link for peak demand.</p>
       <Matrix title="Private peering at two sites · Example addresses" rows={peers}
@@ -62,7 +62,7 @@ export function ExpressRouteRouting() {
         </div>
         <div>
           <h3>Link and site drills</h3>
-          <p>In an approved test, withdraw 1A and verify 1B carries traffic. Restore both links. Isolate site 1 and confirm circuit 2 carries requests and replies to the same app at 10.21.1.10.
+          <p>In an approved test, withdraw 1A and verify 1B carries the full demand. Restore and repeat with 1B withdrawn. Verify both peers before isolating Site 1. Check new flows over 2A and 2B to the same app at 10.21.1.10.
             Restore and retest through site 1 before isolating site 2. Losing both sites cuts private WAN access to both regions. A regional cutover alone cannot restore it.</p>
         </div>
         <div>

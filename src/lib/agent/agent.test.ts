@@ -171,6 +171,28 @@ describe("discovery files and schema", () => {
     }
   });
 
+  it("keeps the ExpressRoute traffic drill separate from quoted circuit capacity in both public guides", () => {
+    const page = gate("/architectures/expressroute", "text/markdown", false);
+    if (page.action !== "markdown") throw new Error("Missing ExpressRoute guide");
+    for (const text of [page.body, llmsFullTxt()]) {
+      expect(text).toContain(SITE_URL + "/architectures/expressroute#expressroute-ecmp");
+      expect(text).toContain("Equal-cost multipath (ECMP)");
+      expect(text).toContain("five-tuple");
+      expect(text).toContain("no guaranteed 50/50 split");
+      expect(text).toContain("10 Gbps per circuit");
+      expect(text).toContain("retail quote uses 1 Gbps circuits and one ErGw2AZ gateway");
+      expect(text).toContain("1 Gbps with ErGw2Az against 10 Gbps with ErGw3Az");
+      expect(text).toContain("| Normal operation | 4 Gbps | 3 Gbps |");
+      expect(text).toContain("| Link 1A down | Down | 7 Gbps |");
+      expect(text).toContain("| Link 1B down | 7 Gbps | Down |");
+      expect(text).toContain("| Site 1 down | Down | Down | 7 Gbps across 2A and 2B |");
+      expect(text).toContain("| Site 1 restored | Active | Active |");
+      for (const path of ["designing-for-high-availability-with-expressroute", "expressroute-faqs", "expressroute-about-virtual-network-gateways"]) {
+        expect(text).toContain("https://learn.microsoft.com/en-us/azure/expressroute/" + path);
+      }
+    }
+  });
+
   it("distinguishes ExpressRoute routing from regional app and data recovery in both public guides", () => {
     const page = gate("/architectures/expressroute", "text/markdown", false);
     if (page.action !== "markdown") throw new Error("Missing ExpressRoute guide");

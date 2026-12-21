@@ -103,7 +103,39 @@ export async function checkArchitecture({page, step}) {
   const wire = id => enterpriseMap.locator('[data-er-wire="'+id+'"]');
   const result = enterprise.locator("[data-er-result]");
   const nextStage = enterprise.locator("[data-er-phase] button");
-  await expect(traffic).toHaveCount(5);
+  // Compare the rendered arrows with the load indicators. A live BGP
+  // session can be idle when the other circuit wins route selection.
+  const checkRates = async rates => {
+    const ids = ["1A","1B","2A","2B"];
+    await expect(enterprise.locator("[data-er-load]")).toHaveCount(4);
+    expect(await enterprise.locator("[data-er-load]").evaluateAll(nodes=>nodes.map(n=>Number(n.dataset.erRate)))).toEqual(rates);
+    for (const [i,id] of ids.entries()) {
+      await expect(wire("peering-"+id).locator("[data-flow-dot]")).toHaveCount(rates[i]?1:0);
+    }
+  };
+  await expect(traffic).toHaveCount(6);
+  await checkRates([4,3,0,0]);
+  await drill("Link 1A down").click();
+  await checkRates([0,7,0,0]);
+  await drill("Link 1B down").click();
+  await checkRates([7,0,0,0]);
+  await drill("Return").click();
+  await checkRates([7,0,0,0]);
+  await drill("All links up").click();
+  await checkRates([4,3,0,0]);
+  await drill("Request").click();
+  await drill("One TCP flow").click();
+  await checkRates([1,0,0,0]);
+  await drill("Multiple flows").click();
+  await drill("1 Gbps").click();
+  await checkRates([0.4,0.3,0,0]);
+  await drill("10 Gbps").click();
+  await drill("Site 1 down").click();
+  await checkRates([0,0,4,3]);
+  await drill("Restore site 1").click();
+  await checkRates([0,0,4,3]);
+  await drill("Finish convergence").click();
+  await checkRates([4,3,0,0]);
   await drill("Site 1 down").click();
   await expect(result).toContainText("Site 2 → primary");
   await expect(wire("site-2-hub-1")).toHaveAttribute("data-signal-state","traffic");
@@ -158,12 +190,17 @@ export async function checkArchitecture({page, step}) {
   const button = name => er.getByRole("button", { name, exact: true });
   const paths = er.locator("svg:visible [data-flow-path]");
   await expect(er.locator("[data-er-status]")).toContainText("Both links active");
-  await expect(paths).toHaveCount(5);
+  await expect(paths).toHaveCount(9);
   const request = await paths.evaluateAll(nodes => nodes.map(node => node.getAttribute("d")));
   await button("Blob response").click();
   await expect(er).toContainText("HTTPS response");
-  await expect(paths).toHaveCount(5);
+  await expect(paths).toHaveCount(9);
   expect(await paths.evaluateAll(nodes => nodes.map(node => node.getAttribute("d")))).not.toEqual(request);
+  await button("Link B down").click();
+  await expect(paths).toHaveCount(5);
+  await expect(er.locator('svg:visible [data-er-peer="1B"] [data-flow-dot]')).toHaveCount(0);
+  await expect(er.locator("[data-er-status]")).toContainText("Link A carries traffic");
+  await button("Restore links").click();
   await button("BGP exchange").click();
   await expect(paths).toHaveCount(4);
   await button("Link A down").click();

@@ -121,6 +121,7 @@ export function ProviderCosts({ quote, circuits, region, billingZone }: Props) {
     <div className={s.buttons}>
       <button className="btn" type="button" disabled={!budget} onClick={download}>Download combined CSV</button>
       <a href="#scenario">Compare one or two circuits ↓</a>
+      <a href="#expressroute-ecmp">Simulate active-active links ↑</a>
     </div>
   </section>;
 }
