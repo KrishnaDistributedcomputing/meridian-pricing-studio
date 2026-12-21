@@ -108,7 +108,9 @@ Authenticated, multi-tenant workspace scoped to an active organization (`src/app
 - `/settings`: Personal profile, password, and UI theme/appearance preferences.
 
 ### `/api` & Specialized Handlers
-- `/api/[...slug]/route.ts`: Core application API covering auth, sheets, customers, teams, capacity, catalog, and feedback.
+- `/api/<domain>/[[...path]]/route.ts` handles sheets, customers, teams, users, capacity, feedback, catalog, prices and pricing-context. Each handler receives the path below its domain.
+- `src/app/api/_shared/request.ts` checks the origin on writes and restores the full path for activity logging. Only the three pricing and catalog routes supply a read handler that can run before sign-in. Cron jobs check their bearer token in `_shared/cron.ts`.
+- `/api/[...slug]/route.ts` handles sign-in, organization selection, invitations, public shares, activity and reference endpoints. Authentication and organization logic live beside it in `auth.ts` and `organizations.ts`.
 - `/api/estimates/[[...path]]/route.ts`: Parsing, uploading, versioning, and sharing of Azure Pricing Calculator exports.
 - `/api/admin/[[...path]]/route.ts`: RBAC roles, assignments, audit logs, and platform-wide org management.
 - `/index.md`, `/llms.txt`, `/llms-full.txt`: Machine-readable product and pricing documentation for LLM agents.

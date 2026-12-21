@@ -2,6 +2,8 @@
 
 This document covers Meridian’s HTTP endpoints in `src/app/api` and the machine-readable routes for `/index.md`, `/llms.txt` and `/llms-full.txt`.
 
+See [API routes](api-routes.md) for the domain handlers, their optional catch-all paths (`[[...path]]/route.ts`) and the `[...slug]/route.ts` fallback.
+
 ---
 
 ## Authentication, Roles, and Tenancy
@@ -23,18 +25,21 @@ Authentication, permissions, and tenancy enforcement are handled via shared util
 
 ## Public & System Routes
 
-Served primarily by `src/app/api/[...slug]/route.ts`.
+The catalog, prices and pricing-context handlers serve public reads and scheduled jobs alongside the fallback route.
 
 | Method | Path | Auth / Permissions | Purpose |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/health` | Public | Healthcheck probe; returns `{ ok: true }`. |
 | `GET` | `/api/reference` | Public | Azure reference data (cached up to 300s). |
+| `GET` | `/api/ai/prices` | Public (rate-limited) | Returns token prices per million for the AI cost engine. |
+| `GET`, `POST` | `/api/avd?region=…` | Public | Read regional Azure Virtual Desktop rates with GET. POST refreshes the rates from the same origin. |
+| `GET`, `POST` | `/api/fabric` | Public for rate lookups | Supply `region` in the GET query. Send `region` and `refresh: true` in a same-origin POST to refresh rates. Saving requires sign-in. |
 | `GET` | `/api/azure-news` | Public (Rate-limited) | Fetches Azure news feed items. |
 | `GET` | `/api/vm/[sku]` | Public (Rate-limited) | Price and spec lookup for a specific VM SKU. |
 | `GET` | `/api/catalog` or `/api/catalog/services` | Public | List available Azure services grouped by family. |
 | `GET` | `/api/catalog/products` | Public | Lists products filtered by `service` and query `q`. |
 | `GET` | `/api/catalog/rates`, `/api/prices`, `/api/prices/search` | Public (Rate-limited) | Meter pricing rates for a service, product, and region. |
-| `GET` | `/api/cost-models?batch=0` | Public (Rate-limited) | Batches 0–9 each return four default workloads in `results`. Each entry has an `id` and either a `quote` or an `error`. Complete batches can be cached for up to five minutes within the six-hour retail rate window. |
+| `GET` | `/api/cost-models?batch=0` | Public (Rate-limited) | Batches 0–13 cover 55 default workloads. Each batch returns up to four entries in `results`. Each entry has an `id` and either a `quote` or an `error`. Complete batches can be cached for up to five minutes within the six-hour retail rate window. |
 | `POST` | `/api/cost-models` | Public (Same origin, rate-limited) | Send `id` and a numeric `values` array in the model’s input order. Set `refresh` to `true` to request fresh Azure rates. The response includes the itemized USD quote and its fingerprint. Custom previews use `private, no-store`. |
 | `GET` | `/api/pricing-context` | Public | Search Azure pricing context list. |
 | `GET` | `/api/pricing-context/service` | Public | Fetch detailed pricing context for a service query param `name`. |
@@ -48,7 +53,7 @@ Served primarily by `src/app/api/[...slug]/route.ts`.
 
 ## Authentication Endpoints
 
-Served by `src/app/api/[...slug]/route.ts`.
+The fallback handles session lookups and workspace permissions. It delegates sign-in and profile changes to `src/app/api/[...slug]/auth.ts`. Formatting preferences use `src/app/api/auth/formats/route.ts`.
 
 | Method | Path | Auth / Permissions | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -74,7 +79,7 @@ Served by `src/app/api/[...slug]/route.ts`.
 
 ## Organization & Platform Management
 
-Served by `src/app/api/[...slug]/route.ts`.
+The fallback delegates organization requests to `src/app/api/[...slug]/organizations.ts`. Deployment metrics use `src/app/api/admin/azure-resources/route.ts`.
 
 | Method | Path | Auth / Permissions | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -98,7 +103,7 @@ Served by `src/app/api/[...slug]/route.ts`.
 
 ## User Management
 
-Scoped to the current organization context in `src/app/api/[...slug]/route.ts`.
+Scoped to the current organization in `src/app/api/users/[[...path]]/route.ts`.
 
 | Method | Path | Auth / Permissions | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -111,7 +116,7 @@ Scoped to the current organization context in `src/app/api/[...slug]/route.ts`.
 
 ## Sheets (Costing Sheets)
 
-Served by `src/app/api/[...slug]/route.ts`.
+Sheet operations use `src/app/api/sheets/[[...path]]/route.ts`. Workload quotes use `src/app/api/cost-models/save/route.ts`, and template listings use the fallback.
 
 | Method | Path | Auth / Permissions | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -142,7 +147,7 @@ Sheet creation, import and update require a numeric quantity from 0 to 100,000 p
 
 ## Retail Pricing & VM Operations
 
-Served by `src/app/api/[...slug]/route.ts`.
+Served by `src/app/api/prices/[[...path]]/route.ts`, `catalog/[[...path]]/route.ts`, `pricing-context/[[...path]]/route.ts` and the `[...slug]/route.ts` fallback under `src/app/api`.
 
 | Method | Path | Auth / Permissions | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -159,9 +164,24 @@ Served by `src/app/api/[...slug]/route.ts`.
 
 ---
 
+## Calculator and workload quotes
+
+The calculator has separate handlers under `src/app/api/calculator`. AI and Fabric quote saves use `src/app/api/ai/quotes/route.ts` and `src/app/api/fabric/route.ts`.
+
+| Method | Path | Auth / Permissions | Purpose |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/calculator/quote` | Authenticated (in org, rate-limited) | Price a batch of items and return `results`. |
+| `GET` | `/api/calculator/customers` | `sheets:create`, `customers:manage` or `sheets:view_negotiated_pricing` | List customers for cost modeling. |
+| `GET`, `POST` | `/api/calculator/canvases` | Authenticated (in org) | Read or save editable designs. Updates require the design ID and current revision. |
+| `GET`, `POST` | `/api/calculator/changes` | Authenticated (in org) | Read or submit change requests. GET accepts a `sheetId` filter. |
+| `POST` | `/api/ai/quotes` | `sheets:create` | Recheck token prices and save an estimate with an Excel workbook. HTTP 409 returns updated prices for review. |
+| `POST` | `/api/fabric` | `sheets:create` for saving | Recheck regional rates and create a what-if sheet. HTTP 409 returns changed rates for review. |
+
+---
+
 ## Capacity Requests & Quotas
 
-Served by `src/app/api/[...slug]/route.ts`.
+Served by `src/app/api/capacity/[[...path]]/route.ts`.
 
 | Method | Path | Auth / Permissions | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -177,7 +197,7 @@ Served by `src/app/api/[...slug]/route.ts`.
 
 ## Customers & Feedback
 
-Served by `src/app/api/[...slug]/route.ts`.
+Served by `src/app/api/customers/[[...path]]/route.ts` and `src/app/api/feedback/[[...path]]/route.ts`.
 
 | Method | Path | Auth / Permissions | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -196,7 +216,7 @@ Served by `src/app/api/[...slug]/route.ts`.
 
 ## Teams & Activity
 
-Served by `src/app/api/[...slug]/route.ts`.
+Served by `src/app/api/teams/[[...path]]/route.ts` and the activity handler in `src/app/api/[...slug]/route.ts`.
 
 | Method | Path | Auth / Permissions | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -237,6 +257,8 @@ Served by `src/app/api/estimates/[[...path]]/route.ts` inside `runInOrg`.
 | Method | Path | Auth / Permissions | Purpose |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/estimates` | Authenticated (in org) | Lists estimates filtered by query parameters (`tab`, `q`, etc.). |
+| `POST` | `/api/estimates/[id]/refresh/preview` | `sheets:read` and `sheets:edit` on the estimate | Send `expectedVersion` to compare the current version with Azure rates without changing the estimate. |
+| `POST` | `/api/estimates/[id]/refresh/save` | `sheets:read` and `sheets:edit` on the estimate | Submit `expectedVersion`, `checkedAt` and `fingerprint` from the preview within 15 minutes. The server checks rates again and returns HTTP 409 if the version or comparison changed. |
 | `GET` | `/api/estimates/template` | Authenticated (in org) | Downloads the bulk import Excel template (`.xlsx`). |
 | `POST` | `/api/estimates/preview` | Authenticated (Rate-limited) | Previews file upload or pasted bulk table rows. |
 | `POST` | `/api/estimates/bulk` | `sheets:create` | Saves the selected rows for an `importId`. The required `negotiated` boolean applies to every selected row. |

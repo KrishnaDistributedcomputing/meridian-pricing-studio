@@ -21,7 +21,7 @@ Browser ──► src/proxy.ts (sign-in gate, agent/markdown negotiation)
 | --- | --- | --- |
 | Pages | `src/app/**/page.tsx` | Thin: metadata and one component |
 | Components | `src/components/*.tsx` | Client components; call the API through `src/components/api.ts` |
-| API | `src/app/api/[...slug]/route.ts` (main), `api/estimates/[[...path]]`, `api/admin/[[...path]]` | Routes by slug; GET, POST, PATCH, DELETE only (no PUT) |
+| API | `src/app/api/<domain>/[[...path]]/route.ts` and the `[...slug]` fallback | Routes by slug; GET, POST, PATCH, DELETE only (no PUT) |
 | Domain | `src/lib/**` | Pure functions in `*-core.ts` and engines (tested without a database); data functions next to them |
 | Data | `src/lib/db.ts`, `migrations/`, `db/migrations/` | Plain SQL, applied in order by `scripts/migrate.mjs` |
 

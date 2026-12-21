@@ -58,7 +58,7 @@ SMTP settings are optional. If unconfigured, the UI allows copying summary texts
 
 | Name | Purpose | Required / Optional | Default | Referenced In |
 | --- | --- | --- | --- | --- |
-| `CRON_SECRET` | Bearer token used to authorize incoming calls to scheduled background routes (`/api/pricing-context/cron` and `/api/prices/refresh/cron`). | Required for cron endpoints | `""` | `src/app/api/[...slug]/route.ts` |
+| `CRON_SECRET` | Bearer token used to authorize incoming calls to scheduled background routes (`/api/pricing-context/cron` and `/api/prices/refresh/cron`). | Required for cron endpoints | `""` | `src/app/api/_shared/cron.ts` |
 
 ---
 
