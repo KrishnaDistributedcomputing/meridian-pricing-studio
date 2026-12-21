@@ -10,11 +10,11 @@ Build a quote from an Azure workload, link an estimate to an animated design or 
 4. Name the quote and select **Save quote**. Sign in if prompted. Meridian checks the rates again. If a cost changes, review the new amount before saving. Find the result under [What-if sheets](/sheets). Your organization’s sheet access rules apply. Saving alone creates no public link.
 5. To give someone access, select **Share quote**, confirm **Create read-only link** and choose **Copy link**. Anyone with the link can view the sheet’s current amounts and download the line items, including later edits. The link expires after 90 days. Revoke it sooner from the sheet’s sharing controls.
 
-The homepage diagram and [architecture library](/architectures) start with a Dec 20, 2026 snapshot of Azure retail prices in USD covering 286 lines across 40 designs. The interactive pages request current rates. If a price lookup fails, check the source label and retry before relying on the estimate. Markdown retains the dated snapshot.
+The homepage diagram and [architecture library](/architectures) start with a Dec 20–21, 2026 snapshot of Azure retail prices in USD covering 286 lines across 40 designs. The interactive pages request current rates. If a price lookup fails, check the source label and retry before relying on the estimate. Markdown retains the dated snapshot.
 
 ### Which serverless profile should I use?
 
-Open the [serverless API walkthrough](/architectures/serverless-api#serverless-guide). The model uses one HTTP invocation and 0.12 GB-seconds per call in East US. Each profile includes 5 GB of Hot LRS host blob capacity. Price transactions, any file share, downstream processing and regional recovery separately.
+Open the [serverless API walkthrough](/architectures/serverless-api#serverless-guide). The featured diagram uses Growth so that all six components have billable usage after allowances. Starter remains available for lighter workloads. A line covered by an allowance contributes no additional charge. The model uses one HTTP invocation and 0.12 GB-seconds per call in East US. Each profile includes 5 GB of Hot LRS host blob capacity. Price transactions, any file share, downstream processing and regional recovery separately.
 
 | Profile | Monthly calls | Monthly events | Throughput units | Cosmos DB RU/s | Data | Logs |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |

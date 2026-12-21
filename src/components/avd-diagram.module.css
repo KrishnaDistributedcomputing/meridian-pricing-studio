@@ -109,7 +109,7 @@ button.node:is(:hover, [aria-pressed=true], :focus-visible) .art {
 .node:is(:hover, [aria-pressed=true]) .caption { color: inherit; }
 .insight { border-top: 1px solid var(--avd-line); min-height: 138px; }
 .insight > div:first-child { flex: 1 1 420px; }
-.insight p { color: #c1d7ef; margin: 6px 0 0; font-size: 14px; line-height: 1.55; max-width: 89ch; }
+.insight p { max-width: 89ch; }
 .metric { border-left: 1px solid #416592; padding-left: 22px; min-width: 20%; }
 .metric strong { color: #90f0f8; font-size: clamp(18px, 2.25cqw, 26px); }
 .teaser { aspect-ratio: 1120 / 558; }
@@ -142,4 +142,40 @@ button.node:is(:hover, [aria-pressed=true], :focus-visible) .art {
 @media print {
   .controls { display: none; }
   .wrapper { break-inside: avoid; box-shadow: none; print-color-adjust: exact; }
+}
+
+/* Provisioning and policy evaluation sit above the live desktop connections. */
+.identity {
+  padding: 16px clamp(12px, 2.5cqw, 28px) 12px;
+  border-bottom: 1px solid #385a7d;
+  background: linear-gradient(115deg, #10325a 10%, #0a2549 65%, #142a50);
+  scroll-margin-top: 90px;
+}
+.identityTitle { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; color: #c4dcff; font-size: 13px; }
+.identityTitle strong { font-size: 17px; color: #fff; margin-right: auto; }
+.steps { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); list-style: none; padding: 0; margin: 10px 0; }
+.steps li { position: relative; min-width: 0; }
+.steps button {
+  width: 100%; display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 100%; border-radius: 10px;
+  border: 1px solid transparent; padding: 6px 4px 9px; color: inherit; background: transparent; cursor: pointer; font-family: inherit;
+}
+.steps button:hover, .steps button[aria-expanded=true] { background: #26547a66; border-color: currentColor; }
+.steps .art { width: clamp(76px, 9cqw, 106px); flex: none; }
+.steps b, .steps small { display: block; line-height: 1.32; }
+.steps b { font-size: clamp(13px,1.32cqw,16px); }
+.steps small { color: #d6e8ff; margin-top: 3px; font-size: clamp(12px,1.14cqw,14px); }
+.handoff { position: absolute; top: clamp(41px,4.7cqw,58px); left: 100%; width: 28%; transform: translate(-50%,-50%); pointer-events: none; }
+.identityNote { color: #c6dbf7; line-height: 1.5; font-size: 13px; }
+.identityDetails { padding: 14px 16px; border: 1px solid #416592; border-radius: 10px; background: #071e3b; margin-bottom: 10px; }
+.wrapper .identityDetails p, .wrapper .insight p { color: #d4e8ff; font-size: 14px; line-height: 1.55; margin: 6px 0 0; }
+.identityDetails div { display: flex; gap: 10px 24px; flex-wrap: wrap; margin-top: 10px; font-size: 14px; }
+.wrapper .identity a { color: #82ebfc; }
+@container (max-width: 750px) {
+  .identityTitle { display: grid; gap: 4px; }
+  .steps { display: flex; flex-direction: column; gap: 14px; }
+  .steps button { padding: 3px 0; flex-direction: row; align-items: center; gap: 12px; text-align: left; }
+  .steps .art { width: 65px; }
+  .steps b { font-size: 15px; }
+  .steps small { font-size: 13px; }
+  .handoff { top: calc(100% + 7px); left: 34px; width: 25px; transform: translate(-50%,-50%) rotate(90deg); }
 }

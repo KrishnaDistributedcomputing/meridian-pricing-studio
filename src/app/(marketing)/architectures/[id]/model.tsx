@@ -4,9 +4,12 @@ import { useEffect, useState } from "react";
 import { ModelRegions } from "@/components/model-regions";
 import { locate, locationQuery, moved, placement, type Placement } from "@/lib/cost-models/regions";
 import { regionLabel } from "@/lib/azure/regions";
+import type { NetworkPlan } from "@/lib/architecture/network/types";
 import { OperationsMap } from "@/components/operations-map";
 import { ArchitectureScenario } from "@/components/architecture-scenario";
 import { extraComponents, matchesQuote } from "@/lib/architecture/comparison";
+import { chargeLabel, zeroMeterLabel } from "@/lib/architecture/charge-label";
+import { snapshotDay } from "@/lib/architecture/snapshot";
 import { controlInputs, modelReturnKey } from "@/lib/cost-models/controls";
 import type { FlowProfile } from "@/lib/architecture/flow-profile";
 import type { Runbook } from "@/lib/architecture/runbooks/types";
@@ -19,7 +22,7 @@ import { QuoteFormula } from "@/components/quote-display";
 import { useDisplayFormat } from "@/lib/display-client";
 import { calculatorPath } from "@/lib/calculator-links";
 import type { CostModel, ModelQuote, ModelResult } from "@/lib/cost-models/types";
-import { apiProfiles } from "@/lib/cost-models/serverless";
+import { apiProfiles, apiUsage, defaultApiProfile } from "@/lib/cost-models/serverless";
 import { fetchBatch } from "@/components/starting-quotes";
 import s from "../architectures.module.css";
 
@@ -39,6 +42,7 @@ export function Share({ url }: { url: string }) {
 
 type ModelProps = {
   profileData: FlowProfile;
+  network: NetworkPlan;
   nodes: ReturnType<typeof componentCosts>;
   lines: ReturnType<typeof designBudget>["lines"];
   route: TrafficRoute;
@@ -48,13 +52,13 @@ type ModelProps = {
   url: string;
 };
 
-export function Model({ profileData, nodes, lines, model: reference, batch, url, book, route }: ModelProps) {
+export function Model({ profileData, network, nodes, lines, model: reference, batch, url, book, route }: ModelProps) {
   const [location, setLocation] = useState<CostModel>();
   const model = location ?? reference;
   const regional = moved(reference, model);
   const query = locationQuery(reference, model);
   const { money, rate, date, dateTime, settings } = useDisplayFormat();
-  const usd = (value: number) => money(value, "USD");
+  const usd = (value: number, zero?: string) => chargeLabel(value, "USD", money, zero);
   const [selected, select] = useState<number | null>(null);
   const [load, setLoad] = useState(() => ({values:model.inputs.map(i=>i.initial),refresh:false}));
   const [quote, setQuote] = useState<ModelQuote>();
@@ -65,7 +69,8 @@ export function Model({ profileData, nodes, lines, model: reference, batch, url,
   const custom = values.length !== model.inputs.length || model.inputs.some((item,i)=>item.initial!==values[i]);
   const extended = values.length > model.inputs.length;
   const profile = serverless ? apiProfiles.findIndex(p=>!extended && p.values.every((n,i)=>n===values[i])) : -1;
-  const customize = "/?model=" + model.id + (profile > 0 ? "&profile=" + apiProfiles[profile].id : "") + "#cost-models";
+  const customize = "/?model=" + model.id + (profile >= 0 && apiProfiles[profile].id !== defaultApiProfile.id ? "&profile=" + apiProfiles[profile].id : "") + "#cost-models";
+  const usage = serverless ? apiUsage(values) : null;
   const roles=lines.map(line=>line.role);
   function change(quantities:number[], refresh = false) {
     setError("");
@@ -144,7 +149,7 @@ export function Model({ profileData, nodes, lines, model: reference, batch, url,
   const rows = [...lines,...additions].map(line => {
     const priced = charges.get(line.role);
     const label = "label" in line ? String(line.label) : line.role;
-    return { ...line, label, priced, monthly: priced?.monthly ?? line.monthly };
+    return { ...line, label, priced, monthly: priced?.monthly ?? line.monthly, zeroLabel: zeroMeterLabel(priced?.usageParts) };
   });
   const display = !!quote || (!regional && !custom && !error);
   function componentTitle(name: string) {
@@ -153,20 +158,24 @@ export function Model({ profileData, nodes, lines, model: reference, batch, url,
     if (model.id === "canada-dr" && regional) return name.replace(/^Central /, "Primary ").replace(/^East /, "Standby ");
     return name;
   }
-  const liveNodes = [...nodes,...extra.map(item=>({label:item.component,icon:item.icon,parent:item.parent,monthly:null}))].map((node,i)=>({
-    ...node, label: componentTitle(node.label),
-    meters: display ? rows.filter(line => line.node === i).map(line => ({
+  const liveNodes = [...nodes,...extra.map(item=>({label:item.component,icon:item.icon,parent:item.parent,monthly:null}))].map((node,i)=>{
+    const meters = display ? rows.filter(line => line.node === i).map(line => ({
       role: line.priced?.role ?? line.label, region: line.priced ? regionLabel(line.priced.region) : line.region,
       usage: line.priced?.usage ?? line.basis, detail: line.priced?.detail, monthly: line.monthly,
-    })) : [],
-    monthly:display ? rows.reduce((sum,line)=>line.node===i ? sum+line.monthly:sum,0) : null,
-  }));
+      usageParts: line.priced?.usageParts, zeroLabel: line.zeroLabel,
+    })) : [];
+    return {
+      ...node, label: componentTitle(node.label), meters,
+      zeroLabel: meters.every(m => m.zeroLabel === meters[0]?.zeroLabel) ? meters[0]?.zeroLabel : undefined,
+      monthly: meters.length ? meters.reduce((sum, meter) => sum + meter.monthly, 0) : null,
+    };
+  });
   const shown = selected === null ? rows : rows.filter(line => line.node === selected);
   const total = quote?.monthly ?? rows.reduce((sum, line) => sum + line.monthly, 0);
   const largest = liveNodes.reduce((a, b) => (a.monthly ?? 0) >= (b.monthly ?? 0) ? a : b);
   const checking = !error && !quote;
   const label = quote ? (quote.source==="cache" ? "Azure retail · cached" : "Azure retail") :
-    display ? date("2026-12-20")+" snapshot · "+regionLabel(reference.region) : "Awaiting prices";
+    display ? date(snapshotDay(model.id))+" snapshot · "+regionLabel(reference.region) : "Awaiting prices";
   return <>
     <header className={s.feature}>
       <div className={s.intro}>
@@ -186,9 +195,9 @@ export function Model({ profileData, nodes, lines, model: reference, batch, url,
       <aside className={s.budget} aria-live="polite">
         <span>{label} · USD</span>
         {display ? <>
-          <div><b data-live-total={quote?.monthly}>{usd(total)}</b> per month</div>
+          <div><b data-live-total={quote?.monthly}>{usd(total)}</b>{total !== 0 && " per month"}</div>
           <div data-live-annual={quote?.annual}>{usd(quote?.annual ?? total * 12)} for 12 identical months</div>
-          {serverless && <div>{rate(total / values[1], "USD", 3)} per million calls</div>}
+          {usage && usage.callsM > 0 && total > 0 && <div>{rate(total / usage.callsM, "USD", 3)} per million calls</div>}
         </> : <div>{checking ? "Calculating…" : "No verified total"}</div>}
         {quote && <small>Oldest rate · {dateTime(quote.pricedAt)}</small>}
       </aside>
@@ -198,7 +207,8 @@ export function Model({ profileData, nodes, lines, model: reference, batch, url,
       <a href="#security">Security</a><a href="#audit">Auditing</a><a href="#governance">Governance</a><a href="#recovery">HA and DR</a>
     </nav>
     <section id="operations" className={g.anchor} aria-label="Architecture and trust boundaries">
-      <OperationsMap profile={profileData} model={model} book={book} route={route} nodes={liveNodes} onSelect={select} priceLabel={label}/>
+      <OperationsMap profile={profileData} network={network}
+        ingestion={display && rows.some(row => row.service === "Log Analytics")} model={model} book={book} route={route} nodes={liveNodes} onSelect={select} priceLabel={label}/>
     </section>
     <section className={s.inputs+" "+g.anchor} id="assumptions">
       <div className={s.subhead}>
@@ -217,7 +227,7 @@ export function Model({ profileData, nodes, lines, model: reference, batch, url,
       <p>{custom && <strong>Starting assumptions · </strong>}{model.assumptions[0]}</p>
       {custom && <p>Applied quantities above and the itemized bill supersede the starting example. The public link opens the starting quantities in the selected regions. Use the quote workflow to share your changes.</p>}
       <p><strong>Scope and exclusions</strong> · {model.assumptions[1]}</p>
-      {serverless && <p>At this volume, {values[1].toLocaleString(settings.locale)}M calls generate {(values[1] * values[3]).toLocaleString(settings.locale)}M events and {(values[1] * 120000).toLocaleString(settings.locale)} GB-seconds of execution time per month. The calculator and public design link start with the Starter profile.</p>}
+      {usage && <p>At this volume, {usage.callsM.toLocaleString(settings.locale)}M calls generate {usage.eventsM.toLocaleString(settings.locale)}M events and {usage.gbSeconds.toLocaleString(settings.locale)} GB-seconds of execution time per month. The calculator and public design link start with the {defaultApiProfile.name} profile.</p>}
       {display && total > 0 && <p><strong>Largest component</strong> · {largest.label} · {usd(largest.monthly!)} per month ({(100 * largest.monthly! / total).toFixed(1)}% of the total).</p>}
       <a className={s.link} href="#scenario">Edit quantities and price optional controls ↓</a>
     </section>
@@ -240,7 +250,7 @@ export function Model({ profileData, nodes, lines, model: reference, batch, url,
           </th>
           <td>{liveNodes[line.node].label}</td>
           <td>{line.pillar} / {line.area}</td>
-          <td data-charge={line.priced?.monthly}>{usd(line.monthly)}</td>
+          <td data-charge={line.priced?.monthly}>{usd(line.monthly, line.zeroLabel)}</td>
         </tr>)}</tbody>
         <tfoot><tr><th scope="row" colSpan={3}>{selected === null ? "Monthly estimate" : "Component subtotal"} · USD</th>
           <td>{usd(selected === null ? total : shown.reduce((sum, line) => sum + line.monthly, 0))}</td></tr></tfoot>

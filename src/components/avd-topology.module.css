@@ -89,6 +89,21 @@
   border-radius: 20px;
 }
 .topology .node:focus-visible { outline-offset: -15px; }
+.explanation b { color: #a4f4ed; }
+.stage {
+  position: absolute;
+  top: 25px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 8px;
+  color: #071f39;
+  background: var(--tone);
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 15px;
+  white-space: nowrap;
+}
 .art {
   display: block;
   width: clamp(88px, 9.8cqw, 114px);
@@ -108,6 +123,7 @@
 .inspect h3 { font-size: 15px; margin-top: 16px; }
 .inspect p { color: var(--ink); line-height: 1.55; margin: 7px 0 15px; }
 @container (max-width: 720px) {
+  .stage { top: 23px; }
   .map { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 152px; }
   .art { width: 73px; }
   .node > span { top: calc(47% + 28px); }

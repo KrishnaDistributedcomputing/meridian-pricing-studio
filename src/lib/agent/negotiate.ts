@@ -2,11 +2,13 @@ import { contactParagraphs, privacyParagraphs } from "./copy";
 import { ABOUT_FAQS, GUIDE_FAQS, POPULAR_COMPARE_PAIRS, POPULAR_VM_SKUS, SITE_URL, SUPPORT_EMAIL, isPrivatePath } from "./site";
 import { publicDesign } from "@/lib/architecture/public-design";
 import { runbook } from "@/lib/architecture/runbooks";
+import { snapshotDay } from "@/lib/architecture/snapshot";
 import { CATALOG_DESCRIPTION, CATALOG_TITLE, CATALOG_ENTRY } from "@/lib/catalog-links";
 import { costModels } from "@/lib/cost-models/catalog";
 import { workloadReview } from "@/lib/cost-models/review";
-import { apiProfiles } from "@/lib/cost-models/serverless";
+import { apiProfiles, defaultApiProfile } from "@/lib/cost-models/serverless";
 import { DOCS } from "@/lib/docs-index";
+import { createDisplayFormat } from "@/lib/display-format";
 import { LANDING_FAQ } from "@/lib/landing-faq";
 import { LEARN } from "@/lib/learn-links";
 import { computeDetail, getVmSpec } from "@/lib/vm/specs";
@@ -103,7 +105,10 @@ function mdLink(title: string, path: string): string {
   return `- [${title}](${SITE_URL}${path})`;
 }
 
-const budgetNote = `The Dec 20, 2026 snapshot covers ${costModels.reduce((sum, model) => sum + publicDesign(model).design.lines.length, 0)} cost lines across ${costModels.length} designs at Azure retail prices in USD. Markdown preserves that snapshot. Interactive pages request current retail pricing and can reuse rates for up to six hours. Choose Refresh prices for a new lookup. Monthly totals use unrounded charges. The annual run rate assumes 12 identical months.`;
+const { date } = createDisplayFormat();
+const snapshotLabel = (id: string) => `${date(snapshotDay(id))} snapshot`;
+const pricingNote = "Interactive pages request current retail pricing and can reuse rates for up to six hours. Choose Refresh prices for a new lookup. Monthly totals use unrounded charges. The annual run rate assumes 12 identical months.";
+const budgetNote = `Markdown covers ${costModels.reduce((sum, model) => sum + publicDesign(model).design.lines.length, 0)} cost lines across ${costModels.length} designs at Azure retail prices in USD. The serverless API uses the ${snapshotLabel("serverless-api")}. Other designs use the ${snapshotLabel("private-app")}. ${pricingNote}`;
 const modelNote = `Open one of ${costModels.length} Azure cost models without signing in. Choose an Azure region and adjust the quantities and review monthly, annual and upfront costs in USD. Meridian can reuse rates from Microsoft’s Azure Retail Prices API for up to six hours. Refresh prices for a new lookup.`;
 const shareNote = "Sign in and choose Save quote to keep a named what-if sheet. Choose Share quote and confirm to create a read-only link. Anyone with the link can see later changes until you revoke it or it expires after 90 days. A public model URL opens the starting assumptions.";
 const modelLink = (title: string, id: string) => mdLink(title, "/?model=" + encodeURIComponent(id) + "#cost-models");
@@ -130,7 +135,7 @@ function reviewMarkdown(id: string) {
 function serverlessMarkdown() {
   return [
     "## Serverless API traffic profiles", "",
-    "The snapshot prices Starter in East US. Use the profile links for current Azure retail rates. Each call invokes one classic Consumption Function for an estimated 0.12 GB-s. Capacity runs for 730 hours. Each profile includes 5 GB of Hot LRS blob storage for the host. Add storage operations, any file share, consumers, checkpoints and extra retention separately.", "",
+    `The snapshot prices ${defaultApiProfile.name} in East US. Use the profile links for current Azure retail rates. Each call invokes one classic Consumption Function for an estimated 0.12 GB-s. Capacity runs for 730 hours. Each profile includes 5 GB of Hot LRS blob storage for the host. Add storage operations, any file share, consumers, checkpoints and extra retention separately.`, "",
     "| Profile | Calls/month | Events/call | Events/month | Event Hubs TU | Cosmos DB RU/s | Data GB | Logs GB |",
     "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ...apiProfiles.map(({ id, name, values: [logs, calls, units, events, throughput, storage] }) =>
@@ -166,7 +171,8 @@ function avdMarkdown() {
     "For each pool, round peak sessions divided by users per host up to the next whole host and add spares. Include out-of-hours baseline hosts, persistent disks and FSLogix profiles. Compare scheduled pay as you go with reserved hosts and a one-year savings plan.", "",
     "Check eligible internal licenses separately from external monthly active users. Separate RemoteApp-only customers from desktop users so each is counted once. Add the reserve and one-time costs separately.", "",
     "The architecture separates employee and commercial host pools, connects through the Microsoft-managed AVD gateway and isolates FSLogix profile access. The design includes Entra policy, audit queries, governance responsibilities and a three-zone capacity test. Baseline service allowances and shared extras are manual CAD estimates. Recovery storage and services need explicit sizing.", "",
-    mdLink("Network and trust boundaries", "/avd#avd-architecture"), mdLink("Security", "/avd#avd-security"), mdLink("Audit queries", "/avd#avd-audit"), mdLink("Governance", "/avd#avd-governance"), mdLink("Recovery", "/avd#avd-recovery"), "",
+    "In the hybrid example, Microsoft Entra Connect Sync exports scoped staff identities from on-premises AD DS to Microsoft Entra ID (Azure AD). Conditional Access evaluates sign-in. Application group assignments limit desktop access. Check external users separately and budget for sync infrastructure and licences.", "",
+    mdLink("Hybrid identity and security", "/avd#avd-identity"), mdLink("Network and trust boundaries", "/avd#avd-architecture"), mdLink("Security", "/avd#avd-security"), mdLink("Audit queries", "/avd#avd-audit"), mdLink("Governance", "/avd#avd-governance"), mdLink("Recovery", "/avd#avd-recovery"), "",
     mdLink("Open the 3D costing engine", "/avd"), mdLink("Single-pool USD reference", "/architectures/avd"), "",
   ].join("\n");
 }
@@ -180,7 +186,7 @@ function designMarkdown(id: string): string | null {
   const cell = (text: string) => text.replaceAll("|", "\\|");
   return [
     "# " + d.title, "", model.purpose, "",
-    "## Retail price snapshot", "", budgetNote, "",
+    "## Retail price snapshot", "", `This design uses the ${snapshotLabel(id)} of Azure retail prices in USD. ${pricingNote}`, "",
     "## Workload assumptions", "", model.assumptions[0], "",
     ...model.inputs.map(input => `- ${input.label} · ${input.initial.toLocaleString("en-US")}`), "",
     `Monthly USD ${monthly.toFixed(2)} · Annual USD ${(monthly * 12).toFixed(2)}`, "",

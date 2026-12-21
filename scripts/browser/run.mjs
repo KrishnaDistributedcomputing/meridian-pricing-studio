@@ -12,6 +12,7 @@ import { checkArchitecture } from "./architectures.mjs";
 import { checkReview } from "./review.mjs";
 import { checkImports } from "./imports.mjs";
 import { checkAvd } from "./avd.mjs";
+import { checkCatalog } from "./catalog.mjs";
 
 const cwd = mkdtempSync(join(tmpdir(), "meridian-browser-"));
 const env = {
@@ -106,6 +107,7 @@ try {
     await exercise(origin, checkContrast, "contrast and AI presets");
     await exercise(origin, checkReview, "email and platform usage");
     await exercise(origin, checkImports, "version upload and mapping");
+    await exercise(origin, checkCatalog, "service search and regional pricing");
     await exercise(origin, checkAvd, "AVD architecture and budget", {guest:true});
     await exercise(origin, checkArchitecture, "architecture data and security flows", {guest:true});
   }

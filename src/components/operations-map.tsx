@@ -7,7 +7,12 @@ import { regionLabel } from "@/lib/azure/regions";
 import type { Runbook } from "@/lib/architecture/runbooks/types";
 import type { CostModel } from "@/lib/cost-models/types";
 import { useDisplayFormat } from "@/lib/display-client";
+import { chargeLabel } from "@/lib/architecture/charge-label";
+import type { BillingPart } from "@/lib/pricing/basis";
+import { QuoteFormula } from "./quote-display";
 import { FlowArrow, useFlowMotion } from "./flow-motion";
+import type { NetworkPlan } from "@/lib/architecture/network/types";
+import { NetworkMap } from "./network-map";
 import { Dialog } from "./ui";
 import s from "./operations-map.module.css";
 
@@ -16,12 +21,14 @@ const views = {
   governance: "Governance", recovery: "HA and DR",
 };
 type View = keyof typeof views;
-type Meter = { role: string; region: string; usage: string; detail?: string; monthly: number };
+type Meter = { role: string; region: string; usage: string; usageParts?: BillingPart[]; detail?: string; monthly: number; zeroLabel?: string };
 type Props = {
   profile?: FlowProfile;
+  network?: NetworkPlan;
+  ingestion?: boolean;
   model: CostModel;
   book: Runbook;
-  nodes: { label: string; icon: string; parent: number; monthly: number | null; meters?: Meter[]; reverse?: boolean }[];
+  nodes: { label: string; icon: string; parent: number; monthly: number | null; meters?: Meter[]; reverse?: boolean; zeroLabel?: string }[];
   onSelect: (index: number) => void;
   route?: TrafficRoute;
   priceLabel?: string;
@@ -95,7 +102,7 @@ export function operationsDiagram(view: View, props: Props, format: (cost: numbe
         id: componentId(index), component: index, label: node.label, icon: node.icon,
         zone: step ? step.boundary : category[node.icon] ?? "Supporting service",
         tone: step ? [teal, sky, violet, green, sky][order! % 5] : "#9dd8ff",
-        value: node.monthly === null ? "Needs price" : format(node.monthly),
+        value: node.monthly === null ? "Needs price" : node.monthly === 0 && node.zeroLabel ? node.zeroLabel : format(node.monthly),
         body: step?.action ?? (upstream
           ? "This component is grouped with " + upstream.label + " in the cost breakdown."
           : model.purpose),
@@ -257,7 +264,7 @@ export function OperationsMap(props: Props) {
   const [selected, inspect] = useState<string>();
   const [playing, toggle] = useFlowMotion();
   const { money } = useDisplayFormat();
-  const chart = operationsDiagram(view, props, n => money(n, "USD"));
+  const chart = operationsDiagram(view, props, n => chargeLabel(n, "USD", money));
   const controls = profile ? operationsDiagram("security", props, String).first : [];
   const support: Point[] = [
     {id:"storage", label:"Storage and retention", zone:"Data protection", icon:"blob", tone:green, body:book.data, detail:["Budget separately", book.extra]},
@@ -290,7 +297,7 @@ export function OperationsMap(props: Props) {
     const isStep = view === "workload" && !chart.second.includes(p);
     return <button type="button" key={p.id} className={s.node} data-ops-node={p.id}
     style={{ "--tone": p.tone } as CSSProperties} aria-haspopup="dialog" onClick={() => inspect(p.id)}>
-    <span className={s.zone}><span>{profile && isStep && <span className={s.ordinal}>{index + 1} · </span>}{p.zone}</span></span>
+    <span className={s.zone}><span>{profile && isStep && <span className={s.ordinal}>{index + 1} · {index === 0 ? "Start" : index === chart.first.length - 1 ? "End · " : ""}</span>}{!(profile && isStep && index === 0) && p.zone}</span></span>
     <Block icon={p.icon} />
     <span className={s.title}>{p.label}</span>
     {profile && p.component !== undefined && <span className={s.payload}>{p.id.startsWith("return-") ? "Return to caller" : scopeText(props, p.component)}</span>}
@@ -308,11 +315,11 @@ export function OperationsMap(props: Props) {
       const control=controls[i];
       return <button type="button" className={s.gate} key={control.id} data-ops-node={control.id} data-protects={target}
         aria-haspopup="dialog" onClick={()=>inspect(control.id)}>
-        <span className={s.actor}>{security && <small>Requester</small>}{principal}</span>
+        <span className={s.actor}><small>1 · Start{security && " · Requester"}</small>{principal}</span>
         <RouteArrow id={i} tone={teal} playing={moving}/>
-        <span className={s.policy}><span>{control.label}</span><b>{rule}</b></span>
+        <span className={s.policy}><span>2 · {control.label}</span><b>{rule}</b></span>
         <RouteArrow id={i+1} tone={teal} playing={moving}/>
-        <span className={s.resource}>{security && <small>Enforce on</small>}{nodes[target].label}</span>
+        <span className={s.resource}><small>3 · End{security && " · Enforce on"}</small>{nodes[target].label}</span>
         {security && <span className={s.verification}><b>Access check</b> {control.body}</span>}
       </button>;
     })}
@@ -355,6 +362,9 @@ export function OperationsMap(props: Props) {
           {!!chart.second.length && <div className={s.band} data-destination={chart.second[0].id}>{chart.second.map(tile)}</div>}
         </div>
         </>}
+        {props.network && (full || security || mode === "audit") &&
+          <NetworkMap dark plan={props.network} nodes={nodes} playing={moving} ingestion={props.ingestion}
+            section={security ? "paths" : mode === "audit" ? "signals" : undefined}/>}
         {full && <>
           <div className={s.sectionHead}><b>Security flow</b><span>Requester → Access check → Protected resource</span></div>
           {securityLanes}
@@ -366,8 +376,8 @@ export function OperationsMap(props: Props) {
         </>}
         {mode === "workload" && profile && <ol className={s.sequence}>
           {chart.first.map(p => <li key={p.id}><b>{p.label}</b> {p.body}</li>)}
-          <li><b>Durable data</b> {book.data}</li>
         </ol>}
+        {mode === "workload" && profile && <div className={s.caution}><b>Durable data</b> {book.data}</div>}
         {mode === "workload" && profile && chart.second.length > 0 && <div className={s.caution}>
           <b>Supporting connections</b>
           {nodes.map((node,i) => {
@@ -384,7 +394,7 @@ export function OperationsMap(props: Props) {
         </div>}
       </div>
       <div className={s.foot}>
-        {full && <strong>{total === null ? "Awaiting complete rates" : money(total,"USD") + " / month"}</strong>}
+        {full && <strong>{total === null ? "Awaiting complete rates" : chargeLabel(total,"USD",money) + (total ? " / month" : "")}</strong>}
         <span>{full ? priceLabel + " · Only the listed meters are included." : view === "workload" ? priceLabel + " · USD per month. Select a service to inspect its charges." :
           "Only items listed in the cost breakdown are priced. Check additional services separately."}</span>
         <a href={"#" + anchor}>{jump} →</a>
@@ -392,7 +402,7 @@ export function OperationsMap(props: Props) {
     </figure>
     {detail && <Dialog open title={detail.label} onClose={() => inspect(undefined)}>
       <div className={s.inspect}>
-        <strong>{detail.zone}{detail.value && " · " + detail.value + " / month"}</strong>
+        <strong>{detail.zone}{detail.value && " · " + detail.value + (service?.monthly ? " / month" : "")}</strong>
         <p>{detail.body}</p>
         {detail.detail && <><h3>{detail.detail[0]}</h3><p>{detail.detail[1]}</p></>}
         {gate && <><h3>Enforcement point</h3><p>{gate[0]} · {gate[2]} · {nodes[gate[1]].label}</p></>}
@@ -404,9 +414,9 @@ export function OperationsMap(props: Props) {
              <h3>{actor} · {rule}</h3><p>{book.security[i][1]}</p>
           </div>)}
           {service.meters?.map(line=><div key={line.role} className={s.meter}>
-            <b>{line.role} · {money(line.monthly,"USD")}/mo</b>
+            <b>{line.role} · {chargeLabel(line.monthly, "USD", money, line.zeroLabel)}{line.monthly !== 0 && "/mo"}</b>
             <span>{line.region}{line.detail && " · " + line.detail}</span>
-            <span>{line.usage}</span>
+            <span><QuoteFormula parts={line.usageParts} currency="USD" fallback={line.usage}/></span>
           </div>)}
         </>}
         <a className="btn primary" href={"#" + detailsAnchor} onClick={() => {

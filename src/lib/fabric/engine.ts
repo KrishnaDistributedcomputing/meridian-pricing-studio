@@ -1,4 +1,5 @@
 import { REGIONS, regionLabel, regionsByGeography } from "../azure/regions";
+import { fabricRegionReview } from "./regions";
 
 // Look up every commercial region. Price only the meters available there.
 export const FABRIC_REGIONS = REGIONS.filter(region => region.id !== "global").map(region => region.id);
@@ -6,13 +7,28 @@ export const fabricGroups = regionsByGeography().filter(group => group.geography
 export function incompleteFabricMessage(region: string) {
   return `The Fabric rate card for ${regionLabel(region)} is incomplete. A verified regional capacity price is required. Choose a different region or refresh prices.`;
 }
-export const SKUS = [2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048];
+// https://learn.microsoft.com/en-us/fabric/enterprise/plan-capacity
+export const SKUS = [2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192];
 export const PLANS = { payg: "Pay as you go", "ri-1": "1-year reservation", "ri-3": "3-year reservation" } as const;
 export type FabricInput = {
   region: string; cu: number; hours: number; plan: keyof typeof PLANS;
   hot: number; cool: number; cold: number; cache: number; bcdr: boolean; spark: number;
   authors: number; viewers: number; coveredAuthors: number; coveredViewers: number; pro: number; extra: number;
 };
+// Keep the scope with exported and saved estimates, even after a sheet is
+// copied to another region. Retail prices alone cannot confirm eligibility.
+export function fabricQuoteScope(input: FabricInput) {
+  const { pair, pairedWorkloads, workloads } = fabricRegionReview(input.region);
+  const notes = [`Original region · ${regionLabel(input.region)}.`];
+  if (workloads === "power-bi-only") notes.push("Microsoft lists Power BI only here. Treat the full design as a price comparison.");
+  if (workloads === "unlisted") notes.push("Microsoft has not listed full Fabric support here. Confirm workload availability.");
+  if (input.cu >= 512) notes.push(`Verify F${input.cu} availability and regional subscription quota before purchase.`);
+  if (input.bcdr) notes.push(pairedWorkloads && pair
+    ? `Confirm OneLake replication to ${regionLabel(pair)} for each workspace.`
+    : "BCDR price comparison only. No supported OneLake pair confirmed. Plan an independent recovery copy.");
+  notes.push("One shared capacity. Budget separately for dedicated monitoring capacity, on-demand usage, overage and pause settlement.");
+  return notes.join(" ");
+}
 export type FabricRateKey = "payg" | "ri1" | "ri3" | "hot" | "cool" | "cold" | "hotDr" | "coolDr" | "coldDr" | "cache" | "spark";
 // Every quote compares against the hourly pool. Other meters are required
 // only when the workload uses them. A missing price must never become zero.

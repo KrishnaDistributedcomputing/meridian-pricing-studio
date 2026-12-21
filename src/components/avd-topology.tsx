@@ -10,6 +10,7 @@ const avd = docs + "virtual-desktop/";
 const files = docs + "storage/files/storage-files-networking-overview";
 const landingZone = docs + "architecture/example-scenario/wvd/windows-virtual-desktop";
 const recovery = avd + "disaster-recovery-concepts";
+const hybrid = "https://learn.microsoft.com/en-us/entra/identity/hybrid/connect/";
 
 // Each node links to the relevant estimate input. A visible service is a design
 // recommendation, not a claim that an extra service is deployed or priced.
@@ -20,9 +21,29 @@ const items = {
     check: "Review clipboard, drive, USB and printer redirection for each audience. Test a blocked device and confirm it cannot open the protected resource.",
   },
   entra: {
-    title: "Microsoft Entra ID", sub: "Conditional Access", budget: "allowance-security", reference: avd + "authentication",
-    role: "Apply Conditional Access and MFA to the sign-in. Keep the same identity for the AVD service and Windows session. Use separate assignment groups for each pool.",
-    check: "For invited external identities, validate supported OS updates, Entra join and single sign-on. A commercial user licence alone does not establish identity or profile access.",
+    title: "Microsoft Entra ID", sub: "Azure AD · MFA", budget: "allowance-security", reference: avd + "set-up-mfa",
+    role: "Microsoft Entra ID, formerly Azure AD, authenticates staff and evaluates Conditional Access. Require MFA for Azure Virtual Desktop and review Windows Cloud Login when using single sign-on.",
+    check: "Use the same identity for AVD and Windows. Inspect sign-in logs for an allowed user and a blocked device. For external identities, validate Entra join, single sign-on and supported OS updates separately.",
+  },
+  sync: {
+    title: "Entra Connect Sync", sub: "Password hash sync", budget: "allowance-security", reference: hybrid + "how-to-connect-password-hash-synchronization",
+    role: "A dedicated Microsoft Entra Connect Sync server reads scoped directory objects from AD DS and exports them to Microsoft Entra ID over outbound HTTPS on TCP 443. This example uses password hash synchronization. Plaintext passwords stay off the sync path.",
+    check: "Harden the server as a Tier 0 asset. Limit administration, monitor sync and export errors and test a staging server takeover with only one active exporter. Budget server capacity and operations separately.",
+  },
+  staffGroup: {
+    title: "Staff security group", sub: "Synced membership", budget: "allowance-governance", reference: hybrid + "how-to-connect-sync-configure-filtering",
+    role: "Maintain the staff access group in AD DS. Include the security group and its intended members in the synchronization scope. Keep customer and privileged administrator assignments separate.",
+    check: "Compare a pilot member and a removed member across both directories. Wait for a successful export and verify membership in Entra ID. Review unexpected additions and failed deletions.",
+  },
+  appGroup: {
+    title: "Application group", sub: "Staff desktop · RBAC", budget: "allowance-governance", reference: avd + "delegated-access-virtual-desktop",
+    role: "An administrator assigns the synchronized security group the Desktop Virtualization User role on the staff AVD application group. This grants access to the published resource. FSLogix share access and file permissions require separate configuration.",
+    check: "Verify the role assignment at the application group scope. Test that an unassigned user cannot launch the desktop. Audit direct and inherited assignments and remove unapproved exceptions.",
+  },
+  workspace: {
+    title: "Staff workspace", sub: "Published feed", budget: "pools", reference: avd + "deploy-azure-virtual-desktop",
+    role: "Register the staff application group with its Azure Virtual Desktop workspace. Windows App retrieves the published resources available to each signed-in user.",
+    check: "Refresh the feed after access changes propagate. Verify that a staff member sees the expected desktop and a customer cannot see or open it. Review existing sessions separately during offboarding.",
   },
   broker: {
     title: "AVD broker", sub: "Feed & assignment", budget: "pools", reference: avd + "service-architecture-resilience",
@@ -55,9 +76,9 @@ const items = {
     check: "Validate the identity and Kerberos configuration with a real profile mount. Deny cross-pool access and test reconnects, container locks and peak sign-in IOPS.",
   },
   site: {
-    title: "AD DS & DNS", sub: "Hybrid only", budget: "storage", reference: avd + "prerequisites",
-    role: "Where internal apps need Active Directory, synchronize hybrid identities to Entra ID and check the UPN or SID match. Provide resilient DNS and domain controller access.",
-    check: "Test private resolution and Kerberos from the internal subnet. External guest identities cannot use Kerberos or NTLM for on-premises resources.",
+    title: "AD DS & DNS", sub: "Staff identities", budget: "allowance-security", reference: avd + "authentication",
+    role: "On-premises Active Directory Domain Services owns the staff accounts and security group membership in this hybrid example. Match each hybrid user’s UPN or SID with the Entra identity.",
+    check: "Check verified UPN suffixes and resolve duplicate accounts. Where domain access is needed, test private DNS and Kerberos from the staff subnet. External guest identities cannot use Kerberos or NTLM for on-premises resources.",
   },
   vpn: {
     title: "VPN Gateway", sub: "Site-to-site · optional", budget: "allowance-network", reference: docs + "vpn-gateway/vpn-gateway-about-vpngateways",
@@ -97,15 +118,16 @@ const items = {
 };
 type Key = keyof typeof items;
 const zones: [string, string, Key[]][] = [
+  ["On-premises AD", "#ffbc86", ["site", "sync"]],
+  ["Microsoft Entra tenant", "#6ccaff", ["entra", "staffGroup"]],
+  ["Governance", "#f7d174", ["policy"]],
   ["Client devices", "#61dbe8", ["client"]],
-  ["Identity tenant", "#6ccaff", ["entra"]],
+  ["Staff access boundary", "#5ce7de", ["workspace", "appGroup"]],
   ["Microsoft-managed AVD", "#77bfff", ["broker", "gateway"]],
-  ["Internal subscription", "#5ce7de", ["staffFiles", "staff"]],
-  ["External subscription", "#cab6ff", ["commercial", "customerFiles"]],
-  ["On-premises", "#ffbc86", ["site"]],
   ["Hub connectivity", "#ffbc86", ["vpn"]],
   ["Hub egress", "#ffbc86", ["firewall"]],
-  ["Governance", "#f7d174", ["policy"]],
+  ["Internal subscription", "#5ce7de", ["staffFiles", "staff"]],
+  ["External subscription", "#cab6ff", ["commercial", "customerFiles"]],
   ["Audit & response", "#73d6fb", ["monitor", "siem"]],
   ["Optional recovery region", "#92e1ae", ["restore", "standby"]],
 ];
@@ -113,14 +135,22 @@ const order = zones.flatMap(([, , entries]) => entries);
 
 type Edge = [Key, Key, string, number?];
 const internal = "#60ece6", external = "#c5aaff", common = "#83c9ff", optional = "#ffbd83";
-const traces: { name: string; explanation: string; edges: Edge[] }[] = [
+const traces: { name: string; explanation: string; edges: Edge[]; dashed?: boolean }[] = [
   {
     name: "Sign-in & session",
-    explanation: "Arrows show who initiates each request. Entra ID evaluates sign-in. The gateway asks the broker for a host. Both the client and assigned host connect out to the gateway on TCP 443. Each host mounts its own FSLogix share over private SMB on TCP 445.",
+    explanation: "Windows App signs in through Entra ID. The gateway relays the client request to the broker and is the endpoint for the assigned host’s reverse connection. Both connect outbound on TCP 443. Each host mounts its own FSLogix share over private SMB on TCP 445.",
     edges: [
       ["client", "entra", common], ["client", "gateway", common, -2],
       ["gateway", "broker", common], ["staff", "gateway", internal, 1], ["commercial", "gateway", external, 2],
       ["staff", "staffFiles", internal], ["commercial", "customerFiles", external],
+    ],
+  },
+  {
+    name: "Identity sync",
+    explanation: "Steps 1–3 show staff identity data moving from on-premises AD DS through Entra Connect Sync to Microsoft Entra ID (Azure AD). Steps 4–6 show group membership, the Desktop Virtualization User role and workspace publication. Administrators configure access separately. Users still sign in through Conditional Access and MFA.",
+    edges: [
+      ["site", "sync", optional], ["sync", "entra", common, 1], ["entra", "staffGroup", common],
+      ["staffGroup", "appGroup", internal, 1], ["appGroup", "workspace", internal],
     ],
   },
   {
@@ -133,7 +163,7 @@ const traces: { name: string; explanation: string; edges: Edge[] }[] = [
     ],
   },
   {
-    name: "Audit trail",
+    name: "Audit trail", dashed: true,
     explanation: "Correlate sign-in, AVD resource diagnostics and session host events in Log Analytics. The SIEM uses that evidence to alert the security team. Configure each source separately.",
     edges: [
       ["entra", "monitor", common, -2], ["broker", "monitor", common, -1],
@@ -142,7 +172,7 @@ const traces: { name: string; explanation: string; edges: Edge[] }[] = [
     ],
   },
   {
-    name: "Governance",
+    name: "Governance", dashed: true,
     explanation: "Use Microsoft Entra groups and Privileged Identity Management (PIM) for administration. Apply role-based access control (RBAC) and Azure Policy independently to each subscription. Lines show control scope.",
     edges: [
       ["entra", "policy", common, 1], ["policy", "staff", internal, -1],
@@ -150,7 +180,7 @@ const traces: { name: string; explanation: string; edges: Edge[] }[] = [
     ],
   },
   {
-    name: "Recovery",
+    name: "Recovery", dashed: true,
     explanation: "Plan separate recovery copies for both profile stores and rebuild the two pools in a secondary region. The paths show recovery dependencies. Locally redundant storage alone cannot cover a regional outage.",
     edges: [
       ["staffFiles", "restore", internal, -1], ["customerFiles", "restore", external, 1],
@@ -159,10 +189,32 @@ const traces: { name: string; explanation: string; edges: Edge[] }[] = [
   },
 ];
 
+// Number each directed branch independently. Rows and columns change on phones.
+function pathLabels(edges: Edge[]) {
+  const steps = new Map<Key, number>();
+  // The incoming hop of each intermediate node precedes its outgoing hops.
+  for (const [from, to] of edges) {
+    const step = steps.get(from) ?? 1;
+    steps.set(from, step);
+    steps.set(to, step + 1);
+  }
+  const labels = new Map<Key, string>();
+  for (const [node, step] of steps) {
+    const continues = edges.some(([from]) => from === node);
+    const role = step === 1 ? "Start" : !continues ? "End" : node === "gateway" ? "Relay / End" : "Handoff";
+    labels.set(node, step + " · " + role);
+  }
+  return labels;
+}
+
 // Projected plinths keep protocol symbols and labels readable at phone sizes.
 const glyphs = {
   client: <path d="M-18-14H18V9H-18ZM0 10v6m-9 0H9M-9-7h7v4h-7zm12 0h7v4H3zm-12 9h7v2h-7zm12 0h7v2H3z" />,
   entra: <g><path d="M0-19 18 4 0 18-18 4Z" fill="#62dbff" fillOpacity=".25"/><path d="M-18 4 0 0l18 4M0 0v-19M-13 2l13-21L0 0Z" fill="#90ddff"/></g>,
+  sync: <path d="M-16-2a16 16 0 0 1 30-5M14-16v10H4m12 8a16 16 0 0 1-30 5M-14 16V6h10M-5 0l4 4 7-8" />,
+  staffGroup: <g><circle cy="-8" r="7"/><path d="M-12 15v-4a12 10 0 0 1 24 0v4ZM-13-10a5 5 0 0 0 0 10m26-10a5 5 0 0 1 0 10M-19 12V8l4-4m34 8V8l-4-4"/></g>,
+  appGroup: <path d="M-17-14h34v28h-34zM-17-6H17M-11-10h1M-5-10h1M-6 3l5 5L9-2" />,
+  workspace: <path d="M-18-14h36v23h-36zM0 10v6m-9 0H9M-12-8h9V3h-9ZM3-7h9M3-2h9M3 3h5" />,
   broker: <path d="M-7-17H7V-5H-7ZM0-5v6m-12 5V1h24v5M-18 6h11v11h-11zM7 6h11v11H7z" />,
   gateway: <path d="M-10 15h-4c-11 0-10-17 0-18 0-14 22-16 25-3 14-1 15 21 2 21h-3M-8 4H9L5 0m3 11H-9l4 4" />,
   files: <g><path d="M-18-12H-5l5 5h18V15H-18zM-18-2H18" fill="currentColor" fillOpacity=".35"/><circle cx="-7" cy="6" r="2"/><path d="M0 6h10"/></g>,
@@ -229,7 +281,7 @@ export function AvdTopology({ regionName }: { regionName: string }) {
   const [playing, toggle] = useFlowMotion();
   const id = useId();
   const map = useRef<HTMLDivElement>(null);
-  const [{ width, height }, resize] = useState({ width: 1120, height: 784 });
+  const [{ width, height }, resize] = useState({ width: 1120, height: 980 });
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
@@ -239,7 +291,7 @@ export function AvdTopology({ regionName }: { regionName: string }) {
     return () => observer.disconnect();
   }, []);
   const current = traces[trace];
-  const active = new Set(current.edges.flatMap(([from, to]) => [from, to]));
+  const labels = pathLabels(current.edges);
   const detail = selected && items[selected];
   const owner = zones.find(([, , keys]) => selected && keys.includes(selected));
   return (<>
@@ -257,7 +309,9 @@ export function AvdTopology({ regionName }: { regionName: string }) {
           aria-pressed={index === trace} onClick={() => setTrace(index)}>{item.name}</button>)}
       </div>
       <div id={id}>
-        <div className={s.explanation} aria-live="polite">{current.explanation}</div>
+        <div className={s.explanation} aria-live="polite">
+          <b>Each path starts at 1.</b> {current.explanation}
+        </div>
         <div className={s.map} ref={map} role="group" aria-label="Select a component for configuration, checks and cost inputs">
           <svg aria-hidden="true" className={s.wires} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none">
             {current.edges.map((edge, index) => {
@@ -266,7 +320,7 @@ export function AvdTopology({ regionName }: { regionName: string }) {
               return <g key={a + b} data-flow-from={a} data-flow-to={b} strokeLinejoin="round" fill="none">
                 <path d={d} stroke={color} strokeOpacity=".12" strokeWidth="8"/>
                 <FlowArrow d={d} index={index} color={color} strokeWidth={1.8} arrowSize={width>720 ? 10 : 8}
-                  strokeDasharray={trace > 1 || color === optional ? "5 4" : undefined}
+                  strokeDasharray={current.dashed || color === optional ? "5 4" : undefined}
                   dotColor="#fff" radius={width > 580 ? 3.7 : 2.8}
                   duration={Math.min(5, 1.6 + Math.abs(order.indexOf(a) - order.indexOf(b)) * .23)} playing={playing && !detail}/>
               </g>;
@@ -276,8 +330,10 @@ export function AvdTopology({ regionName }: { regionName: string }) {
             <div key={label} role="group" aria-label={label} className={s.zone} style={{ "--tone": color, gridColumn: "span " + keys.length } as CSSProperties}>
               <span className={s.name}>{label}</span>
               {keys.map(key =>
-                <button type="button" className={s.node} key={key} data-topology-part={key} data-active={active.has(key)}
-                  aria-label={label + ", " + items[key].title + ", " + items[key].sub} aria-haspopup="dialog" onClick={() => inspect(key)}>
+                <button type="button" className={s.node} key={key} data-topology-part={key} data-active={labels.has(key)}
+                  aria-label={[label, items[key].title, items[key].sub, labels.get(key)].filter(Boolean).join(", ")}
+                  aria-haspopup="dialog" onClick={() => inspect(key)}>
+                  {labels.has(key) && <b className={s.stage}>{labels.get(key)}</b>}
                   <Tower node={key} />
                   <span>{items[key].title}<small>{items[key].sub}</small></span>
                 </button>)}

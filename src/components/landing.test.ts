@@ -27,12 +27,26 @@ describe("public pricing studio", () => {
 
   it("uses the serverless design's actual example budget and renders the motion controls", () => {
     const sample = designBudget("serverless-api");
-    expect(html).toContain("Dec 20, 2026 snapshot");
+    expect(html).toContain("Dec 21, 2026 snapshot");
+    expect(html).toContain("10M calls/mo");
+    expect(sample.lines.every(line => line.monthly > 0)).toBe(true);
+    const prices = [...html.matchAll(/data-service-label=""[^>]*>[^<]*<b>([^<]+)<\/b>/g)].map(match => match[1]);
+    expect(prices).toEqual(sample.nodes.map(node => money(node[4].reduce((sum, amount) => sum + amount, 0), "USD")));
+    expect(prices).not.toContain(money(0, "USD"));
     expect(html).toContain(sample.title);
     expect(html).toContain(money(sample.lines.reduce((sum, line) => sum + line.monthly, 0), "USD"));
     for (const [label] of sample.nodes) expect(html).toContain(label);
     expect(html.match(/data-flow-dot/g)?.length).toBeGreaterThanOrEqual(sample.nodes.length - 1);
     expect(html).toContain('aria-label="Play flow"');
+  });
+
+  it("numbers the request and return path without sequencing logs or host storage", () => {
+    const path = html.match(/<ol [^>]*aria-label="API request flow"[^>]*>([\s\S]*?)<\/ol>/)?.[1] ?? "";
+    const steps = [...path.matchAll(/<li [^>]*>([\s\S]*?)<\/li>/g)].map(([, step]) => step.replace(/<[^>]+>/g, ""));
+    expect(steps).toEqual([
+      "1Start · API client", "2API Management", "3Azure Functions",
+      "4Cosmos DB", "5Back to Azure Functions", "6End · Event Hubs",
+    ]);
   });
 
   it("shows all answers used in the homepage schema", () => {

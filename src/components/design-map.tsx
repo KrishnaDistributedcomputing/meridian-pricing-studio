@@ -1,14 +1,22 @@
 "use client";
 
+import Link from "next/link";
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useDisplayFormat } from "@/lib/display-client";
+import { chargeLabel } from "@/lib/architecture/charge-label";
 import { trafficRoutes, type TrafficRoute } from "@/lib/architecture/routes";
+import type { NetworkPlan } from "@/lib/architecture/network/types";
+import { NetworkMap } from "./network-map";
 import { Icon } from "./calculator/icons";
 import { branchPath, FlowArrow, useFlowMotion } from "./flow-motion";
 import styles from "./design-map.module.css";
 
-type Component = { label: string; icon: string; parent: number; reverse?: boolean; monthly: number | null };
-type Props = { route?: TrafficRoute; designId?: string; nodes: Component[]; selected: number | null; onSelect: (index: number) => void; currency: string };
+type Component = { label: string; icon: string; parent: number; reverse?: boolean; monthly: number | null; zeroLabel?: string };
+type Props = {
+  network?: NetworkPlan; ingestion?: boolean;
+  route?: TrafficRoute; designId?: string; operationsHref?: string;
+  nodes: Component[]; selected: number | null; onSelect: (index: number) => void; currency: string;
+};
 
 const colors: Record<string, string> = {
   network: "#bd5b16", vm: "#116dc4", app: "#116dc4", aks: "#6750bc", sql: "#8053b6",
@@ -43,7 +51,7 @@ export function DesignMap(props: Props) {
   const { nodes, currency, designId, selected, onSelect } = props;
   const [playing, toggle] = useFlowMotion();
   const [trace, setTrace] = useState(false);
-  const route = props.route ?? (designId && trafficRoutes[designId]);
+  const route = props.route ?? (designId ? trafficRoutes[designId] : undefined);
   if (!nodes.length) return null;
   function view(next: boolean) {
     // A filtered charge must never point to an invisible service.
@@ -64,33 +72,52 @@ export function DesignMap(props: Props) {
           </svg>
           {playing ? "Pause flow" : "Play flow"}
         </button>
+        {props.operationsHref && <Link className={styles.operations} href={props.operationsHref} prefetch={false}>
+          Explore this architecture and its operating controls →
+        </Link>}
       </figcaption>
-      {trace && route ? <TrafficPath {...props} route={route} playing={playing} /> : <Dependencies {...props} playing={playing} />}
+      {trace && route ? <TrafficPath {...props} route={route} playing={playing} /> : <Dependencies {...props} route={route} playing={playing} />}
+      {props.network && <NetworkMap plan={props.network} nodes={nodes} playing={playing} ingestion={props.ingestion}/>}
     </figure>
   );
+}
+
+// Keep the source and each response in the same order as the operations diagram.
+// A returned result visits its caller again without creating another cost tile.
+function transaction(route: TrafficRoute) {
+  return route.steps.flatMap(step => {
+    const call = { node: step.node, boundary: step.boundary, action: step.action, returned: false };
+    return step.via === undefined ? [call] : [
+      { node: step.via, boundary: "Return", action: "Receive the result before the next call.", returned: true }, call,
+    ];
+  });
 }
 
 // Trace one representative route. The full tree also contains management,
 // storage and monitoring links that do not all carry application traffic.
 function TrafficPath({ route, nodes, selected, onSelect, currency, playing }: Props & { route: TrafficRoute; playing: boolean }) {
   const { money } = useDisplayFormat();
+  const hops = transaction(route);
   return <div className={styles.trace}>
-    <div className={styles.origin}><span>Source</span><strong>{route.source}</strong></div>
+    <div className={styles.origin}><span>1 · Start</span><strong>{route.source}</strong></div>
     <ol className={styles.route} aria-label="Traffic flow and security boundaries">
-      {route.steps.map(({ node, boundary, action, via }, i) => {
-        const { label, icon, monthly } = nodes[node];
-        return <li key={node} style={{ "--route": colors[icon] } as CSSProperties}>
+      {hops.map(({ node, boundary, action, returned }, i) => {
+        const { label, icon, monthly } = node === "source" ? { label: route.source, icon: "network", monthly: null } : nodes[node];
+        return <li key={i} style={{ "--route": colors[icon] } as CSSProperties}>
           <svg width="26" height="14" viewBox="0 0 26 14" aria-hidden="true">
             <FlowArrow d="M0 7H25" color="currentColor" index={i} playing={playing} radius={3} duration={1.8} />
           </svg>
-          <button type="button" className={styles.step} data-component={node} aria-pressed={selected === node}
-            onClick={() => onSelect(node)}>
-            <span className={styles.boundary}>{i + 1} · {boundary}</span>
-            <span className={styles.service}><Icon name={icon} size={20} /><strong>{label}</strong></span>
-            {via !== undefined && <span>Via {via === "source" ? route.source : nodes[via].label}</span>}
+          {returned || node === "source" ? <div className={styles.step}>
+            <span className={styles.boundary}>{i + 2} · Return</span>
+            <span className={styles.service}><Icon name={icon} size={20}/><strong>{label}</strong></span>
             <span className={styles.action}>{action}</span>
-            <b>{monthly === null ? "Needs price" : money(monthly, currency)}</b>
-          </button>
+          </div> : <button type="button" className={styles.step} data-component={node} aria-pressed={selected === node}
+            onClick={() => onSelect(node)}>
+            <span className={styles.boundary}>{i + 2} · {i === hops.length - 1 && "End · "}{boundary}</span>
+            <span className={styles.service}><Icon name={icon} size={20} /><strong>{label}</strong></span>
+            <span className={styles.action}>{action}</span>
+            <b>{chargeLabel(monthly, currency, money, nodes[node].zeroLabel)}</b>
+          </button>}
         </li>;
       })}
     </ol>
@@ -98,9 +125,10 @@ function TrafficPath({ route, nodes, selected, onSelect, currency, playing }: Pr
   </div>;
 }
 
-function Dependencies({ nodes, selected, onSelect, currency, playing }: Props & { playing: boolean }) {
+function Dependencies({ nodes, route, selected, onSelect, currency, playing }: Props & { playing: boolean }) {
   const { money } = useDisplayFormat();
   const { cells, columns, clearance } = useMemo(() => layout(nodes), [nodes]);
+  const hops = route ? transaction(route) : [];
   const graph = useRef<HTMLDivElement>(null);
   const [wires, setWires] = useState<Wire[]>([]);
   useLayoutEffect(() => {
@@ -125,6 +153,12 @@ function Dependencies({ nodes, selected, onSelect, currency, playing }: Props & 
   }, [cells, nodes]);
 
   return (
+    <>
+    {route && <div className={styles.key}>
+      <span>1 · Start</span> {route.source}
+      <span aria-hidden="true">→</span>
+      <span>{hops.length + 1} · End</span> {nodes[route.steps.at(-1)!.node].label}
+    </div>}
     <div ref={graph} className={styles.graph} style={{ "--columns": columns, "--clearance": clearance + "px" } as CSSProperties}
       data-columns={columns} role="group" aria-label="Select a component to view its costs">
       <svg className={styles.wires} aria-hidden="true">
@@ -142,19 +176,22 @@ function Dependencies({ nodes, selected, onSelect, currency, playing }: Props & 
       </svg>
       {cells.map(({ index, level, row, span }) => {
         const { label, icon, monthly, parent, reverse } = nodes[index];
+        const visits = hops.flatMap((hop, i) => hop.node === index ? [i + 2] : []);
         return (
           <button key={index} type="button" data-component={index} className={styles.node}
             aria-pressed={selected === index} onClick={() => onSelect(index)}
             style={{ "--route": colors[icon], "--level": level, gridColumn: level + 1, gridRow: `${row} / span ${span}` } as CSSProperties}>
             <span className={styles.icon}><Icon name={icon} size={21} /></span>
             <span>
+              {visits.length > 0 && <span className={styles.number}>{visits.join(" / ")}</span>}
               <span className={styles.name}>{label}</span>
-              <span className={styles.price}>{monthly === null ? "Needs price" : money(monthly, currency)}</span>
+              <span className={styles.price}>{chargeLabel(monthly, currency, money, nodes[index].zeroLabel)}</span>
               {parent >= 0 && <span className={styles.sr}>{reverse ? "Linked to " : "Linked from "}{nodes[parent].label}</span>}
             </span>
           </button>
         );
       })}
     </div>
+    </>
   );
 }

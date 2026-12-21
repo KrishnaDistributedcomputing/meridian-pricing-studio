@@ -18,6 +18,26 @@ describe("public Azure cost models", () => {
     expect(html).toContain('"numberOfItems":40');
     expect(html).not.toContain("Illustrative budget");
   });
+
+  it("groups every catalog entry once and keeps dedicated calculators out of the counts", () => {
+    const sections = [...html.matchAll(/<section [^>]*aria-labelledby="models-([\w-]+)"[^>]*>([\s\S]*?)<\/section>/g)];
+    const expected = { web: 6, devops: 4, compute: 6, network: 4, data: 6, "ai-apps": 8, "ai-platforms": 6 };
+    expect(sections.map(([, id]) => id)).toEqual(Object.keys(expected));
+    const ids = sections.flatMap(([, id, content]) => {
+      const cards = [...content.matchAll(/href="\/\?model=([\w-]+)#cost-models"/g)].map(([, key]) => key);
+      expect(cards).toHaveLength(expected[id as keyof typeof expected]);
+      expect(content).toContain('id="models-' + id + '"');
+      expect(content).toContain("<span>" + cards.length + "</span></h3>");
+      return cards;
+    });
+    expect(ids.sort()).toEqual(costModels.map(model => model.id).sort());
+    const calculators = html.match(/<nav aria-label="Detailed costing engines"[^>]*>([\s\S]*?)<\/nav>/)?.[1];
+    expect(calculators).toContain('href="/avd"');
+    expect(calculators).toContain('href="/fabric"');
+    expect(html).toContain('aria-label="Search cost models"');
+    expect(html).toContain('role="status">40 of 40 models');
+  });
+
   it("states the outcome and usage rules and identifies the illustrative example", () => {
     expect(html).toContain('id="pricing-mandate"');
     expect(html).toContain("controls every material step");

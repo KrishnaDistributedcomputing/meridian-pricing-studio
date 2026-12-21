@@ -682,10 +682,11 @@ table.data th, .sheet-table th, .estimate-table th {
 .sku-links a:hover { border-color: var(--accent); }
 
 .catalog-page { min-width: 0; }
-.catalog-page .page-head p { font-size: 15px; line-height: 1.5; max-width: 72ch; }
-.catalog-toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 16px 0 14px; padding: 14px 16px; min-width: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-elev); }
-.catalog-toolbar > .btn { height: 40px; }
-.catalog-select.catalog-search-field { flex: 1 1 340px; }
+.catalog-page .page-head { padding-block: 14px; margin-bottom: 16px; }
+.catalog-page .page-head p { line-height: 1.5; max-width: none; }
+.public-site .page.catalog-page { padding-top: 24px; }
+.catalog-toolbar { display: grid; gap: 10px; padding: 14px 14px 0; }
+.catalog-market { display: grid; grid-template-columns: minmax(0, 1fr) minmax(90px, 24%); gap: 12px; margin: 16px 0; }
 .catalog-search {
   flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; border: 1px solid var(--line-strong); border-radius: 8px;
   padding: 0 10px; background: var(--bg-elev); height: 40px;
@@ -706,17 +707,44 @@ table.data th, .sheet-table th, .estimate-table th {
 .catalog-size-hits { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; font-size: 13px; color: var(--muted); }
 .catalog-size-hits a { text-decoration: none; border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; color: var(--accent); font-weight: 600; }
 
-.catalog-layout { display: grid; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); gap: 20px; align-items: start; min-width: 0; }
-.catalog-list { position: sticky; top: 64px; max-height: calc(100vh - 140px); overflow: auto; padding: 12px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-elev); }
-.catalog-list .catalog-status { padding: 0 8px; }
-.catalog-status { margin: 0 0 8px; color: var(--muted); font-size: 12px; }
-.catalog-group { margin-bottom: 14px; }
-.catalog-group h2 { position: sticky; top: -12px; z-index: 1; background: var(--bg-elev); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 4px; padding: 6px 8px; font-weight: 700; border-bottom: 1px solid var(--line); }
-.catalog-group h2 span { font-weight: 500; margin-left: 4px; }
+.catalog-layout { display: grid; grid-template-columns: clamp(260px, 28%, 332px) minmax(0, 1fr); gap: 16px; align-items: start; min-width: 0; }
+.catalog-list { position: sticky; top: 68px; display: flex; flex-direction: column; min-width: 0; max-height: max(350px, calc(100dvh - 100px)); border: 1px solid var(--line); border-radius: 10px; background: var(--bg-elev); }
+.catalog-info { padding: 10px 14px; display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 6px; font-size: 13px; }
+.catalog-info .text-btn { font-size: inherit; }
+.catalog-status { color: var(--muted); }
+.catalog-directory { position: relative; overflow: auto; padding: 0 8px 8px; }
+.catalog-directory > p, .catalog-directory .catalog-size-hits { padding: 0 8px; }
+.catalog-group, .catalog-geography { border-top: 1px solid var(--line); }
+.catalog-group summary, .catalog-geography summary {
+  display: flex; gap: 8px; align-items: center; cursor: pointer; list-style: none; padding: 10px 8px;
+  color: var(--ink); font-size: 14px; min-height: 42px; line-height: 1.4; font-weight: 600;
+}
+.catalog-group summary::-webkit-details-marker, .catalog-geography summary::-webkit-details-marker { display: none; }
+.catalog-group summary:hover, .catalog-geography summary:hover { background: var(--accent-soft); }
+.catalog-group summary:focus-visible, .catalog-geography summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.catalog-group summary::before { content: ""; width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: var(--family, var(--accent)); }
+.catalog-group summary span, .catalog-geography summary span { margin-left: auto; color: var(--muted); font-size: 12px; font-weight: 500; }
+.catalog-group summary::after, .catalog-geography summary::after {
+  content: ""; height: 6px; width: 6px; border-right: 1.5px solid; border-bottom: 1.5px solid;
+  flex-shrink: 0; color: var(--muted); margin: 0 4px; transform: rotate(-45deg);
+}
+.catalog-group[open] summary::after, .catalog-geography[open] summary::after { transform: rotate(45deg); }
+.catalog-geography summary { padding-inline: 4px; }
+.catalog-region-search { width: 100%; min-width: 0; height: 42px; }
+.catalog-global { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; border-radius: 8px; margin: 12px 0; padding: 10px 12px; background: var(--accent-soft); font-size: 14px; }
+.catalog-global .btn { color: var(--accent-text); border-color: var(--accent); }
+.catalog-locations { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr)); gap: 6px; padding: 0 0 12px; }
+.catalog-locations button { padding: 10px; text-align: left; font-size: 14px; font-weight: 500; border: 1px solid var(--line); background: var(--bg-elev); color: var(--ink); border-radius: 6px; cursor: pointer; }
+.catalog-locations button:hover { color: var(--accent-text); border-color: var(--accent); background: var(--accent-soft); }
+.catalog-region-note, .catalog-location-count { font-size: 13px; color: var(--muted); margin: 10px 0; }
+.catalog-region-note { border-top: 1px solid var(--line); padding-top: 12px; }
+.catalog-detail:focus { outline: none; }
+.catalog-detail:focus-visible { outline: 2px solid var(--accent); }
+.catalog-detail { overflow-wrap: anywhere; }
 .catalog-group ul { list-style: none; margin: 0; padding: 0; }
 .catalog-group button {
   width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; border: 0; background: transparent;
-  color: var(--ink); padding: 6px 8px; border-radius: 6px; font-size: 13.5px; cursor: pointer;
+  color: var(--ink); padding: 8px 8px 8px 24px; min-height: 36px; border-radius: 6px; font-size: 13.5px; cursor: pointer;
 }
 .catalog-group button:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .catalog-group button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
@@ -758,13 +786,21 @@ table.data th, .sheet-table th, .estimate-table th {
 .catalog-detail details.costing summary { cursor: pointer; font-weight: 600; }
 
 @media (max-width: 900px) {
-  .catalog-layout { grid-template-columns: 1fr; }
-  .catalog-list { position: static; max-height: none; overflow: visible; }
-  .catalog-toolbar > * { flex: 1 1 100%; }
+  .catalog-layout { grid-template-columns: minmax(0, 1fr); }
+  .catalog-list { position: static; max-height: none; }
+  .catalog-directory { overflow: visible; }
   .catalog-layout.has-selection .catalog-list { display: none; }
   .catalog-layout:not(.has-selection) .catalog-detail { display: none; }
   .catalog-back { display: inline-block; }
-  .catalog-select { flex: 1 1 140px; }
+  .catalog-detail { padding: 14px; }
+  .catalog-detail-head .btn-row { gap: 6px; }
+  .catalog-detail-head .btn { font-size: 13px; padding-inline: 10px; }
+  .catalog-page .text-input { font-size: 16px; }
+  .catalog-page .page-head h1 { font-size: 21px; }
+  .catalog-page .page-head p { font-size: 13px; }
+  .catalog-group button, .catalog-group summary, .catalog-geography summary, .catalog-locations button { min-height: 44px; }
+  .catalog-rate-price { white-space: normal; max-width: 135px; }
+  .catalog-market { column-gap: 8px; }
   .catalog-rate-list li { grid-template-columns: minmax(0, 1fr) auto; }
   .catalog-rate-actions { grid-column: 1 / -1; }
 }
@@ -1961,8 +1997,6 @@ th.sorted .sort-mark { color: var(--accent); opacity: 1; }
 }
 .kicker { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--accent-tint); }
 table.data th, .sheet-table th, .estimate-table th { background: var(--accent-soft); color: var(--ink); }
-.catalog-group h2 { color: var(--family, var(--muted)); border-bottom: 2px solid color-mix(in srgb, var(--family, var(--line)) 45%, transparent); }
-.catalog-group h2::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--family, var(--accent)); vertical-align: 1px; }
 .catalog-group button.on { box-shadow: inset 3px 0 0 var(--family, var(--accent)); }
 .catalog-rate-list li.catalog-rate-sku { background: var(--accent-soft); color: var(--accent); border-left: 3px solid var(--accent); }
 .catalog-rate-price { color: var(--accent); }

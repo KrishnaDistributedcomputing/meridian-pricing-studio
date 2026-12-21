@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import Link from "next/link";
 import { regionById, regionLabel, regionsByGeography, REGIONS } from "@/lib/azure/regions";
 import { useDisplayFormat } from "@/lib/display-client";
+import { chargeLabel } from "@/lib/architecture/charge-label";
 import {
   additions, allowances, avdCsv, defaults, displayAmount, externalAccess, extraKeys, GUIDE, GUIDE_REGION, ledger, MONTH, plans, priceAvd, services,
   type Configuration, type Estimate, type Plan, type Rates, type RetailCard, type Side,
@@ -92,7 +93,7 @@ export function AvdCosting({ children, initialRegion = GUIDE_REGION }: { childre
     const digits = (value.toFixed(10).split(".")[1] ?? "").replace(/0+$/, "").length;
     return rate(value, "CAD", Math.max(2, digits));
   };
-  const cad = (amount: number) => money(displayAmount(amount), "CAD");
+  const cad = (amount: number, empty?: string) => chargeLabel(displayAmount(amount), "CAD", money, empty);
   const [c, set] = useState<Configuration>(defaults);
   const [card, setCard] = useState<RetailCard>();
   const [guide, setGuide] = useState(false);
@@ -209,7 +210,7 @@ export function AvdCosting({ children, initialRegion = GUIDE_REGION }: { childre
     return <section className={s.pool} key={side} aria-label={name + " host pool"} data-pool={side}>
       <div className={s.poolTitle}>
         <div><h3>{name} users</h3><p>{isInternal ? "Employees and vendors working for you" : "Customers of your commercial service"}</p></div>
-        <strong>{rates ? cad(data.budget) : "Unpriced"}</strong>
+        <strong>{rates ? cad(data.budget, "Pool off") : "Unpriced"}</strong>
       </div>
       <div className={s.fields}>
         <Numeric id={isInternal ? "avd-internal-users" : "avd-external-users"} label={isInternal ? "Named users" : "Registered customers"} value={p.users} max={1000} set={n => adjust("users", n)} />
@@ -237,7 +238,10 @@ export function AvdCosting({ children, initialRegion = GUIDE_REGION }: { childre
         </>}
       </div>
       <p className={s.subtext}>{isInternal
-        ? data.newLicences + " new × " + cad(c.licence) + " = " + cad(data.access) + ". Enter your contracted price. " + cad(40) + " is an example."
+        ? !data.users ? "The internal pool is off."
+          : !data.newLicences ? "Existing licences cover all internal users."
+          : !c.licence ? data.newLicences + " new licences need a contracted price. No licence cost is included."
+          : data.newLicences + " new × " + cad(c.licence) + " = " + cad(data.access) + ". Enter your contracted price. " + cad(40) + " is an example."
         : !data.users ? "The external pool is off. No external access fees are included."
         : !data.active ? "No active customers this month. Profile storage and configured pool costs still apply."
         : !rates ? "The access subtotal requires local prices for the active user types."
@@ -262,13 +266,14 @@ export function AvdCosting({ children, initialRegion = GUIDE_REGION }: { childre
     payg: count(sum("hours")) + " VM-hours × " + unit(rates.payg),
     baseline: count(selectedHours) + " h × " + unit(rates.reserved) + " plus " + count(remainingHours) + " h PAYG",
     fleet: count(sum("hosts") * MONTH) + " h × " + unit(rates.reserved),
-    savings: unit(sum("baseline") * rates.savings) + "/h committed × 730 h plus " + count(remainingHours) + " h PAYG",
+    savings: (sum("baseline") ? unit(sum("baseline") * rates.savings) + "/h committed × 730 h plus " : "No hourly commitment · ") + count(remainingHours) + " h PAYG",
   };
   return <div className={s.explorer} id="avd-calculator">
     <header className={s.header}>
       <h1>Azure Virtual Desktop costing</h1>
       <p>Size two host pools, compare purchasing options and trace each cost from session hosts to user access.</p>
       <nav aria-label="AVD costing sections">
+        <a href="#avd-identity">Identity &amp; security</a>
         {children && <a href="#avd-architecture">Full architecture</a>}
         <a href="#avd-pools">Host pools</a><a href="#avd-compute">Compute options</a>
         <a href="#avd-storage">Storage &amp; services</a><a href="#avd-allowances">Extra allowances</a>
@@ -311,8 +316,8 @@ export function AvdCosting({ children, initialRegion = GUIDE_REGION }: { childre
     {rates && comparison && <p role="status" className={s.notice}>Monthly budget before refresh was {cad(comparison.before)}. Refreshed budget is {cad(comparison.after)} with the same quantities.</p>}
     {rates && <div className={s.stats} aria-label="Monthly cost components">
       <div><span>A · Infrastructure</span><b>{cad(sum("infrastructure"))}</b></div>
-      <div><span>B · User access</span><b>{cad(sum("access"))}</b></div>
-      <div><span>C · Support</span><b>{cad(sum("support"))}</b></div>
+      <div><span>B · User access</span><b>{cad(sum("access"), "No added cost")}</b></div>
+      <div><span>C · Support</span><b>{cad(sum("support"), "Not added")}</b></div>
       <div><span>Recurring / month</span><b>{cad(sum("recurring"))}</b></div>
     </div>}
     <AvdDiagram internal={internal} external={external} monthly={rates ? sum("budget") : null} regionName={name} />
@@ -330,7 +335,7 @@ export function AvdCosting({ children, initialRegion = GUIDE_REGION }: { childre
       <p>Choose a plan to update the entire budget. Each option covers the same {count(sum("hours"))} VM-hours. Reservations and the savings plan show a monthly equivalent over a one-year term.</p>
       <div role="group" aria-label="Compute purchasing options" className={s.plans}>
         {purchase.map(key => <button type="button" key={key} aria-pressed={c.plan === key} onClick={() => change({ plan: key })}>
-          <span>{plans[key]}</span><strong>{rates ? cad(cost(key)) : "Unpriced"}</strong>{workings && <small>{workings[key]}</small>}
+          <span>{plans[key]}</span><strong>{rates ? cad(cost(key), "No billed hours") : "Unpriced"}</strong>{workings && <small>{workings[key]}</small>}
         </button>)}
       </div>
       {rates && <p className={s.notice}>A single reserved host breaks even at {Math.ceil(MONTH * rates.reserved / rates.payg)} hours per month when no other usage absorbs the commitment. The baseline covers {sum("baseline")} always-on hosts. The savings plan commits spend per hour. Unused hourly benefit expires.</p>}
@@ -386,7 +391,9 @@ export function AvdCosting({ children, initialRegion = GUIDE_REGION }: { childre
       </div>
       <div className={s.extraSummary} role="status">
         {enabledPools ? <>
-          <strong>{cad(extras)} extra infrastructure + {cad(extras * c.reserve / 100)} reserve = {cad(extras * (1 + c.reserve / 100))} added to the monthly budget</strong>
+          <strong>{!extras ? "No extra allowances added" : c.reserve
+            ? <>{cad(extras)} extra infrastructure + {cad(extras * c.reserve / 100)} reserve = {cad(extras * (1 + c.reserve / 100))} added to the monthly budget</>
+            : <>{cad(extras)} added to the monthly budget with no reserve</>}</strong>
           <span>{enabledPools === 2 ? "Split equally across both pools. Any odd cent goes to Internal." : "The enabled pool receives the entire amount."} <a href="#avd-budget">View budget →</a></span>
         </> : <span>Both pools are off. Enable a <a href="#avd-pools">host pool</a> to include these amounts.</span>}
       </div>
@@ -403,7 +410,10 @@ export function AvdCosting({ children, initialRegion = GUIDE_REGION }: { childre
           <thead><tr><th scope="col">Monthly unless marked</th><th scope="col">Internal</th><th scope="col">External</th><th scope="col">Combined</th></tr></thead>
           <tbody>{ledger.filter(([, key]) => c.v2 || !["iopsCost", "throughputCost"].includes(key)).map(([group, key, label]) =>
             <tr key={key} data-total={["infrastructure", "recurring", "budget", "firstYear"].includes(key)}>
-              <th scope="row">{group && group + " · "}{label}</th><td>{cad(internal[key])}</td><td>{cad(external[key])}</td><td>{cad(sum(key))}</td>
+              <th scope="row">{group && group + " · "}{label}</th>
+              <td>{cad(internal[key], !internal.users ? "Pool off" : key === "access" && !internal.newLicences ? "Already licensed" : "Not added")}</td>
+              <td>{cad(external[key], !external.users ? "Pool off" : key === "access" && !external.active ? "No active users" : "Not added")}</td>
+              <td>{cad(sum(key), enabledPools ? "Not added" : "Pools off")}</td>
             </tr>)}</tbody>
         </table>
       </div>

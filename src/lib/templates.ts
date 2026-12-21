@@ -1,4 +1,5 @@
 import type { WorkDraft } from "./azure/resolve";
+import { apiUsage, defaultApiProfile } from "./cost-models/serverless";
 import type { TemplateCategory } from "./template-categories";
 
 export { TEMPLATE_CATEGORIES, type TemplateCategory } from "./template-categories";
@@ -12,6 +13,7 @@ export type TemplateInfo = {
   category: TemplateCategory;
 };
 
+const serverless = apiUsage(defaultApiProfile.values);
 const TEMPLATES: Record<string, { info: TemplateInfo; drafts: (region: string) => WorkDraft[] }> = {
   "enterprise-bom": {
     info: {
@@ -373,21 +375,20 @@ const TEMPLATES: Record<string, { info: TemplateInfo; drafts: (region: string) =
     info: {
       id: "serverless-api",
       name: "Serverless event-driven API",
-      summary: "One million calls per month, one Function and one event per call. Includes Event Hubs, Cosmos DB, logs and Functions host storage.",
+      summary: `${defaultApiProfile.name} models ${serverless.callsM} million calls per month, one Function invocation per call and ${serverless.eventsM} million events. Includes Event Hubs, Cosmos DB, logs and Functions host storage.`,
       lines: 9,
       region: "eastus",
       category: "apps",
     },
     drafts: (region) => [
-      // The API Management meter counts 10,000 calls and the Functions execution meter counts ten invocations.
-      exact(region, "API Management Consumption", "Gateway", "API Management", "Consumption Calls", "Developer Tools", { usage: 100 }),
-      exact(region, "Functions execution time", "Compute", "Functions", "Standard Execution Time", "Compute", { usage: 120_000, productName: "Functions" }),
-      exact(region, "Functions executions", "Compute", "Functions", "Standard Total Executions", "Compute", { usage: 100_000, productName: "Functions" }),
-      exact(region, "Event Hubs Standard throughput", "Events", "Event Hubs", "Standard Throughput Unit", "Internet of Things"),
-      exact(region, "Event Hubs ingress", "Events", "Event Hubs", "Standard Ingress Events", "Internet of Things", { usage: 1 }),
-      exact(region, "Cosmos DB throughput", "Data", "Azure Cosmos DB", "100 RU/s", "Databases", { productName: "Azure Cosmos DB", skuEquals: "RUs", quantity: 4 }),
-      exact(region, "Cosmos DB storage", "Data", "Azure Cosmos DB", "Data Stored", "Databases", { productName: "Azure Cosmos DB", skuEquals: "RUs", usage: 10 }),
-      { ...logs(region, 5), role: "Log Analytics ingestion" },
+      exact(region, "API Management Consumption", "Gateway", "API Management", "Consumption Calls", "Developer Tools", { usage: serverless.gatewayBlocks }),
+      exact(region, "Functions execution time", "Compute", "Functions", "Standard Execution Time", "Compute", { usage: serverless.gbSeconds, productName: "Functions" }),
+      exact(region, "Functions executions", "Compute", "Functions", "Standard Total Executions", "Compute", { usage: serverless.executionBlocks, productName: "Functions" }),
+      exact(region, "Event Hubs Standard throughput", "Events", "Event Hubs", "Standard Throughput Unit", "Internet of Things", { quantity: serverless.units }),
+      exact(region, "Event Hubs ingress", "Events", "Event Hubs", "Standard Ingress Events", "Internet of Things", { usage: serverless.eventsM }),
+      exact(region, "Cosmos DB throughput", "Data", "Azure Cosmos DB", "100 RU/s", "Databases", { productName: "Azure Cosmos DB", skuEquals: "RUs", quantity: serverless.throughputBlocks }),
+      exact(region, "Cosmos DB storage", "Data", "Azure Cosmos DB", "Data Stored", "Databases", { productName: "Azure Cosmos DB", skuEquals: "RUs", usage: serverless.storageGB }),
+      { ...logs(region, serverless.logsGB), role: "Log Analytics ingestion" },
       { kind: "storage", role: "Functions host storage", group: "Storage", region, access: "Hot", redundancy: "LRS", gb: 5 },
     ],
   },

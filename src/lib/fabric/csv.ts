@@ -1,6 +1,6 @@
 import { regionLabel } from "@/lib/azure/regions";
 import { toCsv } from "@/lib/format";
-import { calculateFabric, PLANS, type FabricInput, type FabricRates } from "./engine";
+import { calculateFabric, fabricQuoteScope, PLANS, type FabricInput, type FabricRates } from "./engine";
 
 const source = "https://azure.microsoft.com/en-us/pricing/details/microsoft-fabric/";
 export const proSource = "https://www.microsoft.com/en-us/microsoft-fabric/features/power-bi/pricing";
@@ -23,6 +23,7 @@ export function fabricCsv(input: FabricInput, rates: FabricRates) {
     ["Total", "", "", "", cents(q.monthly), cents(q.annual)],
     ["Reservation term commitment (already amortized)", cents(q.commitment)],
     [], ["Inputs", "Value"], ...Object.entries(input).map(([k, v]) => [k, String(v)]),
-    ["Exclusions", "Overage, pause settlement and services beyond the external budget. Validate licensing and recovery with your tenant."],
+    ["Scope", fabricQuoteScope(input)],
+    ["Exclusions", "Services beyond the external budget. Validate licensing and recovery with your tenant."],
   ]);
 }

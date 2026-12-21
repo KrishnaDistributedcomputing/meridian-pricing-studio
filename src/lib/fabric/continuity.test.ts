@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { FabricControls, FabricRecovery } from "@/components/fabric-controls";
 import { compareOneLake, drillResult, fabricQueries } from "./continuity";
 import { calculateFabric, pilot, type FabricRates } from "./engine";
+import { fabricRegionReview } from "./regions";
 
 const rates: FabricRates = {
   region: "canadacentral", payg: .2, ri1: 1042, ri3: 3126, hot: .025, hotDr: .045, cool: .0138,
@@ -11,6 +12,30 @@ const rates: FabricRates = {
 };
 
 describe("Fabric recovery", () => {
+  it("checks Fabric support on both sides and respects directional Azure pairings", () => {
+    expect(fabricRegionReview("canadacentral")).toMatchObject({pair:"canadaeast",pairedWorkloads:true,monitoring:"unavailable"});
+    expect(fabricRegionReview("canadaeast")).toMatchObject({pair:"canadacentral",pairedWorkloads:true,monitoring:"verify"});
+    expect(fabricRegionReview("westus3").pair).toBe("eastus");
+    expect(fabricRegionReview("eastus").pair).toBe("westus");
+    expect(fabricRegionReview("francecentral")).toMatchObject({pair:"francesouth",pairedWorkloads:false});
+    expect(fabricRegionReview("francesouth").workloads).toBe("power-bi-only");
+    expect(fabricRegionReview("unknown")).toMatchObject({pair:undefined,workloads:"unlisted",pairedWorkloads:false});
+  });
+
+  it("separates retail price comparisons from confirmed replication and flags monitoring gaps without prices", () => {
+    const recovery = (region: string) => renderToStaticMarkup(createElement(FabricRecovery,{
+      input:{...pilot,region}, rates:{...rates,region}, busy:false, apply:()=>{},
+    }));
+    expect(recovery("canadacentral")).toContain("Canada Central → Canada East");
+    expect(recovery("francecentral")).toContain("Price comparison only");
+    const unpaired = recovery("malaysiawest");
+    expect(unpaired).toContain("No Azure pair is listed");
+    expect(unpaired).toContain("303.30");
+    const audit = (region: string) => renderToStaticMarkup(createElement(FabricControls,{region}));
+    expect(audit("canadacentral")).toContain("Monitor hub run history");
+    expect(audit("canadaeast")).not.toContain("Monitor hub run history");
+  });
+
   it("reconciles the same quote both ways without adding capacity or replicating cache", () => {
     for (const plan of ["payg","ri-1","ri-3"] as const) {
       const input = { ...pilot, plan, cool: 2000, cold: 1500, cache: 250, spark: 55, extra: 78 };

@@ -17,7 +17,8 @@ describe("operations diagram", () => {
       const entries = [...html.matchAll(/data-ops-node="cost-(\d+)"/g)].map(m => Number(m[1]));
       expect(entries.sort((a, b) => a - b)).toEqual(nodes.map((_, i) => i));
       expect(html.match(/data-ops-view=/g)).toHaveLength(5);
-      expect(html.match(/USD 0\.00/g)).toHaveLength(1);
+      expect(html.match(/No charge modeled/g)).toHaveLength(1);
+      expect(html).not.toContain("USD 0.00");
       expect(html.match(/Needs price/g)).toHaveLength(nodes.length - 1);
       expect(html).toContain("Play operations flow");
     }

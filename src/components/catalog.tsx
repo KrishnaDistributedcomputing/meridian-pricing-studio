@@ -67,7 +67,6 @@ export function Catalog() {
     <div className="page catalog-page">
       <header className="page-head">
         <div>
-          <div className="kicker">Retail prices</div>
           <h1>{CATALOG_TITLE}</h1>
           <p>{CATALOG_DESCRIPTION}</p>
         </div>
@@ -94,8 +93,11 @@ function CatalogBrowser() {
   const currency = CURRENCIES.find(code => code === requestedCurrency) ?? "";
   const browsing = region === ALL_REGIONS;
   const [selected, setSelected] = useState(() => catalogLinkTarget(params.get("service"), region, [])?.serviceName ?? "");
-  const [linkedFamily, setLinkedFamily] = useState<string | null>(null);
-  const [synced, setSynced] = useState(true);
+  const [matches, setMatches] = useState<{ query: string; services: Service[] } | null>(null);
+  const [revision, setRevision] = useState(0);
+  const [searchError, setSearchError] = useState("");
+  const search = query.trim();
+  const searching = Boolean(search) && matches?.query !== search && !searchError;
   const [loadedProducts, setProducts] = useState<string[]>([]);
   const [product, setProduct] = useState("");
   const [rateFilter, setRateFilter] = useState("");
@@ -111,7 +113,11 @@ function CatalogBrowser() {
   const [retryKey, setRetryKey] = useState(0);
   const [elsewhere, setElsewhere] = useState<{ regions: string[]; global: boolean } | null>(null);
   const detailRef = useRef<HTMLElement | null>(null);
-  const appliedLink = useRef("");
+  const listRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const regionRef = useRef<HTMLSelectElement>(null);
+  const lastService = useRef("");
+  const [expanded, setExpanded] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
   const [error, setError] = useState("");
@@ -121,59 +127,61 @@ function CatalogBrowser() {
   }, []);
 
   useEffect(() => {
-    setQuery(params.get("q") ?? "");
-    if (!params.get("service")?.trim()) {
-      setSelected("");
-      appliedLink.current = "";
-    }
     void loadSession().then((user) => setSignedIn(Boolean(user)));
-  }, [params]);
+  }, []);
+
+  // Resolve shared links against the full directory. Searching for a different
+  // product must never change the active service or its pricing request.
+  useEffect(() => {
+    const controller = new AbortController();
+    void api<{ services: Service[]; progress: Progress }>("/api/catalog", { signal: controller.signal })
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        setServices(data.services);
+        setProgress(data.progress);
+      })
+      .catch((reason: Error) => { if (!controller.signal.aborted) setError(reason.message); });
+    return () => controller.abort();
+  }, [revision]);
 
   useEffect(() => {
+    setSearchError("");
+    if (!search) return;
+    const controller = new AbortController();
     const handle = window.setTimeout(() => {
-      void api<{ services: Service[]; progress: Progress }>(`/api/catalog?q=${encodeURIComponent(query)}`)
+      void api<{ services: Service[] }>(`/api/catalog?q=${encodeURIComponent(search)}`, { signal: controller.signal })
         .then((data) => {
-          setServices(data.services);
-          setProgress(data.progress);
+          if (!controller.signal.aborted) setMatches({ query: search, services: data.services });
         })
-        .catch((reason: Error) => setError(reason.message));
-    }, query ? 250 : 0);
-    return () => window.clearTimeout(handle);
-  }, [query]);
+        .catch((reason: Error) => { if (!controller.signal.aborted) setSearchError(reason.message); });
+    }, 200);
+    return () => { window.clearTimeout(handle); controller.abort(); };
+  }, [search, revision]);
 
-  const linkKey = params.get("service") ?? "";
+  const serviceParam = params.get("service");
+  const queryParam = params.get("q") ?? "";
+  useEffect(() => { setQuery(queryParam); }, [queryParam]);
   useEffect(() => {
-    const requested = params.get("service");
-    if (!requested?.trim()) return;
-    const ready = progress != null || services.length > 0;
-    const target = catalogLinkTarget(requested, params.get("region"), services);
-    if (!target) return;
-    const fresh = appliedLink.current !== linkKey;
-    if (target.synced) {
-      setSelected(target.serviceName);
-      setLinkedFamily(target.family);
-      setSynced(true);
-      if (fresh) {
-        appliedLink.current = linkKey;
-        setFamily("All");
-        setProduct("");
-      }
-      return;
-    }
-    if (!ready) {
-      setSelected(target.serviceName);
-      setSynced(false);
-      return;
-    }
-    setSelected(target.serviceName);
-    setLinkedFamily(null);
-    setSynced(false);
-    if (fresh) {
-      appliedLink.current = linkKey;
+    const target = catalogLinkTarget(serviceParam, null, services);
+    const name = target?.serviceName ?? "";
+    setSelected(name);
+    if (name && target?.family) setExpanded(target.family);
+    if (name !== lastService.current) {
+      setFamily("All");
       setProduct("");
-      setQuery(target.serviceName);
+      setRateFilter("");
+      lastService.current = name;
     }
-  }, [linkKey, params, progress, services]);
+  }, [serviceParam, services]);
+
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    list.scrollTop = 0;
+    if (search || family !== "All") return;
+    const active = list.querySelector<HTMLElement>('[aria-current="true"]');
+    if (active) list.scrollTop = Math.max(0, active.offsetTop - list.clientHeight / 2);
+  }, [selected, services, family, search]);
 
   const rateNames = useMemo(() => (selected ? serviceCandidates(selected) : []), [selected]);
   useEffect(() => { setAliasIndex(0); }, [selected, region, currency, product]);
@@ -198,11 +206,13 @@ function CatalogBrowser() {
     ])
       .then(([productData, rateData]) => {
         if (cancel) return;
-        if (rateData.items.length === 0 && aliasIndex + 1 < rateNames.length && !rateData.regions?.length) {
+        if (rateData.items.length === 0 && aliasIndex + 1 < rateNames.length && !rateData.regions?.length && !rateData.global) {
           setAliasIndex(aliasIndex + 1);
           return;
         }
-        setProducts(productData.products);
+        setProducts(previous => [...new Set([
+          ...(product ? previous : []), ...productData.products, ...rateData.items.map(rate => rate.productName),
+        ])].sort());
         setRates(rateData.items);
         setRatesAge(rateData.fetchedAt ? { fetchedAt: rateData.fetchedAt, source: rateData.source ?? "" } : null);
         setRateName(name);
@@ -239,31 +249,43 @@ function CatalogBrowser() {
   }
 
   function changeMarket(nextRegion: string, nextCurrency: string) {
+    // Preserve the product and avoid firing a second request in the old currency.
     setRateFilter("");
-    router.replace(catalogSelection(pathname, query, selected, nextRegion, nextCurrency), { scroll: false });
+    router.push(catalogSelection(pathname, query, selected, nextRegion, nextCurrency), { scroll: false });
   }
 
   function chooseRegion(id: string) {
     setPreferred(id);
     try { window.localStorage.setItem(CATALOG_REGION_KEY, id); } catch { /* URL still tracks the choice. */ }
     changeMarket(id, currency);
+    if (regionRef.current && document.activeElement !== regionRef.current) {
+      regionRef.current.focus({ preventScroll: true });
+      regionRef.current.scrollIntoView({ block: "nearest" });
+    }
   }
 
   function choose(service: Service) {
     // Each service gets its own address, so a link can be shared and Back returns to the last one.
-    appliedLink.current = service.serviceName;
+    lastService.current = service.serviceName;
     setSelected(service.serviceName);
-    setLinkedFamily(service.serviceFamily);
-    setSynced(true);
+    setExpanded(service.serviceFamily);
     setProduct("");
     setRateFilter("");
     router.push(urlFor(service.serviceName), { scroll: false });
-    if (window.matchMedia("(max-width: 900px)").matches) window.scrollTo({ top: 0 });
+    requestAnimationFrame(() => {
+      const detail = detailRef.current;
+      detail?.focus({ preventScroll: true });
+      if (detail && (detail.getBoundingClientRect().top < 60 || window.matchMedia("(max-width: 900px)").matches)) {
+        detail.scrollIntoView({ block: "start" });
+      }
+    });
   }
 
   function closeDetail() {
+    lastService.current = "";
     setSelected("");
     router.push(urlFor(""), { scroll: false });
+    requestAnimationFrame(() => searchRef.current?.focus());
   }
 
   async function syncCatalog() {
@@ -276,9 +298,8 @@ function CatalogBrowser() {
         setProgress(next);
         if (next.complete) break;
       }
-      const data = await api<{ services: Service[]; progress: Progress }>(`/api/catalog?q=${encodeURIComponent(query)}`);
-      setServices(data.services);
-      setProgress(data.progress);
+      setMatches(null);
+      setRevision((value) => value + 1);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Catalog sync stopped.");
     } finally {
@@ -296,13 +317,14 @@ function CatalogBrowser() {
     return [...counts.entries()].sort((a, b) => familyRank(a[0]) - familyRank(b[0]) || a[0].localeCompare(b[0]));
   }, [services]);
   const groups = useMemo(() => {
-    const shown = family === "All" ? services : services.filter((service) => service.serviceFamily === family);
+    const results = !search ? services : matches?.query === search ? matches.services : [];
+    const shown = family === "All" ? results : results.filter((service) => service.serviceFamily === family);
     const byFamily = new Map<string, Service[]>();
     for (const service of shown) byFamily.set(service.serviceFamily, [...(byFamily.get(service.serviceFamily) ?? []), service]);
     return [...byFamily.entries()]
       .sort((a, b) => familyRank(a[0]) - familyRank(b[0]) || a[0].localeCompare(b[0]))
       .map(([name, items]) => ({ name, items: items.sort((a, b) => a.serviceName.localeCompare(b.serviceName)) }));
-  }, [services, family]);
+  }, [services, family, search, matches]);
   const shownCount = groups.reduce((sum, group) => sum + group.items.length, 0);
 
   const selectedMeta = services.find((service) => service.serviceName === selected);
@@ -313,9 +335,8 @@ function CatalogBrowser() {
   const busy = Boolean(selected) && (loadingRates || !current);
   const overview = selected ? serviceOverview(rateName || selected) : null;
   const retirement = selected ? serviceRetirement(rateName || selected) ?? serviceRetirement(selected) : null;
-  // The synced catalog has no products for some services; fall back to the products in the rates.
-  const productList = products.length ? products : [...new Set(rates.map((rate) => rate.productName))].sort();
-  const familyName = selectedMeta?.serviceFamily ?? linkedFamily;
+  const productOptions = product ? [...new Set([...loadedProducts, product])] : products;
+  const familyName = selectedMeta?.serviceFamily;
   const needle = rateFilter.trim().toLowerCase();
   const shownRates = needle
     ? rates.filter((rate) => `${rate.productName} ${rate.skuName} ${rate.meterName} ${rate.armSkuName}`.toLowerCase().includes(needle))
@@ -331,36 +352,12 @@ function CatalogBrowser() {
   const regionName = browsing ? "All Azure regions" : location?.name ?? region;
   const capacityService = selected ? CAPACITY_SERVICES.has((rateName || selected).toLowerCase()) : false;
 
-  return (
+  const market = (
     <>
-      <div className="catalog-toolbar">
-        <label className="catalog-select catalog-search-field">
-          <span>Service</span>
-          <span className="catalog-search">
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <circle cx="7" cy="7" r="4.25" fill="none" stroke="currentColor" strokeWidth="1.4" />
-            <path d="M10.2 10.2L13.5 13.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-          </svg>
-          <input
-            className="text-input"
-            type="search"
-            value={query}
-            placeholder="Find a service, e.g. SQL, Firewall, OpenAI"
-            aria-label="Find a service"
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          </span>
-        </label>
-        <label className="catalog-select">
-          <span>Family</span>
-          <select className="text-input" value={family} onChange={(event) => setFamily(event.target.value)}>
-            <option value="All">All families ({services.length})</option>
-            {families.map(([name, count]) => <option key={name} value={name}>{name} ({count})</option>)}
-          </select>
-        </label>
+      <div className="catalog-market">
         <label className="catalog-select">
           <span>Region</span>
-          <select className="text-input" value={region} onChange={(event) => chooseRegion(event.target.value)}>
+          <select className="text-input" ref={regionRef} value={region} onChange={(event) => chooseRegion(event.target.value)}>
             <option value={ALL_REGIONS}>All Azure regions</option>
             {regionsByGeography().map((group) => (
               <optgroup key={group.geography} label={group.geography}>
@@ -376,34 +373,90 @@ function CatalogBrowser() {
             {CURRENCIES.map((code) => <option key={code}>{code}</option>)}
           </select>
         </label>
-        {signedIn ? (
-          <button type="button" className="btn quiet" disabled={running} onClick={() => void syncCatalog()}>
-            {running ? "Syncing…" : "Sync catalog"}
-          </button>
-        ) : null}
       </div>
-
       {invalidRegion && <p className="warn" role="alert">This link specifies an unknown Azure region. Choose a listed location to view prices.</p>}
       {location?.access && <p className="muted" role="note">{regionName} has {location.access} access. Check your subscription and service availability before you plan a deployment.</p>}
       {!currency && <p className="warn" role="alert">Choose a supported currency to view prices.</p>}
-      {error ? <p className="warn" role="alert">{error}</p> : null}
-      {sizeHits.length ? (
-        <div className="catalog-size-hits">
-          <span>VM sizes</span>
-          {sizeHits.map((spec) => (
-            <Link key={spec.sku} href={catalogVmPath(spec.sku, region, currency)}>{spec.sku.replace(/^Standard_/, "")}</Link>
-          ))}
-        </div>
-      ) : null}
+    </>
+  );
 
-      <div className={`catalog-layout${selected ? " has-selection" : ""}`}>
-        <nav className="catalog-list" aria-label="Azure services">
-          <p className="catalog-status">
-            {progress ? `${shownCount.toLocaleString(settings.locale)} of ${Math.max(progress.serviceCount, services.length).toLocaleString(settings.locale)} services` : "Loading services…"}
-          </p>
+  return (
+    <div className={`catalog-layout${selected ? " has-selection" : ""}`}>
+      <nav className="catalog-list" aria-label="Azure services">
+        <div className="catalog-toolbar">
+          <label className="catalog-select catalog-search-field">
+            <span>Service</span>
+            <span className="catalog-search">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="7" cy="7" r="4.25" fill="none" stroke="currentColor" strokeWidth="1.4" />
+                <path d="M10.2 10.2L13.5 13.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+              </svg>
+              <input
+                className="text-input"
+                type="search"
+                ref={searchRef}
+                value={query}
+                placeholder="Search names, products or SKUs"
+                aria-label="Find a service"
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing && shownCount === 1) choose(groups[0].items[0]);
+                }}
+              />
+            </span>
+          </label>
+          <label className="catalog-select">
+            <span>Family</span>
+            <select className="text-input" value={family} onChange={(event) => setFamily(event.target.value)}>
+              <option value="All">All families ({services.length})</option>
+              {families.map(([name, count]) => <option key={name} value={name}>{name} ({count})</option>)}
+            </select>
+          </label>
+        </div>
+        <div className="catalog-info">
+          <span className="catalog-status" role="status">
+            {searching ? "Searching…" : progress ? `${shownCount.toLocaleString(settings.locale)} of ${Math.max(progress.serviceCount, services.length).toLocaleString(settings.locale)} services` : error ? "Directory unavailable" : "Loading services…"}
+          </span>
+          {search || family !== "All" ? (
+            <button type="button" className="text-btn" onClick={() => {
+              setQuery("");
+              setFamily("All");
+              setExpanded(familyName ?? null);
+              searchRef.current?.focus();
+            }}>Clear filters</button>
+          ) : signedIn ? (
+            <button type="button" className="text-btn" disabled={running} onClick={() => void syncCatalog()}>
+              {running ? "Syncing…" : "Sync catalog"}
+            </button>
+          ) : null}
+        </div>
+        <div className="catalog-directory" ref={listRef} aria-busy={searching}>
+          {error || searchError ? <p className="warn" role="alert">{error || searchError} <button type="button" className="text-btn" onClick={() => {
+            setError("");
+            setRevision((value) => value + 1);
+          }}>Try again</button></p> : null}
+          {sizeHits.length ? (
+            <div className="catalog-size-hits">
+              <span>VM sizes</span>
+              {sizeHits.map((spec) => (
+                <Link key={spec.sku} href={catalogVmPath(spec.sku, region, currency)}>{spec.sku.replace(/^Standard_/, "")}</Link>
+              ))}
+            </div>
+          ) : null}
+
           {groups.length ? groups.map((group) => (
-            <section key={group.name} className="catalog-group" style={{ "--family": familyColor(group.name) } as React.CSSProperties}>
-              <h2>{group.name} <span>{group.items.length}</span></h2>
+            <details key={JSON.stringify([group.name, search, family])} className="catalog-group" style={{ "--family": familyColor(group.name) } as React.CSSProperties}
+              open={Boolean(search) || family !== "All" || expanded === group.name}>
+              <summary onClick={(event) => {
+                if (search || family !== "All") return;
+                event.preventDefault();
+                const summary = event.currentTarget;
+                setExpanded(expanded === group.name ? null : group.name);
+                requestAnimationFrame(() => {
+                  const list = listRef.current;
+                  if (list && summary.parentElement?.hasAttribute("open")) list.scrollTop = summary.parentElement.offsetTop;
+                });
+              }}>{group.name} <span>{group.items.length}</span></summary>
               <ul>
                 {group.items.map((service) => {
                   const retired = serviceRetirement(service.serviceName);
@@ -418,29 +471,31 @@ function CatalogBrowser() {
                   );
                 })}
               </ul>
-            </section>
-          )) : progress ? (
-            <p className="muted">{selected && !synced ? `${selected} is not in the synced catalog yet. Check the service details for pricing options.` : "No services match. Try a shorter name, or choose All families."}</p>
+            </details>
+          )) : progress && !searching && !searchError ? (
+            <p className="muted">No matching services. Try a shorter name or clear the filters.</p>
           ) : null}
-        </nav>
+        </div>
+      </nav>
 
-        <article className="catalog-detail" id="catalog-service-detail" ref={detailRef} aria-live="polite" aria-label={selected || "Service details"}>
+      <article className="catalog-detail" id="catalog-service-detail" ref={detailRef} tabIndex={-1} aria-label={selected || "Service details"}>
           {!selected ? (
             <div className="catalog-empty">
               <h2>Choose a service</h2>
+              {market}
               <p className="muted">{browsing
                 ? "Browse services across Azure. Choose a specific region for local list prices or Global for meters billed worldwide."
                 : "See Microsoft’s list prices in " + regionName + " and compare available purchase options."}</p>
               <div className="catalog-quick">
                 {["Virtual Machines", "SQL Database", "Azure Kubernetes Service", "Foundry Models", "Storage", "Azure Firewall"].map((name) => {
-                  const service = services.find((item) => item.serviceName === name);
+                  const service = groups.flatMap(group => group.items).find((item) => item.serviceName === name);
                   return service ? <button type="button" key={name} onClick={() => choose(service)}>{name}</button> : null;
                 })}
               </div>
             </div>
           ) : (
             <>
-              <button type="button" className="text-btn catalog-back" onClick={closeDetail}>← All services</button>
+              <button type="button" className="text-btn catalog-back" onClick={closeDetail}>← Change service</button>
               <header className="catalog-detail-head">
                 <div>
                   <h2>{selected}</h2>
@@ -463,22 +518,11 @@ function CatalogBrowser() {
               ) : null}
               {overview && !overview.summary.includes("is priced from the Microsoft Retail Prices API") ? <p className="catalog-summary">{overview.summary}</p> : null}
 
-              <ServiceCosting name={rateName || selected} part="levers" />
-              {capacityService ? <p className="muted">Looking for one size? Type it in the search box above, for example “D4s v5”, to open its specs and prices.</p> : null}
+              {market}
+              {capacityService ? <p className="muted">Looking for one size? Use the service search, for example “D4s v5”, to open its specs and prices.</p> : null}
 
               {browsing ? (
-                <section className="catalog-rates-section" aria-labelledby="catalog-choose-region">
-                  <div className="catalog-rates-head"><h3 id="catalog-choose-region">Choose a region to see prices</h3></div>
-                  <p className="muted">Select a location to check Microsoft’s rates for {selected}. Availability varies by service. Global covers meters billed independently of a region.</p>
-                  {regionsByGeography().map(({geography, regions}) => (
-                    <details className="costing" key={geography}>
-                      <summary>{geography} · {regions.length}</summary>
-                      <div className="catalog-pills wrap">
-                        {regions.map(item => <button type="button" key={item.id} onClick={() => chooseRegion(item.id)}>{item.name}{item.access ? " · " + item.access : ""}</button>)}
-                      </div>
-                    </details>
-                  ))}
-                </section>
+                <RegionBrowser key={selected} choose={chooseRegion} />
               ) : currency ? <section className="catalog-rates-section" aria-labelledby="catalog-rates-title">
                 <div className="catalog-rates-head">
                   <h3 id="catalog-rates-title">Pay-as-you-go list prices</h3>
@@ -486,13 +530,17 @@ function CatalogBrowser() {
                     <input className="text-input" type="search" value={rateFilter} placeholder="Filter SKU or meter" aria-label="Filter rates" onChange={(event) => setRateFilter(event.target.value)} />
                   ) : null}
                 </div>
-                {productList.length > 1 || product ? (
-                  <div className="catalog-pills catalog-products" aria-label="Products">
-                    <button type="button" className={product ? "" : "on"} aria-pressed={!product} onClick={() => setProduct("")}>All products</button>
-                    {productList.slice(0, 24).map((name) => (
-                      <button type="button" key={name} className={product === name ? "on" : ""} aria-pressed={product === name} onClick={() => setProduct(name)}>{name}</button>
-                    ))}
-                  </div>
+                {productOptions.length > 1 || product ? (
+                  <label className="catalog-select catalog-products">
+                    <span>Product</span>
+                    <select className="text-input" value={product} onChange={(event) => {
+                      setRateFilter("");
+                      setProduct(event.target.value);
+                    }}>
+                      <option value="">All products</option>
+                      {productOptions.map((name) => <option key={name}>{name}</option>)}
+                    </select>
+                  </label>
                 ) : null}
                 {busy ? (
                   <p className="muted" role="status">
@@ -508,8 +556,11 @@ function CatalogBrowser() {
                   <div className="catalog-elsewhere">
                     <p className="muted">
                       {`No list prices for ${rateName || selected} in ${regionName}.`}
-                      {elsewhere?.regions.length ? " It is priced in:" : elsewhere?.global ? " Its meters are not tied to a region; check the Microsoft pricing page." : " Try another region."}
+                      {elsewhere?.regions.length ? " It is priced in:" : " Try another location."}
                     </p>
+                    {elsewhere?.global && region !== "global" && !elsewhere.regions.includes("global") ? (
+                      <button type="button" className="btn primary" onClick={() => chooseRegion("global")}>View Global prices</button>
+                    ) : null}
                     {elsewhere?.regions.length ? (
                       <div className="catalog-pills wrap">
                         {elsewhere.regions.map((id) => (
@@ -519,7 +570,7 @@ function CatalogBrowser() {
                     ) : null}
                   </div>
                 ) : null}
-                {!busy && rates.length > 0 && shownRates.length === 0 ? <p className="muted">No prices match “{rateFilter}”.</p> : null}
+                {!busy && rates.length > 0 && shownRates.length === 0 ? <p className="muted">No prices match “{rateFilter}”. <button type="button" className="text-btn" onClick={() => setRateFilter("")}>Clear filter</button></p> : null}
                 {!busy && rateGroups.length ? (
                   <div className="catalog-rate-groups">
                     {rateGroups.map(([productName, items]) => (
@@ -536,7 +587,7 @@ function CatalogBrowser() {
                               </span>
                               <span className="catalog-rate-price">
                                 {rate.tiers ? <small>from</small> : null}
-                                {unitPrice(rate.retailPrice, rate.currencyCode || currency, rate.retailPrice < 1 ? 4 : 2)}
+                                {rate.retailPrice === 0 ? "No charge" : unitPrice(rate.retailPrice, rate.currencyCode || currency, rate.retailPrice < 1 ? 4 : 2)}
                                 <small>per {rate.unitOfMeasure.replace(/^1 /, "").replace(/^1\//, "")}</small>
                               </span>
                               {rate.tiers ? <TierLadder tiers={rate.tiers} unit={rate.unitOfMeasure} currency={rate.currencyCode || currency} /> : null}
@@ -565,12 +616,58 @@ function CatalogBrowser() {
                 ) : null}
               </section> : null}
 
+              <ServiceCosting name={rateName || selected} part="levers" />
               <ServiceCosting name={rateName || selected} part="guide" />
             </>
           )}
-        </article>
+      </article>
+    </div>
+  );
+}
+
+function RegionBrowser({ choose }: { choose: (id: string) => void }) {
+  const [filter, setFilter] = useState("");
+  const normalize = (text: string) => text.toLowerCase().replace(/[\s_-]/g, "");
+  const needle = normalize(filter);
+  const groups = regionsByGeography().filter(group => group.geography !== "Global").map(({ geography, regions }) => ({
+    geography,
+    regions: regions.filter(item => [item.name, item.id, geography].some(text => normalize(text).includes(needle))),
+  })).filter(group => group.regions.length);
+  const results = groups.flatMap(group => group.regions);
+  const globalMatch = "global".includes(needle);
+
+  return (
+    <section className="catalog-rates-section" aria-labelledby="catalog-choose-region">
+      <div className="catalog-rates-head">
+        <h3 id="catalog-choose-region">Choose a region to see prices</h3>
       </div>
-    </>
+      <input className="text-input catalog-region-search" type="search" aria-label="Find a region"
+        placeholder="Search by region, geography or code" value={filter}
+        onChange={event => setFilter(event.target.value)}
+        onKeyDown={event => {
+          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+          const exact = results.find(item => normalize(item.id) === needle || normalize(item.name) === needle);
+          if (exact) choose(exact.id);
+          else if (results.length + Number(globalMatch) === 1) choose(globalMatch ? "global" : results[0].id);
+        }} />
+      {globalMatch && <div className="catalog-global">
+        <span>Global covers meters billed independently of region.</span>
+        <button type="button" className="btn" onClick={() => choose("global")}>View Global prices</button>
+      </div>}
+      {needle && <p className="catalog-location-count" role="status">
+        {results.length || globalMatch ? `${results.length + Number(globalMatch)} matching location${results.length + Number(globalMatch) === 1 ? "" : "s"}` : "No matching regions."}
+        {" "}<button type="button" className="text-btn" onClick={() => setFilter("")}>Show all regions</button>
+      </p>}
+      {groups.map(({ geography, regions }) => (
+        <details key={geography + needle} className="catalog-geography" open={Boolean(needle)}>
+          <summary>{geography}<span>{regions.length}</span></summary>
+          <div className="catalog-locations">
+            {regions.map(item => <button type="button" key={item.id} onClick={() => choose(item.id)}>{item.name}{item.access ? " · " + item.access : ""}</button>)}
+          </div>
+        </details>
+      ))}
+      <p className="muted catalog-region-note">Prices and availability vary by service and region.</p>
+    </section>
   );
 }
 

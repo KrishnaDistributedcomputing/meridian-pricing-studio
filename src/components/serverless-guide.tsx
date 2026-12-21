@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { apiProfiles } from "@/lib/cost-models/serverless";
+import { apiProfiles, defaultApiProfile } from "@/lib/cost-models/serverless";
 import { Icon } from "./calculator/icons";
 import { FlowArrow, useFlowMotion } from "./flow-motion";
 import s from "./serverless-guide.module.css";
@@ -56,7 +56,7 @@ const paths: Path[] = [
       {
         label: "API client", boundary: "External caller", icon: "app",
         action: "Send an HTTPS request with a Microsoft Entra access token, a unique operation ID and an idempotency key. Reuse that key when retrying the same operation.",
-        price: "The starter assumes one million calls per month. Count retries, polling and rejected requests separately when reconciling gateway traffic.",
+        price: "Growth starts at 10 million calls per month. Choose Starter for one million. Count retries, polling and rejected requests separately when reconciling gateway traffic.",
         test: "Repeat the same request after a timeout. The API should return the original operation ID. Reject a reused key with a different payload.",
         docs: ["auth"],
       },
@@ -225,8 +225,8 @@ export function ServerlessGuide() {
       <p>Cosmos DB and Event Hubs commit independently. Keep the operation pending, return a retryable failure and resume with the same key. For automatic background retries, store the event with the business record in the same container and logical partition, then run a monitored outbox relay. Price that worker separately.</p>
     </div>
 
-    <h2>What changes at higher volume?</h2>
-    <p className={s.intro}>Select a column heading to price that profile. Mean rates use a 30-day traffic window. The quote uses 730 hours for provisioned capacity. These starting quantities precede free allowances and stay fixed when you edit a quote.</p>
+    <h2>How does traffic volume affect the estimate?</h2>
+    <p className={s.intro}>The default profile is {defaultApiProfile.name}. Select a column heading to price a different workload. Mean rates use a 30-day traffic window. The quote uses 730 hours for provisioned capacity. These starting quantities precede free allowances and stay fixed when you edit a quote.</p>
     <div className={s.sizing}>
       <table aria-label="Serverless reference workload assumptions">
         <thead><tr><th scope="col">Workload</th>{profiles.map(profile =>
@@ -305,7 +305,7 @@ export function ServerlessGuide() {
     <h2>What should a recovery drill prove?</h2>
     <p className={s.intro}>Example engineering targets for review with the workload owner. These require validation and are independent of Azure service agreements.</p>
     <div className={s.targets}>
-      <div><span>Availability SLO</span><strong>99.9%</strong><p>Each month, accept 99.9% of valid writes within two seconds. Include timeouts and server errors. At one million valid requests, up to 1,000 can miss the target.</p></div>
+      <div><span>Availability SLO</span><strong>99.9%</strong><p>Each month, accept 99.9% of valid writes within two seconds. Include timeouts and server errors. At 10 million valid requests, up to 10,000 can miss the target.</p></div>
       <div><span>Recovery point · RPO</span><strong>≤ 15 min</strong><p>For a funded standby, compare the last contiguous recovered operation with the disruption time. Check stream and database gaps separately and use the larger loss window.</p></div>
       <div><span>Recovery time · RTO</span><strong>≤ 2 hours</strong><p>Time the drill from first service impact through detection, failover and a successful end-to-end write in the recovery region. Track backlog clearance separately.</p></div>
     </div>

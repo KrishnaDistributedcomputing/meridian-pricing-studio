@@ -3,8 +3,10 @@
 import { useState, type ComponentProps } from "react";
 import { regionLabel } from "@/lib/azure/regions";
 import { useDisplayFormat } from "@/lib/display-client";
+import { chargeLabel } from "@/lib/architecture/charge-label";
 import { compareOneLake, drillResult, fabricQueries, pilotGoals } from "@/lib/fabric/continuity";
 import { missingFabricRates, type calculateFabric, type FabricInput, type FabricRates } from "@/lib/fabric/engine";
+import { fabricRegionReview } from "@/lib/fabric/regions";
 import { PlatformArt } from "./fabric-diagram";
 import { FlowArrow, useFlowMotion } from "./flow-motion";
 import { QuoteFormula } from "./quote-display";
@@ -17,15 +19,15 @@ const paths: { label: string; summary: string; stops: Stop[] }[] = [
     stops: [
       ["governance","Tenant","Microsoft Entra","Require MFA through Conditional Access. Grant the sales group access to the app audience and keep consumers out of elevated workspace roles.","Check the sign-in policy result and confirm that removing group membership revokes access after propagation."],
       ["bi","Audience","Power BI app","Publish a curated report to the sales group. Limit resharing and exports to approved roles and restrict access to the underlying model.","Sign in as a viewer and attempt to share the report with an unassigned test identity. Confirm the recipient has no access."],
-      ["model","Model","Territory rules","Apply row-level security to the semantic model. Test territory membership changes using viewer accounts without write access.","Compare a regional total with an approved sample. Check the same restriction on exports and test a user with no assigned territory."],
-      ["warehouse","Data","Gold tables","Use the Direct Lake fixed identity to read the approved gold tables. Remove broad SQL and OneLake access from report consumers.","Verify the report works while a direct read of the same table by the viewer fails. Test the raw lakehouse separately."],
+      ["model","Model","Territory rules","Apply row-level security to the semantic model. If consumers need workspace access, grant Viewer only. Admin, Member and Contributor roles bypass model row-level security.","Compare two territory totals against approved samples. Check exports for cross-territory rows and confirm an unmapped viewer sees no sales."],
+      ["warehouse","Data","Gold tables","For this design, bind Direct Lake to a fixed connection identity and disable single sign-on on that connection. Limit reads to approved gold tables. Verify the model owner can refresh.","Confirm the report works while the viewer cannot read the underlying data directly through SQL or OneLake. Check the raw lakehouse separately."],
     ],
   },
   {
     label: "Auditing", summary: "Investigate a missing order from its source checkpoint through to the published report. Correlate evidence by time, batch and item.",
     stops: [
       ["sources","Source","Order manifest","Record the source version range, extraction time in UTC, expected row count and a batch identifier. Keep sensitive order content out of operational logs.","Check the last committed version against the first version in the next manifest."],
-      ["factory","Ingestion","Pipeline run","Capture the pipeline run ID beside the batch identifier. Send supported workspace job events to the monitoring Eventhouse.","Locate the failed job in the monitoring database and cross-check its run history against the manifest."],
+      ["factory","Ingestion","Pipeline run","Record the pipeline run ID beside the batch identifier in a restricted ledger. Collect job events in the monitoring Eventhouse where supported.","Open the failed run in Monitor hub. Check the activity timeline and compare row counts with the manifest and ledger."],
       ["spark","Validation","Delta write","Persist accepted and rejected counts, duplicates, target table version and commit time in the batch ledger.","Reconcile input rows with the outcome categories. Compare a retry against the original commit before advancing the watermark."],
       ["bi","Publication","Report access","Capture the refresh result and last reconciled batch. Search Microsoft Purview Audit for report views, exports and sharing around the incident.","Keep the activity timestamp, item, principal and action under restricted access. A report view alone cannot prove which rows a person saw."],
     ],
@@ -51,15 +53,15 @@ const paths: { label: string; summary: string; stops: Stop[] }[] = [
 ];
 
 const colors = ["#76d7ff", "#74ead5", "#ffca82", "#d4baff"];
-export function FabricControls({quote}: {quote?: ReturnType<typeof calculateFabric>}) {
+export function FabricControls({quote, region}: {quote?: ReturnType<typeof calculateFabric>; region?: string}) {
   const {money} = useDisplayFormat();
-  const cost = (value:number) => money(value,"USD");
+  const cost = (value:number) => chargeLabel(value,"USD",money);
   const cache = quote?.lines.find(line=>line.key==="cache");
   const budget = [
-    ["#fabric-access", "Review Power BI access", quote && `The quote includes ${cost(quote.licenses)} per month for new Power BI seats at your entered price. Check Entra and protection entitlements separately.`],
+    ["#fabric-access", "Review Power BI access", quote && `${quote.licenses ? "The quote includes "+cost(quote.licenses)+" per month for new Power BI seats at your entered price." : quote.seats ? "Enter a price to budget for new Power BI seats." : "No new Power BI seats are required under these assumptions."} Check Entra and protection entitlements separately.`],
     ["#fabric-external", "Review storage and external charges", quote && `${cache ? "The selected KQL cache costs "+cost(cache.monthly)+" per month." : "This quote excludes KQL cache."} Check measured storage and CU use. Allow separately for Purview licensing and audit exports.`],
-    ["#budget", "Review shared capacity", quote && `The shared pool costs ${cost(quote.pool)} per month. Allocate it once across the workspaces. Add any incremental governance products to the external budget.`],
-    ["#fabric-recovery", "Compare recovery costs", quote && `The quote includes ${cost(quote.dr)} per month in OneLake geo-replication charges. Allow separately for gateway hosts, recovery compute and restore exercises.`],
+    ["#budget", "Review shared capacity", quote && `${quote.pool ? "The shared pool costs "+cost(quote.pool)+" per month. Allocate it once across the workspaces." : "The shared pool is paused."} Add any incremental governance products to the external budget.`],
+    ["#fabric-recovery", "Compare recovery costs", quote && `${quote.dr ? "The quote includes "+cost(quote.dr)+" per month in OneLake geo-replication charges." : "No OneLake geo-replication charge is included."} Allow separately for gateway hosts, recovery compute and restore exercises.`],
   ] as const;
   const [view, choose] = useState(0);
   const [step, pick] = useState(0);
@@ -85,7 +87,7 @@ export function FabricControls({quote}: {quote?: ReturnType<typeof calculateFabr
           </svg>}
           <button type="button" data-fabric-stop={i} aria-controls="fabric-inspect" aria-pressed={step===i} onClick={()=>pick(i)}>
             <svg className={s.icon} viewBox="-60 -53 120 92" color={colors[i]} aria-hidden="true"><PlatformArt icon={icon} /></svg>
-            <span><small style={{color:colors[i]}}>{i+1} · {group}</small>{name}</span>
+            <span><small style={{color:colors[i]}}>{i+1} · {i===0 ? "Start · " : i===path.stops.length-1 ? "End · " : ""}{group}</small>{name}</span>
           </button>
         </li>)}
       </ol>
@@ -102,9 +104,10 @@ export function FabricControls({quote}: {quote?: ReturnType<typeof calculateFabr
       }}>{budget[view][1]} →</a>
     </p>
     <p className={s.links}><a href="https://learn.microsoft.com/en-us/fabric/security/security-overview">Fabric security</a>
-      <a href="https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-fixed-identity">Direct Lake identity</a>
+      <a href="https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-security-integration">Direct Lake identity</a>
+      <a href="https://learn.microsoft.com/en-us/fabric/security/service-admin-row-level-security">Model row-level security</a>
       <a href="#fabric-guide">Source access and deployment checklist</a></p>
-    <Audit />
+    <Audit region={region} />
     <section id="fabric-governance">
       <h2>Governance and ownership</h2>
       <p>Use these review intervals as a starting point for the sales reporting team.</p>
@@ -120,14 +123,16 @@ export function FabricControls({quote}: {quote?: ReturnType<typeof calculateFabr
   </section>;
 }
 
-function Audit() {
+function Audit({region}: {region?: string}) {
   const [selected, select] = useState(0);
   const [feedback,setFeedback] = useState("");
   const entry = fabricQueries[selected];
+  const fallback = region && fabricRegionReview(region).monitoring === "unavailable";
   return <section id="fabric-audit">
     <h2>Audit trail and job diagnostics</h2>
     <p>Use Microsoft Purview Audit to investigate sharing, exports and changes to access. Filter by UTC time, user and activity. Restrict audit readers, agree a retention period with compliance and test retrieval with a known sharing event.</p>
-    <p>For job execution, enable workspace monitoring and open its Eventhouse KQL database. Check that <code>ItemJobEventLogs</code> receives supported job events. Run these queries there. Meridian has no access to your logs.</p>
+    {fallback && <p role="status"><strong>Check monitoring in {regionLabel(region)}.</strong> Microsoft does not list Fabric Observability here. Use Monitor hub run history and a restricted batch ledger. Send failure notifications through your existing alert channel.</p>}
+    <p>These queries require workspace monitoring in an eligible workspace. Only new events are collected after you enable it. Run a test job and check <code>ItemJobEventLogs</code> in the monitoring Eventhouse before running the queries. Meridian has no access to your logs.</p>
     <div className={s.queries}>
       <div className={s.switches} role="group" aria-label="Fabric KQL examples">
         {fabricQueries.map((query,i)=><button type="button" key={query.label} aria-pressed={selected===i} onClick={()=>{select(i);setFeedback("");}}>{query.label}</button>)}
@@ -140,6 +145,8 @@ function Audit() {
       }}>Copy KQL</button> <span role="status">{feedback}</span>
     </div>
     <p className={s.links}><a href="https://learn.microsoft.com/en-us/fabric/admin/track-user-activities">Purview audit search</a>
+      <a href="https://learn.microsoft.com/en-us/fabric/data-factory/monitor-pipeline-runs">Pipeline run history</a>
+      <a href="https://learn.microsoft.com/en-us/fabric/admin/region-availability">Regional features</a>
       <a href="https://learn.microsoft.com/en-us/fabric/fundamentals/enable-workspace-monitoring">Monitoring setup and retention</a>
       <a href="https://learn.microsoft.com/en-us/fabric/fundamentals/item-job-event-logs">Job log schema</a></p>
   </section>;
@@ -148,7 +155,8 @@ function Audit() {
 type Props = {input: FabricInput; rates?: FabricRates; busy: boolean; apply: (value: boolean) => void};
 export function FabricRecovery({input, rates, busy, apply}: Props) {
   const { money, settings } = useDisplayFormat();
-  const usd = (cost:number) => money(cost,"USD");
+  const { pair, pairedWorkloads } = fabricRegionReview(input.region);
+  const usd = (cost:number) => chargeLabel(cost,"USD",money);
   const n = (value:number) => value.toLocaleString(settings.locale);
   const unavailable = rates && missingFabricRates(rates,{...input,bcdr:true});
   const comparison = rates && !unavailable?.length && compareOneLake(input,rates);
@@ -160,15 +168,22 @@ export function FabricRecovery({input, rates, busy, apply}: Props) {
     <h2>High availability and disaster recovery</h2>
     <p>OneLake uses zone redundancy where supported and local redundancy elsewhere. Test the source, gateway and report path separately. For regional recovery, Fabric can replicate OneLake data asynchronously to a supported Azure region pair. Check tenant and workspace eligibility before budgeting for replication.</p>
     <h3>Compare OneLake protection · {regionLabel(input.region)}</h3>
+    {input.region && <p role="status">
+      {pairedWorkloads && pair
+        ? <><strong>{regionLabel(input.region)} → {regionLabel(pair)}.</strong> Azure fixes the secondary region. Check data residency and verify the OneLake geo-replication status of each workspace.</>
+        : <><strong>Price comparison only.</strong> {pair
+          ? `Full Fabric support is unconfirmed for the pair from ${regionLabel(input.region)} to ${regionLabel(pair)}.`
+          : `No Azure pair is listed for ${regionLabel(input.region)}.`} A retail rate cannot establish eligibility. Plan a separate recovery copy and rehearse replay.</>}
+    </p>}
     {comparison ? <>
       <p>Both monthly estimates use the same F{input.cu} capacity, Power BI access and external budget. Only the storage rates change for {n(comparison.gb)} GB of hot, cool and cold data. KQL cache stays at its regular rate.</p>
       <dl className={s.costs} aria-live="polite">
         <div data-chosen={!input.bcdr}><dt>Without geo-replication</dt><dd>{usd(comparison.primary)}</dd></div>
         <div data-chosen={input.bcdr}><dt>With OneLake BCDR</dt><dd data-fabric-protected={comparison.paired}>{usd(comparison.paired)}</dd></div>
-        <div><dt>Monthly difference</dt><dd data-fabric-increment={comparison.difference}>{usd(comparison.difference)}</dd></div>
+        <div><dt>Monthly difference</dt><dd data-fabric-increment={comparison.difference}>{money(comparison.difference,"USD")}</dd></div>
       </dl>
       {comparison.tiers.map(t=><p key={t.tier} className={s.meter}>
-        <b>{n(t.gb)} GB {t.tier}</b> · <QuoteFormula parts={[{ rate: t.base }, " → ", { rate: t.geo }]} currency="USD" /> per GB-month · Change {usd(t.difference)}
+        <b>{n(t.gb)} GB {t.tier}</b> · <QuoteFormula parts={[{ rate: t.base }, " → ", { rate: t.geo }]} currency="USD" /> per GB-month · Change {money(t.difference,"USD")}
       </p>)}
       <div className={s.apply}>
         <button type="button" className="btn quiet" disabled={busy||(!input.bcdr && !comparison.gb)} onClick={()=>apply(!input.bcdr)}>
@@ -179,7 +194,8 @@ export function FabricRecovery({input, rates, busy, apply}: Props) {
       {!comparison.gb && <p>Enter storage in a protected tier to compare charges.</p>}
     </> : unavailable?.length ? <p>The regional card lacks verified rates for {unavailable.join(", ")}. The protection comparison is unavailable.</p>
       : <p>Enter valid workload quantities and load regional Azure prices to compare the options.</p>}
-    <p>Changing the estimate does not configure Fabric. Allow separately for extra writes, source backups, network charges and replacement capacity. File replication can leave gaps. Keep an independent recovery copy and verify the last consistent batch before replay.</p>
+    <p>Changing the estimate does not configure Fabric. A change to the capacity’s actual disaster recovery setting starts a 30-day wait before the next change. Budget separately for extra writes, backups, network traffic and replacement capacity.</p>
+    <p>File replication can leave gaps. Keep an independent recovery copy and verify the last consistent batch before replay. Test KQL database recovery and Power BI continuity separately.</p>
     <h3>Check a recovery drill</h3>
     <p>Enter observed results from an exercise. Compare them against the pilot’s {pilotGoals.gap}-minute recovery point (RPO) and {pilotGoals.restore/60}-hour recovery time (RTO). These targets are planning assumptions.</p>
     <div className={s.fields}>
@@ -188,6 +204,7 @@ export function FabricRecovery({input, rates, busy, apply}: Props) {
     </div>
     <p role="status" className={s.result}>{result ? "RPO · "+outcome(result.gap)+" · RTO · "+outcome(result.restore) : "Enter both measurements in whole, nonnegative minutes. Drill results stay on this page."}</p>
     <p className={s.links}><a href="https://learn.microsoft.com/en-us/fabric/onelake/onelake-disaster-recovery">OneLake protection</a>
+      <a href="https://learn.microsoft.com/en-us/azure/reliability/regions-paired">Azure region pairs</a>
       <a href="https://learn.microsoft.com/en-us/fabric/security/reliability-fabric">Fabric failover</a>
       <a href="#fabric-guide">Recovery procedure</a></p>
   </section>;

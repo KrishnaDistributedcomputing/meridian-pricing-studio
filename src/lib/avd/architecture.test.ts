@@ -43,7 +43,7 @@ describe("AVD architecture and budget", () => {
       expect(html).toContain('href="#avd-allowance-'+area+'"');
       expect(html).toContain('id="avd-allowance-'+area+'"');
     }
-    expect(html.match(/data-topology-part=/g)).toHaveLength(16);
+    expect(html.match(/data-topology-part=/g)).toHaveLength(20);
     expect(html).toContain("WVDConnections");
     expect(html).toContain("22 seats short");
     expect(html).toContain("Governance and operating model");

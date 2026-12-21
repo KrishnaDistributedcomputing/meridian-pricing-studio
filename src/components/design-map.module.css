@@ -124,6 +124,10 @@
   color: color-mix(in srgb, var(--accent, #0569b6) 72%, var(--ink));
 }
 .map .toggle { margin-left: auto; }
+.operations { padding: 7px 0; margin-inline-start: 8px; text-wrap: balance; }
+@container (max-width: 870px) {
+  .operations { flex-basis: 100%; margin: 0; padding: 4px 0; }
+}
 .trace { padding: clamp(13px, 2cqw, 22px); font-size: 13px; }
 .origin { gap: 12px; color: var(--muted); }
 .origin span { border: 1px dashed var(--line-strong); padding: 4px 11px; border-radius: 20px; }
@@ -153,4 +157,19 @@
 @container (max-width: 510px) {
   .modes { width: 100%; }
   .modes button { padding-inline: 6px; font-size: 12px; }
+}
+.key { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:12px clamp(12px,2cqw,22px) 0; font-size:13px; font-weight:600; }
+.key span[aria-hidden] { padding-inline:3px; color:var(--muted); }
+.key span:not([aria-hidden]), .number {
+  display:inline-block; border-radius:6px; padding:3px 7px;
+  background:color-mix(in srgb,var(--link,#0879c7) 10%,var(--bg-elev)); color:var(--link,var(--ink));
+  font-size:12px; font-weight:680;
+}
+.number { margin:0 5px 3px 0; padding:2px 6px; }
+.key span:last-of-type { background:color-mix(in srgb,#00bc91 15%,var(--bg-elev)); color:var(--ink); }
+div.step { cursor:default; }
+@container (max-width: 1060px) {
+  .route:has(li:nth-child(5)) { flex-direction:column; margin-top:0; }
+  .route:has(li:nth-child(5)) li { flex-direction:column; flex-basis:auto; }
+  .route:has(li:nth-child(5)) li > svg { transform:rotate(90deg); margin:8px 0; }
 }

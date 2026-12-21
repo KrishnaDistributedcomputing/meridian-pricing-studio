@@ -5,7 +5,7 @@ import { costSheet } from "@/lib/pricing/engine";
 import { blankDocument, type BomLine, type PriceBook } from "@/lib/pricing/types";
 import { sanitizeDocument } from "@/lib/sheets";
 import {
-  calculateFabric, incompleteFabricMessage, isFabricRegion, PLANS, requiredFabricMeters, validFabricPrice,
+  calculateFabric, fabricQuoteScope, incompleteFabricMessage, isFabricRegion, PLANS, requiredFabricMeters, validFabricPrice,
   type FabricInput, type FabricLine, type FabricRateKey, type FabricRates,
 } from "./engine";
 
@@ -117,10 +117,11 @@ export function fabricDocument(input: FabricInput, rates: FabricRates, name: str
     name, currency: "USD", defaultRegion: input.region, projectName: serviceName,
     notes: [
       `Original estimate · Microsoft Fabric F${input.cu} · ${PLANS[input.plan]} · ${input.hours} active hours per month`,
-      `OneLake BCDR ${input.bcdr ? "enabled" : "disabled"} · Spark autoscale ${input.spark} CU-hours per month`,
+      `OneLake BCDR ${input.bcdr ? "included" : "excluded"} · Spark autoscale ${input.spark} CU-hours per month`,
       `Authors ${input.authors} (${input.coveredAuthors} already licensed) · Viewers ${input.viewers} (${input.coveredViewers} already licensed)`,
       `Power BI Pro · ${result.seats} additional seats at USD ${input.pro} per month each. External services · USD ${input.extra} per month.`,
       "Seat prices and external services are budget assumptions and stay fixed during Azure price reviews.",
+      fabricQuoteScope(input),
     ].join("\n"),
     items: result.lines.map(line => toSheetLine(input, rates, line)),
   }));

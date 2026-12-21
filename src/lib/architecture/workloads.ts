@@ -38,6 +38,7 @@ export const workloads: Record<string, Design> = {
       ["Elasticsearch pool", "search", 1, ["AKS: Elasticsearch data"], [697.148], "PE", "Plan"],
     ],
   },
+  // Growth profile, East US retail rates checked 2026-12-21. Apply each allowance once.
   "serverless-api": {
     title: "Event-driven serverless API",
     owner: "API and integration",
@@ -49,11 +50,11 @@ export const workloads: Record<string, Design> = {
     exclusions: "The estimate assumes unused monthly allowances for API Management, Functions and log ingestion. Add host storage transactions, downstream consumers, extra log retention, outbound traffic and recovery capacity.",
     source: "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/event-driven",
     nodes: [
-      ["API Management", "network", -1, ["API Management Consumption"], [0.0], "SE", "Secure"],
-      ["Azure Functions", "app", 0, ["Functions execution time", "Functions executions"], [0.0, 0.0], "CO", "Adopt"],
-      ["Event Hubs", "network", 1, ["Event Hubs Standard throughput", "Event Hubs ingress"], [21.9, 0.028], "PE", "Plan"],
-      ["Cosmos DB", "sql", 1, ["Cosmos DB throughput", "Cosmos DB storage"], [23.36, 2.5], "RE", "Ready"],
-      ["Log Analytics", "monitor", 1, ["Log Analytics ingestion"], [0.0], "OE", "Manage"],
+      ["API Management", "network", -1, ["API Management Consumption"], [31.5], "SE", "Secure"],
+      ["Azure Functions", "app", 0, ["Functions execution time", "Functions executions"], [12.8, 1.8], "CO", "Adopt"],
+      ["Event Hubs", "network", 1, ["Event Hubs Standard throughput", "Event Hubs ingress"], [21.9, 0.84], "PE", "Plan"],
+      ["Cosmos DB", "sql", 1, ["Cosmos DB throughput", "Cosmos DB storage"], [46.72, 6.25], "RE", "Ready"],
+      ["Log Analytics", "monitor", 1, ["Log Analytics ingestion"], [23], "OE", "Manage"],
       ["Blob Storage", "blob", 1, ["Functions host storage"], [0.104], "RE", "Ready"],
     ],
   },

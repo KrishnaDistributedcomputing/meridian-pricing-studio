@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useDisplayFormat } from "@/lib/display-client";
+import { chargeLabel } from "@/lib/architecture/charge-label";
 import { displayAmount, MONTH } from "@/lib/avd/model";
 import { regionLabel, regionZones } from "@/lib/azure/regions";
 import { checks, controls, references, zoneCheck, zoneImpact } from "@/lib/avd/architecture";
@@ -76,8 +77,9 @@ export function AvdArchitecture() {
   const { estimate, config, region, rates } = useAvdEstimate();
   const name = region ? regionLabel(region) : "Region required";
   const { money, settings } = useDisplayFormat();
-  const cad = (n: number) => money(displayAmount(n), "CAD");
+  const cad = (n: number) => chargeLabel(displayAmount(n), "CAD", money, "Not added");
   const {sum} = estimate;
+  const allowances = sum("services") + sum("extras");
   const costs = [
     ["network", "Network", sum("network"), sum("extraNetwork")],
     ["security", "Identity and security", sum("security") + sum("identity"), sum("extraSecurity")],
@@ -106,7 +108,7 @@ export function AvdArchitecture() {
           <a key={id} href={"#avd-allowance-"+id}><span>{title} ↗</span><span>{cad(base)}</span><span>{cad(extra)}</span></a>)}
         <div><strong>Before reserve</strong><strong>{cad(sum("services"))}</strong><strong>{cad(sum("extras"))}</strong></div>
       </div>
-      <p><strong>{cad((sum("services")+sum("extras")) * (1 + config.reserve/100))}</strong> including the {config.reserve}% reserve {rates ? <>is already in the <a href="#avd-budget">monthly budget</a></> : "is a manual allowance only. The full regional budget is unavailable"}. These are editable allowances. Zero means no amount is allocated. Replace placeholders with actual plan costs, ingestion volumes, retention and replication charges.</p>
+      <p>{allowances ? <><strong>{cad(allowances * (1 + config.reserve/100))}</strong> including the {config.reserve}% reserve {rates ? <>is already in the <a href="#avd-budget">monthly budget</a></> : "is a manual allowance only. The full regional budget is unavailable"}.</> : "No control allowances are included."} Replace these editable allowances with actual plan costs, ingestion volumes, retention and replication charges.</p>
     </section>
     {controls.map(group => <section className={s.block} key={group.id} id={"avd-"+group.id}>
       <h3>{group.title}</h3>
