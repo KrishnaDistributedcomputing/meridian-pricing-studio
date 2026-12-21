@@ -133,6 +133,29 @@ function reviewMarkdown(id: string) {
   ];
 }
 
+function expressRouteMarkdown() {
+  return [
+    "## ExpressRoute enterprise recovery design", "",
+    "The retail estimate covers a single Azure region even when two circuits are selected. The following two-region example requires separate sizing. Simulating outages leaves the estimate unchanged.", "",
+    "Connect each Standard circuit to both regional ErGw2AZ gateways in the same geopolitical area. Use two independent peering sites, two active links per site and four gateway connections. Each site advertises the corporate 10.10.0.0/16 prefix while reachable.", "",
+    "| Region | Hub | App spoke | App load balancer | DNS inbound | Blob private endpoint |",
+    "| --- | --- | --- | --- | --- | --- |",
+    "| Primary | 10.20.0.0/16 | 10.21.0.0/16 | 10.21.1.10 | 10.20.2.4 | 10.20.1.4 |",
+    "| Recovery | 10.30.0.0/16 | 10.31.0.0/16 | 10.31.1.10 | 10.30.2.4 | 10.30.1.4 |", "",
+    "For equal prefixes, prefer circuit 1 using customer BGP local preference toward Azure and gateway connection weight toward the corporate network. Verify both directions independently.", "",
+    "- **Link failure** · Confirm the surviving peer can carry peak demand.",
+    "- **Site 1 failure** · Route through circuit 2 to the same primary account at 10.20.1.4. With only one circuit, the private path is unavailable.",
+    "- **Both sites down** · Neither region is reachable from the corporate network over ExpressRoute. Restore a path before moving clients.",
+    "- **Primary region failure** · Fence the old writer, recover app VMs with Azure Site Recovery and validate the secondary account at 10.30.1.4. Check the replicated block blobs against application checkpoints. Seed a separate writable container, obtain approval and test a write before switching private app DNS to 10.31.1.10.",
+    "- **Failback** · Commit the validated VM failover and reprotect. Reconcile changed objects, test the restored path and resume primary writes only after fencing the secondary writer.", "",
+    mdLink("Simulate ExpressRoute outages and recovery", "/architectures/expressroute#expressroute-connection"),
+    "- [ExpressRoute route selection](https://learn.microsoft.com/en-us/azure/expressroute/designing-for-disaster-recovery-with-expressroute-privatepeering)",
+    "- [Azure VM disaster recovery](https://learn.microsoft.com/en-us/azure/site-recovery/azure-to-azure-architecture)",
+    "- [Block blob object replication](https://learn.microsoft.com/en-us/azure/storage/blobs/object-replication-overview)",
+    "- [Reprotection and failback](https://learn.microsoft.com/en-us/azure/site-recovery/azure-to-azure-how-to-reprotect)", "",
+  ];
+}
+
 function serverlessMarkdown() {
   return [
     "## Serverless API traffic profiles", "",
@@ -194,6 +217,7 @@ function designMarkdown(id: string): string | null {
     "", update.validate, "", update.basis, "",
     `[${update.reference[0]}](${update.reference[1]})`,
     mdLink("Compare control costs", "/architectures/" + id + "#control-plan"), "",
+    ...(id === "expressroute" ? expressRouteMarkdown() : []),
     "## Retail price snapshot", "", `This design uses the ${snapshotLabel(id)} of Azure retail prices in USD. ${pricingNote}`, "",
     "## Workload assumptions", "", model.assumptions[0], "",
     ...model.inputs.map(input => `- ${input.label} · ${input.initial.toLocaleString("en-US")}`), "",
@@ -305,7 +329,7 @@ export function llmsFullTxt(): string {
   return [llmsTxt(), homeMarkdown(), guideMarkdown(), enginesMarkdown(), aiMarkdown(), fabricMarkdown(), avdMarkdown(), aboutMarkdown(),
     "# Architecture deployment checks", "", budgetNote, "",
     ...costModels.flatMap(({ id, title }) => [`## [${title}](${SITE_URL}/architectures/${id})`, "", ...reviewMarkdown(id)]),
-    ...serverlessMarkdown()].join("\n");
+    ...expressRouteMarkdown(), ...serverlessMarkdown()].join("\n");
 }
 
 function homeMarkdown(): string {

@@ -171,6 +171,21 @@ describe("discovery files and schema", () => {
     }
   });
 
+  it("distinguishes ExpressRoute routing from regional app and data recovery in both public guides", () => {
+    const page = gate("/architectures/expressroute", "text/markdown", false);
+    if (page.action !== "markdown") throw new Error("Missing ExpressRoute guide");
+    for (const text of [page.body, llmsFullTxt()]) {
+      expect(text).toContain(SITE_URL + "/architectures/expressroute#expressroute-connection");
+      expect(text).toContain("single Azure region even when two circuits are selected");
+      expect(text).toContain("circuit 2 to the same primary account at 10.20.1.4");
+      expect(text).toContain("secondary account at 10.30.1.4");
+      expect(text).toContain("separate writable container");
+      for (const path of ["expressroute/designing-for-disaster-recovery-with-expressroute-privatepeering",
+        "site-recovery/azure-to-azure-architecture", "storage/blobs/object-replication-overview",
+        "site-recovery/azure-to-azure-how-to-reprotect"]) expect(text).toContain("https://learn.microsoft.com/en-us/azure/" + path);
+    }
+  });
+
   it("publishes the serverless sizing profiles and recovery boundaries", () => {
     const page = gate("/architectures/serverless-api", "text/markdown", false);
     if (page.action !== "markdown") throw new Error("Missing serverless guide");

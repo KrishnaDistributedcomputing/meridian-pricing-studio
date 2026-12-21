@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState } from "react";
 import { FlowArrow, useFlowMotion } from "./flow-motion";
+import { ExpressRouteEnterprise } from "./expressroute-enterprise";
 import s from "./expressroute-design.module.css";
 
 const modes = ["Blob request", "Blob response", "BGP exchange"] as const;
@@ -223,11 +224,13 @@ export function ExpressRouteDesign({circuits=1,billingZone=1}:{circuits?:number;
     : failure==="Link A down"
     ? "After routes converge, the surviving link carries the traffic. Size either link to handle peak demand. Sessions may need to reconnect."
     : "Each circuit has two active links. A single flow uses one path at a time. The example follows link A. Return traffic can take a different path.";
-  return <section id="expressroute-connection" aria-labelledby={id} className={s.shell}>
+  return <div id="expressroute-connection" className={s.shell}>
+    <ExpressRouteEnterprise circuits={circuits}/>
+    <section id="expressroute-peering" aria-labelledby={id} style={{scrollMarginTop:95}}>
     <div className={s.figure}>
       <div className={s.heading}>
         <div>
-          <h2 id={id}>ExpressRoute private peering</h2>
+          <h2 id={id}>Priced design · Private peering</h2>
           <p>{circuits===1?"1 circuit":"2 circuits"} · 1 Gbps each · Standard metered · <span>Billing zone {billingZone}</span></p>
         </div>
         <button type="button" onClick={toggle} aria-label={playing?"Pause ExpressRoute flow":"Play ExpressRoute flow"}>
@@ -284,5 +287,6 @@ export function ExpressRouteDesign({circuits=1,billingZone=1}:{circuits?:number;
         <a href={link} target="_blank" rel="noopener noreferrer">Microsoft Learn · {source}</a></li>)}</ol>
     </details>
     <p className={s.scope}>The peering location determines the billing zone independently of the Azure region. Each additional circuit in the estimate uses the same billing zone. Include access and cross-connect charges under <a href="#provider-costs">provider fees</a>. Budget separately for customer routers and DNS infrastructure. Simulating an outage leaves the quote unchanged.</p>
-  </section>;
+    </section>
+  </div>;
 }
