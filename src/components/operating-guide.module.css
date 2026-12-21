@@ -70,3 +70,15 @@
  .quick { gap:8px 15px; }
  .code { padding:14px; }
 }
+
+.reference, .plan, .comparison { scroll-margin-top: 95px; }
+.reference, .plan { border: 1px solid var(--line); background: var(--accent-soft); border-radius: 11px; margin: 16px 0; padding: 16px 18px; color: var(--ink); }
+.reference { display: flex; gap: 10px 24px; align-items: center; flex-wrap: wrap; }
+.reference > div { flex: 1 1 520px; display: grid; gap: 4px; font-size: 14px; line-height: 1.5; }
+.reference strong { font-size: 16px; }
+.reference a { font-size: 14px; font-weight: 650; color: var(--accent-text); }
+.plan h3 { margin-top: 0; }
+.plan ul { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; padding: 0; }
+.plan li { padding: 7px 11px; border: 1px solid var(--line); background: var(--bg-elev); border-radius: 7px; font-size: 13px; }
+.plan li b { color: var(--accent-text); padding-left: 6px; }
+.plan button { margin-top: 8px; white-space: normal; }

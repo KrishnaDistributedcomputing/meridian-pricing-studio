@@ -80,3 +80,12 @@
   .chain svg { transform:rotate(90deg); width:25px; margin:5px auto; }
   .signal .note { border-top:1px solid var(--stroke); padding-top:10px; }
 }
+
+.revision { margin-top: 18px; padding: 15px clamp(8px, 2cqw, 20px); border-radius: 10px; border: 1px solid var(--stroke); background: color-mix(in srgb, var(--net) 6%, var(--surface)); color: var(--text); }
+.patternHead, .estimate { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 18px; align-items: center; }
+.patternHead > a { flex: 0 1 auto; }
+.revision a { font-size: 13px; color: var(--net); font-weight: 650; text-underline-offset: 3px; }
+.proposal { max-width: 110ch; margin: 8px 0 12px; font-size: 14px; line-height: 1.55; }
+.validation { padding: 12px 0; border-bottom: 1px solid var(--stroke); }
+.validation b { color: var(--guard); }
+.estimate { padding-top: 10px; color: var(--desc); }

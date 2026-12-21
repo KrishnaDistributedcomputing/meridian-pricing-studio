@@ -226,7 +226,7 @@ describe("architecture pricing", () => {
 
   it("uses Azure Files for FSLogix, counts only billable tunnels, and pins Defender P2", () => {
     expect(role("avd", "FSLogix profiles")).toMatchObject({ productName: "Files v2", skuEquals: "Hot ZRS", usage: 2000 });
-    expect(role("landing-zone", "Site-to-site connections")).toMatchObject({ skuEquals: "VpnGw2", quantity: 0 });
+    expect(role("landing-zone", "Site-to-site connections")).toMatchObject({ skuEquals: "VpnGw2AZ", quantity: 0 });
     for (const id of ["landing-zone", "windows-migration", "enterprise-bom"]) {
       const defender = templateDrafts(id, "")!.drafts.find(d => d.serviceName === "Microsoft Defender for Cloud");
       expect(defender).toMatchObject({ skuEquals: "Standard P2", meterName: "Standard P2 Node" });

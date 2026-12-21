@@ -400,11 +400,11 @@ const scenarios: Scenario[] = [
   },
   {
     id: "branch-firewall", templateId: "landing-zone", category: "Infrastructure",
-    roles: ["Azure Firewall Standard", "Firewall data processed (5 TB)", "VPN Gateway VpnGw2", "Site-to-site connections", "Log Analytics ingestion (300 GB)"],
+    roles: ["Azure Firewall Standard", "Firewall data processed (5 TB)", "VPN Gateway VpnGw2AZ", "Site-to-site connections", "Log Analytics ingestion (300 GB)"],
     title: "Branch VPN and firewall",
     purpose: "Connect office networks through a shared VPN gateway and inspect branch traffic with Azure Firewall.",
     inputs: [input("Firewall traffic (TB)", 5, 500), input("Additional billable tunnels", 2, 20, 1, 0), logs(100)],
-    assumption: "One VpnGw2 and one Standard firewall run continuously. Enter only tunnels above the ten included connections. Each TB adds 1,000 GB of inspected traffic.",
+    assumption: "One VpnGw2AZ and one Standard firewall run continuously. Enter only tunnels above the ten included connections. Each TB adds 1,000 GB of inspected traffic.",
     exclusions: "This covers the branch gateway, inspection and logs. Add public IPs, bandwidth, peering, on-site VPN hardware and any required redundancy.",
     apply(b, [tb, tunnels, gb]) {
       b.usage("Firewall data processed (5 TB)", tb * 1000, `Firewall data processed (${tb} TB)`);
@@ -453,7 +453,7 @@ const scenarios: Scenario[] = [
   {
     id: "ai-contact-center", category: "AI",
     inputs: [input("Inbound audio hours", 8000, 8700, 100), input("Speech output (million characters)", 200, 5000, 10), input("Call summaries (thousands)", 200, 5000, 10)],
-    assumption: "Each hour adds 60 Direct Routing minutes and an hour of real-time transcription. Speech synthesis and summaries scale separately. GPT-4.1 mini, safety checks and Cosmos DB stay fixed.",
+    assumption: "This models an existing Azure Communication Services deployment. Review onboarding restrictions and plan migration before the September 2028 retirement. Each hour adds 60 Direct Routing minutes and an hour of real-time transcription. Speech synthesis and summaries scale separately. GPT-4.1 mini, safety checks and Cosmos DB stay fixed.",
     apply(b, [hours, chars, calls]) {
       b.hours("Speech to text, real time (8,000 audio hours)", hours, `Speech to text (${hours} audio hours)`);
       b.usage("Direct Routing inbound (480K minutes)", hours * 60, `Direct Routing inbound (${hours * 60} minutes)`);

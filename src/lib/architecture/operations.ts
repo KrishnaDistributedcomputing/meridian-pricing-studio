@@ -168,7 +168,7 @@ export const operations: Record<string, { security: string; storage: string; ha:
   "landing-zone": {
     security: "Separate rights to change firewall policy, administer Bastion and review logs. Confirm a spoke owner cannot bypass inspection by changing a route.",
     storage: "The hub budget covers 300 GB of Log Analytics ingestion. Add extended retention, export storage and any separate archive for network investigations.",
-    ha: "The two site connections share a VpnGw2 gateway. Test a tunnel loss at each site and check whether an alternate path still passes through inspection.",
+    ha: "The two site connections share a VpnGw2AZ gateway. Test a tunnel loss at each site and check whether an alternate path still passes through inspection.",
     dr: "Rebuild hub routes, firewall policy and DNS in a test region. Verify both sites can reach a spoke and price a second gateway, firewall and peering separately.",
   },
   "sql-ag": {

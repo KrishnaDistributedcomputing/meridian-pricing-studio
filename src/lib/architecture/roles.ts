@@ -12,5 +12,7 @@ export const legacyServerlessRoles: ReadonlyMap<string, string> = new Map([
 ]);
 
 export function currentRole(id: string | undefined, role: string): string {
+  // Preserve assignments in estimates created before gateway SKU consolidation.
+  if ((id === "landing-zone" || id === "branch-firewall") && role === "VPN Gateway VpnGw2") return "VPN Gateway VpnGw2AZ";
   return id === "serverless-api" ? legacyServerlessRoles.get(role) ?? role : role;
 }

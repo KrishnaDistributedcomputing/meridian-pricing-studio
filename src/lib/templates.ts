@@ -261,7 +261,7 @@ const TEMPLATES: Record<string, { info: TemplateInfo; drafts: (region: string) =
     info: {
       id: "ai-contact-center",
       name: "Voice AI contact center",
-      summary: "8,000 hours of real-time transcription, neural text to speech, GPT-4.1 mini agent assist, call summaries, content safety, and Direct Routing voice minutes.",
+      summary: "Existing ACS Direct Routing deployment with 8,000 hours of transcription, speech synthesis, GPT-4.1 mini agent assist, summaries and content safety. Check eligibility and transition plans before expanding.",
       lines: 9,
       region: "eastus",
       category: "ai",
@@ -423,8 +423,8 @@ const TEMPLATES: Record<string, { info: TemplateInfo; drafts: (region: string) =
     drafts: (region) => [
       exact(region, "Azure Firewall Standard", "Hub", "Azure Firewall", "Standard Deployment", "Networking"),
       exact(region, "Firewall data processed (5 TB)", "Hub", "Azure Firewall", "Standard Data Processed", "Networking", { usage: 5000 }),
-      exact(region, "VPN Gateway VpnGw2", "Hub", "VPN Gateway", "VpnGw2", "Networking", { skuEquals: "VpnGw2" }),
-      { ...exact(region, "Site-to-site connections", "Hub", "VPN Gateway", "S2S Connection", "Networking", { quantity: 0, skuEquals: "VpnGw2" }), notes: "Two tunnels are included in VpnGw2. Enter only additional tunnels above the first ten as the billable quantity." },
+      exact(region, "VPN Gateway VpnGw2AZ", "Hub", "VPN Gateway", "VpnGw2AZ", "Networking", { skuEquals: "VpnGw2AZ" }),
+      { ...exact(region, "Site-to-site connections", "Hub", "VPN Gateway", "S2S Connection", "Networking", { quantity: 0, skuEquals: "VpnGw2AZ" }), notes: "Two tunnels are included in VpnGw2AZ. Enter only additional tunnels above the first ten as the billable quantity." },
       exact(region, "DDoS Network Protection plan", "Hub", "Azure DDOS Protection", "Network Protection Plan", "Networking"),
       exact(region, "Azure Bastion Standard", "Access", "Azure Bastion", "Standard Gateway", "Networking"),
       { ...exact(region, "Defender for Servers P2 (20 servers)", "Security", "Microsoft Defender for Cloud", "Standard P2 Node", "Security", { productName: "Microsoft Defender for Servers", skuEquals: "Standard P2" }), quantity: 20 },

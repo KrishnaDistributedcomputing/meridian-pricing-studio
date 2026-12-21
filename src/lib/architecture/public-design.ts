@@ -93,7 +93,7 @@ const scopes: Record<string, Scope> = {
     lever: "Separate gateway and firewall hours from tunnel counts, processed traffic and diagnostics when allocating costs to branches.",
     parts: [
       ["VPN Gateway", "network", -1, "RE", "Ready",
-        ["VPN Gateway VpnGw2", 357.7, "1 VpnGw2 gateway × 730 hours"],
+        ["VPN Gateway VpnGw2AZ", 394.2, "1 VpnGw2AZ gateway × 730 hours"],
         ["Site-to-site connections", 21.9, "2 additional tunnels above the first 10 × 730 hours"]],
       ["Azure Firewall", "network", 0, "SE", "Secure",
         ["Azure Firewall Standard", 912.5, "1 Standard firewall × 730 hours"],

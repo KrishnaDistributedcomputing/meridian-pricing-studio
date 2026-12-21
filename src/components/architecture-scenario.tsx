@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { changedCharges, matchesQuote, quoteCsv } from "@/lib/architecture/comparison";
 import { chargeLabel } from "@/lib/architecture/charge-label";
+import type { ReferenceUpdate } from "@/lib/architecture/reference/types";
 import type { Runbook } from "@/lib/architecture/runbooks/types";
 import { controlInputs, validInputs, withControls } from "@/lib/cost-models/controls";
 import type { CostModel, ModelQuote, ModelResult } from "@/lib/cost-models/types";
@@ -21,10 +22,10 @@ function download(model:CostModel, quote:ModelQuote) {
 }
 
 type Props = {
-  model: CostModel; current?: ModelQuote; roles:string[]; scenario:Runbook["scenario"];
+  model: CostModel; update?: ReferenceUpdate; current?: ModelQuote; roles:string[]; scenario:Runbook["scenario"];
   apply:(quote:ModelQuote)=>void; save: (quote:ModelQuote)=>void;
 };
-export function ArchitectureScenario({ model, current, roles, scenario, apply, save }: Props) {
+export function ArchitectureScenario({ model, current, roles, scenario, apply, save, update }: Props) {
   const full=withControls(model);
   const start=model.inputs.length;
   const [fields,setFields]=useState(()=>full.inputs.map((input,i)=>String(current?.values[i] ?? input.initial)));
@@ -33,6 +34,15 @@ export function ArchitectureScenario({ model, current, roles, scenario, apply, s
   const [error,setError]=useState("");
   const { money,dateTime,settings }=useDisplayFormat();
   const usd=(n:number)=>chargeLabel(n,"USD",money);
+  const comparison=useRef<HTMLDivElement>(null);
+  const jumpToComparison=useRef(false);
+  useEffect(()=>{
+    if (jumpToComparison.current && (preview || error)) {
+      jumpToComparison.current=false;
+      comparison.current?.focus({preventScroll:true});
+      comparison.current?.scrollIntoView({block:"start"});
+    }
+  },[preview,error]);
   const controller=useRef<AbortController | null>(null);
   useEffect(()=>()=>controller.current?.abort(),[]);
   const numbers=fields.map(Number);
@@ -41,15 +51,17 @@ export function ArchitectureScenario({ model, current, roles, scenario, apply, s
   const inputs=normal(numbers);
   const dirty=!!current && (inputs.length!==current.values.length || inputs.some((v,i)=>current.values[i]!==v));
   function edit(values:string[]) {
+    jumpToComparison.current=false;
     controller.current?.abort();
     setPending(false);
     setError("");
     setPreview(undefined);
     setFields(values);
   }
-  async function compare(next:string[]) {
+  async function compare(next:string[], jump=false) {
     if (!current || !next.every(Boolean) || !validInputs(full,next.map(Number))) return;
     edit(next);
+    jumpToComparison.current=jump;
     const values=normal(next.map(Number));
     const ctrl = new AbortController();
     controller.current=ctrl;
@@ -83,10 +95,29 @@ export function ArchitectureScenario({ model, current, roles, scenario, apply, s
       {i>=start && <small>{controlInputs[i-start].detail}</small>}
     </label>;
   }
+  // Absolute targets for the optional rows. Retain custom usage and any
+  // larger allowance already in the applied design on every comparison.
+  const proposed = update && current ? [
+    ...current.values.slice(0,start),
+    ...update.controls.map((target, i) => Math.max(target, current.values[start + i] ?? 0)),
+  ] : [];
+  const covered = !!current && proposed.length > 0 && proposed.every((v, i) => v === (current.values[i] ?? 0));
   const delta=preview && current ? preview.monthly-current.monthly : 0;
   return <section className={s.panel} id="scenario">
     <h2>Compare a change</h2>
     <p>Try the suggested exercise or enter your own quantities. Review the new monthly charges before changing the diagram. No Azure resources are deployed.</p>
+    {update && <section className={s.plan} id="control-plan" aria-label="Reference design costs">
+      <h3>{update.title}</h3>
+      <p>{update.basis}</p>
+      <ul>{update.controls.map((quantity,i) => quantity > 0 && <li key={i}>
+        {controlInputs[i].label} <b>{quantity.toLocaleString(settings.locale)}</b>
+      </li>)}</ul>
+      <p>The comparison keeps your applied workload quantities and any higher control quantities. Review the difference before applying changes.</p>
+      <button type="button" className="btn primary" disabled={!current || pending || covered}
+        onClick={() => void compare(proposed.map(String),true)}>{covered ? "Controls already covered" : "Compare control costs"}</button>
+      {!current && <p role="status">Waiting for current prices. <a href="#assumptions">Check pricing status</a></p>}
+      {pending && <p role="status">Checking Azure prices…</p>}
+    </section>}
     <div className={s.scenario}>
       <h3>{scenario.name}</h3>
       <p>{scenario.rationale}</p>
@@ -107,6 +138,7 @@ export function ArchitectureScenario({ model, current, roles, scenario, apply, s
       <button className="btn" type="button" onClick={()=>edit(full.inputs.map((_,i)=>String(current?.values[i] ?? full.inputs[i].initial)))}>Discard changes</button>
       {current && <button type="button" className="btn" onClick={()=>download(model,current)}>Download current CSV</button>}
     </div>
+    <div ref={comparison} className={s.comparison} tabIndex={-1}>
     {error && <p role="alert">{error}</p>}
     {!current && <p role="status">Comparison requires a complete Azure quote. <a href="#assumptions">Check pricing status ↑</a></p>}
     {current && !preview && dirty && !pending && !error && <p role="status">The current estimate still uses the applied quantities above.</p>}
@@ -118,12 +150,15 @@ export function ArchitectureScenario({ model, current, roles, scenario, apply, s
           ? (delta > 0 ? "Increase " : "Decrease ") + usd(Math.abs(delta)) : (delta > 0 ? "+" : "") + usd(delta)}</b></div>
       </div>
       <p>Proposed annual total {usd(preview.annual)} · Oldest Azure rate {dateTime(preview.pricedAt)}. The comparison includes any rate changes.</p>
-      <ul className={s.changes}>{changedCharges(current,preview).map((line,i)=><li key={i}>{line.name} · {usd(line.before)} → <strong>{usd(line.after)}</strong></li>)}</ul>
+      <ul className={s.changes}>{changedCharges(current,preview).map((line,i)=><li key={i}>{line.name} · {line.before === line.after
+          ? <strong>{line.after === 0 ? "No additional charge at this usage" : "Unchanged at " + usd(line.after)}</strong>
+          : <>{usd(line.before)} → <strong>{usd(line.after)}</strong></>}</li>)}</ul>
       <div className={s.buttons}>
         <button type="button" className="btn primary" onClick={()=>apply(preview)}>Apply to architecture</button>
         <button type="button" className="btn" onClick={()=>download(model,preview)}>Download proposed CSV</button>
         <button type="button" className="btn" onClick={()=>save(preview)}>Review to save or share</button>
       </div>
     </div>}
+    </div>
   </section>;
 }

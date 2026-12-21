@@ -7,6 +7,7 @@ import s from "./network-map.module.css";
 
 type NetworkProps = {
   plan: NetworkPlan;
+  compareHref?: string;
   nodes: { label: string; icon: string }[];
   playing: boolean;
   dark?: boolean;
@@ -23,20 +24,15 @@ function Arrow({ index, playing, wide = false }: { index: number; playing: boole
   </svg>;
 }
 
-export function NetworkMap({ plan, nodes, playing, dark, section, ingestion, destinations }: NetworkProps) {
+export function NetworkMap({ plan, nodes, playing, dark, section, ingestion, destinations, compareHref }: NetworkProps) {
+  const { update } = plan;
+  const start = plan.paths.length - (update?.paths.length ?? 0);
   function endpoint(id: string | number) {
     const node = typeof id === "string" ? { label: id, icon: "network" } : nodes[id];
     return <span className={s.endpoint}><Icon name={node.icon} size={18}/>{node.label}</span>;
   }
-  const signals = [
-    ["Logging", plan.logs, destinations?.logs ?? "Log Analytics workspace", "Handling"],
-    ["Monitoring", plan.monitor, destinations?.alerts ?? "Azure Monitor action group", "Response"],
-  ] as const;
-  return <div className={s.map} data-dark={dark} data-network-map="">
-    {section !== "signals" && <>
-      <div className={s.title}><Icon name="vnet" size={21}/>Networking and security boundaries</div>
-      <div className={s.note}>Each arrow starts at the connection initiator. Select a path to see how to test its boundary.</div>
-      {plan.paths.map(([from, via, to, zone, rule, test], i) =>
+  function path([from, via, to, zone, rule, test]: NetworkPlan["paths"][number], i: number) {
+    return (
         <details key={i} className={s.hop} data-net-hop={i + 1}>
           <summary>
             <span className={s.index}>{i + 1}</span>
@@ -54,7 +50,31 @@ export function NetworkMap({ plan, nodes, playing, dark, section, ingestion, des
             <span className={s.chevron} aria-hidden="true"/>
           </summary>
           <div className={s.test}><b>Validation</b> {test}</div>
-        </details>)}
+        </details>
+    );
+  }
+  const signals = [
+    ["Logging", plan.logs, destinations?.logs ?? "Log Analytics workspace", "Handling"],
+    ["Monitoring", plan.monitor, destinations?.alerts ?? "Azure Monitor action group", "Response"],
+  ] as const;
+  return <div className={s.map} data-dark={dark} data-network-map="">
+    {section !== "signals" && <>
+      <div className={s.title}><Icon name="vnet" size={21}/>Networking and security boundaries</div>
+      <div className={s.note}>Each arrow starts at the connection initiator. Select a path to see how to test its boundary.</div>
+      {plan.paths.slice(0, start).map(path)}
+      {update && <section className={s.revision} data-reference-update="">
+        <div className={s.patternHead}>
+          <div className={s.title}><Icon name="network" size={20}/>{update.title}</div>
+          <a href={update.reference[1]} target="_blank" rel="noopener noreferrer">Microsoft Learn · {update.reference[0]}</a>
+        </div>
+        {!dark && <div className={s.proposal}>{update.change}</div>}
+        {update.paths.map((hop, i) => path(hop, start + i))}
+        <div className={s.validation}><b>Acceptance test</b> · {update.validate}</div>
+        <div className={s.estimate}>
+          <span>Price the additional controls separately. The starting estimate covers only the listed charges.</span>
+          {compareHref && <a href={compareHref}>Compare control costs →</a>}
+        </div>
+      </section>}
     </>}
     {section !== "paths" && <div className={s.signals}>
       {signals.map(([title, [source, middle, guidance], sink, action], i) =>
