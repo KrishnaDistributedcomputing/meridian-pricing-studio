@@ -9,8 +9,9 @@ export async function checkAvd({page, step}) {
   await expect(page.locator(".brand strong")).toHaveText("Beta");
   await expect(page.locator(".brand small")).toHaveText("Work in process");
   const button = name => page.getByRole("button", {name, exact:true});
+  const budget = page.locator("#avd-budget");
   await expect(page.getByText(/Azure rates are unavailable/)).toBeVisible();
-  await expect(page.locator("#avd-budget")).toContainText("9,379.95");
+  await expect(budget).toContainText("9,379.95");
   const identity = page.locator("#avd-identity");
   await checkMotion(identity.locator("[data-flow-from]"));
   for (const [key, title] of [["ad","Directory source"],["sync","On-premises AD sync"],["entra","Cloud identity"],["policy","Sign-in protection"],["grant","Desktop access"]]) {
@@ -54,21 +55,95 @@ export async function checkAvd({page, step}) {
     await page.keyboard.press("Escape");
     await expect(node).toBeFocused();
   }
+  step("AVD field guidance, host schedule and access limits");
+  const fields = page.locator("[data-avd-field] select");
+  await expect(fields).toHaveCount(31);
+  for (const field of await fields.all()) {
+    await expect(field).toHaveAccessibleName(/\S/);
+    await expect(field).toHaveAccessibleDescription(/\S/);
+    await expect(field.locator('option[value="custom"]')).toHaveCount(1);
+  }
+  const poolField = (side, key) => page.locator(`[data-pool="${side}"] [data-avd-field="${key}"] select`);
+  const restore = button("Restore guide example");
+  const help = page.locator("#avd-pools").getByRole("checkbox", {name:"Show help and examples"});
+  const example = page.locator('[data-pool="internal"] [data-avd-field="density"]').getByText(/70 sessions at 8/);
+  await expect(example).toBeVisible();
+  await help.uncheck();
+  await expect(example).toBeHidden();
+  await help.check();
+  await expect(example).toBeVisible();
+  await poolField("internal", "users").selectOption("0");
+  await expect(poolField("internal", "business")).toBeHidden();
+  await expect(poolField("external", "business")).toBeVisible();
+  await expect(budget).toContainText("4,991.85");
+  await restore.click();
+  await poolField("internal", "business").selectOption("176");
+  await poolField("internal", "peak").selectOption("50");
+  // Eight hosts for 176 hours plus one for the remaining 554 hours.
+  await expect(page.locator('[data-pool="internal"]')).toContainText("1,962 VM-hours");
+  await expect(poolField("external", "business")).toHaveValue("220");
+  await expect(budget).toContainText("8,799.50");
+  await restore.click();
+  await poolField("external", "active").selectOption("50");
+  for (const key of ["peak", "desktops"]) {
+    const field = poolField("external", key);
+    await expect(field).toHaveValue("50");
+    expect(await field.locator("option").evaluateAll(options =>
+      options.some(option => Number(option.value) > 50 && !option.disabled))).toBe(false);
+  }
+  await poolField("external", "desktops").selectOption("25");
+  // 25 desktop and 25 RemoteApp customers, each charged once.
+  await expect(budget).toContainText("8,152.51");
+  await poolField("external", "active").selectOption("custom");
+  const active = page.locator('[data-avd-field="active"] input');
+  await active.fill("");
+  await active.pressSequentially("60");
+  await expect(active).toHaveValue("60");
+  await expect(page.locator('[data-pool="external"]')).toContainText("25 desktops");
+  await active.blur();
+  await active.fill("");
+  await active.pressSequentially("101");
+  await expect(active).toHaveAttribute("aria-invalid", "true");
+  await active.blur();
+  await expect(active).toHaveValue("60");
+  // A temporary match with the first digit must not reclassify everyone as desktop users.
+  await poolField("external", "desktops").selectOption("custom");
+  const desktops = page.locator('[data-avd-field="desktops"] input');
+  await desktops.fill("6");
+  await active.fill("");
+  await active.pressSequentially("65");
+  await expect(desktops).toHaveValue("6");
+  await expect(page.locator('[data-pool="external"]')).toContainText("59 RemoteApp only");
+  await restore.click();
+  await expect(poolField("external", "desktops")).toHaveValue("100");
+  await expect(budget).toContainText("9,379.95");
+
   step("AVD zone impact and shared audit costs");
   const recovery = page.locator("#avd-recovery");
   await expect(recovery).toContainText("22 seats short");
   await button("Set internal spares to 5").click();
   await expect(recovery).toContainText("72 seats for 70 peak sessions");
   await expect(page.getByLabel("Peak spare hosts").first()).toHaveValue("5");
-  await button("Restore guide example").click();
-  await page.locator("#avd-allowance-audit").fill("150");
-  await expect(page.locator("#avd-budget")).toContainText("9,552.45");
+  await restore.click();
+  const audit = page.locator("#avd-allowance-audit");
+  await audit.selectOption("150");
+  await expect(budget).toContainText("9,552.45");
   await expect(page.locator("#avd-control-costs")).toContainText("862.50");
+  await audit.selectOption("custom");
+  const amount = page.locator('[data-avd-field="audit"]').getByRole("spinbutton");
+  await expect(amount).toHaveAccessibleName(/\S/);
+  await expect(amount).toHaveAccessibleDescription(/\S/);
+  await amount.fill("-1");
+  await expect(amount).toHaveAttribute("aria-invalid", "true");
+  await expect(budget).toContainText("9,552.45");
+  await amount.fill("150.01");
+  await expect(budget).toContainText("9,552.46");
   for (const [label, table] of [["Admin changes","AzureActivity"],["Service errors","WVDErrors"],["Connections","WVDConnections"]]) {
     await button(label).click();
     await expect(page.locator("#avd-audit code")).toContainText(table);
   }
   await button("Clear extras").click();
-  await expect(page.locator("#avd-budget")).toContainText("9,379.95");
+  await expect(audit).toHaveValue("0");
+  await expect(budget).toContainText("9,379.95");
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 }
