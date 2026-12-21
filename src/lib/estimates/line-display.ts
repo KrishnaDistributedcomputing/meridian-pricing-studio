@@ -19,6 +19,10 @@ export function formatEstimateAmount(raw: string | null | undefined, currency: s
   return formatMoney(value, currency || "USD");
 }
 
+export function isTotalLabel(value: string): boolean {
+  return /^(?:grand|estimatedmonthly|estimatedupfront)?total$/.test(value.toLowerCase().replace(/[^a-z0-9]+/g, ""));
+}
+
 export function isSupportLine(line: { service?: string | null }): boolean {
   const service = (line.service ?? "").trim().toLowerCase();
   return service === "support" || service.startsWith("support ");
@@ -38,7 +42,9 @@ export function repairShiftedRegion<T extends { service: string; label: string; 
   if (!region || looksLikeAzureRegion(region) || !looksLikeConfiguration(region)) {
     return { ...line, region, label };
   }
-  const embedded = REGIONS.find((item) => region.toLowerCase().includes(item.name.toLowerCase()) && item.name.toLowerCase() !== "global");
+  // More specific regions such as East US 2 and West Europe must win over a partial name.
+  const embedded = REGIONS.filter((item) => region.toLowerCase().includes(item.name.toLowerCase()) && item.name.toLowerCase() !== "global")
+    .sort((a, b) => b.name.length - a.name.length)[0];
   const nextRegion = embedded?.name ?? (globalService(line.service) ? "Global" : "—");
   const nextLabel = [label, region].filter(Boolean).join(" — ");
   return { ...line, label: nextLabel, region: nextRegion };
@@ -46,7 +52,7 @@ export function repairShiftedRegion<T extends { service: string; label: string; 
 
 export function visibleServiceLines<T extends { service: string; label: string; region: string }>(lines: T[]): T[] {
   return lines
-    .filter((line) => !isSupportLine(line) && line.service.trim() !== "" && !CREATED_LINE.test(line.service))
+    .filter((line) => !isTotalLabel(line.service) && !isSupportLine(line) && line.service.trim() !== "" && !CREATED_LINE.test(line.service))
     .map((line) => repairShiftedRegion(line));
 }
 
@@ -85,13 +91,13 @@ export function summarizeConfiguration(text: string): { summary: string; full: s
   return { summary: expandable ? summary : full, full, expandable };
 }
 
-export function displayTotal(explicit: string | null | undefined, parts: (string | null | undefined)[], currency: string): string {
-  if (explicit != null && String(explicit).trim() !== "") return formatEstimateAmount(explicit, currency);
+export function displayTotal(explicit: string | null | undefined, parts: (string | null | undefined)[], currency: string, formatter = formatEstimateAmount): string {
+  if (explicit != null && String(explicit).trim() !== "") return formatter(explicit, currency);
   const numbers = parts
     .map((value) => (value == null || String(value).trim() === "" ? null : Number(String(value).replace(/,/g, ""))))
     .filter((value): value is number => value != null && Number.isFinite(value));
   if (!numbers.length) return "—";
-  return formatMoney(numbers.reduce((sum, value) => sum + value, 0), currency || "USD");
+  return formatter(String(numbers.reduce((sum, value) => sum + value, 0)), currency);
 }
 
 function looksLikeAzureRegion(value: string): boolean {

@@ -5,10 +5,17 @@ export type AzureRegion = {
   name: string;
   geography: "North America" | "Europe" | "Asia Pacific" | "Middle East & Africa" | "South America" | "Global";
   featured?: boolean;
-  /** Number of availability zones, per Microsoft Learn "Azure regions list" (updated 2025-09-23). */
+  /** A price entry is not proof of subscription access, capacity or service availability. */
+  access?: "restricted" | "preview";
+  /** Published count. Confirm zone support for the subscription and chosen service. */
   zones?: number;
 };
 
+// Public cloud rows and restricted recovery pairs, checked 2026-12-20.
+// https://learn.microsoft.com/en-us/azure/reliability/regions-list
+// https://learn.microsoft.com/en-us/azure/reliability/regions-paired
+// Both paired-only locations (Sweden South and Taiwan Northwest) have their
+// own Azure Retail Prices armRegionName. Global is a separate billing scope.
 export const REGIONS: AzureRegion[] = [
   { id: "canadacentral", name: "Canada Central", geography: "North America", featured: true, zones: 3 },
   { id: "canadaeast", name: "Canada East", geography: "North America", featured: true },
@@ -23,21 +30,22 @@ export const REGIONS: AzureRegion[] = [
   { id: "westus3", name: "West US 3", geography: "North America", zones: 3 },
   { id: "mexicocentral", name: "Mexico Central", geography: "North America", zones: 3 },
   { id: "brazilsouth", name: "Brazil South", geography: "South America", zones: 3 },
-  { id: "brazilsoutheast", name: "Brazil Southeast", geography: "South America" },
+  { id: "brazilsoutheast", name: "Brazil Southeast", geography: "South America", access: "restricted" },
   { id: "chilecentral", name: "Chile Central", geography: "South America", zones: 3 },
   { id: "northeurope", name: "North Europe", geography: "Europe", zones: 3 },
   { id: "westeurope", name: "West Europe", geography: "Europe", zones: 3 },
   { id: "uksouth", name: "UK South", geography: "Europe", zones: 3 },
   { id: "ukwest", name: "UK West", geography: "Europe" },
   { id: "francecentral", name: "France Central", geography: "Europe", zones: 3 },
-  { id: "francesouth", name: "France South", geography: "Europe" },
+  { id: "francesouth", name: "France South", geography: "Europe", access: "restricted" },
   { id: "germanywestcentral", name: "Germany West Central", geography: "Europe", zones: 3 },
-  { id: "germanynorth", name: "Germany North", geography: "Europe" },
+  { id: "germanynorth", name: "Germany North", geography: "Europe", access: "restricted" },
   { id: "norwayeast", name: "Norway East", geography: "Europe", zones: 3 },
-  { id: "norwaywest", name: "Norway West", geography: "Europe" },
+  { id: "norwaywest", name: "Norway West", geography: "Europe", access: "restricted" },
   { id: "switzerlandnorth", name: "Switzerland North", geography: "Europe", zones: 3 },
-  { id: "switzerlandwest", name: "Switzerland West", geography: "Europe" },
+  { id: "switzerlandwest", name: "Switzerland West", geography: "Europe", access: "restricted" },
   { id: "swedencentral", name: "Sweden Central", geography: "Europe", zones: 3 },
+  { id: "swedensouth", name: "Sweden South", geography: "Europe", access: "restricted" },
   { id: "denmarkeast", name: "Denmark East", geography: "Europe", zones: 3 },
   { id: "polandcentral", name: "Poland Central", geography: "Europe", zones: 3 },
   { id: "italynorth", name: "Italy North", geography: "Europe", zones: 3 },
@@ -49,6 +57,7 @@ export const REGIONS: AzureRegion[] = [
   { id: "australiaeast", name: "Australia East", geography: "Asia Pacific", zones: 3 },
   { id: "australiasoutheast", name: "Australia Southeast", geography: "Asia Pacific" },
   { id: "australiacentral", name: "Australia Central", geography: "Asia Pacific" },
+  { id: "australiacentral2", name: "Australia Central 2", geography: "Asia Pacific", access: "restricted" },
   { id: "japaneast", name: "Japan East", geography: "Asia Pacific", zones: 3 },
   { id: "japanwest", name: "Japan West", geography: "Asia Pacific", zones: 3 },
   { id: "koreacentral", name: "Korea Central", geography: "Asia Pacific", zones: 3 },
@@ -59,16 +68,17 @@ export const REGIONS: AzureRegion[] = [
   { id: "indiasouthcentral", name: "India South Central", geography: "Asia Pacific", zones: 3 },
   { id: "indonesiacentral", name: "Indonesia Central", geography: "Asia Pacific", zones: 3 },
   { id: "malaysiawest", name: "Malaysia West", geography: "Asia Pacific", zones: 3 },
-  { id: "southeastasia3", name: "Southeast Asia 3", geography: "Asia Pacific", zones: 3 },
+  { id: "southeastasia3", name: "Southeast Asia 3", geography: "Asia Pacific", zones: 3, access: "preview" },
   { id: "newzealandnorth", name: "New Zealand North", geography: "Asia Pacific", zones: 3 },
   { id: "taiwannorth", name: "Taiwan North", geography: "Asia Pacific", zones: 3 },
+  { id: "taiwannorthwest", name: "Taiwan Northwest", geography: "Asia Pacific", access: "restricted" },
   { id: "uaenorth", name: "UAE North", geography: "Middle East & Africa", zones: 3 },
-  { id: "uaecentral", name: "UAE Central", geography: "Middle East & Africa" },
+  { id: "uaecentral", name: "UAE Central", geography: "Middle East & Africa", access: "restricted" },
   { id: "qatarcentral", name: "Qatar Central", geography: "Middle East & Africa", zones: 3 },
-  { id: "saudiarabiaeast", name: "Saudi Arabia East", geography: "Middle East & Africa", zones: 3 },
+  { id: "saudiarabiaeast", name: "Saudi Arabia East", geography: "Middle East & Africa", zones: 3, access: "preview" },
   { id: "israelcentral", name: "Israel Central", geography: "Middle East & Africa", zones: 3 },
   { id: "southafricanorth", name: "South Africa North", geography: "Middle East & Africa", zones: 3 },
-  { id: "southafricawest", name: "South Africa West", geography: "Middle East & Africa" },
+  { id: "southafricawest", name: "South Africa West", geography: "Middle East & Africa", access: "restricted" },
   { id: "global", name: "Global", geography: "Global" },
 ];
 
@@ -85,6 +95,7 @@ export function regionById(id: string): AzureRegion {
 }
 
 export function regionLabel(id: string): string {
+  if (/^zone[1-4]$/.test(id)) return "Zone " + id.slice(-1);
   return regionById(id).name;
 }
 

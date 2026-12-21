@@ -1,7 +1,5 @@
 import {
   HOURS_PER_MONTH,
-  HOURS_PER_THREE_YEARS,
-  HOURS_PER_YEAR,
   SUPPORT_MONTHLY_USD,
   type BomComponent,
   type BomLine,
@@ -13,6 +11,7 @@ import {
   type PricingModel,
   type RiBilling,
   type SheetCost,
+  type UpfrontTerm,
 } from "./types";
 
 export function clampEa(percent: number): number {
@@ -40,7 +39,7 @@ export function discountFactor(eaPercent: number): number {
 }
 
 function finite(value: number | undefined): value is number {
-  return value != null && Number.isFinite(value);
+  return value != null && Number.isFinite(value) && value >= 0;
 }
 
 export function bookHas(book: PriceBook | undefined, model: PricingModel): boolean {
@@ -52,7 +51,16 @@ export function bookHas(book: PriceBook | undefined, model: PricingModel): boole
   if (model === "sp-3") return finite(book.sp3);
   if (model === "spot") return finite(book.spot);
   if (model === "low") return finite(book.low);
-  return finite(book.payg) || Boolean(book.tiers && book.tiers.length);
+  if (model !== "payg" || (book.tiers != null && !Array.isArray(book.tiers))) return false;
+  if (book.tiers?.length) {
+    const seen = new Set<number>();
+    for (const tier of book.tiers) {
+      if (!finite(tier?.minimum) || !finite(tier.price) || seen.has(tier.minimum)) return false;
+      seen.add(tier.minimum);
+    }
+    return true;
+  }
+  return finite(book.payg);
 }
 
 function monthlyFromUnit(book: PriceBook, rate: number, hours: number, quantity: number): number {
@@ -65,17 +73,30 @@ function monthlyFromUnit(book: PriceBook, rate: number, hours: number, quantity:
     return rate * usage * qty;
   }
   const usage = Number.isFinite(book.usage) ? (book.usage as number) : 0;
-  if (book.tiers && book.tiers.length) return tieredCost(usage, book.tiers) * qty;
   return rate * usage * qty;
 }
 
+/** The modeled hourly commitment covers each hour in an average month.
+ * Runtime still determines PAYG, Spot, and any software outside a commitment. */
+export function billedHours(model: PricingModel, runtime: number) {
+  return model === "sp-1" || model === "sp-3" ? HOURS_PER_MONTH : runtime;
+}
+
 type RawCost = {
+  fixedMonthly?: number;
   listUpfront: number;
   listMonthly: number;
   amortizedMonthly: number;
   paygMonthly: number;
   unpriced: boolean;
 };
+
+/** The rate for one billing unit, or the full term for a reservation. */
+export function modelRate(book: PriceBook, model: PricingModel): number | undefined {
+  const key = { "ri-1m": "rim", "ri-1": "ri1", "ri-3": "ri3", "sp-1": "sp1", "sp-3": "sp3",
+    spot: "spot", low: "low", payg: "payg" } as const;
+  return book[key[model]];
+}
 
 export function costBook(
   book: PriceBook,
@@ -84,55 +105,46 @@ export function costBook(
   quantity: number,
   riBilling: RiBilling,
 ): RawCost {
-  const qty = Number.isFinite(quantity) ? quantity : 0;
-  const paygMonthly = finite(book.payg)
-    ? monthlyFromUnit(book, book.payg, hours, qty)
-    : book.tiers && book.tiers.length
-      ? monthlyFromUnit(book, 0, hours, qty)
-      : 0;
-  const paygKnown = finite(book.payg) || Boolean(book.tiers && book.tiers.length);
+  const qty = quantity;
+  const unavailable = { listUpfront: 0, listMonthly: 0, amortizedMonthly: 0, paygMonthly: 0, unpriced: true };
+  if (!book || !finite(qty) || !finite(hours) || !["hour", "day", "month", "usage"].includes(book.unit) ||
+      ((book.unit === "usage" || book.tiers?.length || book.usage !== undefined) && !finite(book.usage))) return unavailable;
+  const paygMonthly = !bookHas(book, "payg") ? 0 : book.tiers?.length
+    ? tieredCost(book.usage ?? 0, book.tiers) * qty
+    : monthlyFromUnit(book, book.payg!, hours, qty);
+  if (!bookHas(book, model)) return { ...unavailable, paygMonthly };
+  if (model === "payg") {
+    return { listUpfront: 0, listMonthly: paygMonthly, amortizedMonthly: paygMonthly, paygMonthly, unpriced: false };
+  }
+  const committed = model.startsWith("ri-") || model.startsWith("sp-");
+  if (committed && book.commitmentLicenseHourly !== undefined && !finite(book.commitmentLicenseHourly)) {
+    return { ...unavailable, paygMonthly };
+  }
+  const software = committed ? (book.commitmentLicenseHourly ?? 0) * hours * qty : 0;
+  const rate = modelRate(book, model)!;
 
   if (model === "ri-1m" || model === "ri-1" || model === "ri-3") {
-    const commitment = model === "ri-1m" ? book.rim : model === "ri-1" ? book.ri1 : book.ri3;
-    if (!finite(commitment)) {
-      return { listUpfront: 0, listMonthly: 0, amortizedMonthly: 0, paygMonthly, unpriced: true };
-    }
-    const termMonths = model === "ri-1m" ? 1 : model === "ri-1" ? 12 : 36;
-    const amortized = (commitment * qty) / termMonths;
+    const termMonths = reservationMonths(model);
+    const amortized = (rate * qty) / termMonths + software;
     if (riBilling === "upfront") {
       return {
-        listUpfront: commitment * qty,
-        listMonthly: 0,
+        listUpfront: rate * qty,
+        listMonthly: software,
         amortizedMonthly: amortized,
         paygMonthly,
         unpriced: false,
       };
     }
-    return { listUpfront: 0, listMonthly: amortized, amortizedMonthly: amortized, paygMonthly, unpriced: false };
+    return { listUpfront: 0, listMonthly: amortized, fixedMonthly: rate * qty / termMonths, amortizedMonthly: amortized, paygMonthly, unpriced: false };
   }
 
-  if (model === "payg" && book.tiers && book.tiers.length) {
-    const listMonthly = tieredCost(book.usage ?? 0, book.tiers) * qty;
-    return {
-      listUpfront: 0,
-      listMonthly,
-      amortizedMonthly: listMonthly,
-      paygMonthly: listMonthly,
-      unpriced: false,
-    };
-  }
-
-  const rate =
-    model === "spot" ? book.spot : model === "low" ? book.low : model === "sp-1" ? book.sp1 : model === "sp-3" ? book.sp3 : book.payg;
-  if (!finite(rate)) {
-    return { listUpfront: 0, listMonthly: 0, amortizedMonthly: 0, paygMonthly: paygKnown ? paygMonthly : 0, unpriced: true };
-  }
-  const listMonthly = monthlyFromUnit(book, rate, hours, qty);
+  const listMonthly = monthlyFromUnit(book, rate, book.unit === "hour" ? billedHours(model, hours) : hours, qty) + software;
   return {
+    ...(committed ? { fixedMonthly: listMonthly - software } : {}),
     listUpfront: 0,
     listMonthly,
     amortizedMonthly: listMonthly,
-    paygMonthly: paygKnown ? paygMonthly : listMonthly,
+    paygMonthly,
     unpriced: false,
   };
 }
@@ -150,10 +162,8 @@ export function pickBook(set: PriceSet, hybrid: boolean, devTest: boolean, model
   return set.standard;
 }
 
-function horizon(model: PricingModel, riBilling: RiBilling, monthly: number, upfront: number): number {
-  if (model === "ri-1" && riBilling === "upfront") return upfront * 3;
-  if (model === "ri-3" && riBilling === "upfront") return upfront;
-  return upfront + monthly * 36;
+function reservationMonths(model: PricingModel): UpfrontTerm["months"] {
+  return model === "ri-1m" ? 1 : model === "ri-1" ? 12 : 36;
 }
 
 function savings(paygMonthly: number, amortizedMonthly: number, unpriced: boolean): number | null {
@@ -169,11 +179,14 @@ function applyDiscount(raw: RawCost, factor: number, model: PricingModel, riBill
   const amortizedMonthly = raw.amortizedMonthly * factor;
   const annual = monthly * 12;
   const listAnnual = listMonthly * 12;
+  const months = reservationMonths(model);
   return {
+    ...(riBilling === "upfront" && upfront > 0 ? { upfrontTerms: [{ amount: upfront, months }] } : {}),
+    ...(raw.fixedMonthly ? { fixedMonthly: raw.fixedMonthly * factor } : {}),
     upfront,
     monthly,
     annual,
-    tco3y: horizon(model, riBilling, monthly, upfront),
+    tco3y: monthly * 36 + upfront * (36 / months),
     listUpfront,
     listMonthly,
     listAnnual,
@@ -186,6 +199,11 @@ function applyDiscount(raw: RawCost, factor: number, model: PricingModel, riBill
 
 function addCost(target: LineCost, extra: LineCost): LineCost {
   return {
+    ...(target.upfrontTerms || extra.upfrontTerms
+      ? { upfrontTerms: [...(target.upfrontTerms ?? []), ...(extra.upfrontTerms ?? [])] } : {}),
+    ...(target.missingPayg || extra.missingPayg ? { missingPayg: true } : {}),
+    ...(target.fixedMonthly || extra.fixedMonthly
+      ? { fixedMonthly: (target.fixedMonthly ?? 0) + (extra.fixedMonthly ?? 0) } : {}),
     upfront: target.upfront + extra.upfront,
     monthly: target.monthly + extra.monthly,
     annual: target.annual + extra.annual,
@@ -228,22 +246,35 @@ function costOne(
 ): LineCost {
   const book = pickBook(prices, hybrid, devTest, model);
   const raw = costBook(book, model, hours, quantity, riBilling);
-  return applyDiscount(raw, factor, model, riBilling);
+  const cost = applyDiscount(raw, factor, model, riBilling);
+  if (!bookHas(book, "payg")) cost.missingPayg = true;
+  return cost;
 }
 
-function componentModel(line: BomLine, component: BomComponent): { model: PricingModel; riBilling: RiBilling } {
+export function componentModel(line: BomLine, component: BomComponent): { model: PricingModel; riBilling: RiBilling } {
   if (!component.followParent) return { model: component.model, riBilling: component.riBilling };
   return { model: line.model, riBilling: line.riBilling };
 }
 
-export function costLine(line: BomLine, doc: Pick<EstimateDocument, "eaDiscountPct" | "devTest" | "hybridBenefit">): LineCost {
-  const factor = discountFactor(doc.eaDiscountPct);
+// These resolvers put the entire bill in components. A VM always needs its own
+// compute rate, even if the disks and network charges were quoted successfully.
+export function componentOnly(line: BomLine): boolean {
+  return line.components.length > 0 && ["aks", "bandwidth", "cassandra", "disk"].includes(line.kind);
+}
+
+/** Customer-entered Fabric licence and outside-service budgets are already net. */
+export function isFabricAssumption(line: BomLine) {
+  return line.kind === "snapshot" && (line.draft?.fabricAssumption === "pro" || line.draft?.fabricAssumption === "extra");
+}
+
+export function costLine(line: BomLine, doc: Pick<EstimateDocument, "eaDiscountPct" | "devTest" | "hybridBenefit"> & Partial<Pick<EstimateDocument, "currency">>): LineCost {
+  if (doc.currency && line.pricedCurrency && line.pricedCurrency !== doc.currency) return { ...zeroLine(), unpriced: true };
+  const factor = isFabricAssumption(line) ? 1 : discountFactor(doc.eaDiscountPct);
   const hybrid = wantsHybridBenefit(doc.hybridBenefit, line.hybridBenefit);
-  const parentBook = pickBook(line.prices, hybrid, doc.devTest, line.model);
-  const parentEmpty = !bookHas(parentBook, line.model) && line.components.length > 0;
-  let total = parentEmpty
+  let total = componentOnly(line)
     ? zeroLine()
     : costOne(line.prices, line.model, line.riBilling, line.hoursPerMonth, line.quantity, hybrid, doc.devTest, factor);
+  const missingCompute = line.kind === "vm" && total.unpriced;
   for (const component of line.components) {
     const choice = componentModel(line, component);
     const part = costOne(
@@ -252,19 +283,22 @@ export function costLine(line: BomLine, doc: Pick<EstimateDocument, "eaDiscountP
       choice.riBilling,
       component.hoursPerMonth,
       component.perUnit ? component.quantity * (Number.isFinite(line.quantity) ? line.quantity : 0) : component.quantity,
-      false,
-      false,
+      component.followParent && hybrid,
+      component.followParent && doc.devTest,
       factor,
     );
     total = addCost(total, part);
   }
-  const compare = total.amortizedMonthly > 0 ? total.amortizedMonthly : total.monthly;
-  total.savingsPct = total.paygMonthly > 0 ? (total.paygMonthly - compare) / total.paygMonthly : null;
+  // The quote and architecture export omit incomplete lines. Keep their
+  // subtotals out of every rollup, including the PAYG comparison.
+  if (total.unpriced || line.priceSource === "unpriced" || !finite(total.tco3y) || !finite(total.paygMonthly)) {
+    return { ...zeroLine(), unpriced: true, ...(missingCompute ? { missingCompute } : {}) };
+  }
+  total.savingsPct = savings(total.paygMonthly, total.amortizedMonthly, !!total.missingPayg);
   return total;
 }
 
 export function costSheet(doc: EstimateDocument): SheetCost {
-  const factor = discountFactor(doc.eaDiscountPct);
   const lines = doc.items.map((line) => costLine(line, doc));
   const families = new Map<string, FamilyRollup>();
   let listMonthly = 0;
@@ -275,9 +309,14 @@ export function costSheet(doc: EstimateDocument): SheetCost {
   let annual = 0;
   let tco3y = 0;
   let paygMonthly = 0;
+  let amortizedMonthly = 0;
   let unpricedCount = 0;
   doc.items.forEach((line, index) => {
     const cost = lines[index];
+    if (cost.unpriced) {
+      unpricedCount += 1;
+      return;
+    }
     listMonthly += cost.listMonthly;
     listUpfront += cost.listUpfront;
     listAnnual += cost.listAnnual;
@@ -286,25 +325,31 @@ export function costSheet(doc: EstimateDocument): SheetCost {
     annual += cost.annual;
     tco3y += cost.tco3y;
     paygMonthly += cost.paygMonthly;
-    if (cost.unpriced) unpricedCount += 1;
-    const bucket = families.get(line.serviceFamily) ?? {
-      family: line.serviceFamily || "Other",
+    amortizedMonthly += cost.amortizedMonthly;
+    const family = line.serviceFamily || "Other";
+    const bucket = families.get(family) ?? {
+      family,
       monthly: 0,
+      amortizedMonthly: 0,
       annual: 0,
       upfront: 0,
     };
     bucket.monthly += cost.monthly;
+    bucket.amortizedMonthly += cost.amortizedMonthly;
     bucket.annual += cost.annual;
     bucket.upfront += cost.upfront;
     families.set(bucket.family, bucket);
   });
   const supportUsd = SUPPORT_MONTHLY_USD[doc.supportPlan] ?? 0;
-  const units = doc.currency === "USD" ? 1 : doc.unitsPerUsd > 0 ? doc.unitsPerUsd : 1;
-  const supportMonthly = supportUsd * units;
+  const units = doc.currency === "USD" ? 1 : doc.unitsPerUsd;
+  const supportUnavailable = supportUsd > 0 && doc.currency !== "USD" &&
+    (doc.fxSource === "unavailable" || !finite(units) || units === 0 || (units === 1 && doc.fxSource !== "live"));
+  const supportMonthly = supportUnavailable || !supportUsd ? 0 : supportUsd * units;
+  if (supportUnavailable) unpricedCount++;
   const netMonthly = monthly + supportMonthly;
   const netAnnual = annual + supportMonthly * 12;
   const netTco = tco3y + supportMonthly * 36;
-  const savingsVsPaygPct = paygMonthly > 0 ? (paygMonthly - monthly) / paygMonthly : null;
+  const savingsVsPaygPct = savings(paygMonthly, amortizedMonthly, unpricedCount > 0 || lines.some(line => line.missingPayg));
   return {
     upfront,
     monthly: netMonthly,
@@ -313,21 +358,24 @@ export function costSheet(doc: EstimateDocument): SheetCost {
     listMonthly,
     listUpfront,
     listAnnual,
-    eaSavingsMonthly: listMonthly - listMonthly * factor,
-    eaSavingsUpfront: listUpfront - listUpfront * factor,
+    eaSavingsMonthly: listMonthly - monthly,
+    eaSavingsUpfront: listUpfront - upfront,
     supportMonthly,
+    ...(supportUnavailable ? { supportUnavailable } : {}),
     paygMonthly,
     savingsVsPaygPct,
     unpricedCount,
     lines,
-    byFamily: [...families.values()].sort((a, b) => b.monthly + b.upfront / 12 - (a.monthly + a.upfront / 12)),
+    byFamily: [...families.values()].sort((a, b) => b.amortizedMonthly - a.amortizedMonthly),
   };
 }
 
-export function lineSupportsModel(line: BomLine, model: PricingModel): boolean {
-  if (bookHas(pickBook(line.prices, line.hybridBenefit === true, false, model), model)) return true;
-  if (bookHas(line.prices.standard, model) || bookHas(line.prices.ahb, model)) return true;
-  return line.components.some((component) => component.followParent && bookHas(component.prices.standard, model));
+export function lineSupportsModel(line: BomLine, model: PricingModel, sheetHybridBenefit = false): boolean {
+  const hybrid = wantsHybridBenefit(sheetHybridBenefit, line.hybridBenefit);
+  const followers = line.components.filter((component) => component.followParent);
+  if (!followers.every((component) => bookHas(pickBook(component.prices, hybrid, false, model), model))) return false;
+  if (componentOnly(line)) return followers.length > 0;
+  return bookHas(pickBook(line.prices, hybrid, false, model), model);
 }
 
 /** Copy of the sheet with a commitment applied where that rate exists. Usage meters stay put. */
@@ -335,13 +383,13 @@ export function sheetWithModel(doc: EstimateDocument, model: PricingModel, riBil
   return {
     ...doc,
     items: doc.items.map((line) => {
-      const next = lineSupportsModel(line, model) ? model : line.model;
+      if (!lineSupportsModel(line, model, doc.hybridBenefit)) return line;
       return {
         ...line,
-        model: next,
-        riBilling: next.startsWith("ri-") ? riBilling : line.riBilling,
+        model,
+        riBilling: model.startsWith("ri-") ? riBilling : line.riBilling,
         components: line.components.map((component) =>
-          component.followParent && bookHas(component.prices.standard, model)
+          component.followParent
             ? { ...component, model, riBilling: model.startsWith("ri-") ? riBilling : component.riBilling }
             : component,
         ),

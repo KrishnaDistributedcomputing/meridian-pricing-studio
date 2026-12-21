@@ -1,10 +1,13 @@
-import { priceChanges, type PriceChange } from "./price-watch";
 import "server-only";
 
 import { randomBytes, randomUUID } from "node:crypto";
+import { logicalQuantity } from "./pricing/workload";
+import { priceChanges, type PricePreview } from "./price-watch";
+import { withLivePrices } from "./azure/client";
 import { sql } from "./db";
+import { designFor } from "./architecture/catalog";
 import { quoteDrafts, type WorkDraft } from "./azure/resolve";
-import { costSheet, sheetWithModel } from "./pricing/engine";
+import { costLine, costSheet, isFabricAssumption, pickBook, sheetWithModel, wantsHybridBenefit } from "./pricing/engine";
 import {
   CURRENCIES,
   blankDocument,
@@ -20,6 +23,8 @@ import { checkPermission, sheetRbacPredicates } from "./rbac";
 import { orgAdminSql, orgMemberSql } from "./orgs";
 import { orgId } from "./tenant";
 import { sanitizeEnvironment, sanitizePlan } from "./finops/plan";
+import { describeCurrentLine } from "./describe";
+import { checkSheetNumbers } from "./pricing/line-input";
 import { withCustomerTerms } from "./customers";
 
 export type SheetAccess = "owner" | "edit" | "view";
@@ -31,21 +36,45 @@ export type SheetRecord = {
   owner: string;
   createdAt: string;
   updatedAt: string;
+  revision: string;
   document: EstimateDocument;
 };
 
 const MODELS = new Set<PricingModel>(["payg", "ri-1m", "ri-1", "ri-3", "sp-1", "sp-3", "spot", "low"]);
 const SUPPORT = new Set<SupportPlan>(["basic", "developer", "standard", "professional-direct"]);
 
+/** Attach only attribution to the server quote. Sample budgets never enter the sheet. */
+export function tagTemplateQuote(
+  template: { info: { id: string }; drafts: WorkDraft[] },
+  lines: BomLine[],
+  overrides?: unknown,
+): Pick<EstimateDocument, "architectureId" | "items"> {
+  const architectureId = template.info.id;
+  const design = designFor(architectureId);
+  if (!design) return { items: lines };
+  const tags = overrides && typeof overrides === "object" ? overrides as Record<string, unknown> : {};
+  const owner = clip(tags.owner, 120) || design.owner;
+  const costCenter = clip(tags.costCenter, 80) || `AZ-${architectureId.toUpperCase()}`;
+  const environment = sanitizeEnvironment(tags.environment) ?? design.environment;
+  // quoteDrafts preserves the input order, including a placeholder for every unpriced draft.
+  const items = lines.map((line, index) => ({
+    ...line, owner, costCenter, environment,
+    architectureRole: clip(template.drafts[index]?.role, 180),
+  }));
+  return { architectureId, items };
+}
+
 export function sanitizeDocument(input: unknown, fallback?: EstimateDocument): EstimateDocument {
   const source = input && typeof input === "object" ? (input as Partial<EstimateDocument>) : {};
   const base = fallback ?? blankDocument();
   const currency = CURRENCIES.includes(source.currency as CurrencyCode) ? (source.currency as CurrencyCode) : base.currency;
-  const items = Array.isArray(source.items) ? source.items.slice(0, 8000).map((item) => sanitizeLine(item)).filter((item): item is BomLine => item != null) : base.items;
+  const items = Array.isArray(source.items) ? source.items.slice(0, 8000).map((item) => sanitizeLine(item, currency)).filter((item): item is BomLine => item != null) : base.items;
   const support = SUPPORT.has(source.supportPlan as SupportPlan) ? (source.supportPlan as SupportPlan) : base.supportPlan;
+  const architectureId = clip(source.architectureId ?? base.architectureId, 80);
   return {
     version: 1,
     name: clip(source.name, 140) || base.name,
+    ...(architectureId && designFor(architectureId) ? { architectureId } : {}),
     ...(typeof source.clientId === "string" && /^cus_[a-f0-9]{24}$/.test(source.clientId) ? { clientId: source.clientId } : {}),
     clientName: clip(source.clientName, 140),
     projectName: clip(source.projectName, 140),
@@ -65,8 +94,9 @@ export function sanitizeDocument(input: unknown, fallback?: EstimateDocument): E
   };
 }
 
-export type SheetSummary = Omit<SheetRecord, "document"> & {
+export type SheetSummary = Omit<SheetRecord, "document" | "revision"> & {
   items: number;
+  unpricedCount: number;
   monthly: number;
   annual: number;
   upfront: number;
@@ -158,6 +188,7 @@ export async function listSheets(userId: string): Promise<SheetSummary[]> {
       createdAt: new Date(row.created_at).toISOString(),
       updatedAt: new Date(row.updated_at).toISOString(),
       items: document.items.length,
+      unpricedCount: cost.unpricedCount,
       monthly: cost.monthly,
       annual: cost.annual,
       upfront: cost.upfront,
@@ -178,8 +209,8 @@ export async function listSheets(userId: string): Promise<SheetSummary[]> {
 
 export async function getSheet(id: string, userId: string): Promise<SheetRecord | null> {
   const access = await sheetAccess("$2", "$3");
-  const rows = await sql<{ id: string; name: string; document: string; created_at: string; updated_at: string; owner: string; permission: SheetAccess }>(
-    `select s.id, s.name, s.document, s.created_at, s.updated_at, u.username as owner,
+  const rows = await sql<{ id: string; name: string; document: string; created_at: string; updated_at: string; revision: string; owner: string; permission: SheetAccess }>(
+    `select s.id, s.name, s.document, s.created_at, s.updated_at, extract(epoch from s.updated_at)::text as revision, u.username as owner,
             ${access.permission} as permission
      from sheets s
      join users u on u.id = s.owner_id
@@ -202,23 +233,38 @@ export async function getSheet(id: string, userId: string): Promise<SheetRecord 
     owner: row.owner,
     createdAt: new Date(row.created_at).toISOString(),
     updatedAt: new Date(row.updated_at).toISOString(),
+    revision: row.revision,
     document: parseDocument(row.document),
   };
 }
 
 export async function createSheet(user: SessionUser, document: EstimateDocument): Promise<SheetRecord> {
+  checkSheetNumbers(document);
   const clean = await withCustomerTerms(sanitizeDocument(document));
   const id = randomUUID();
   await sql("insert into sheets (id, owner_id, name, document, org_id) values ($1, $2, $3, $4, $5)", [id, user.id, clean.name, JSON.stringify(clean), orgId()]);
   return (await getSheet(id, user.id)) as SheetRecord;
 }
 
-export async function saveSheet(id: string, userId: string, input: unknown): Promise<SheetRecord | null> {
+export async function saveSheet(id: string, userId: string, input: unknown, expectedRevision?: string): Promise<SheetRecord | null> {
   const current = await getSheet(id, userId);
   if (!current || current.permission === "view") return null;
+  checkSheetNumbers(input);
   const document = await withCustomerTerms(sanitizeDocument(input, current.document));
-  await sql("update sheets set name = $1, document = $2, updated_at = now() where id = $3 and org_id = $4", [document.name, JSON.stringify(document), id, orgId()]);
-  return getSheet(id, userId);
+  // The private register belongs to the changes API. Preserve the latest row's copy even on a delayed autosave.
+  // Compare in Postgres, keeping full timestamp precision even for two writes in one millisecond.
+  const [saved] = await sql<{ updated_at: string; revision: string }>(
+    `update sheets set name = $1, updated_at = now(),
+       document = case when document::jsonb ? 'projectChanges'
+         then jsonb_set($2::text::jsonb, '{projectChanges}', document::jsonb -> 'projectChanges')::text
+         else $2::text end
+     where id = $3 and org_id = $4
+       and ($5::text is null or extract(epoch from updated_at)::text = $5)
+     returning updated_at, extract(epoch from updated_at)::text as revision`,
+    [document.name, JSON.stringify(document), id, orgId(), expectedRevision ?? null],
+  );
+  if (!saved) throw Object.assign(new Error("The sheet changed since you opened it. Reload the sheet and review the latest costs before saving."), { status: 409 });
+  return { ...current, name: document.name, document, updatedAt: new Date(saved.updated_at).toISOString(), revision: saved.revision };
 }
 
 export async function deleteSheet(id: string, userId: string): Promise<boolean> {
@@ -241,7 +287,7 @@ export async function cloneSheet(
   if (changes.model) document = sheetWithModel(document, changes.model, changes.riBilling ?? "monthly");
   if (changes.currency) document = { ...document, currency: changes.currency };
   if (changes.region || changes.currency) {
-    const repriced = await reprice(document, changes.region);
+    const repriced = await reprice(document, changes.region, true);
     document = repriced.document;
     warnings.push(...repriced.warnings);
   }
@@ -250,37 +296,122 @@ export async function cloneSheet(
   return { sheet, warnings };
 }
 
-/** Prices the sheet again from Microsoft's current list prices and reports the lines that moved. */
-export async function checkSheetPrices(id: string, userId: string): Promise<{ changes: PriceChange[]; document: EstimateDocument; warnings: string[] } | null> {
-  const current = await getSheet(id, userId);
-  if (!current) return null;
-  const saved = sanitizeDocument(current.document);
-  const fresh = await reprice(saved);
-  return { changes: priceChanges(saved, fresh.document.items), document: fresh.document, warnings: fresh.warnings };
+// Some snapshots contain just an amount. Avoid asking a resolver to use
+// its new-resource defaults (for example a D4s VM) for an unknown SKU.
+function hasPricingInputs({ kind, draft }: BomLine): boolean {
+  switch (kind) {
+    case "vm":
+    case "redis":
+    case "cassandra": return Boolean(draft.sku);
+    case "aks": return Boolean(draft.sku && draft.nodes != null);
+    case "disk": return Boolean(draft.series && draft.size);
+    case "storage": return Boolean(draft.access && draft.redundancy && draft.gb != null);
+    case "bandwidth": return (draft.gb ?? draft.usage) != null;
+    default: return Boolean(draft.meterId || (draft.serviceName && (draft.meterName || draft.meterIncludes || draft.skuEquals || draft.sku || draft.skuIncludes)));
+  }
 }
 
-async function reprice(document: EstimateDocument, region?: string): Promise<{ document: EstimateDocument; warnings: string[] }> {
-  const drafts: WorkDraft[] = document.items.map((line) => ({
+function selectedRate(line: BomLine, saved: EstimateDocument) {
+  const prices = line.kind === "aks" ? line.components.find(part => part.followParent)?.prices ?? line.prices : line.prices;
+  const book = pickBook(prices, wantsHybridBenefit(saved.hybridBenefit, line.hybridBenefit), saved.devTest, line.model);
+  return book === prices.ahb ? "Hybrid Benefit" : book === prices.devtest ? "Dev/Test" : "standard";
+}
+
+/** A preview is read-only. For incomplete quotes, retain the entire saved line and explain why. */
+export async function checkSheetPrices(id: string, userId: string): Promise<PricePreview | null> {
+  const current = await getSheet(id, userId);
+  if (!current || current.permission === "view") return null;
+  const saved = current.document;
+  const fresh = await withLivePrices(() => reprice(saved));
+  const kept: Record<number, string> = {};
+  const items = saved.items.map((line, index) => {
+    const next = fresh.document.items[index];
+    if (isFabricAssumption(line)) kept[index] = "Fixed Fabric budget assumption";
+    else if (!hasPricingInputs(line)) kept[index] = "Missing Azure configuration";
+    else if (!next || next.priceSource === "unpriced") kept[index] = "No matching Azure rate";
+    else if (next.priceSource !== "live") kept[index] = "Live rate unavailable";
+    else if (next.pricedCurrency !== saved.currency || next.model !== line.model || next.kind !== line.kind ||
+      (line.sku && next.sku !== line.sku) || next.components.length < line.components.length) kept[index] = "Configuration differs";
+    else {
+      // Resolvers may set their own defaults. Keep the sheet's billing and licence choices.
+      const candidate = {
+        ...line, prices: next.prices, pricedCurrency: next.pricedCurrency,
+        pricedAt: next.pricedAt, priceSource: next.priceSource, spec: next.spec,
+        components: next.components, draft: next.draft, sku: next.sku,
+        quantity: line.kind === "redis" || line.kind === "cassandra" ? next.quantity : line.quantity,
+      };
+      const previousRate = selectedRate(line, saved);
+      if (previousRate !== "standard" && previousRate !== selectedRate(candidate, saved)) {
+        kept[index] = `${previousRate} rate unavailable`;
+      } else if (costLine(candidate, saved).unpriced) {
+        kept[index] = "Incomplete price for this configuration";
+      } else return candidate;
+    }
+    return line;
+  });
+  const warnings = new Set(fresh.warnings);
+  const document = { ...fresh.document, items };
+  if (document.fxSource === "unavailable" || Object.keys(kept).length === items.length) {
+    if (document.fxSource === "unavailable" && saved.supportPlan !== "basic") warnings.add("The exchange rate is unavailable. Support keeps the saved rate.");
+    document.unitsPerUsd = saved.unitsPerUsd;
+    document.fxSource = saved.fxSource;
+  }
+  return {
+    revision: current.revision, checkedAt: new Date().toISOString(), document,
+    changes: priceChanges(saved, items), kept, warnings: [...warnings],
+  };
+}
+
+async function reprice(document: EstimateDocument, region?: string, cloning = false): Promise<{ document: EstimateDocument; warnings: string[] }> {
+  // A Fabric licence or third-party budget has no Azure meter or region.
+  const drafts: WorkDraft[] = document.items.filter(line => !isFabricAssumption(line)).map((line) => ({
     ...line.draft,
     kind: typeof line.draft.kind === "string" ? line.draft.kind : line.kind,
     role: line.role,
     group: line.group,
     notes: line.notes,
-    region: line.draft.lockRegion === true ? line.region : region || line.region,
+    region: line.region === "global" ? "Global" : line.draft.lockRegion === true ? line.region : region || line.region,
     model: line.model,
     riBilling: line.riBilling,
-    quantity: line.kind === "vm" || line.kind === "redis" || line.kind === "cassandra" ? line.quantity : line.draft.quantity ?? line.quantity,
+    quantity: line.kind === "disk" ? line.draft.quantity ?? line.quantity : logicalQuantity(line),
     hoursPerMonth: line.hoursPerMonth,
     hybridBenefit: line.hybridBenefit,
   }));
   const quoted = await quoteDrafts(drafts, document.currency);
-  const items = quoted.lines.map((line, index) => ({
-    ...line,
-    id: document.items[index]?.id ?? line.id,
-    role: document.items[index]?.role || line.role,
-    group: document.items[index]?.group || line.group,
-    notes: document.items[index]?.notes || line.notes,
-  }));
+  let cursor = 0;
+  const items = document.items.map((saved): BomLine => {
+    if (isFabricAssumption(saved)) {
+      if (saved.pricedCurrency === document.currency) return saved;
+      // Always start with the original USD amount, including on a copy of a copy.
+      const usdRate = saved.draft.usdRate;
+      if (quoted.fxSource === "unavailable" || !Number.isFinite(quoted.unitsPerUsd) || quoted.unitsPerUsd <= 0 ||
+          typeof usdRate !== "number" || !Number.isFinite(usdRate) || usdRate < 0) {
+        throw Object.assign(new Error("Cannot convert the Fabric budget assumptions. Retry or keep the original currency."), { status: 409 });
+      }
+      return {
+        ...saved, pricedCurrency: document.currency,
+        prices: { standard: { unit: "month", payg: usdRate * quoted.unitsPerUsd } },
+      };
+    }
+    const line = quoted.lines[cursor++];
+    if (!line || (cloning && (!hasPricingInputs(saved) || line.pricedCurrency !== document.currency ||
+        line.priceSource === "unpriced" || line.components.length < saved.components.length))) {
+      // Keep the configuration editable without carrying rates into a different
+      // currency or letting the resolver substitute a default SKU for a snapshot.
+      const target = String(drafts[cursor - 1].region).toLowerCase();
+      if (cloning) quoted.warnings.push(saved.role + " could not be priced in the copied sheet.");
+      return {
+        ...saved, region: target, draft: { ...saved.draft, region: target },
+        pricedCurrency: document.currency, pricedAt: null, priceSource: "unpriced",
+        prices: { standard: { unit: saved.prices.standard.unit } },
+        components: saved.components.map(part => ({ ...part, prices: { standard: { unit: part.prices.standard.unit } } })),
+      };
+    }
+    return {
+      ...line, ...finopsTags(saved), id: saved.id, hybridBenefit: saved.hybridBenefit,
+      role: saved.role || line.role, group: saved.group || line.group, notes: saved.notes || line.notes,
+    };
+  });
   return {
     document: { ...document, defaultRegion: region || document.defaultRegion, items, unitsPerUsd: quoted.unitsPerUsd, fxSource: quoted.fxSource },
     warnings: quoted.warnings,
@@ -378,6 +509,10 @@ export async function sheetFromToken(token: string): Promise<{ name: string; doc
 
 function sheetTags(document: EstimateDocument): string[] {
   const groups = [...new Set(document.items.map((item) => item.group.trim()).filter(Boolean))];
+  if (document.architectureId) {
+    const centres = document.items.map((item) => item.costCenter ?? "").filter(Boolean);
+    return [...new Set([document.architectureId, ...centres, ...groups])].slice(0, 8);
+  }
   if (groups.length) return groups.slice(0, 8);
   return [document.clientName, document.projectName].map((value) => value.trim()).filter(Boolean);
 }
@@ -390,12 +525,12 @@ function parseDocument(value: string): EstimateDocument {
   }
 }
 
-function sanitizeLine(input: unknown): BomLine | null {
+function sanitizeLine(input: unknown, sheetCurrency: CurrencyCode): BomLine | null {
   if (!input || typeof input !== "object") return null;
   const line = input as Partial<BomLine>;
   if (typeof line.serviceName !== "string") return null;
   const model = MODELS.has(line.model as PricingModel) ? (line.model as PricingModel) : "payg";
-  return {
+  const clean = describeCurrentLine({
     id: clip(line.id, 80) || randomUUID(),
     kind: clip(line.kind, 40) || "meter",
     serviceName: clip(line.serviceName, 160),
@@ -413,16 +548,25 @@ function sanitizeLine(input: unknown): BomLine | null {
     sku: line.sku ? clip(line.sku, 80) : null,
     prices: line.prices && typeof line.prices === "object" ? line.prices : { standard: { unit: "hour" } },
     components: Array.isArray(line.components) ? line.components.slice(0, 40) : [],
-    pricedCurrency: clip(line.pricedCurrency, 8) || "USD",
-    priceSource: line.priceSource === "live" || line.priceSource === "reference" || line.priceSource === "snapshot" || line.priceSource === "unpriced" ? line.priceSource : "snapshot",
+    pricedCurrency: clip(line.pricedCurrency, 8) || sheetCurrency,
+    priceSource: line.priceSource === "live" || line.priceSource === "cache" || line.priceSource === "stale" || line.priceSource === "reference" || line.priceSource === "snapshot" || line.priceSource === "unpriced" ? line.priceSource : "snapshot",
     pricedAt: typeof line.pricedAt === "string" ? line.pricedAt.slice(0, 40) : null,
     draft: line.draft && typeof line.draft === "object" ? (line.draft as BomLine["draft"]) : {},
     ...finopsTags(line),
-  };
+  });
+  if (clean.kind === "vm") {
+    const { quantity, hoursPerMonth, model, riBilling } = clean;
+    clean.draft = { ...clean.draft, quantity, hoursPerMonth, model, riBilling };
+  }
+  return clean;
 }
 
-function finopsTags(line: Partial<BomLine>): Pick<BomLine, "environment" | "costCenter" | "owner" | "teamSplit"> {
-  const tags: Pick<BomLine, "environment" | "costCenter" | "owner" | "teamSplit"> = {};
+type LineTags = Pick<BomLine, "architectureRole" | "environment" | "costCenter" | "owner" | "teamSplit">;
+
+function finopsTags(line: Partial<BomLine>): LineTags {
+  const tags: LineTags = {};
+  const role = clip(line.architectureRole, 180);
+  if (role) tags.architectureRole = role;
   const split = sanitizeTeamSplit(line.teamSplit);
   if (split.length) tags.teamSplit = split;
   const environment = sanitizeEnvironment(line.environment);

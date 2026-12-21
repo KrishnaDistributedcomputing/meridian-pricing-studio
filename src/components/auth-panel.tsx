@@ -39,7 +39,6 @@ export function AuthPanel({
   const passwordRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [locked, setLocked] = useState(false);
   const [pending, setPending] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
@@ -47,13 +46,8 @@ export function AuthPanel({
     setMode(initialMode);
   }, [initialMode]);
 
-  useEffect(() => {
-    void fetch("/api/auth/status")
-      .then((response) => response.json())
-      .then((data: { loginAvailable?: boolean }) => setLocked(!data.loginAvailable))
-      .catch(() => setLocked(false));
-  }, []);
-
+  // Availability is enforced by the server on submission. A background
+  // status request must never hide a working form or discard typed fields.
   // A message about the last attempt is stale as soon as the person edits a field.
   useEffect(() => {
     setError("");
@@ -68,6 +62,7 @@ export function AuthPanel({
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
+    if (pending) return;
     setPending(true);
     setError("");
     setNotice("");
@@ -107,8 +102,11 @@ export function AuthPanel({
             : { username, password },
         ),
       });
-      const data = (await response.json()) as { error?: string };
-      if (!response.ok) throw new Error(data.error || "That didn't work");
+      const data = await response.json().catch(() => null) as { username?: string; error?: string } | null;
+      if (response.status >= 500 || !data || (response.ok && !data.username)) {
+        throw new Error("Meridian couldn’t confirm your request. Please try again in a moment.");
+      }
+      if (!response.ok) throw new Error(data.error || "Please check your details and try again.");
       if (invite && mode === "sign-in") {
         // An existing account accepts the invite right after signing in.
         const accepted = await fetch(`/api/invites/${encodeURIComponent(invite.token)}/accept`, { method: "POST" });
@@ -122,7 +120,9 @@ export function AuthPanel({
       router.replace(invite ? "/overview" : safeNext(next));
       router.refresh();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "That didn't work.");
+      setError(reason instanceof TypeError
+        ? "Meridian couldn’t connect. Check your connection and try again."
+        : reason instanceof Error ? reason.message : "Please try again.");
     } finally {
       setPending(false);
     }
@@ -143,10 +143,10 @@ export function AuthPanel({
     <form className="auth-form" onSubmit={(event) => void onSubmit(event)} noValidate aria-busy={pending}>
       {mode !== "forgot" ? (
         <div className="segmented auth-tabs" role="tablist" aria-label="Account">
-          <button type="button" role="tab" aria-selected={mode === "sign-in"} className={mode === "sign-in" ? "on" : ""} onClick={() => choose("sign-in")}>
+          <button type="button" role="tab" disabled={pending} aria-selected={mode === "sign-in"} className={mode === "sign-in" ? "on" : ""} onClick={() => choose("sign-in")}>
             Sign in
           </button>
-          <button type="button" role="tab" aria-selected={mode === "create"} className={mode === "create" ? "on" : ""} onClick={() => choose("create")}>
+          <button type="button" role="tab" disabled={pending} aria-selected={mode === "create"} className={mode === "create" ? "on" : ""} onClick={() => choose("create")}>
             Create account
           </button>
         </div>
@@ -158,113 +158,107 @@ export function AuthPanel({
         </header>
       ) : null}
       {mode !== "forgot" ? <OauthButtons next={next} sso={sso} /> : null}
-      {locked && mode !== "forgot" ? (
-        <p className="auth-locked" role="status">Sign-in isn't available yet. An administrator needs to finish setting up this workspace.</p>
-      ) : (
-      <>
-          {mode === "create" ? (
-            <>
-              {!invite ? (
-                <label className="field">
-                  <span className="field-label">Organization name</span>
-                  <input
-                    ref={orgRef}
-                    className="text-input"
-                    name="organization"
-                    required
-                    autoFocus={heading}
-                    maxLength={80}
-                    autoComplete="organization"
-                    placeholder="Company or team"
-                    value={organization}
-                    onChange={(event) => setOrganization(event.target.value)}
-                  />
-                </label>
-              ) : null}
-              <label className="field">
-                <span className="field-label">Work email <em className="optional">for password resets</em></span>
-                <input
-                  ref={emailRef}
-                  className="text-input"
-                  type="email"
-                  name="email"
-                  autoFocus={heading && Boolean(invite)}
-                  autoComplete="email"
-                  placeholder="name@company.com"
-                  value={email}
-                  onChange={(event) => {
-                    setEmail(event.target.value);
-                    // Suggest a username from the email until the person types their own.
-                    if (!usernameEdited) setUsername(usernameFromEmail(event.target.value));
-                  }}
-                />
-              </label>
-              <UsernameField
-                inputRef={usernameRef}
-                value={username}
-                onChange={(value) => {
-                  setUsername(value);
-                  setUsernameEdited(true);
-                }}
-              />
-              <NewPasswordField inputRef={passwordRef} value={password} username={username} onChange={setPassword} />
-            </>
-          ) : (
+      {mode === "create" ? (
+        <>
+          {!invite ? (
             <label className="field">
-              <span className="field-label">{mode === "forgot" ? "Username or email" : "Username"}</span>
+              <span className="field-label">Organization name</span>
               <input
+                ref={orgRef}
                 className="text-input"
-                name="username"
+                name="organization"
                 required
                 autoFocus={heading}
-                autoCapitalize="none"
-                spellCheck={false}
-                autoComplete="username"
-                value={username}
-                onChange={(event) => setUsername(event.target.value)}
+                maxLength={80}
+                autoComplete="organization"
+                placeholder="Company or team"
+                value={organization}
+                onChange={(event) => setOrganization(event.target.value)}
               />
             </label>
-          )}
-          {mode === "sign-in" ? (
-            <div className="field">
-              <div className="auth-label-row">
-                <label className="field-label" htmlFor="auth-password">Password</label>
-                <button className="text-btn" type="button" onClick={() => choose("forgot")}>
-                  Forgot password?
-                </button>
-              </div>
-              <div className="auth-password">
-                <input
-                  id="auth-password"
-                  className="text-input"
-                  name="password"
-                  required
-                  type={showPassword ? "text" : "password"}
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                />
-                <button type="button" className="auth-reveal" aria-pressed={showPassword} aria-controls="auth-password" onClick={() => setShowPassword((value) => !value)}>
-                  {showPassword ? "Hide" : "Show"}
-                </button>
-              </div>
-            </div>
           ) : null}
-          {error ? <p className="warn" role="alert">{error}</p> : null}
-          {notice ? <p className="good" role="status">{notice}</p> : null}
-          <button className="btn primary auth-submit" type="submit" disabled={pending}>
-            {pending ? pendingLabel : submitLabel}
-          </button>
-          {mode === "forgot" ? (
-            <>
-              <p className="auth-fine">The link works once and expires in 30 minutes. No email on file? An administrator can issue a link from Admin.</p>
-              <button className="text-btn" type="button" onClick={() => choose("sign-in")}>
-                ← Back to sign in
-              </button>
-            </>
-          ) : null}
-      </>
+          <label className="field">
+            <span className="field-label">Work email <em className="optional">for password resets</em></span>
+            <input
+              ref={emailRef}
+              className="text-input"
+              type="email"
+              name="email"
+              autoFocus={heading && Boolean(invite)}
+              autoComplete="email"
+              placeholder="name@company.com"
+              value={email}
+              onChange={(event) => {
+                setEmail(event.target.value);
+                // Suggest a username from the email until the person types their own.
+                if (!usernameEdited) setUsername(usernameFromEmail(event.target.value));
+              }}
+            />
+          </label>
+          <UsernameField
+            inputRef={usernameRef}
+            value={username}
+            onChange={(value) => {
+              setUsername(value);
+              setUsernameEdited(true);
+            }}
+          />
+          <NewPasswordField inputRef={passwordRef} value={password} username={username} onChange={setPassword} />
+        </>
+      ) : (
+        <label className="field">
+          <span className="field-label">{mode === "forgot" ? "Username or email" : "Username"}</span>
+          <input
+            className="text-input"
+            name="username"
+            required
+            autoFocus={heading}
+            autoCapitalize="none"
+            spellCheck={false}
+            autoComplete="username"
+            value={username}
+            onChange={(event) => setUsername(event.target.value)}
+          />
+        </label>
       )}
+      {mode === "sign-in" ? (
+        <div className="field">
+          <div className="auth-label-row">
+            <label className="field-label" htmlFor="auth-password">Password</label>
+            <button className="text-btn" type="button" onClick={() => choose("forgot")}>
+              Forgot password?
+            </button>
+          </div>
+          <div className="auth-password">
+            <input
+              id="auth-password"
+              className="text-input"
+              name="password"
+              required
+              type={showPassword ? "text" : "password"}
+              autoComplete="current-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+            <button type="button" className="auth-reveal" aria-pressed={showPassword} aria-controls="auth-password" onClick={() => setShowPassword((value) => !value)}>
+              {showPassword ? "Hide" : "Show"}
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {error ? <p className="warn" role="alert">{error}</p> : null}
+      {notice ? <p className="good" role="status">{notice}</p> : null}
+      <button className="btn primary auth-submit" type="submit" disabled={pending}>
+        {pending ? pendingLabel : submitLabel}
+      </button>
+      {mode === "forgot" ? (
+        <>
+          <p className="auth-fine">The link works once and expires in 30 minutes. No email on file? An administrator can issue a link from Admin.</p>
+          <button className="text-btn" type="button" onClick={() => choose("sign-in")}>
+            ← Back to sign in
+          </button>
+        </>
+      ) : null}
     </form>
   );
 }
@@ -281,7 +275,7 @@ function OauthButtons({ next, sso }: { next?: string; sso?: string | null }) {
   const destination = encodeURIComponent(safeNext(next));
   const note =
     sso === "failed" ? "Single sign-on didn't finish. Try again, or sign in with your username."
-    : sso === "locked" ? "Sign-in isn't available yet. Ask your administrator to finish setup."
+    : sso === "locked" ? "Single sign-on is unavailable. Try again or contact the workspace administrator."
     : "";
   const any = Boolean(ready && (ready.google || ready.microsoft));
   if (!any && !note) return null;

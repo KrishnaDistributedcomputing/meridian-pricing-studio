@@ -53,7 +53,7 @@ describe("scheduled price refresh", () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       const parsed = new URL(String(url));
       calls.push(`${parsed.searchParams.get("currencyCode")} ${parsed.searchParams.get("$filter")}`);
-      return new Response(JSON.stringify({ Items: [item(0.214)], NextPageLink: null }), { status: 200, headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify({ Items: [{ ...item(0.214), currencyCode: parsed.searchParams.get("currencyCode") }], NextPageLink: null }), { status: 200, headers: { "content-type": "application/json" } });
     }));
     const run = await refreshPriceCache({ budgetMs: 10_000, trigger: "test" });
     expect(run).toMatchObject({ trigger: "test", refreshed: 2, changed: 2, failed: 0, pruned: 1, remaining: 0 });
@@ -78,4 +78,56 @@ describe("scheduled price refresh", () => {
     const storage = (await db.query<{ payload: string }>("select payload from price_cache where cache_key = $1", ["USD|1|serviceName eq 'Storage'"])).rows[0];
     expect(JSON.parse(storage.payload)[0].retailPrice).toBe(0.02);
   }, 30_000);
+});
+
+describe("effective retail dates", () => {
+  it("keeps shared meter IDs separate across regions, currencies and sizes", async () => {
+    const { selectCurrent } = await import("./client");
+    const rows = [item(0.192), { ...item(0.214), armRegionName: "canadacentral" },
+      { ...item(0.26), currencyCode: "CAD" }, { ...item(0.096), armSkuName: "Standard_D2s_v5" }];
+    expect(selectCurrent([...rows, { ...item(9), effectiveStartDate: "invalid" }], Date.parse("2026-09-01"))).toEqual(rows);
+  });
+
+  it("does not substitute an expired or future rate when there is no current rate", async () => {
+    const { selectCurrent } = await import("./client");
+    const rows = [
+      { ...item(1), effectiveEndDate: "2026-04-01T00:00:00Z" },
+      { ...item(4), effectiveStartDate: "2026-12-01T00:00:00Z" },
+    ];
+    expect(selectCurrent(rows, Date.parse("2026-09-01"))).toEqual([]);
+    expect(selectCurrent([...rows, item(2)], Date.parse("2026-09-01"))).toEqual([item(2)]);
+  });
+});
+
+describe("manual Azure price reviews", () => {
+  it("bypasses a warm cache, coalesces repeats per review and fails closed without replacing good rates", async () => {
+    const { queryPrices, withLivePrices } = await import("./client");
+    const query = { currency: "USD", filter: "serviceName eq 'manual-review-test'" };
+    const fetch = vi.fn(async () => Response.json({ Items: [item(0.21)] }));
+    vi.stubGlobal("fetch", fetch);
+    expect((await queryPrices(query)).source).toBe("live");
+    fetch.mockImplementation(async () => Response.json({ Items: [item(0.18)] }));
+    const batch = await withLivePrices(() => Promise.all([queryPrices(query), queryPrices(query)]));
+    expect(batch.map(x => [x.source, x.items[0].retailPrice])).toEqual([["live", 0.18], ["live", 0.18]]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    fetch.mockImplementation(async () => new Response("", { status: 400 }));
+    await expect(withLivePrices(() => queryPrices(query))).rejects.toThrow();
+    expect((await queryPrices(query)).items[0].retailPrice).toBe(0.18);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+});
+
+it("honours the quote freshness window when a catalogue previously requested a longer cache lifetime", async () => {
+  const { queryPrices } = await import("./client");
+  const filter = "serviceName eq 'quote-freshness'";
+  await db.query(
+    "insert into price_cache (cache_key, payload, fetched_at, fresh_until) values ($1, $2, now() - interval '7 hours', now() + interval '17 hours')",
+    ["USD|4|" + filter, JSON.stringify([item(0.19)])],
+  );
+  const query = { currency: "USD", filter };
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ Items: [item(0.26)] })));
+  expect((await queryPrices({ ...query, ttlMs: 86400000 })).source).toBe("cache");
+  const result = await queryPrices(query);
+  expect(result.source).toBe("live");
+  expect(result.items[0].retailPrice).toBe(0.26);
 });

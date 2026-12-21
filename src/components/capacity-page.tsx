@@ -25,7 +25,7 @@ import {
   type PriceOption,
   type RegisterRow,
 } from "@/lib/capacity-core";
-import { formatMoney } from "@/lib/format";
+import { useDisplayFormat } from "@/lib/display-client";
 import { getVmSpec } from "@/lib/vm/specs";
 import { VmSkuSelect } from "./vm-sku-select";
 import { Pager, SortTh, useTable, type Sorters } from "./data-table";
@@ -110,10 +110,8 @@ const FILTERS: { id: "open" | "all" | CapacityStatus; label: string }[] = [
 ];
 const OPEN: CapacityStatus[] = ["draft", "submitted", "approved"];
 
-const usd = (value: number | null | undefined) => (value == null ? "—" : formatMoney(value, "USD", 0));
 const regionName = (id: string) => liveRegions().find((region) => region.id === id)?.name ?? id;
 const shortSku = (sku: string) => sku.replace(/^Standard_/, "");
-const when = (iso: string) => new Date(iso).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
 
 const REQUEST_SORTERS: Sorters<CapacityRequest> = {
   title: (request) => request.title,
@@ -149,6 +147,7 @@ function StatusPill({ status }: { status: CapacityStatus }) {
 }
 
 export function CapacityPage() {
+  const { money, date } = useDisplayFormat();
   useReference();
   const [data, setData] = useState<Overview | null>(null);
   const [tab, setTab] = useState<"requests" | "register" | "plan">("requests");
@@ -213,7 +212,7 @@ export function CapacityPage() {
       <div className="kpi-grid capacity-kpis">
         <div className="card kpi"><span>Awaiting approval</span><b>{totals.awaiting}</b></div>
         <div className="card kpi"><span>Committed vCPUs</span><b>{totals.committedVcpus.toLocaleString("en-US")}</b></div>
-        <div className="card kpi"><span>Committed run rate</span><b>{usd(totals.monthly)}<small>/mo</small></b></div>
+        <div className="card kpi"><span>Committed run rate</span><b>{money(totals.monthly, "USD")}<small>/mo</small></b></div>
         <div className="card kpi"><span>Families over quota</span><b>{totals.overQuota}</b></div>
       </div>
 
@@ -279,8 +278,8 @@ export function CapacityPage() {
                       <td className="right num">{request.quantity}</td>
                       <td className="right num">{request.totalVcpus.toLocaleString("en-US")}</td>
                       <td>{COMMITMENT_LABEL[request.commitment]}</td>
-                      <td className="right num">{usd(request.monthlyEstimate)}</td>
-                      <td>{request.neededBy ?? "—"}</td>
+                      <td className="right num">{money(request.monthlyEstimate, "USD")}</td>
+                      <td>{request.neededBy ? date(request.neededBy) : "—"}</td>
                       <td><StatusPill status={request.status} /></td>
                     </tr>
                   ))}
@@ -452,6 +451,7 @@ function RequestForm({ initial, requestId, onCancel, onSaved }: { initial: Draft
 }
 
 function PriceTable({ options, selected, onSelect, termMonths }: { options: PriceOption[] | null; selected: CapacityCommitment; onSelect?: (value: CapacityCommitment) => void; termMonths: number }) {
+  const { money } = useDisplayFormat();
   const priced = useMemo(() => (options ?? []).filter((option) => COMMITMENTS.includes(option.commitment)), [options]);
   const optionTable = useTable(priced, OPTION_SORTERS, { initial: { key: "label", dir: "asc" } });
   if (!options) return <p className="muted">Pricing the request…</p>;
@@ -480,8 +480,8 @@ function PriceTable({ options, selected, onSelect, termMonths }: { options: Pric
                   <label htmlFor={onSelect ? id : undefined}><b>{option.label}</b></label>
                   <div className="muted">{option.monthly == null ? "Not sold for this size and region." : option.note}</div>
                 </td>
-                <td className="right num">{usd(option.monthly)}</td>
-                <td className="right num">{usd(option.termTotal)}</td>
+                <td className="right num">{money(option.monthly, "USD")}</td>
+                <td className="right num">{money(option.termTotal, "USD")}</td>
                 <td className="right num">{option.savingsPct ? `${Math.round(option.savingsPct * 100)}%` : "—"}</td>
               </tr>
             );
@@ -500,6 +500,7 @@ function RequestDialog({ id, userId, canApprove, onClose, onEdit, onChanged }: {
   onEdit: (id: string) => void;
   onChanged: (message: string) => Promise<void>;
 }) {
+  const { money, date, dateTime } = useDisplayFormat();
   const [detail, setDetail] = useState<{ request: CapacityRequest; events: CapacityEvent[] } | null>(null);
   const [note, setNote] = useState("");
   const [reference, setReference] = useState("");
@@ -555,7 +556,7 @@ function RequestDialog({ id, userId, canApprove, onClose, onEdit, onChanged }: {
         {warning ? <p className="warn" role="status">{warning}</p> : null}
         {!request ? <p className="muted">Loading…</p> : (
           <>
-            <p><StatusPill status={request.status} /> <span className="muted">Raised by {request.requestedBy?.name ?? "a removed user"} · {when(request.createdAt)}</span></p>
+            <p><StatusPill status={request.status} /> <span className="muted">Raised by {request.requestedBy?.name ?? "a removed user"} · {dateTime(request.createdAt)}</span></p>
             <dl className="capacity-facts">
               <div><dt>Ask</dt><dd>{request.quantity} × {shortSku(request.sku)} in {regionName(request.region)}</dd></div>
               <div><dt>vCPUs</dt><dd>{request.totalVcpus.toLocaleString("en-US")} in {request.family}</dd></div>
@@ -563,9 +564,9 @@ function RequestDialog({ id, userId, canApprove, onClose, onEdit, onChanged }: {
               <div><dt>Region</dt><dd>{zoneText(request.region)}</dd></div>
               <div><dt>Placement</dt><dd>{request.placement === "zonal" && request.zone ? `Zonal · zone ${request.zone}` : "Regional"}</dd></div>
               {request.supportTicket ? <div><dt>Support ticket</dt><dd>{request.supportTicket}</dd></div> : null}
-              <div><dt>Needed by</dt><dd>{request.neededBy ?? "Not set"}</dd></div>
+              <div><dt>Needed by</dt><dd>{request.neededBy ? date(request.neededBy) : "Not set"}</dd></div>
               <div><dt>Chosen option</dt><dd>{COMMITMENT_LABEL[request.commitment]}</dd></div>
-              <div><dt>Monthly estimate</dt><dd>{usd(request.monthlyEstimate)}{request.pricedAt ? <span className="muted"> · priced {when(request.pricedAt)}</span> : null}</dd></div>
+              <div><dt>Monthly estimate</dt><dd>{money(request.monthlyEstimate, "USD")}{request.pricedAt ? <span className="muted"> · priced {dateTime(request.pricedAt)}</span> : null}</dd></div>
               {request.decidedBy ? <div><dt>Decision</dt><dd>{request.decidedBy.name}{request.decisionNote ? `: ${request.decisionNote}` : ""}</dd></div> : null}
               {request.fulfilmentRef ? <div><dt>Fulfilment</dt><dd>{request.fulfilmentRef}</dd></div> : null}
             </dl>
@@ -600,7 +601,7 @@ function RequestDialog({ id, userId, canApprove, onClose, onEdit, onChanged }: {
             <ol className="capacity-timeline">
               {detail.events.map((event) => (
                 <li key={event.id}>
-                  <b>{event.actor}</b> {eventText(event)} <span className="muted">{when(event.createdAt)}</span>
+                  <b>{event.actor}</b> {eventText(event)} <span className="muted">{dateTime(event.createdAt)}</span>
                   {event.note ? <div className="muted">{event.note}</div> : null}
                 </li>
               ))}
@@ -620,6 +621,7 @@ function eventText(event: CapacityEvent): string {
 }
 
 function Register({ register, canApprove, onChanged, onError }: { register: RegisterRow[]; canApprove: boolean; onChanged: () => Promise<void>; onError: (message: string) => void }) {
+  const { money } = useDisplayFormat();
   const [region, setRegion] = useState("eastus");
   const [family, setFamily] = useState("");
   const [limit, setLimit] = useState("");
@@ -668,7 +670,7 @@ function Register({ register, canApprove, onChanged, onError }: { register: Regi
                   <td className="right num">{row.pendingVcpus.toLocaleString("en-US")}</td>
                   <td className="right num">{row.limit == null ? <span className="muted">Not recorded</span> : row.limit.toLocaleString("en-US")}</td>
                   <td className="right num">{row.headroom == null ? "—" : row.headroom.toLocaleString("en-US")} {row.overQuota ? <span className="pill warn">Over quota</span> : null}</td>
-                  <td className="right num">{usd(row.monthly)}</td>
+                  <td className="right num">{money(row.monthly, "USD")}</td>
                   {canApprove ? (
                     <td>
                       <button className="text-btn" type="button" onClick={() => { setRegion(row.region); setFamily(row.family); setLimit(row.limit == null ? "" : String(row.limit)); }}>Set quota</button>
@@ -724,12 +726,13 @@ function regionHasZones(regionId: string): boolean {
 
 /** Logical zone numbers map to different physical datacenters in each subscription. */
 function ZoneMapNote({ region, zone }: { region: string; zone: number }) {
+  const { date } = useDisplayFormat();
   const physical = regionZones(region).physical[String(zone)];
   if (physical) {
     return (
       <p className="field-note">
         Logical zone {zone} in {regionName(region)} is physical zone <b>{physical}</b> in the subscription Meridian reads zones from
-        {liveReference().syncedAt.zones ? ` (pulled ${new Date(liveReference().syncedAt.zones.ranAt).toLocaleDateString()})` : ""}. Other subscriptions can map zone {zone} to a different datacenter.
+        {liveReference().syncedAt.zones ? ` (pulled ${date(liveReference().syncedAt.zones.ranAt)})` : ""}. Other subscriptions can map zone {zone} to a different datacenter.
       </p>
     );
   }
@@ -743,10 +746,11 @@ function ZoneMapNote({ region, zone }: { region: string; zone: number }) {
 
 /** Across approved and fulfilled capacity: the cheapest way to buy each size, and what it saves. */
 function CommitmentPlanPanel({ requests }: { requests: CapacityRequest[] }) {
+  const { money: formatMoney } = useDisplayFormat();
   const held = requests.filter((request) => request.status === "approved" || request.status === "fulfilled");
   const plan = commitmentPlan(held.map((request) => ({ sku: request.sku, region: request.region, quantity: request.quantity, termMonths: request.termMonths, rates: request.rates })));
   const currency = held[0]?.currency ?? "USD";
-  const money = (value: number | undefined) => (value == null ? "—" : formatMoney(value, currency));
+  const money = (value: number | undefined) => formatMoney(value, currency);
   if (!plan.rows.length) {
     return <section className="card pad"><h2>Commitment plan</h2><p className="muted">Approve capacity requests to see which sizes are worth a reservation or savings plan.</p></section>;
   }

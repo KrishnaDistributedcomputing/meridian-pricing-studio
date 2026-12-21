@@ -1,0 +1,49 @@
+.actions, .summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.review {
+  width: min(480px, calc(100% - 32px));
+  margin: auto;
+  max-height: calc(100dvh - 32px);
+  padding: clamp(16px, 4vw, 26px);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  background: var(--bg-elev);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.review::backdrop { background: rgb(10 25 46 / 48%); }
+.review h2 { margin: 0; font-size: 21px; line-height: 1.25; }
+.review p { margin: 14px 0; color: var(--muted); }
+.review b, .review label { color: var(--ink); font-weight: 600; }
+.review select {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 9px;
+  border-radius: 7px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-elev);
+  color: inherit;
+  font: inherit;
+}
+
+.summary {
+  justify-content: space-between;
+  margin-bottom: 14px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--bg);
+  font-variant-numeric: tabular-nums;
+}
+.summary strong { font-size: 17px; }
+.review .actions { margin-top: 20px; justify-content: flex-end; }

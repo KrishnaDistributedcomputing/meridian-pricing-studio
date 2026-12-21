@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { IBM_Plex_Sans, Inter, Roboto } from "next/font/google";
-import { JsonLd } from "@/components/json-ld";
-import { SITE_NAME, SITE_URL, siteGraph } from "@/lib/agent/site";
+import { SITE_NAME, SITE_URL } from "@/lib/agent/site";
+import { DisplayProvider } from "@/components/display-provider";
 import "./globals.css";
 
 // The default UI font is the system font. These three are optional choices under Settings → Appearance,
@@ -36,8 +36,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body>
-        <JsonLd data={siteGraph()} />
-        {children}
+        <DisplayProvider>{children}</DisplayProvider>
       </body>
     </html>
   );

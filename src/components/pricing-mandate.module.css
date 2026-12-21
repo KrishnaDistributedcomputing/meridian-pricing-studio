@@ -1,0 +1,18 @@
+.mandate { margin: 22px 0 8px; border-block: 1px solid var(--rule); }
+.mandate summary { padding: 14px 0; color: var(--action); font-size: 15px; font-weight: 650; cursor: pointer; }
+.mandate summary span { margin-left: 8px; font-weight: 450; color: var(--copy); }
+.body { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(20px, 5vw, 72px); padding: 12px 0 28px; font-size: 15px; }
+.body h3 { font-size: clamp(21px, 2vw, 27px); line-height: 1.2; letter-spacing: -.03em; scroll-margin-top: 110px; }
+.body h4 { margin-top: 22px; font-size: 17px; }
+.body h4:first-child { margin-top: 0; }
+.body.body p { margin-top: 7px; }
+.example { background: var(--tint); padding: 18px; margin: 18px 0; border-radius: 12px; }
+.example small { display: block; color: var(--copy); font-size: 13px; }
+.example dl { margin: 12px 0; }
+.example dl div { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; font-variant-numeric: tabular-nums; }
+.example dl div:last-child { font-weight: 650; border-top: 1px solid var(--rule); padding-top: 9px; margin-top: 5px; }
+.example dd { margin: 0; }
+@media (max-width: 760px) {
+  .body { grid-template-columns: 1fr; }
+  .mandate summary span { display: block; margin: 3px 0 0; }
+}

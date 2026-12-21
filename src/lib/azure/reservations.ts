@@ -32,25 +32,25 @@ const SIZED_VCORE = /^(\d+(?:\.\d+)?) vCore( Zone Redundancy)?$/i;
  * The reservation rows that cover one consumption meter, with how many reserved units one
  * consumption unit needs. Reservation prices are full-term commitments for one unit.
  */
-export function matchReservation(sample: RetailItem, rows: RetailItem[]): { item: RetailItem; factor: number }[] {
-  const reservations = rows.filter((row) => row.type === "Reservation" && row.reservationTerm && TERM[row.reservationTerm]);
+export function matchReservation(sample: RetailItem, rows: RetailItem[], includeBaseCompute = true): { item: RetailItem; factor: number }[] {
+  const reservations = rows.filter((row) => row.type === "Reservation" && row.reservationTerm && TERM[row.reservationTerm] &&
+    row.serviceName === sample.serviceName && row.armRegionName === sample.armRegionName && row.currencyCode === sample.currencyCode &&
+    (row.productName === sample.productName || sample.serviceName === "Foundry Models") &&
+    row.tierMinimumUnits === 0 && Number.isFinite(row.retailPrice) && row.retailPrice > 0);
   const direct = reservations.filter((row) => row.skuName === sample.skuName && row.meterName === sample.meterName);
   if (direct.length) return direct.map((item) => ({ item, factor: 1 }));
 
   const sized = sample.skuName.match(SIZED_VCORE);
   if (sized) {
     const vcores = Number(sized[1]);
-    const base = reservations.filter((row) => row.skuName === "vCore" && row.meterName === "vCore");
-    if (!base.length) return [];
-    const zone = sized[2] ? reservations.filter((row) => row.meterName === "Zone Redundancy vCore") : [];
+    const needBase = !sized[2] || includeBaseCompute;
+    const base = needBase ? reservations.filter((row) => row.skuName === "vCore" && row.meterName === "vCore") : [];
+    if (needBase && !base.length) return [];
+    const zone = sized[2] ? reservations.filter((row) => row.skuName === "vCore ZR Zone Redundancy" && row.meterName === "Zone Redundancy vCore") : [];
     if (sized[2] && !zone.length) return [];
     return [...base, ...zone].map((item) => ({ item, factor: vcores }));
   }
 
-  const sameMeter = reservations.filter((row) => row.meterName === sample.meterName);
-  if (sameMeter.length && new Set(sameMeter.map((row) => row.skuName)).size === 1) {
-    return sameMeter.map((item) => ({ item, factor: 1 }));
-  }
   return [];
 }
 
@@ -62,15 +62,15 @@ export function reservationTerms(matched: { item: RetailItem; factor: number }[]
     const rows = matched.filter(({ item }) => item.reservationTerm === term);
     const covered = new Set(rows.map(({ item }) => `${item.skuName}|${item.meterName}`));
     if (!rows.length || covered.size !== parts.size) continue;
-    const seen = new Set<string>();
-    let total = 0;
+    const seen = new Map<string, number>();
+    let conflict = false;
     for (const { item, factor } of rows) {
       const key = `${item.skuName}|${item.meterName}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      total += item.retailPrice * factor;
+      const price = item.retailPrice * factor;
+      if (seen.has(key) && seen.get(key) !== price) conflict = true;
+      seen.set(key, price);
     }
-    out[field] = Math.round(total * 100) / 100;
+    if (!conflict) out[field] = [...seen.values()].reduce((total, price) => total + price, 0);
   }
   return out;
 }

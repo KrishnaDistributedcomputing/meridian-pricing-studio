@@ -1,17 +1,20 @@
 "use client";
 
+import { useDisplayFormat } from "@/lib/display-client";
 import { GrowthProjection } from "./growth-projection";
 import { RoiCalculator } from "./roi-calculator";
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { auditActionLabel, auditOutcomeTone } from "@/lib/estimates/audit-labels";
-import { createdFromLines, formatEstimateAmount, supportPlanFromLines, visibleServiceLines } from "@/lib/estimates/line-display";
+import { createdFromLines, supportPlanFromLines, visibleServiceLines } from "@/lib/estimates/line-display";
 import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
 import { EstimateLineTable } from "./estimate-lines";
+import { EstimateRefresh } from "./estimate-refresh";
 import { EstimateComments } from "./estimate-comments";
 import { Field } from "./ui";
+import { columnMapPayload, LineMapper, type LineMapping } from "./line-mapper";
 import { TagFields, type TagValues } from "./tag-fields";
 import { useOrgTerms } from "@/lib/session-client";
 
@@ -99,7 +102,18 @@ const EVENT_SORTERS: Sorters<AuditEvent> = {
   when: (event) => event.createdAt,
 };
 
-export function EstimateDetail({ id, version }: { id: string; version: string }) {
+type ComparisonVersion = { originalPricingDate: string | null; uploadedAt: string | null; currency: string };
+type VersionComparison = {
+  monthlyDelta: string | null;
+  annualDelta: string | null;
+  upfrontDelta: string | null;
+  left: ComparisonVersion;
+  right: ComparisonVersion;
+  changes: { kind: string; label: string; fields: string[] }[];
+};
+
+export function EstimateDetail({ id, version, refresh }: { id: string; version: string; refresh?: string }) {
+  const [review, setReview] = useState(Boolean(refresh));
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [grants, setGrants] = useState<Grant[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
@@ -111,13 +125,18 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
   const [urlDraft, setUrlDraft] = useState("");
   const [left, setLeft] = useState("");
   const [right, setRight] = useState("");
-  const [comparison, setComparison] = useState("");
+  const [comparison, setComparison] = useState<VersionComparison | null>(null);
   const [share, setShare] = useState({ granteeType: "user", username: "", teamId: "", role: "viewer", scope: "version", expiresAt: "", canAccessUrl: false, canDownloadFile: false, canViewNegotiated: false });
   const [transfer, setTransfer] = useState("");
-  const [file, setFile] = useState<File | null>(null);
+  const [upload, setUpload] = useState<{ file: File; estimateId: string; expectedVersion: number } | null>(null);
+  const [mapping, setMapping] = useState<LineMapping | null>(null);
+  const [columnMap, setColumnMap] = useState<Record<string, string>>({});
+  const [uploading, setUploading] = useState(false);
+  const [fileKey, setFileKey] = useState(0);
   const [versionUrl, setVersionUrl] = useState("");
   const [changeNote, setChangeNote] = useState("");
   const { confirm, dialog } = useConfirm();
+  const display = useDisplayFormat();
   const terms = useOrgTerms();
   const [tagDraft, setTagDraft] = useState<TagValues | null>(null);
 
@@ -202,18 +221,10 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
   async function compare(event: FormEvent) {
     event.preventDefault();
     setError("");
-    setComparison("");
+    setComparison(null);
     try {
-      const data = await api<{ monthlyDelta: string | null; annualDelta: string | null; upfrontDelta: string | null; left: { originalPricingDate: string | null; uploadedAt: string | null }; right: { originalPricingDate: string | null; uploadedAt: string | null }; changes: { kind: string; label: string; fields: string[] }[] }>(`/api/estimates/${encodeURIComponent(id)}/compare?a=${left}&b=${right}`);
-      const lines = [
-        `Pricing dates ${data.left.originalPricingDate ?? "—"} → ${data.right.originalPricingDate ?? "—"}`,
-        `Uploaded ${data.left.uploadedAt ?? "—"} → ${data.right.uploadedAt ?? "—"}`,
-        `Monthly ${data.monthlyDelta ?? "—"}`,
-        `Annual ${data.annualDelta ?? "—"}`,
-        `Upfront ${data.upfrontDelta ?? "—"}`,
-        ...data.changes.map((change) => `${change.kind}: ${change.label} ${change.fields.join(", ")}`.trim()),
-      ];
-      setComparison(lines.join("\n"));
+      const data = await api<VersionComparison>(`/api/estimates/${encodeURIComponent(id)}/compare?a=${left}&b=${right}`);
+      setComparison(data);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Those versions could not be compared.");
     }
@@ -267,33 +278,66 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
     }
   }
 
+  function selectVersionFile(file?: File) {
+    setMapping(null);
+    setColumnMap({});
+    setError("");
+    setNotice("");
+    setUpload(file && estimate ? { file, estimateId: id, expectedVersion: estimate.currentVersion } : null);
+    if (!file) setFileKey(current => current + 1);
+  }
+
   async function uploadVersion(event: FormEvent, saveAsCopy = false) {
     event.preventDefault();
-    if (!file || !estimate) return;
+    if (!upload || upload.estimateId !== id || !estimate || uploading) return;
     setError("");
+    setNotice("");
+    if (mapping && (!columnMap.monthly || !(columnMap.service || columnMap.name || columnMap.description || columnMap.region))) {
+      setError("Choose the monthly cost column and at least one column that identifies the service.");
+      return;
+    }
     const body = new FormData();
-    body.set("file", file);
+    body.set("file", upload.file);
     body.set("costingUrl", versionUrl);
-    body.set("expectedVersion", String(estimate.currentVersion));
+    body.set("expectedVersion", String(upload.expectedVersion));
     body.set("changeNote", changeNote);
-    body.set("saveAsCopy", saveAsCopy ? "true" : "false");
-    const response = await fetch(`/api/estimates/${encodeURIComponent(id)}/versions`, { method: "POST", body });
-    const data = await response.json();
-    if (response.status === 409 && !saveAsCopy) {
-      setError(data.error || "A newer version was saved.");
-      setNotice("Reload this estimate, or save the upload as a private copy.");
-      return;
+    body.set("saveAsCopy", String(saveAsCopy));
+    body.set("negotiated", String(estimate.negotiated));
+    if (mapping) body.set("columnMap", columnMapPayload(mapping, columnMap));
+    setUploading(true);
+    try {
+      const response = await fetch(`/api/estimates/${encodeURIComponent(id)}/versions`, { method: "POST", body });
+      const data = await response.json();
+      if (response.ok && data.code === "mapping" && data.mode === "lines") {
+        const suggested = Object.entries(data.suggested ?? {}).filter(([, value]) => Number.isInteger(value));
+        setMapping({ columns: data.columns ?? [], sample: data.sample ?? [], sheets: data.sheets ?? [],
+          sheet: data.sheet ?? "", headerRow: data.headerRow ?? 1 });
+        setColumnMap(Object.fromEntries(suggested.map(([key, value]) => [key, String(value)])));
+        setNotice("Map the revised workbook columns before saving. No version has been added.");
+        return;
+      }
+      if (!response.ok || data.ok !== true) {
+        setError(data.error || "The version was not saved.");
+        return;
+      }
+      if (saveAsCopy && data.copied === true && typeof data.id === "string" && data.id) {
+        window.location.href = `/estimates/${encodeURIComponent(data.id)}`;
+        return;
+      }
+      if (saveAsCopy || data.id !== id || !Number.isSafeInteger(data.version) || data.version !== upload.expectedVersion + 1) {
+        setError("Could not confirm the new version. Reload this estimate before trying again.");
+        return;
+      }
+      selectVersionFile();
+      setVersionUrl("");
+      setChangeNote("");
+      setNotice(`Version ${data.version} saved.`);
+      await load(String(data.version)).catch(() => setError("Reload to see the saved version."));
+    } catch {
+      setError("Could not confirm the upload. Reload this estimate before trying again.");
+    } finally {
+      setUploading(false);
     }
-    if (!response.ok) {
-      setError(data.error || "The version was not saved.");
-      return;
-    }
-    if (data.copied && data.id) {
-      window.location.href = `/estimates/${data.id}`;
-      return;
-    }
-    setNotice(`Version ${data.version} saved.`);
-    await load(String(data.version));
   }
 
   const filteredEvents = useMemo(() => {
@@ -307,23 +351,49 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
     return <div className="page"><p className="warn">{error || "Loading estimate…"}</p></div>;
   }
   const canEdit = estimate.role !== "viewer" && estimate.status === "active";
+  const current = estimate.currentVersion === estimate.version.versionNumber;
+  const canRefresh = canEdit && !estimate.pricingHidden && current && !estimate.version.summaryOnly && estimate.lines.length > 0;
+  const aiQuote = estimate.tags.includes("AI quote") && !!estimate.version.assumptions?.Workload;
   const currency = estimate.version.currency || "USD";
-  const money = (value: string | null) => estimate.pricingHidden ? "Hidden" : formatEstimateAmount(value, currency);
+  const money = (value: string | null) => estimate.pricingHidden ? "Hidden" : display.money(value, currency);
   const support = supportPlanFromLines(estimate.lines, estimate.version.supportPlan);
-  const recovery = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" });
+  const recovery = display.date(Date.now() + 30 * 24 * 60 * 60 * 1000);
   const meta = [estimate.customer, estimate.businessUnit, estimate.department, estimate.project, estimate.scenarioLabel, estimate.priceLevel, estimate.version.agreement].filter(Boolean).join(" · ");
   // Headline figures: fall back to what the lines and the monthly total imply when the export left them out.
   const serviceLines = visibleServiceLines(estimate.lines);
   const monthlyValue = estimate.version.monthlyTotal;
-  const annualValue = estimate.version.annualTotal ?? (monthlyValue != null && monthlyValue !== "" ? (Number(monthlyValue) * 12).toFixed(2) : null);
+  const annualValue = estimate.version.annualTotal ?? (monthlyValue != null && monthlyValue !== "" ? String(Number(monthlyValue) * 12) : null);
   const lineUpfront = serviceLines.map((line) => Number(line.upfrontCost ?? 0)).filter((value) => Number.isFinite(value));
-  const upfrontValue = estimate.version.upfrontTotal ?? (monthlyValue != null ? lineUpfront.reduce((sum, value) => sum + value, 0).toFixed(2) : null);
+  const upfrontValue = estimate.version.upfrontTotal ?? (monthlyValue != null ? String(lineUpfront.reduce((sum, value) => sum + value, 0)) : null);
   const pricingStamp = estimate.version.originalPricingDate ?? createdFromLines(estimate.lines);
-  const pricingDate = pricingStamp ? new Date(pricingStamp).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "—";
+  const pricingDate = display.date(pricingStamp);
+  const comparisonText = comparison && !estimate.pricingHidden ? [
+    `Pricing dates ${display.date(comparison.left.originalPricingDate)} → ${display.date(comparison.right.originalPricingDate)}`,
+    `Uploaded ${display.dateTime(comparison.left.uploadedAt)} → ${display.dateTime(comparison.right.uploadedAt)}`,
+    `Monthly ${display.money(comparison.monthlyDelta, comparison.left.currency)}`,
+    `Annual ${display.money(comparison.annualDelta, comparison.left.currency)}`,
+    `Upfront ${display.money(comparison.upfrontDelta, comparison.left.currency)}`,
+    ...comparison.changes.map((change) => `${change.kind}: ${change.label} ${change.fields.join(", ")}`.trim()),
+  ].join("\n") : "";
 
   return (
     <div className="page estimate-detail">
       {dialog}
+      {canRefresh && review && <EstimateRefresh
+        id={id} version={estimate.currentVersion} lines={estimate.lines} name={estimate.name}
+        onClose={() => {
+          setReview(false);
+          if (refresh) window.history.replaceState(window.history.state, "", "/estimates/" + encodeURIComponent(id));
+        }}
+        onSaved={(next) => {
+          setReview(false);
+          setNotice("Azure pricing saved as version " + next + ". Your previous version is still available.");
+          setComparison(null);
+          setTab("items");
+          window.history.replaceState(window.history.state, "", "/estimates/" + encodeURIComponent(id) + "?v=" + next);
+          void load(String(next)).catch(() => setError("The new version is saved. Reload to view it."));
+        }}
+      />}
       <header className="page-head">
         <div>
           <div className="kicker"><Link href="/estimates">Calculator estimates</Link></div>
@@ -331,6 +401,7 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
           <p>{meta || "Saved Azure estimate"}{support ? ` · Support plan: ${support}` : ""}</p>
         </div>
         <div className="btn-row">
+          {canRefresh && <button className="btn primary" type="button" onClick={() => { setNotice(""); setError(""); setReview(true); }}>Refresh Azure pricing</button>}
           {canEdit ? <button className="btn" type="button" onClick={() => setTagDraft({ customer: estimate.customer, businessUnit: estimate.businessUnit, department: estimate.department })}>Tag</button> : null}
           <button className="btn" type="button" onClick={() => void copyMeridian()}>Copy Meridian link</button>
           {estimate.urlState === "present" && estimate.costingUrl ? <a className="btn" href={estimate.costingUrl} target="_blank" rel="noopener noreferrer">Open in Azure</a> : <button className="btn" type="button" disabled>Open in Azure</button>}
@@ -348,7 +419,7 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
           </div>
         </form>
       ) : null}
-      {estimate.status === "deleted" ? <p className="warn">Deleted. Private restore is available until {estimate.recoveryDeadlineAt ?? "the recovery deadline"}.</p> : null}
+      {estimate.status === "deleted" ? <p className="warn">Deleted. Private restore is available until {estimate.recoveryDeadlineAt ? display.dateTime(estimate.recoveryDeadlineAt) : "the recovery deadline"}.</p> : null}
       {estimate.pricingHidden ? <p className="warn">Negotiated prices are hidden for this share.</p> : null}
       <dl className="estimate-kpis">
         <div><dt>Monthly</dt><dd>{money(estimate.version.monthlyTotal)}</dd></div>
@@ -373,8 +444,14 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
       {tab === "items" ? (
         <section className="card pad stack">
           <h2>Line items</h2>
-          <p className="muted">Imported from the Azure Pricing Calculator. These figures are read-only.</p>
-          {estimate.version.summaryOnly ? <p className="muted">Summary only</p> : null}
+          {Boolean(estimate.version.assumptions?.refresh) ? <p>{estimate.version.changeNote}</p>
+            : <p className="muted">{aiQuote ? "Saved Azure OpenAI token costs." : "Imported Azure costs."} Each saved version keeps its own figures.</p>}
+          {canEdit && !current && <p><Link href={`/estimates/${id}`}>Open the latest version</Link> to refresh Azure pricing.</p>}
+          {aiQuote && !estimate.pricingHidden && <details><summary>AI workload assumptions</summary>
+            <dl>{Object.entries(estimate.version.assumptions ?? {}).filter(([key]) => key !== "refresh").map(([key, value]) =>
+              <div key={key}><dt className="muted">{key}</dt><dd>{String(value)}</dd></div>)}</dl>
+          </details>}
+          {estimate.version.summaryOnly ? <p className="muted">Summary only. Upload an itemized workbook on the Versions tab to refresh Azure pricing.</p> : null}
           {typeof estimate.version.assumptions?.notes === "string" && estimate.version.assumptions.notes ? <p>{estimate.version.assumptions.notes}</p> : null}
           <EstimateLineTable lines={estimate.lines} currency={currency} monthlyTotal={estimate.pricingHidden ? null : estimate.version.monthlyTotal} upfrontTotal={estimate.pricingHidden ? null : upfrontValue} />
           <div className="costing-bar">
@@ -402,6 +479,7 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
           <div className="btn-row">
             {estimate.versions.map((item) => <Link key={item} className={`btn ${item === estimate.version.versionNumber ? "primary" : ""}`} href={`/estimates/${id}?v=${item}`}>v{item}</Link>)}
           </div>
+          {estimate.version.uploadedAt ? <p className="muted">Uploaded {display.dateTime(estimate.version.uploadedAt)}</p> : null}
           {estimate.version.changeNote ? <p>Change note: {estimate.version.changeNote}</p> : null}
           <h2>Compare versions</h2>
           <form className="btn-row" onSubmit={(event) => void compare(event)}>
@@ -409,19 +487,22 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
             <select className="text-input" value={right} onChange={(event) => setRight(event.target.value)} aria-label="Later version">{estimate.versions.map((item) => <option key={item} value={item}>v{item}</option>)}</select>
             <button className="btn" type="submit">Compare</button>
           </form>
-          {comparison ? <pre className="estimate-diff">{comparison}</pre> : null}
+          {comparisonText ? <pre className="estimate-diff">{comparisonText}</pre> : null}
           {canEdit ? (
             <>
               <h2>Upload a new version</h2>
               <form className="stack" onSubmit={(event) => void uploadVersion(event, false)}>
-                <input className="text-input" type="file" accept=".xlsx" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+                <input key={fileKey} className="text-input" aria-label="Revised workbook" type="file" accept=".xlsx" disabled={uploading}
+                  onChange={(event) => selectVersionFile(event.target.files?.[0])} />
+                {mapping && upload?.estimateId === id && <LineMapper mapping={mapping} value={columnMap} onChange={setColumnMap} />}
                 <Field label="Costing URL for the new version" hint="A new version does not keep the previous link.">
                   <input className="text-input" value={versionUrl} onChange={(event) => setVersionUrl(event.target.value)} />
                 </Field>
                 <Field label="Change note"><input className="text-input" value={changeNote} onChange={(event) => setChangeNote(event.target.value)} /></Field>
                 <div className="btn-row">
-                  <button className="btn primary" type="submit">Save version</button>
-                  <button className="btn" type="button" onClick={(event) => void uploadVersion(event, true)}>Save as private copy</button>
+                  <button className="btn primary" type="submit" disabled={uploading || upload?.estimateId !== id}>Save version</button>
+                  <button className="btn" type="button" disabled={uploading || upload?.estimateId !== id} onClick={(event) => void uploadVersion(event, true)}>Save as private copy</button>
+                  {upload && <button className="btn" type="button" disabled={uploading} onClick={() => selectVersionFile()}>Cancel upload</button>}
                 </div>
               </form>
             </>
@@ -469,7 +550,7 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
               <h2>Manage access</h2>
               {grants.filter((grant) => !grant.revoked_at).length === 0 ? <p className="muted">No one else has access.</p> : grants.filter((grant) => !grant.revoked_at).map((grant) => (
                 <div key={grant.id} className="estimate-grant">
-                  <p>{grant.grantee_type} {grant.grantee_id} · {grant.role} · {grant.scope}{grant.pinned_version_number ? ` · v${grant.pinned_version_number}` : ""}{grant.expires_at ? ` · until ${grant.expires_at}` : ""}</p>
+                  <p>{grant.grantee_type} {grant.grantee_id} · {grant.role} · {grant.scope}{grant.pinned_version_number ? ` · v${grant.pinned_version_number}` : ""}{grant.expires_at ? ` · until ${display.dateTime(grant.expires_at)}` : ""}</p>
                   <div className="btn-row">
                     <button className="btn" type="button" onClick={() => void api(`/api/estimates/${encodeURIComponent(id)}/grants/${encodeURIComponent(grant.id)}`, { method: "PATCH", body: JSON.stringify({ canAccessUrl: !grant.can_access_url }) }).then(() => load(String(estimate.version.versionNumber)))}>URL {grant.can_access_url ? "on" : "off"}</button>
                     <button className="btn" type="button" onClick={() => void api(`/api/estimates/${encodeURIComponent(id)}/grants/${encodeURIComponent(grant.id)}`, { method: "PATCH", body: JSON.stringify({ canDownloadFile: !grant.can_download_file }) }).then(() => load(String(estimate.version.versionNumber)))}>File {grant.can_download_file ? "on" : "off"}</button>
@@ -537,7 +618,7 @@ export function EstimateDetail({ id, version }: { id: string; version: string })
                       <td><span className={`outcome outcome-${auditOutcomeTone(event.outcome)}`}>{event.outcome}</span></td>
                       <td>{event.actorName}</td>
                       <td>{event.versionNumber == null ? "—" : <span className="pill">v{event.versionNumber}</span>}</td>
-                      <td>{event.createdAt ? new Date(event.createdAt).toLocaleString() : "—"}</td>
+                      <td>{display.dateTime(event.createdAt)}</td>
                     </tr>
                   ))}
                 </tbody>

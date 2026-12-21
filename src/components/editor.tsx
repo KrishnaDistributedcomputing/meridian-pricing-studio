@@ -5,10 +5,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { forgetSheet, rememberSheet } from "@/lib/recent";
 import { costSheet } from "@/lib/pricing/engine";
 import type { BomLine, EstimateDocument } from "@/lib/pricing/types";
-import type { WorkDraft } from "@/lib/azure/resolve";
+import { describeCurrentLine } from "@/lib/describe";
+import { fieldRules, type NumberField } from "@/lib/pricing/line-input";
+import { withLogicalQuantity, withRuntimeHours } from "@/lib/pricing/workload";
+import { SheetQuotes, SheetSaves } from "./editor-state";
+import type { QuoteResult, WorkDraft } from "@/lib/azure/resolve";
 import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
 import { MoreMenu } from "./more-menu";
+import { SheetArchitecture } from "./architecture-catalog";
 import { CostDiagram } from "./cost-diagram";
 import { AddPanel } from "./configurators";
 import { Dialog } from "./ui";
@@ -16,11 +21,15 @@ import { FinopsTabs, ForecastPanel, OptimizePanel, ReadinessPanel, ShowbackPanel
 import { BomTable } from "./editor/bom-table";
 import { SheetTotals } from "./editor/sheet-totals";
 import { ShareDialog } from "./editor/share-dialog";
-import { MailDialog } from "./editor/mail-dialog";
-import { PriceCheckDialog } from "./editor/price-check-dialog";
+import { MailDialog } from "./sheet-mail-dialog";
+import { SheetPriceDialog, type SavedSheet } from "./sheet-price-dialog";
 import { CloneDialog } from "./editor/clone-dialog";
 
 export function Editor({ id }: { id: string }) {
+  return <SheetEditor key={id} id={id} />;
+}
+
+function SheetEditor({ id }: { id: string }) {
   const router = useRouter();
   const [doc, setDoc] = useState<EstimateDocument | null>(null);
   const [permission, setPermission] = useState("view");
@@ -30,20 +39,35 @@ export function Editor({ id }: { id: string }) {
   const [shareOpen, setShareOpen] = useState(false);
   const [mailOpen, setMailOpen] = useState(false);
   const [cloneOpen, setCloneOpen] = useState(false);
-  const [priceCheckOpen, setPriceCheckOpen] = useState(false);
+  const [previewSheet, setPreviewSheet] = useState<SavedSheet | null>(null);
   const { confirm, dialog } = useConfirm();
   const [adding, setAdding] = useState(false);
   const [view, setView] = useState<FinopsView>("bom");
-  const saveTimer = useRef<number | null>(null);
+  const invalid = useRef(new Map<string, Partial<Record<NumberField, string>>>());
   const latest = useRef<EstimateDocument | null>(null);
+  const lastSaved = useRef<SavedSheet | null>(null);
+  const [quotes] = useState(() => new SheetQuotes());
+  const [dirty, setDirty] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [saves] = useState(() => new SheetSaves(async (document) => {
+    const { sheet } = await api<{ sheet: SavedSheet }>(`/api/sheets/${id}`, {
+      method: "PATCH", body: JSON.stringify({ document, expectedRevision: lastSaved.current?.revision }),
+    });
+    lastSaved.current = sheet;
+  }, (state, message) => {
+    setStatus(state);
+    setDirty(state !== "Saved");
+    setSaveError(message ?? "");
+  }));
 
   useEffect(() => {
     let alive = true;
-    void api<{ sheet: { document: EstimateDocument; permission: string } }>(`/api/sheets/${id}`)
+    void api<{ sheet: SavedSheet }>(`/api/sheets/${id}`)
       .then((data) => {
         if (!alive) return;
         setDoc(data.sheet.document);
         latest.current = data.sheet.document;
+        lastSaved.current = data.sheet;
         rememberSheet({ id, name: data.sheet.document.name });
         setPermission(data.sheet.permission);
         setStatus("Saved");
@@ -51,23 +75,32 @@ export function Editor({ id }: { id: string }) {
       .catch((reason: Error) => setError(reason.message));
     return () => {
       alive = false;
+      latest.current = null;
     };
   }, [id]);
 
-  function update(next: EstimateDocument, repriceNote?: string) {
+  function update(next: EstimateDocument) {
+    if (permission === "view" || !latest.current) return;
+    if (invalid.current.size) {
+      const ids = new Set(next.items.map(item => item.id));
+      for (const key of invalid.current.keys()) if (!ids.has(key)) invalid.current.delete(key);
+    }
+    // Also cover commitment and scheduling changes made from the Optimize tab.
+    if (next.items !== latest.current.items) {
+      const previous = latest.current.items;
+      next = { ...next, items: next.items.map((item, i) => previous[i] === item ? item : describeCurrentLine(item)) };
+    }
     setDoc(next);
     latest.current = next;
-    if (permission === "view") return;
-    setStatus(repriceNote || "Saving…");
-    if (saveTimer.current) window.clearTimeout(saveTimer.current);
-    saveTimer.current = window.setTimeout(() => {
-      void api(`/api/sheets/${id}`, { method: "PATCH", body: JSON.stringify({ document: latest.current }) })
-        .then(() => setStatus("Saved"))
-        .catch((reason: Error) => {
-          setStatus("Not saved");
-          setError(reason.message);
-        });
-    }, 700);
+    saves.stage(next, !invalid.current.size);
+  }
+
+  async function afterSave(action: () => void) {
+    if (quotes.pending) {
+      setError("Pricing is still in progress. Wait for it to finish, then try again.");
+      return;
+    }
+    if ((permission === "view" || await saves.flush()) && latest.current && !quotes.pending) action();
   }
 
   const cost = useMemo(() => (doc ? costSheet(doc) : null), [doc]);
@@ -76,53 +109,53 @@ export function Editor({ id }: { id: string }) {
   const sheet = doc;
   const readOnly = permission === "view";
 
-  const add = async (drafts: WorkDraft[]) => {
+  function requestQuote(drafts: WorkDraft[], target?: BomLine) {
     setBusy(true);
     setError("");
-    try {
-      const quoted = await api<{ lines: BomLine[]; warnings: string[]; unitsPerUsd: number; fxSource: EstimateDocument["fxSource"] }>("/api/prices/quote", {
-        method: "POST",
-        body: JSON.stringify({ currency: sheet.currency, drafts: drafts.map((draft) => ({ ...draft, region: draft.region || sheet.defaultRegion })) }),
-      });
-      update({
-        ...sheet,
-        unitsPerUsd: quoted.unitsPerUsd || sheet.unitsPerUsd,
-        fxSource: quoted.fxSource || sheet.fxSource,
-        items: [...sheet.items, ...quoted.lines],
-      });
-      if (quoted.warnings?.length) setError(quoted.warnings[0]);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Pricing failed.");
-    } finally {
-      setBusy(false);
-    }
+    const request = api<QuoteResult>("/api/prices/quote", {
+      method: "POST", body: JSON.stringify({ currency: sheet.currency, drafts }),
+    });
+    void quotes.resolve(sheet, target, request, () => latest.current, update, setError)
+      .finally(() => setBusy(quotes.pending > 0));
+  }
+
+  const add = (drafts: WorkDraft[]) => {
+    requestQuote(drafts.map(draft => ({ ...draft, region: draft.region || sheet.defaultRegion })));
   };
 
-  /** Reprice one line from its draft with a change, keeping what the user set on the line. */
-  const requoteLine = async (index: number, draftPatch: WorkDraft) => {
-    const line = sheet.items[index];
-    if (!line) return;
-    setBusy(true);
-    setError("");
-    try {
-      const quoted = await api<{ lines: BomLine[]; warnings?: string[] }>("/api/prices/quote", {
-        method: "POST",
-        body: JSON.stringify({
-          currency: sheet.currency,
-          drafts: [{ ...line.draft, role: line.role, group: line.group, notes: line.notes, model: line.model, riBilling: line.riBilling, hoursPerMonth: line.hoursPerMonth, quantity: line.quantity, ...draftPatch }],
-        }),
-      });
-      const fresh = quoted.lines[0];
-      if (!fresh) throw new Error(quoted.warnings?.[0] || "Pricing did not return the line");
-      const items = sheet.items.map((item, i) => (i === index ? { ...item, ...fresh, id: item.id, role: item.role, group: item.group, notes: item.notes } : item));
-      update({ ...sheet, items });
-      if (quoted.warnings?.[0]) setError(quoted.warnings[0]);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not reprice that line.");
-    } finally {
-      setBusy(false);
-    }
+  const requoteLine = (line: BomLine, draftPatch: WorkDraft) => {
+    requestQuote([{
+      ...line.draft, kind: line.kind, region: line.region, sku: line.sku, role: line.role, group: line.group,
+      notes: line.notes, model: line.model, riBilling: line.riBilling, hoursPerMonth: line.hoursPerMonth,
+      quantity: line.quantity, ...draftPatch,
+    }], line);
   };
+
+  // A quote can finish while a confirmation dialog is open. Always edit the latest lines.
+  function updateItems(edit: (items: BomLine[]) => BomLine[]) {
+    const current = latest.current;
+    if (current) update({ ...current, items: edit(current.items) });
+  }
+
+  const patchLine = (id: string, patch: Partial<BomLine>) => {
+    updateItems(items => items.map(line => line.id === id ? { ...line, ...patch } : line));
+  };
+
+  function changeNumber(line: BomLine, field: NumberField, value: string) {
+    const number = value === "" ? NaN : Number(value);
+    const errors = { ...invalid.current.get(line.id) };
+    const valid = fieldRules(line, field).valid(number);
+    if (valid) delete errors[field];
+    else errors[field] = value;
+    if (Object.keys(errors).length) invalid.current.set(line.id, errors);
+    else invalid.current.delete(line.id);
+    if (!valid) return patchLine(line.id, {});
+    if (field === "hoursPerMonth") {
+      patchLine(line.id, withRuntimeHours(line, number));
+    } else if (["redis", "cassandra", "disk", "aks", "bandwidth"].includes(line.kind)) {
+      patchLine(line.id, withLogicalQuantity(line, number));
+    } else patchLine(line.id, { [field]: number });
+  }
 
   return (
     <div className="workspace">
@@ -133,15 +166,26 @@ export function Editor({ id }: { id: string }) {
           <input className="name-input" value={doc.name} disabled={readOnly} onChange={(event) => update({ ...doc, name: event.target.value })} />
         </label>
         <div className="btn-row sheet-actions">
-          <button type="button" className="btn quiet" onClick={() => setShareOpen(true)}>Share</button>
+          {doc.architectureId && (
+            <button type="button" className="btn primary" onClick={() => setView(view === "diagram" ? "bom" : "diagram")}>
+              {view === "diagram" ? "View costs" : "View architecture"}
+            </button>
+          )}
+          {!readOnly && (
+            <button type="button" className="btn" onClick={() => setPreviewSheet(lastSaved.current)}
+              disabled={!doc.items.length || busy || dirty}
+              title={dirty ? "Wait for your edits to save first." : !doc.items.length ? "Add a service first." : "Preview new Azure retail prices before saving."}>
+              Refresh Azure pricing
+            </button>
+          )}
+          <button type="button" className="btn quiet" onClick={() => void afterSave(() => setShareOpen(true))}>Share</button>
           <MoreMenu
             items={[
-              { label: "Clone…", onSelect: () => setCloneOpen(true) },
-              ...(readOnly ? [] : [{ label: "Check for price changes…", onSelect: () => setPriceCheckOpen(true) }]),
-              ...(readOnly ? [] : [{ label: "Email summary…", onSelect: () => setMailOpen(true) }]),
-              { label: "Print quote", href: `/s/${id}/quote` },
-              { label: "Download CSV", href: `/api/sheets/${id}/csv` },
-              { label: "Download JSON", onSelect: () => downloadJson(doc) },
+              { label: "Clone…", onSelect: () => void afterSave(() => setCloneOpen(true)) },
+              ...(readOnly ? [] : [{ label: "Email summary…", onSelect: () => void afterSave(() => setMailOpen(true)) }]),
+              { label: "Print quote", onSelect: () => void afterSave(() => window.location.assign(`/s/${id}/quote`)) },
+              { label: "Download CSV", onSelect: () => void afterSave(() => window.location.assign(`/api/sheets/${id}/csv`)) },
+              { label: "Download JSON", onSelect: () => void afterSave(() => downloadJson(lastSaved.current!.document)) },
               { label: "Report missing field or price…", href: `/feedback?sheet=${encodeURIComponent(id)}&page=${encodeURIComponent(`/s/${id}`)}` },
               ...(permission === "owner"
                 ? [{
@@ -161,9 +205,16 @@ export function Editor({ id }: { id: string }) {
                 : []),
             ]}
           />
-          <span className="muted">{status}{readOnly ? " · view only" : ""}</span>
+          <span className="muted" role="status">{status}{readOnly ? " · view only" : ""}</span>
         </div>
         </div>
+        {saveError && <p className="warn" role="alert">{saveError} <button className="text-btn" type="button"
+          onClick={() => void saves.flush()}>Retry save</button></p>}
+        {invalid.current.size > 0 && <p className="warn" role="alert">
+          Check the quantities and hours for {doc.items.filter(item => invalid.current.has(item.id)).map(item => item.role).join(", ")}.
+          Totals use the last valid values. Saving and exports are paused.
+        </p>}
+        {error ? <p className="warn" role="alert">{error}</p> : null}
       </section>
 
       <section>
@@ -172,17 +223,24 @@ export function Editor({ id }: { id: string }) {
         {view === "forecast" ? <ForecastPanel doc={doc} cost={cost} readOnly={readOnly} update={update} finops={finops} /> : null}
         {view === "showback" ? <ShowbackPanel doc={doc} cost={cost} readOnly={readOnly} update={update} /> : null}
         {view === "readiness" ? <ReadinessPanel finops={finops} /> : null}
-        {view === "diagram" ? <CostDiagram doc={doc} cost={cost} /> : null}
+        {view === "diagram" ? (
+          <>
+            {doc.architectureId && <SheetArchitecture doc={doc} cost={cost} />}
+            <CostDiagram doc={doc} cost={cost} />
+          </>
+        ) : null}
         <BomTable
           active={view === "bom"}
           id={id}
           doc={doc}
           cost={cost}
           readOnly={readOnly}
-          error={error}
           onAdd={() => setAdding(true)}
           confirm={confirm}
-          update={update}
+          updateItems={updateItems}
+          patchLine={patchLine}
+          invalid={invalid.current}
+          changeNumber={changeNumber}
           requoteLine={requoteLine}
         />
       </section>
@@ -202,15 +260,20 @@ export function Editor({ id }: { id: string }) {
       </Dialog>
       {dialog}
       <ShareDialog id={id} open={shareOpen} owner={permission === "owner"} onClose={() => setShareOpen(false)} />
-      <MailDialog id={id} open={mailOpen} name={doc.name} onClose={() => setMailOpen(false)} />
-      {priceCheckOpen ? (
-        <PriceCheckDialog
+      {mailOpen && <MailDialog id={id} onClose={() => setMailOpen(false)} />}
+      {previewSheet ? (
+        <SheetPriceDialog
           id={id}
-          currency={doc.currency}
-          onClose={() => setPriceCheckOpen(false)}
-          onApply={(fresh) => {
-            update({ ...doc, items: fresh.items, unitsPerUsd: fresh.unitsPerUsd, fxSource: fresh.fxSource }, "Applying current prices…");
-            setPriceCheckOpen(false);
+          saved={previewSheet.document}
+          revision={previewSheet.revision}
+          onClose={() => setPreviewSheet(null)}
+          onSaved={(sheet) => {
+            latest.current = sheet.document;
+            lastSaved.current = sheet;
+            setDoc(sheet.document);
+            setError("");
+            setStatus("Refreshed prices saved");
+            setPreviewSheet(null);
           }}
         />
       ) : null}

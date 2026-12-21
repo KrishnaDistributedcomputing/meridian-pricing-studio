@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { AzureRegion } from "./azure/regions";
+import { REGIONS, type AzureRegion } from "./azure/regions";
 import { sql } from "./db";
 import { bundledReference, type ReferenceData } from "./reference-core";
 
@@ -19,14 +19,23 @@ async function load(): Promise<ReferenceData> {
   if (!regions.length || !skus.length) return bundledReference();
   const zoneMappings: ReferenceData["zoneMappings"] = {};
   for (const row of mappings) (zoneMappings[row.region] ??= {})[String(row.logical_zone)] = row.physical_zone;
-  return {
-    regions: regions.map((row) => ({
+  // Seed migrations may predate new locations. Keep database-only locations
+  // and all synced counts (including zero) without fabricating zone mappings.
+  const byId = new Map(REGIONS.map(region => [region.id, region]));
+  for (const row of regions) {
+    const access = byId.get(row.id)?.access;
+    byId.set(row.id, {
       id: row.id,
       name: row.name,
       geography: row.geography,
+      ...(access ? { access } : {}),
       ...(row.featured ? { featured: true } : {}),
       ...(Number(row.zone_count) > 0 ? { zones: Number(row.zone_count) } : {}),
-    })),
+    });
+  }
+  return {
+    regions: Array.from(byId.values()).sort((a, b) =>
+      a.geography.localeCompare(b.geography, "en") || a.name.localeCompare(b.name, "en")),
     zoneMappings,
     vmSkus: skus.map((row) => row.sku),
     syncedAt: Object.fromEntries(runs.map((run) => [run.kind, { ranAt: new Date(run.ran_at).toISOString(), source: run.source, rows: Number(run.row_count) }])),

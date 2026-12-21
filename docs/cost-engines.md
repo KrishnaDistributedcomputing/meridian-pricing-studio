@@ -4,15 +4,35 @@ Each engine answers one question. The in-app page is `/engines`.
 
 | Engine | Answers | Starts from | Code |
 | --- | --- | --- | --- |
-| Calculator estimates | What will this cost, officially? | Azure Pricing Calculator export, stored as exported and versioned | `src/lib/estimates/` |
+| Calculator estimates | What costs did we save? | Azure Pricing Calculator export and version history | `src/lib/estimates/` |
 | What-if sheets | What would this design cost, and which option is cheaper? | Retail Prices API meters | `src/lib/pricing/engine.ts`, `src/lib/azure/resolve.ts` |
-| Price watch | Have list prices moved since the sheet was priced? | Retail Prices API, today against the sheet | `src/lib/price-watch.ts` |
+| [Refresh Azure pricing](cost-modeling.md#refresh-azure-pricing) | Which charges would change at current retail rates? | Saved estimate or what-if sheet and the Azure Retail Prices API | `src/lib/estimates/`, `src/lib/sheets.ts` |
 | Commitment planner | Pay as you go, reservation or savings plan for approved capacity? | Retail terms per VM size and region | `src/lib/commitment-plan.ts` |
 | Budget and forecast | Month-by-month spend while workloads move | Sheet cost, migration waves, budget | `src/lib/finops/forecast.ts`, `src/lib/finops/plan.ts` |
 | Growth over 1, 3 and 5 years | What today's monthly cost becomes as usage grows | Monthly and upfront cost | `src/lib/growth.ts` |
 | Return on investment | Is moving the workload to Azure worth it? | Today's running cost against the Azure estimate | `src/lib/roi.ts` — see [roi-engine.md](roi-engine.md) |
 | AI token costs | What an AI workload costs a month, by model | Retail token meters (Global Standard) | `src/lib/ai/cost.ts` — see [ai-costs.md](ai-costs.md) |
 | Showback | Who each part of the cost is for | Sheet lines and tags, team splits | `src/lib/finops/showback.ts` |
+
+## Model Azure costs
+
+Choose **New estimate → Model Azure costs** or [open the guided demo](/calculator/demo). The hub and spoke example uses a fictional CAD budget. The web application example shows browser, data and monitoring paths. See the [cost modeling guide](cost-modeling.md) to link your own charges, explore outcomes and request changes to a saved what-if sheet.
+
+### From estimate to costing sheet
+
+1. In [Azure Pricing Calculator](https://azure.microsoft.com/en-us/pricing/calculator/), give each service a unique custom name. Configure the region, SKU, licensing and usage. Confirm the currency and agreement, select pay as you go (PAYG) and export the estimate to Excel.
+2. Choose **Upload PAYG workbook** or **Use saved estimate** for a current itemized estimate. A draft upload uses the existing estimate preview parser. It does not create a saved estimate. The workbook determines the currency. Confirm it when prompted.
+3. To compare a reservation or savings plan, export another copy of the same workload for each one-year or three-year option. Choose its matching slot. Check the actual term, billing frequency and description in each source. Meridian matches service, custom name, region and available structured fields, including SKU, quantity, usage and licensing. It cannot infer every setting from free text. Ambiguous matches and mixed currencies are rejected.
+4. Choose **Add all services**, or drag selected cards into the canvas. One copy repeats the entire exported line, including its original quantity. Use **Connect** in the direction of traffic. Under **Traffic source & security boundaries**, choose the source, entry service and logical security zone for each service. Rotate the **3D view** to follow the path. Zones express design intent only. Verify actual network and access controls separately. Model any chargeable transfer or gateway explicitly.
+5. Keep **As exported** when the price already includes customer terms. Choosing a customer or a custom percentage makes an extra discount available. Applying it to exported prices and extending it to commitments are separate opt-ins. Neither changes the saved customer.
+6. Choose **Compare costs**. Select a scenario to inspect the monthly breakdown, cost mix and cumulative cost at constant usage. A commitment’s monthly equivalent equals its recurring monthly charge plus its upfront charge divided by 12 or 36. The projection spreads upfront costs across the term. Actual cash payments may differ. Only itemized services on the canvas count. Check support and summary charges separately. A missing comparison remains unavailable.
+7. Choose **Create costing sheet**, follow the guide for each service and select **Download Excel** before leaving this tab. In **Configuration**, check the SKU, region, usage, sources and connections. Use **Comparison** and **By service** to reconcile assumptions. In **Costing**, enter confirmed monthly and upfront charges per entire line separately, including a zero for each confirmed zero. Totals stay blank until all charges are confirmed. Use **Calculator estimates** to save Microsoft's original export for version history.
+
+### Optional retail exploration
+
+**Explore retail prices** starts a separate draft. Switching sources clears the current design after confirmation. Configure retail services manually. The authenticated, same-origin `POST /api/calculator/quote` endpoint prices up to ten configurations per request through the existing Azure retail lookup and cache. Client requests exclude customer names, discount terms, notes and workbook content. Public estimates do not fill gaps in workbook comparisons.
+
+Check the displayed assumptions. In retail comparisons, uncovered meters retain their PAYG charges. Missing service prices prevent full totals. Verify stale rates, currency, availability, quota, agreement eligibility and any omitted charges before quoting.
 
 ## What-if sheet pricing, in order
 
@@ -22,4 +42,4 @@ Each engine answers one question. The in-app page is `/engines`.
 4. Azure Hybrid Benefit and Dev/Test rates, where chosen.
 5. The customer's agreement discount, then support.
 
-Retail prices are cached for a day; a nightly job refreshes and prewarms the common ones.
+Meridian caches routine retail lookups. **Refresh Azure pricing** requests current prices for the comparison. Review any charges that kept their saved values before you confirm.

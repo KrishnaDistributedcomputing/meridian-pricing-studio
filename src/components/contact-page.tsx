@@ -10,6 +10,7 @@ export function ContactPage() {
       {contactParagraphs.map((paragraph) => <p key={paragraph.slice(0, 48)}>{paragraph}</p>)}
       <p><a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a></p>
       <div className="link-row">
+        <Link className="btn quiet" href="/feedback">Send product feedback</Link>
         <Link className="btn quiet" href="/about">About</Link>
         <Link className="btn quiet" href="/privacy">Privacy</Link>
         <Link className="btn quiet" href="/guide">Pricing guide</Link>

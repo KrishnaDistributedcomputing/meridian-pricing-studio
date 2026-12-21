@@ -2,7 +2,8 @@ import Link from "next/link";
 import { useState } from "react";
 import type { BomLine, EstimateDocument, SheetCost } from "@/lib/pricing/types";
 import type { WorkDraft } from "@/lib/azure/resolve";
-import { formatMoney } from "@/lib/format";
+import { useDisplayFormat } from "@/lib/display-client";
+import type { NumberField } from "@/lib/pricing/line-input";
 import type { ConfirmAsk } from "../confirm-dialog";
 import { PAGE_SIZES, type SortState } from "../data-table";
 import { BomRow } from "./bom-row";
@@ -14,14 +15,19 @@ type Props = {
   doc: EstimateDocument;
   cost: SheetCost;
   readOnly: boolean;
-  error: string;
   onAdd: () => void;
   confirm: (ask: ConfirmAsk) => void;
-  update: (next: EstimateDocument) => void;
-  requoteLine: (index: number, draftPatch: WorkDraft) => Promise<void>;
+  updateItems: (edit: (items: BomLine[]) => BomLine[]) => void;
+  patchLine: (id: string, patch: Partial<BomLine>) => void;
+  invalid: ReadonlyMap<string, Partial<Record<NumberField, string>>>;
+  changeNumber: (line: BomLine, field: NumberField, value: string) => void;
+  requoteLine: (line: BomLine, draftPatch: WorkDraft) => void;
 };
 
-export function BomTable({ active, id, doc, cost, readOnly, error, onAdd, confirm, update, requoteLine }: Props) {
+export function BomTable({
+  active, id, doc, cost, readOnly, onAdd, confirm, updateItems, patchLine, invalid, changeNumber, requoteLine,
+}: Props) {
+  const { money: formatMoney } = useDisplayFormat();
   const [query, setQuery] = useState("");
   const [groupBy, setGroupBy] = useState<GroupBy>("none");
   const [open, setOpen] = useState<string | null>(null);
@@ -48,32 +54,28 @@ export function BomTable({ active, id, doc, cost, readOnly, error, onAdd, confir
     );
   };
 
-  const patchLine = (index: number, patch: Partial<BomLine>) => {
-    const items = doc.items.map((line, i) => (i === index ? { ...line, ...patch } : line));
-    update({ ...doc, items });
-  };
-
   const move = (from: number, to: number) => {
-    if (from === to || readOnly || from < 0 || to < 0) return;
-    const items = [...doc.items];
-    const [row] = items.splice(from, 1);
-    items.splice(to, 0, row);
-    update({ ...doc, items });
+    if (from === to || readOnly || !canReorder || !Number.isInteger(from) || from < 0 || from >= doc.items.length || to < 0) return;
+    updateItems(current => {
+      const items = [...current];
+      const [row] = items.splice(from, 1);
+      items.splice(to, 0, row);
+      return items;
+    });
   };
 
   return (
     <>
       <div className="bom-tools">
         {readOnly ? null : <button type="button" className="btn primary" onClick={onAdd}>Add a service</button>}
-        <input className="text-input bom-filter" placeholder="Filter this BOM" value={query} onChange={(event) => { setQuery(event.target.value); setLinePage(1); }} />
-        <select className="text-input bom-group" value={groupBy} onChange={(event) => setGroupBy(event.target.value as typeof groupBy)}>
+        <input className="text-input bom-filter" aria-label="Filter this BOM" placeholder="Filter this BOM" value={query} onChange={(event) => { setQuery(event.target.value); setLinePage(1); }} />
+        <select className="text-input bom-group" aria-label="Group lines by" value={groupBy} onChange={(event) => setGroupBy(event.target.value as typeof groupBy)}>
           <option value="none">No grouping</option>
           <option value="service">Group by service</option>
           <option value="tag">Group by tag</option>
         </select>
         <span className="muted num">{total} of {doc.items.length}</span>
       </div>
-      {error ? <p className="warn">{error}</p> : null}
       <div className="bom card flat">
         <div className="bom-head">
           <span />
@@ -100,7 +102,7 @@ export function BomTable({ active, id, doc, cost, readOnly, error, onAdd, confir
                           title: "Delete group",
                           item: group.label,
                           detail: `All ${count} line ${count === 1 ? "item" : "items"} in this group are removed from the what-if sheet.`,
-                          onConfirm: () => update({ ...doc, items: doc.items.filter((line) => groupKey(line, mode) !== group.label) }),
+                          onConfirm: () => updateItems(items => items.filter(line => groupKey(line, mode) !== group.label)),
                         });
                       }}
                     >
@@ -123,14 +125,16 @@ export function BomTable({ active, id, doc, cost, readOnly, error, onAdd, confir
                 readOnly={readOnly}
                 draggable={canReorder && !readOnly}
                 onOpen={() => setOpen(open === line.id ? null : line.id)}
-                onChange={(patch) => patchLine(index, patch)}
-                onRequote={(patch) => void requoteLine(index, patch)}
-                onDuplicate={() => update({ ...doc, items: [...doc.items.slice(0, index + 1), { ...line, id: crypto.randomUUID(), role: `${line.role} copy` }, ...doc.items.slice(index + 1)] })}
+                onChange={(patch) => patchLine(line.id, patch)}
+                invalid={invalid.get(line.id)}
+                onNumber={(field, value) => changeNumber(line, field, value)}
+                onRequote={(patch) => requoteLine(line, patch)}
+                onDuplicate={() => updateItems(items => [...items.slice(0, index + 1), { ...line, id: crypto.randomUUID(), role: `${line.role} copy` }, ...items.slice(index + 1)])}
                 onDelete={() => confirm({
                   title: "Delete line",
                   item: line.role || line.serviceName || "This line",
                   detail: "It is removed from this what-if sheet. The sheet saves without it.",
-                  onConfirm: () => update({ ...doc, items: doc.items.filter((_, i) => i !== index) }),
+                  onConfirm: () => updateItems(items => items.filter(item => item.id !== line.id)),
                 })}
                 onDrop={(from) => move(from, index)}
               />

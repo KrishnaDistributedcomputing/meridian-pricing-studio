@@ -5,9 +5,9 @@ export default async function EstimateRoute({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ v?: string }>;
+  searchParams: Promise<{ v?: string; refresh?: string }>;
 }) {
   const { id } = await params;
-  const { v } = await searchParams;
-  return <EstimateDetail id={id} version={v ?? ""} />;
+  const { v, refresh } = await searchParams;
+  return <EstimateDetail key={id + ":" + (v ?? "") + ":" + (refresh ?? "")} id={id} refresh={refresh} version={v ?? ""} />;
 }

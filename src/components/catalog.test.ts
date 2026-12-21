@@ -12,8 +12,8 @@ vi.mock("next/navigation", () => ({
 describe("catalog page", () => {
   it("uses plain catalog copy and a search toolbar", () => {
     const html = renderToStaticMarkup(createElement(Catalog));
-    expect(html).toContain("Azure service catalog");
-    expect(html).toContain("Live Microsoft list prices for every Azure service");
+    expect(html).toContain("Azure Pricing by Service");
+    expect(html).toContain("Choose a service, region and currency");
     expect(html).toContain('aria-label="Find a service"');
     expect(html).not.toContain("Popular VM sizes");
     expect(html).not.toContain("Every service Microsoft publishes");

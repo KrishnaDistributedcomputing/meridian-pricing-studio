@@ -1,0 +1,18 @@
+.dot { display: none; }
+
+@supports (offset-path: path("M0 0H1")) {
+  @media screen {
+    .dot {
+      display: block;
+      offset-anchor: 0px 0px;
+      offset-rotate: 0deg;
+      animation: follow linear infinite;
+    }
+  }
+}
+
+@keyframes follow {
+  0% { offset-distance: 0%; opacity: 0; }
+  9%, 89% { opacity: 1; }
+  100% { offset-distance: 100%; opacity: 0; }
+}

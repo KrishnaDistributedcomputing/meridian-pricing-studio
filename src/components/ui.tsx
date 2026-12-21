@@ -1,7 +1,9 @@
 "use client";
 
-import { cloneElement, isValidElement, useEffect, useId, useState } from "react";
-import { formatMoney, formatPercent } from "@/lib/format";
+import { useDisplayFormat } from "@/lib/display-client";
+import { cloneElement, isValidElement, useId, useState } from "react";
+import { DialogFrame } from "./dialog-frame";
+import { formatPercent } from "@/lib/format";
 
 export function Tip({ label }: { label: string }) {
   const id = useId();
@@ -27,7 +29,8 @@ export function Tip({ label }: { label: string }) {
 }
 
 export function Money({ value, currency, digits }: { value: number; currency: string; digits?: number }) {
-  return <span className="num">{formatMoney(value, currency, digits)}</span>;
+  const { money, rate } = useDisplayFormat();
+  return <span className="num">{digits == null ? money(value, currency) : rate(value, currency, digits)}</span>;
 }
 
 export function Percent({ value }: { value: number | null }) {
@@ -86,37 +89,24 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
 }
 
 export function Dialog({
-  title,
-  open,
-  onClose,
-  children,
+  title, open, onClose, children, closeDisabled,
 }: {
   title: string;
   open: boolean;
   onClose: () => void;
   children: React.ReactNode;
+  closeDisabled?: boolean;
 }) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="dialog-back" onMouseDown={onClose}>
-      <div className="dialog" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(event) => event.stopPropagation()}>
-        <header className="dialog-head">
-          <h2>{title}</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
-            ×
-          </button>
-        </header>
-        {children}
-      </div>
-    </div>
+    <DialogFrame title={title} onClose={onClose} closeDisabled={closeDisabled}>
+      <header className="dialog-head">
+        <h2>{title}</h2>
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close" disabled={closeDisabled}>
+          ×
+        </button>
+      </header>
+      {children}
+    </DialogFrame>
   );
 }
-

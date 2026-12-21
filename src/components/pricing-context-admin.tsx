@@ -1,5 +1,6 @@
 "use client";
 
+import { useDisplayFormat } from "@/lib/display-client";
 import { useEffect, useRef, useState } from "react";
 import type { BuildStatus } from "@/lib/pricing-context/store";
 import { api } from "./api";
@@ -12,6 +13,7 @@ const WHERE: Record<BuildStatus["database"], string> = {
 
 /** Admin view of the Azure pricing context: where it lives, how fresh it is, and a rebuild button. */
 export function PricingContextAdmin() {
+  const { dateTime } = useDisplayFormat();
   const [status, setStatus] = useState<BuildStatus | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
@@ -50,7 +52,7 @@ export function PricingContextAdmin() {
       {status ? (
         <dl className="pricing-admin-facts">
           <dt>Current build</dt>
-          <dd>{status.current ? `${status.current.services} services, ${status.current.meters.toLocaleString()} meters, built ${new Date(status.current.finishedAt).toLocaleString()}` : "None yet"}</dd>
+          <dd>{status.current ? `${status.current.services} services, ${status.current.meters.toLocaleString()} meters, built ${dateTime(status.current.finishedAt)}` : "None yet"}</dd>
           <dt>Written guide</dt>
           <dd>{status.guides} services</dd>
           {building ? (<><dt>In progress</dt><dd>Step {building.phase + 1} of {building.phases}, {building.pages} pages, {building.items.toLocaleString()} price lines read</dd></>) : null}

@@ -8,7 +8,7 @@ export type CurrencyCode = (typeof CURRENCIES)[number];
 export type PricingModel = "payg" | "ri-1m" | "ri-1" | "ri-3" | "sp-1" | "sp-3" | "spot" | "low";
 export type RiBilling = "monthly" | "upfront";
 export type SupportPlan = "basic" | "developer" | "standard" | "professional-direct";
-export type PriceSource = "live" | "reference" | "snapshot" | "unpriced";
+export type PriceSource = "live" | "cache" | "stale" | "reference" | "snapshot" | "unpriced";
 export type FxSource = "live" | "identity" | "unavailable";
 
 export const SUPPORT_MONTHLY_USD: Record<SupportPlan, number> = {
@@ -57,6 +57,8 @@ export type PriceBook = {
   low?: number;
   sp1?: number;
   sp3?: number;
+  /** Windows Server fee for actual runtime. PAYG already includes it. */
+  commitmentLicenseHourly?: number;
   /** One-month reservation (Foundry provisioned throughput), as a full-term commitment. */
   rim?: number;
   ri1?: number;
@@ -94,6 +96,8 @@ export type BomLine = {
   serviceName: string;
   serviceFamily: string;
   role: string;
+  /** Original template role. Keep the link to the architecture when the editable role changes. */
+  architectureRole?: string;
   group: string;
   notes: string;
   region: string;
@@ -216,6 +220,8 @@ export type FinopsPlan = {
 export type EstimateDocument = {
   version: 1;
   name: string;
+  /** Template whose component map is linked to this sheet. */
+  architectureId?: string;
   /** Links the sheet to a centrally configured customer; its name and terms come from that record. */
   clientId?: string;
   clientName: string;
@@ -237,7 +243,15 @@ export type EstimateDocument = {
   finops?: FinopsPlan;
 };
 
+/** Amount due at the start of each term after any agreement discount. */
+export type UpfrontTerm = { months: 1 | 12 | 36; amount: number };
+
 export type LineCost = {
+  upfrontTerms?: UpfrontTerm[];
+  /** Recurring commitment payments, excluding runtime licences and usage. */
+  fixedMonthly?: number;
+  missingPayg?: boolean;
+  missingCompute?: boolean;
   upfront: number;
   monthly: number;
   annual: number;
@@ -254,6 +268,7 @@ export type LineCost = {
 export type FamilyRollup = {
   family: string;
   monthly: number;
+  amortizedMonthly: number;
   annual: number;
   upfront: number;
 };
@@ -269,6 +284,8 @@ export type SheetCost = {
   eaSavingsMonthly: number;
   eaSavingsUpfront: number;
   supportMonthly: number;
+  /** An unconverted paid support plan is excluded and counted as an unpriced charge. */
+  supportUnavailable?: boolean;
   paygMonthly: number;
   savingsVsPaygPct: number | null;
   unpricedCount: number;
@@ -288,6 +305,7 @@ export function blankDocument(partial?: Partial<EstimateDocument>): EstimateDocu
   return {
     version: 1,
     name: partial?.name ?? "Untitled what-if sheet",
+    ...(partial?.architectureId ? { architectureId: partial.architectureId } : {}),
     clientName: partial?.clientName ?? "",
     projectName: partial?.projectName ?? "",
     notes: partial?.notes ?? "",

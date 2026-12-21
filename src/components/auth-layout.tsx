@@ -1,4 +1,5 @@
 import { SiteFooter } from "./site-footer";
+import { BrandName } from "./brand-name";
 
 /** The split sign-in layout shared by sign-in, organization setup and invite pages. */
 export function AuthLayout({ children, pitch }: { children: React.ReactNode; pitch?: React.ReactNode }) {
@@ -8,7 +9,7 @@ export function AuthLayout({ children, pitch }: { children: React.ReactNode; pit
         <section className="login-story">
           <a className="login-brand" href="/">
             <span className="login-mark" aria-hidden="true">M</span>
-            <span>Meridian</span>
+            <BrandName />
           </a>
           <div className="login-pitch">
             {pitch ?? (

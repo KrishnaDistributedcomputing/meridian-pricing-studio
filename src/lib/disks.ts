@@ -1,3 +1,6 @@
+import type { RetailItem } from "./azure/client";
+import { HOURS_PER_MONTH } from "./pricing/types";
+
 export type DiskSeries = "premium" | "standard-ssd" | "standard-hdd" | "premium-v2" | "ultra";
 export type Redundancy = "LRS" | "ZRS";
 
@@ -74,4 +77,49 @@ export function diskSizes(series: DiskSeries): DiskSize[] {
 
 export function diskGib(series: DiskSeries, sku: string): number | null {
   return diskSizes(series).find((size) => size.sku === sku)?.gib ?? null;
+}
+
+// Maximum paid transactions per hour per Standard SSD, LRS then ZRS.
+// https://azure.microsoft.com/en-us/pricing/details/managed-disks/
+const SSD_CAP: Record<string, [number, number]> = {
+  E1: [13_600, 15_600], E2: [26_800, 30_800], E3: [53_200, 61_200],
+  E4: [86_800, 122_000], E6: [162_400, 228_800], E10: [294_400, 428_000],
+  E15: [548_000, 796_800], E20: [1_004_000, 1_475_200], E30: [1_658_400, 2_477_600],
+  E40: [1_786_000, 2_689_400], E50: [3_156_800, 4_811_200], E60: [5_555_000, 8_487_800],
+  E70: [8_758_600, 14_706_200], E80: [18_956_800, 29_412_400],
+};
+
+/** Total monthly transactions, distributed evenly over the disks and hours. */
+export function billableDiskOperations(size: string, redundancy: string, monthlyOperations: number, diskCount = 1) {
+  const cap = SSD_CAP[size]?.[redundancy === "ZRS" ? 1 : 0];
+  return cap ? Math.min(monthlyOperations, cap * HOURS_PER_MONTH * diskCount) : monthlyOperations;
+}
+
+/** Prefer the regional transactions meter to the older size-specific aliases. */
+export function diskOperationsMeter(items: RetailItem[], size: string, redundancy: string): RetailItem | undefined {
+  const product = size.startsWith("E") ? DISK_PRODUCT["standard-ssd"] : DISK_PRODUCT["standard-hdd"];
+  const rows = items.filter((r) => r.productName === product && r.type === "Consumption");
+  const shared = rows.filter((r) => r.meterName === `Disk Transactions ${redundancy} Disk Operations`);
+  const sku = `${size} ${redundancy}`;
+  const candidates = shared.length ? shared : rows.filter((r) => r.meterName === `${sku} Disk Operations` ||
+    (r.skuName === sku && r.meterName === `${size} Disk Operations`));
+  const [meter] = candidates;
+  if (candidates.length !== 1 || !/^(10K|10,?000)( Operations)?$/i.test(meter.unitOfMeasure) ||
+      meter.tierMinimumUnits !== 0 || !Number.isFinite(meter.retailPrice) || meter.retailPrice <= 0) return;
+  return meter;
+}
+
+// Provisioned performance limits per disk. The free Premium v2 allowances
+// come from the regional meter tiers, independent of these input limits.
+// https://learn.microsoft.com/azure/virtual-machines/disks-types
+export function performanceLimits(series: DiskSeries, gib: number, iops: number) {
+  const ultra = series === "ultra";
+  return {
+    minGiB: ultra ? 4 : 1,
+    maxGiB: 65_536,
+    minIops: ultra ? 100 : 3_000,
+    maxIops: ultra ? Math.min(400_000, gib * 1_000) : Math.min(80_000, Math.max(3_000, gib * 500)),
+    minMbps: ultra ? 1 : 125,
+    maxMbps: Math.min(ultra ? 10_000 : 2_000, Math.floor(iops / 4)),
+  };
 }

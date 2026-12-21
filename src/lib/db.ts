@@ -2,19 +2,23 @@ import "server-only";
 
 import { readdir, readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
-import pg from "pg";
+import type pg from "pg";
+import { createPool } from "./pg-pool";
 
 const databaseUrl = process.env.DATABASE_URL?.trim() ?? "";
 const published = (process.env.CURSOR_APP_ID?.trim() ?? "") !== "";
 const cache = globalThis as unknown as { dbPool?: pg.Pool; dbLocal?: Promise<PGlite> };
+
+function pool(): pg.Pool {
+  return cache.dbPool ??= createPool({ connectionString: databaseUrl, max: 5 });
+}
 
 export async function sql<T = Record<string, unknown>>(
   text: string,
   params: unknown[] = [],
 ): Promise<T[]> {
   if (databaseUrl !== "") {
-    cache.dbPool ??= new pg.Pool({ connectionString: databaseUrl, max: 5 });
-    return (await cache.dbPool.query(text, params)).rows as T[];
+    return (await pool().query(text, params)).rows as T[];
   }
   const building =
     process.env.npm_lifecycle_event === "build" || process.env.NEXT_PHASE === "phase-production-build";
@@ -34,7 +38,7 @@ async function migrationFiles(): Promise<{ name: string; path: string }[]> {
       .filter((file) => file.endsWith(".sql"))
       .sort()
       .map((file) => ({ name: file, path: `${dir}/${file}` }));
-  return [...(await listed("migrations")), ...(await listed("db/migrations"))];
+  return [...(await listed("migrations")), ...(await listed("db/migrations")), ...(await listed("db/canvas-migrations"))];
 }
 
 async function startLocal(): Promise<PGlite> {
@@ -63,8 +67,7 @@ export type SqlQuery = <T = Record<string, unknown>>(text: string, params?: unkn
 
 export async function withTransaction<T>(fn: (query: SqlQuery) => Promise<T>): Promise<T> {
   if (databaseUrl !== "") {
-    cache.dbPool ??= new pg.Pool({ connectionString: databaseUrl, max: 5 });
-    const client = await cache.dbPool.connect();
+    const client = await pool().connect();
     try {
       await client.query("begin");
       const result = await fn(async (text, params = []) => (await client.query(text, params)).rows as never);

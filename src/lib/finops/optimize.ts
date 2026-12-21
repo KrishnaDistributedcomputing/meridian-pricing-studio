@@ -1,4 +1,5 @@
 import { costLine, lineSupportsModel, wantsHybridBenefit } from "../pricing/engine";
+import { withRuntimeHours } from "../pricing/workload";
 import { MODEL_SHORT, type BomLine, type EstimateDocument, type LineCost, type PricingModel } from "../pricing/types";
 import { effectiveMonthly, environmentOf, isHourly } from "./plan";
 
@@ -52,7 +53,7 @@ const COMMITMENTS: PricingModel[] = ["sp-3", "ri-3", "sp-1", "ri-1", "ri-1m"];
 const BURSTY = /\b(batch|render|rendering|worker|workers|build|ci|agent|agents|hpc|queue|job|jobs|etl|crawler|simulation)\b/i;
 const MIN_SAVING_RATIO = 0.01;
 
-type Ctx = Pick<EstimateDocument, "eaDiscountPct" | "devTest" | "hybridBenefit">;
+type Ctx = Pick<EstimateDocument, "eaDiscountPct" | "devTest" | "hybridBenefit" | "currency">;
 
 export function recommendations(doc: EstimateDocument, costs?: LineCost[]): Recommendation[] {
   const lineCosts = costs ?? doc.items.map((line) => costLine(line, doc));
@@ -69,7 +70,8 @@ export function recommendations(doc: EstimateDocument, costs?: LineCost[]): Reco
 
     // 1. Non-production compute that runs around the clock: schedule it to business hours.
     if (env === "nonproduction" && hourly && line.hoursPerMonth > SCHEDULED_HOURS + 40 && (line.model === "payg" || line.model === "spot" || line.model === "low")) {
-      const saving = current - priced({ ...line, hoursPerMonth: SCHEDULED_HOURS }, doc);
+      const scheduled = withRuntimeHours(line, SCHEDULED_HOURS);
+      const saving = current - priced(scheduled, doc);
       if (worth(saving, current)) {
         out.push({
           id: `schedule:${line.id}`,
@@ -80,16 +82,16 @@ export function recommendations(doc: EstimateDocument, costs?: LineCost[]): Reco
           lineIds: [line.id],
           monthlySavings: saving,
           effort: "low",
-          patches: [{ lineId: line.id, patch: { hoursPerMonth: SCHEDULED_HOURS } }],
+          patches: [{ lineId: line.id, patch: { hoursPerMonth: SCHEDULED_HOURS, components: scheduled.components } }],
         });
       }
     }
 
-    const spotCandidate = line.model === "payg" && hourly && env !== "production" && BURSTY.test(`${line.role} ${line.group} ${line.notes}`) && lineSupportsModel(line, "spot");
+    const spotCandidate = line.model === "payg" && hourly && env !== "production" && BURSTY.test(`${line.role} ${line.group} ${line.notes}`) && lineSupportsModel(line, "spot", doc.hybridBenefit);
 
     // 2. Steady pay-as-you-go compute: commit, following Microsoft's guidance on the instrument.
     if (line.model === "payg" && hourly && line.hoursPerMonth >= STEADY_HOURS && env !== "nonproduction" && !spotCandidate) {
-      const options = COMMITMENTS.filter((model) => lineSupportsModel(line, model) && credibleRate(line, model))
+      const options = COMMITMENTS.filter((model) => lineSupportsModel(line, model, doc.hybridBenefit) && credibleRate(line, model))
         .map((model) => ({ model, monthly: priced({ ...line, model, riBilling: "monthly" }, doc) }))
         .filter((option) => option.monthly > 0 && option.monthly < current);
       const choice = chooseCommitment(options, env === "production");
@@ -115,7 +117,7 @@ export function recommendations(doc: EstimateDocument, costs?: LineCost[]): Reco
     }
 
     // 3. Windows or SQL licence included: Azure Hybrid Benefit.
-    if (line.prices?.ahb && !wantsHybridBenefit(doc.hybridBenefit, line.hybridBenefit)) {
+    if ((line.prices?.ahb || line.components.some(part => part.followParent && part.prices.ahb)) && !wantsHybridBenefit(doc.hybridBenefit, line.hybridBenefit)) {
       const saving = current - priced({ ...line, hybridBenefit: true }, doc);
       if (worth(saving, current)) {
         out.push({
@@ -151,7 +153,7 @@ export function recommendations(doc: EstimateDocument, costs?: LineCost[]): Reco
     }
 
     // 5. Dev/Test pricing, which is sheet-wide, so collect non-production lines.
-    if (!doc.devTest && env === "nonproduction" && line.prices?.devtest) {
+    if (!doc.devTest && env === "nonproduction" && (line.prices?.devtest || line.components.some(part => part.followParent && part.prices.devtest))) {
       const saving = current - priced(line, { ...doc, devTest: true });
       if (saving > 0) devTestCandidates.push({ line, saving });
     }
@@ -177,12 +179,43 @@ export function recommendations(doc: EstimateDocument, costs?: LineCost[]): Reco
   return dedupe(out).sort((a, b) => order.indexOf(phaseOf(a.kind)) - order.indexOf(phaseOf(b.kind)) || b.monthlySavings - a.monthlySavings);
 }
 
-/**
- * Each saving is measured on its own against today's sheet. Hybrid Benefit stacks with a
- * schedule or a commitment, so applying several can save a little less than the sum.
- */
-export function totalSavings(recs: Recommendation[]): number {
-  return recs.reduce((sum, rec) => sum + rec.monthlySavings, 0);
+/** Compare compatible changes on each line. Independent saving percentages
+ * overlap when a licence discount is combined with scheduling or a commitment. */
+export function combinedSavings(doc: EstimateDocument, recs: Recommendation[], costs: LineCost[]) {
+  const patches = new Map<string, Partial<BomLine>[]>();
+  for (const rec of recs) {
+    for (const { lineId, patch } of rec.patches) {
+      const changes = patches.get(lineId) ?? [];
+      changes.push(patch);
+      patches.set(lineId, changes);
+    }
+  }
+  let savings = 0;
+  const items = doc.items.map((line, index) => {
+    const changes = patches.get(line.id);
+    if (!changes?.length || costs[index]?.unpriced) return line;
+    const current = effectiveMonthly(costs[index]);
+    let best = current;
+    let selected = line;
+    // At most one change of each kind per line. Reprice each combination
+    // so applying the displayed option always gives the displayed savings.
+    const variants = [line];
+    for (const patch of changes) {
+      const previous = variants.length;
+      for (let i = 0; i < previous; i++) {
+        const candidate = { ...variants[i], ...patch };
+        const monthly = priced(candidate, doc);
+        if (monthly < best) {
+          best = monthly;
+          selected = candidate;
+        }
+        variants.push(candidate);
+      }
+    }
+    savings += current - best;
+    return selected;
+  });
+  return { savings, optimized: { ...doc, items } };
 }
 
 export function applyRecommendation(doc: EstimateDocument, rec: Recommendation): EstimateDocument {
@@ -241,7 +274,8 @@ export function credibleRate(line: BomLine, model: PricingModel): boolean {
 }
 
 function priced(line: BomLine, ctx: Ctx): number {
-  return effectiveMonthly(costLine(line, ctx));
+  const cost = costLine(line, ctx);
+  return cost.unpriced ? Number.POSITIVE_INFINITY : effectiveMonthly(cost);
 }
 
 function worth(saving: number, base: number): boolean {

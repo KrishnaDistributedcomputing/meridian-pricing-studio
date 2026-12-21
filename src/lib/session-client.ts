@@ -5,33 +5,50 @@
 export type ClientSession = {
   username?: string;
   displayName?: string;
+  displayPreferences?: DisplayPreferences | null;
   role?: string;
   platformAdmin?: boolean;
   org?: { id: string; name: string; role: string | null; kind?: string } | null;
 } | null;
 
 import { useEffect, useState } from "react";
+import type { DisplayPreferences } from "./display-format";
 import { orgTerms, type OrgTerms } from "./org-terms";
 
 const FRESH_MS = 30_000;
 let cached: { at: number; value: Promise<ClientSession> } | null = null;
 
-export function loadSession(): Promise<ClientSession> {
-  if (cached && Date.now() - cached.at < FRESH_MS) return cached.value;
-  const value = fetch("/api/auth/session")
-    .then((response) => (response.ok ? (response.json() as Promise<{ user?: ClientSession }>) : null))
-    .then((body) => body?.user ?? null)
-    .catch(() => {
-      cached = null;
-      return null;
+/** A failed read and a signed-out session are different states when editing a profile. */
+export function readSession(fresh = false): Promise<ClientSession> {
+  if (!fresh && cached && Date.now() - cached.at < FRESH_MS) return cached.value;
+  const value = fetch("/api/auth/session", { cache: "no-store" })
+    .then(async (response) => {
+      if (!response.ok) throw new Error("Unable to read session.");
+      const body = await response.json() as { user: ClientSession };
+      return body.user ?? null;
+    })
+    .catch((error) => {
+      if (cached?.value === value) cached = null;
+      throw error;
     });
   cached = { at: Date.now(), value };
   return value;
 }
 
+export function loadSession(): Promise<ClientSession> {
+  return readSession().catch(() => null);
+}
+
+export const sessionEvent = "meridian-session-change";
+
+export function invalidateSession() {
+  cached = null;
+}
+
 /** Call after signing in or out, or switching organization. */
 export function forgetSession(): void {
-  cached = null;
+  invalidateSession();
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(sessionEvent));
 }
 
 /** The words this organization uses for its records and tags (customers, business units, departments). */

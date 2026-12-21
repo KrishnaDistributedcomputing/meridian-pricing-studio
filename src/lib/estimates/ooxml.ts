@@ -162,10 +162,6 @@ function styleFormats(xml: string): string[] {
     [6, '"$"#,##0'],
     [7, '"$"#,##0.00'],
     [8, '"$"#,##0.00'],
-    [37, '"$"#,##0'],
-    [38, '"$"#,##0'],
-    [39, '"$"#,##0.00'],
-    [40, '"$"#,##0.00'],
     [44, '"$"#,##0.00'],
   ]);
   for (const tag of tags(xml, "numFmt")) {
@@ -211,18 +207,23 @@ function cellText(tag: string, type: string, shared: string[], format: string): 
   if (!raw) return "";
   if (type === "s") return shared[Number(raw)] ?? "";
   if (type === "str" || type === "b") return raw;
-  if (!/^[-+]?\d+(\.\d+)?$/.test(raw)) return raw;
+  if (!/^[-+]?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(raw)) return raw;
   const symbol = currencyPrefix(format);
   return symbol ? `${symbol}${raw}` : raw;
 }
 
 function currencyPrefix(format: string): string {
-  const code = format.toUpperCase();
-  if (code.includes("CA$") || code.includes("[$CAD]") || code.includes('"CAD"')) return "CA$";
-  if (code.includes("A$") || code.includes("[$AUD]")) return "A$";
-  if (code.includes("€") || code.includes("[$EUR]")) return "€";
-  if (code.includes("£") || code.includes("[$GBP]")) return "£";
-  if (code.includes("$") || code.includes("[$USD]")) return "$";
+  // [$-409] is a locale tag. [$CAD-1009] identifies Canadian dollars.
+  const code = format.toUpperCase().replace(/\[\$-[^\]]+\]/g, "");
+  const currency = code.match(/\b(USD|CAD|EUR|GBP|AUD|JPY|INR)\b/);
+  if (currency) return currency[1] + " ";
+  if (code.includes("CA$") || code.includes("C$")) return "CA$";
+  if (code.includes("A$")) return "A$";
+  if (code.includes("US$")) return "US$";
+  if (code.includes("€")) return "€";
+  if (code.includes("£")) return "£";
+  if (code.includes("₹")) return "₹";
+  if (code.includes("$")) return "$";
   return "";
 }
 

@@ -7,32 +7,34 @@ export function parseAmount(raw: string): Amount {
   let text = raw.trim();
   if (!text || text === "-" || text === "—" || text === "–" || /^n\/?a$/i.test(text)) return { blank: true };
   let negative = false;
+  let signed = false;
   if (text.startsWith("(") && text.endsWith(")")) {
     negative = true;
+    signed = true;
     text = text.slice(1, -1).trim();
+  } else if (/^[+-]/.test(text)) {
+    signed = true;
+    negative = text.startsWith("-");
+    text = text.slice(1).trim();
   }
   let symbol: string | null = null;
-  const code = text.match(/^(USD|CAD|EUR|GBP|AUD)\b/i);
+  const code = text.match(/^([A-Z]{3})\b/i);
   if (code) {
     symbol = code[1].toUpperCase();
     text = text.slice(code[0].length).trim();
   }
-  const marked = text.match(/^(CA\$|C\$|A\$|US\$|€|£|\$)/);
+  const marked = text.match(/^(CA\$|C\$|A\$|US\$|€|£|₹|\$)/i);
   if (marked) {
+    if (symbol && marked[1] !== "$" && currencyFromSymbol(marked[1]) !== symbol) return { ok: false };
     symbol = symbol ?? marked[1];
     text = text.slice(marked[0].length).trim();
-  } else {
-    const loose = text.match(/^[^\d\-+.(]+/);
-    if (loose?.[0]?.trim()) {
-      symbol = symbol ?? loose[0].trim();
-      text = text.slice(loose[0].length).trim();
-    }
   }
   if (text.startsWith("-") || text.startsWith("+")) {
-    negative = text.startsWith("-") ? !negative : negative;
+    if (signed) return { ok: false };
+    negative = text.startsWith("-");
     text = text.slice(1).trim();
   }
-  const numeric = normalizeNumeric(text.replace(/\s/g, ""));
+  const numeric = normalizeNumeric(text);
   if (numeric == null) return { ok: false };
   return { ok: true, value: `${negative ? "-" : ""}${numeric}`, symbol };
 }
@@ -44,27 +46,30 @@ export function currencyFromSymbol(symbol: string | null): string | null {
   if (compact === "A$" || compact === "AUD") return "AUD";
   if (compact === "€" || compact === "EUR") return "EUR";
   if (compact === "£" || compact === "GBP") return "GBP";
+  if (compact === "₹" || compact === "INR") return "INR";
   if (compact === "$" || compact === "US$" || compact === "USD") return "USD";
   return /^[A-Z]{3}$/.test(compact) ? compact : null;
 }
 
 function normalizeNumeric(text: string): string | null {
-  if (!text) return null;
-  const dot = text.lastIndexOf(".");
-  const comma = text.lastIndexOf(",");
-  let body = text;
-  if (dot >= 0 && comma >= 0) {
-    body = comma > dot ? text.replace(/\./g, "").replace(",", ".") : text.replace(/,/g, "");
-  } else if (comma >= 0) {
-    const parts = text.split(",");
-    const last = parts[parts.length - 1] ?? "";
-    const thousands = parts.length > 1 && last.length === 3 && parts.every((part, index) => (index === 0 ? /^\d{1,3}$/ : /^\d{3}$/).test(part));
-    body = thousands || last.length !== 2 ? text.replace(/,/g, "") : `${parts[0]}.${last}`;
-  } else if ((text.match(/\./g) ?? []).length > 1) {
-    body = text.replace(/\./g, "");
+  if (/^\d+(\.\d+)?$/.test(text)) return text;
+  // Excel and JSON may serialize small charges using scientific notation.
+  const sci = /^(\d+)(?:\.(\d+))?[eE]([+-]?\d{1,2})$/.exec(text);
+  if (sci) {
+    const digits = sci[1] + (sci[2] ?? "");
+    const point = sci[1].length + Number(sci[3]);
+    if (point <= 0) return "0." + "0".repeat(-point) + digits;
+    if (point >= digits.length) return digits.padEnd(point, "0");
+    return digits.slice(0, point) + "." + digits.slice(point);
   }
-  if (!/^\d+(\.\d+)?$/.test(body)) return null;
-  return body;
+  if (/^[.,]\d+$/.test(text)) return "0." + text.slice(1);
+  if (/^\d{1,3}(?:\s\d{3})+(?:[.,]\d+)?$/.test(text)) return text.replace(/\s/g, "").replace(",", ".");
+  // A single comma before three digits is ambiguous. Preserve conventional
+  // 1,234 grouping, while treating 0,125 and longer fractions as decimals.
+  if (/^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/.test(text)) return text.replace(/,/g, "");
+  if (/^\d+,\d+$/.test(text)) return text.replace(",", ".");
+  if (/^[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?$/.test(text)) return text.replace(/\./g, "").replace(",", ".");
+  return null;
 }
 
 export function decimalSubtract(later: string, earlier: string): string {

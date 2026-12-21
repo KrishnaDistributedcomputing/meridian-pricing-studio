@@ -7,6 +7,8 @@ import { FEEDBACK_STATUSES, sanitizeFeedback, type FeedbackCategory, type Feedba
 
 type Row = {
   id: string;
+  product: FeedbackItem["product"];
+  feedback_type: FeedbackItem["type"];
   category: FeedbackCategory;
   summary: string;
   details: string;
@@ -27,6 +29,8 @@ type Row = {
 function toItem(row: Row): FeedbackItem {
   return {
     id: row.id,
+    product: row.product,
+    type: row.feedback_type,
     category: row.category,
     summary: row.summary,
     details: row.details,
@@ -45,19 +49,28 @@ function toItem(row: Row): FeedbackItem {
   };
 }
 
-const SELECT = `select f.*, u.username as author, o.name as org_name from feedback f left join users u on u.id = f.user_id left join organizations o on o.id = f.org_id`;
+function selectFrom(source: "feedback" | "submitted") {
+  return `select f.*, u.username as author, o.name as org_name from ${source} f
+          left join users u on u.id = f.user_id left join organizations o on o.id = f.org_id`;
+}
+const SELECT = selectFrom("feedback");
 
 export async function submitFeedback(userId: string, input: unknown): Promise<{ ok: true; item: FeedbackItem } | { ok: false; error: string }> {
   const parsed = sanitizeFeedback(input);
   if (!parsed.ok) return parsed;
   const f = parsed.feedback;
   const id = `fb_${randomBytes(12).toString("hex")}`;
-  await sql(
-    `insert into feedback (id, user_id, category, summary, details, service, sku, region, expected, sheet_id, page, org_id)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-    [id, userId, f.category, f.summary, f.details, f.service, f.sku, f.region, f.expected, f.sheetId || null, f.page, hasOrg() ? orgId() : null],
+  // Return the stored report and its attribution in the same statement.
+  const rows = await sql<Row>(
+    `with submitted as (
+       insert into feedback (id, user_id, product, feedback_type, category, summary, details,
+                             service, sku, region, expected, sheet_id, page, org_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+       returning *
+     ) ${selectFrom("submitted")}`,
+    [id, userId, f.product, f.type, f.category, f.summary, f.details,
+      f.service, f.sku, f.region, f.expected, f.sheetId || null, f.page, hasOrg() ? orgId() : null],
   );
-  const rows = await sql<Row>(`${SELECT} where f.id = $1`, [id]);
   return { ok: true, item: toItem(rows[0]) };
 }
 

@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
+import { useDisplayFormat } from "@/lib/display-client";
 import { api } from "../api";
 import { useConfirm } from "../confirm-dialog";
 import { Dialog, Field } from "../ui";
 
 export function ShareDialog({ id, open, owner, onClose }: { id: string; open: boolean; owner: boolean; onClose: () => void }) {
+  const { dateTime } = useDisplayFormat();
   const [username, setUsername] = useState("");
   const [permission, setPermission] = useState("view");
   const [shares, setShares] = useState<{ username: string; permission: string }[]>([]);
@@ -51,7 +53,7 @@ export function ShareDialog({ id, open, owner, onClose }: { id: string; open: bo
         {links.filter((link) => !link.revoked && !link.expired).map((link) => (
           <li key={link.token}>
             <a href={`/shared/${link.token}`}>{`/shared/${link.token.slice(0, 8)}…`}</a>
-            {link.expiresAt ? <span className="muted">Expires {new Date(link.expiresAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}</span> : null}
+            {link.expiresAt ? <span className="muted">Expires {dateTime(link.expiresAt)}</span> : null}
             <button type="button" className="btn quiet" onClick={() => confirm({
               title: "Revoke share link",
               item: `/shared/${link.token.slice(0, 8)}…`,

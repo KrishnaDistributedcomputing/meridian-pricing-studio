@@ -1,7 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { CATALOG_ENTRY, CATALOG_PATH, CATALOG_TITLE } from "@/lib/catalog-links";
+import { isCalculator } from "@/lib/calculator-links";
 import { SiteFooter } from "./site-footer";
+import { BrandName } from "./brand-name";
 import { PageExtras } from "./page-extras";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -14,11 +17,15 @@ const TITLES: Record<string, string> = {
   "/overview": "Overview",
   "/sheets": "What-if sheets",
   "/studio": "New estimate",
+  "/studio/calculator": "Cost modeling",
+  "/studio/changes": "Change requests",
   "/estimates": "Calculator estimates",
-  "/catalog": "Service catalog",
+  [CATALOG_PATH]: CATALOG_TITLE,
+  [CATALOG_ENTRY]: CATALOG_TITLE,
   "/capacity": "Capacity requests",
   "/guide": "Pricing Guide",
   "/admin": "Admin",
+  "/azure-resources": "Azure resources",
   "/settings": "Settings",
   "/teams": "Teams",
   "/customers": "Customers",
@@ -28,6 +35,7 @@ const TITLES: Record<string, string> = {
 };
 
 function pageTitle(pathname: string): string {
+  if (isCalculator(pathname)) return "Cost modeling";
   if (pathname.startsWith("/s/")) return "What-if sheet";
   if (pathname.startsWith("/estimates/")) return "Azure calculator estimate";
   if (pathname.startsWith("/vm/")) return "VM size";
@@ -47,7 +55,7 @@ function NavIcon({ href }: { href: string }) {
       </svg>
     );
   }
-  if (href === "/sheets") {
+  if (href === "/sheets" || href === "/studio/changes") {
     return (
       <svg viewBox="0 0 20 20" aria-hidden="true">
         <path d="M5 3.5h7l3 3V16.5H5z" {...common} />
@@ -55,6 +63,12 @@ function NavIcon({ href }: { href: string }) {
       </svg>
     );
   }
+  if (href === "/architectures") return <svg viewBox="0 0 20 20" aria-hidden="true">
+    <path d="M7 2h6v5H7zM2 13h6v5H2zM12 13h6v5h-6zM10 7v3m-5 3v-3h10v3" {...common} />
+  </svg>;
+  if (href === "/fabric" || href === "/avd") return <svg viewBox="0 0 20 20" aria-hidden="true">
+    <path d={href === "/fabric" ? "m2 6 8-4 8 4-8 4zM2 10l8 4 8-4M2 14l8 4 8-4" : "M2 3h16v11H2zM7 17h6m-3-3v3"} {...common} />
+  </svg>;
   if (href === "/feedback") {
     return (
       <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -88,7 +102,7 @@ function NavIcon({ href }: { href: string }) {
       </svg>
     );
   }
-  if (href === "/studio") {
+  if (href === "/studio" || isCalculator(href)) {
     return (
       <svg viewBox="0 0 20 20" aria-hidden="true">
         <path d="M4 14.5l4.2-4.2 2.1 2.1L15 7.7" {...common} />
@@ -103,7 +117,7 @@ function NavIcon({ href }: { href: string }) {
       </svg>
     );
   }
-  if (href === "/catalog") {
+  if (href === CATALOG_PATH) {
     return (
       <svg viewBox="0 0 20 20" aria-hidden="true">
         <circle cx="9" cy="9" r="4.5" {...common} />
@@ -125,6 +139,13 @@ function NavIcon({ href }: { href: string }) {
         <rect x="3.5" y="4" width="13" height="4" rx="1" {...common} />
         <rect x="3.5" y="12" width="13" height="4" rx="1" {...common} />
         <path d="M6 6h.01M6 14h.01" {...common} />
+      </svg>
+    );
+  }
+  if (href === "/azure-resources") {
+    return (
+      <svg viewBox="0 0 20 20" aria-hidden="true">
+        <path d="M5 15a3.5 3.5 0 0 1-.4-7 5.5 5.5 0 0 1 10.8.6A3.2 3.2 0 0 1 15 15Z" {...common} />
       </svg>
     );
   }
@@ -265,7 +286,7 @@ export function Shell({
 
   const terms = useOrgTerms();
   const groups = appNavGroups(viewer?.role ?? null);
-  const accountLinks = accountNav(viewer?.role ?? null);
+  const accountLinks = accountNav(viewer?.role ?? null, viewer?.platformAdmin);
 
   return (
     <div className={`app-shell${navOpen ? " nav-open" : ""}`}>
@@ -287,10 +308,10 @@ export function Shell({
             <path d="M8 21.5c3.2-6.4 6.2-9.6 8-9.6s4.8 3.2 8 9.6" stroke="var(--accent-ink)" strokeWidth="2" fill="none" strokeLinecap="round" />
             <circle cx="16" cy="11.2" r="2.3" fill="var(--accent-ink)" />
           </svg>
-          <b>Meridian</b>
+          <BrandName />
         </Link>
         <span className="portal-crumb">{pageTitle(pathname)}</span>
-        <form className="portal-search" role="search" action="/catalog" method="get">
+        <form className="portal-search" role="search" action={CATALOG_ENTRY} method="get">
           <svg viewBox="0 0 20 20" aria-hidden="true">
             <circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
             <path d="M13 13l4 4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
@@ -298,13 +319,13 @@ export function Shell({
           <input ref={searchRef} name="q" type="search" placeholder="Search Azure services" aria-label="Search services" aria-keyshortcuts="/" />
           <kbd aria-hidden="true">/</kbd>
         </form>
-        <span className="portal-meta">Retail rates · USD</span>
+        <span className="portal-meta">{isCalculator(pathname) ? "Modeling" : pathname === "/studio/changes" ? "Review" : "Retail rates · USD"}</span>
         <div className="portal-account" ref={accountRef}>
           {viewer ? (
             <>
               <button type="button" className="portal-account-btn" aria-expanded={accountOpen} aria-haspopup="menu" onClick={() => setAccountOpen((open) => !open)}>
                 <span className="avatar" aria-hidden="true">{viewer.username.slice(0, 2)}</span>
-                {viewer.username}
+                <span className="portal-username">{viewer.username}</span>
               </button>
               {accountOpen ? (
                 <div className="portal-menu" role="menu">
@@ -317,7 +338,7 @@ export function Shell({
               ) : null}
             </>
           ) : (
-            <Link className="portal-account-btn" href="/login">Sign in</Link>
+            <Link className="portal-account-btn" href={pathname === "/feedback" ? "/login?next=%2Ffeedback" : isCalculator(pathname) ? (pathname === "/studio/calculator" ? "/calculator" : "#calculator-sign-in") : "/login"}>Sign in</Link>
           )}
         </div>
       </header>
@@ -341,7 +362,7 @@ export function Shell({
             <div key={group.label ?? index} className="nav-group" role="group" aria-label={group.label ?? undefined}>
               {group.label ? <div className="nav-heading" aria-hidden="true">{group.label}</div> : null}
               {group.items.map((link) => (
-                <Link key={link.href} href={link.href} title={link.hint} aria-current={isNavActive(pathname, link.href) ? "page" : undefined} onClick={() => setNavOpen(false)}>
+                <Link key={link.href} href={link.entry ?? link.href} title={link.hint} aria-current={isNavActive(pathname, link.href) ? "page" : undefined} onClick={() => setNavOpen(false)}>
                   <NavIcon href={link.href} />
                   {link.href === "/customers" ? terms.records : link.label}
                 </Link>

@@ -1,0 +1,5 @@
+.locations { display:flex; flex-wrap:wrap; gap:8px 14px; margin:18px 0; max-width:670px; }
+.locations label { flex:1 1 210px; max-width:320px; min-width:0; display:grid; gap:6px; font-size:14px; font-weight:620; color:var(--text); }
+.locations select { min-height:42px; min-width:0; width:100%; padding:8px 10px; border:1px solid color-mix(in srgb,var(--copy) 42%,var(--surface)); border-radius:8px; background:var(--surface); color:var(--text); font-size:16px; font-weight:480; }
+.locations select:focus-visible { outline:2px solid var(--action); outline-offset:2px; }
+.locations small { flex-basis:100%; color:var(--copy); font-size:13px; line-height:1.5; }

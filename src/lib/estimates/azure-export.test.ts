@@ -2,6 +2,7 @@ import { deflateRawSync } from "node:zlib";
 import ExcelJS from "exceljs";
 import { describe, expect, it } from "vitest";
 import { parseAmount } from "./money";
+import { repairShiftedRegion, visibleServiceLines } from "./line-display";
 import { parseUpload } from "./parser";
 
 describe("Azure Pricing Calculator exports", () => {
@@ -82,6 +83,22 @@ describe("Azure Pricing Calculator exports", () => {
     expect(parsed.estimate.supportPlan).toBe("Support");
   });
 
+  it("counts a total in the service column only once in fresh and previously saved exports", async () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Estimate");
+    sheet.addRow(["Service category", "Service type", "Estimated monthly cost", "Estimated upfront cost"]);
+    sheet.addRow(["Compute", "Virtual Machines", 400, 0]);
+    sheet.addRow(["Storage", "Managed Disks", 60, 10]);
+    sheet.addRow(["", "Total", 460, 10]);
+    const parsed = await parseUpload("test.xlsx", new Uint8Array(await workbook.xlsx.writeBuffer()));
+    if (!parsed.ok || parsed.kind !== "single") throw Error("Expected a single estimate");
+    expect(parsed.estimate.lines).toHaveLength(2);
+    expect(Number(parsed.estimate.monthlyTotal)).toBe(460);
+    expect(Number(parsed.estimate.upfrontTotal)).toBe(10);
+    const rows = [...parsed.estimate.lines, { ...parsed.estimate.lines[0], service: "Grand total" }];
+    expect(visibleServiceLines(rows)).toHaveLength(2);
+  });
+
   it("drops footer rows with no service and fills the headline figures", async () => {
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet("Estimate");
@@ -106,6 +123,45 @@ describe("Azure Pricing Calculator exports", () => {
     expect(parsed.estimate.createdUtc).toBe("2026-08-12T16:06:49.000Z");
   });
 
+  it.each([
+    ["Developer", "29.00", "129.00", "1548.00"],
+    ["Included", "0.00", "100.00", "1200.00"],
+    ["Developer", "29.005", "129.005", "1548.060"],
+  ])("counts %s support at %s once in workbook and JSON totals", async (plan, fee, monthly, annual) => {
+    for (const explicit of [false, true]) {
+      const workbook = new ExcelJS.Workbook();
+      const sheet = workbook.addWorksheet("Estimate");
+      sheet.addRows([
+        ["Currency", "USD"], ["Service", "Description", "Monthly cost", "Upfront cost"],
+        ["Virtual Machines", "App", "100.00", "4.00"], ["Support", plan, fee, "0.25"],
+      ]);
+      if (explicit) sheet.addRow(["Total", "", monthly, "4.25"]);
+      const json = {
+        currency: "USD", ...(explicit ? { monthlyTotal: monthly, upfrontTotal: "4.25" } : {}),
+        lines: [{ service: "Virtual Machines", monthly: "100.00", upfront: "4.00" },
+          { service: "Support", label: plan, monthly: fee, upfront: "0.25" }],
+      };
+      for (const result of [await parseUpload("support.xlsx", new Uint8Array(await workbook.xlsx.writeBuffer())),
+        await parseUpload("support.json", Buffer.from(JSON.stringify(json)))]) {
+        expect(result).toMatchObject({ ok: true, kind: "single", estimate: {
+          supportPlan: plan, lines: [{ service: "Virtual Machines" }], monthlyTotal: monthly, annualTotal: annual, upfrontTotal: "4.25",
+        } });
+      }
+    }
+  });
+
+  it("reads UTF-8 across the old sample boundary and rejects invalid bytes anywhere", async () => {
+    const header = "EstimateName,Currency,MonthlyTotal\n";
+    const prefix = "a".repeat(199 - header.length);
+    const csv = header + prefix + "東京,CAD,10";
+    expect(await parseUpload("a.csv", Buffer.from(csv))).toMatchObject({
+      ok: true, kind: "bulk", rows: [{ estimate: { name: prefix + "東京" } }],
+    });
+    for (const suffix of [[0xff], [0x00], [0xc3, 0x28], [0xf0, 0x9f]]) {
+      expect(await parseUpload("b.csv", Buffer.concat([Buffer.from(csv), Buffer.from(suffix)]))).toMatchObject({ok: false, code: "unsupported"});
+    }
+  });
+
   it("parses currency symbols and European amounts", () => {
     expect(parseAmount("$1,234.56")).toMatchObject({ ok: true, value: "1234.56", symbol: "$" });
     expect(parseAmount("CA$1,234.56")).toMatchObject({ ok: true, value: "1234.56", symbol: "CA$" });
@@ -115,6 +171,59 @@ describe("Azure Pricing Calculator exports", () => {
     expect(parseAmount("-")).toEqual({ blank: true });
     expect(parseAmount("N/A")).toEqual({ blank: true });
     expect(parseAmount("0")).toMatchObject({ ok: true, value: "0" });
+  });
+
+  it("preserves decimal precision and rejects malformed grouping and double signs", () => {
+    for (const [source, value] of [
+      ["€1,5", "1.5"], ["0,125", "0.125"], ["0,000125", "0.000125"], ["10,1234", "10.1234"],
+      ["1,234", "1234"], ["1.234.567,89", "1234567.89"], ["1 234,56", "1234.56"],
+      ["1.25e-7", "0.000000125"], ["-CA$12.50", "-12.50"], ["₹500", "500"],
+    ]) expect(parseAmount(source)).toMatchObject({ ok: true, value });
+    for (const source of ["1.2.3", "1,2,34", "20,4.55", "12 34", "(-10)", "-$-10", "USD €100", "invalid 123"]) {
+      expect(parseAmount(source)).toEqual({ ok: false });
+    }
+  });
+
+  it("never substitutes upfront cost or quantity for a missing monthly total", async () => {
+    const book = new ExcelJS.Workbook();
+    const sheet = book.addWorksheet("Estimate");
+    sheet.addRows([["Service", "Quantity", "Monthly cost", "Upfront cost"],
+      ["Virtual Machines", 2, "CAD 30.01", 800], ["Support", "", "10.00", 0], ["Total", 2, "", 800]]);
+    expect(await parseUpload("test.xlsx", new Uint8Array(await book.xlsx.writeBuffer()))).toMatchObject({
+      ok: true, estimate: { currency: "CAD", monthlyTotal: "40.01", annualTotal: "480.12", upfrontTotal: "800" },
+    });
+  });
+
+  it("reads explicit currencies only from monetary cells, including scientific notation", async () => {
+    const book = new ExcelJS.Workbook();
+    const sheet = book.addWorksheet("Estimate");
+    sheet.addRows([["Service", "Quantity", "Monthly cost"], ["Tokens", 1000, 0.0000001]]);
+    sheet.getCell("B2").numFmt = '"CA$"#,##0.00';
+    sheet.getCell("C2").numFmt = '[$JPY-411]#,##0.0000000';
+    expect(await parseUpload("test.xlsx", new Uint8Array(await book.xlsx.writeBuffer()))).toMatchObject({
+      ok: true, estimate: { currency: "JPY", monthlyTotal: "0.0000001", annualTotal: "0.0000012" },
+    });
+  });
+
+  it("refuses mixed currencies and malformed charges instead of returning a partial subtotal", async () => {
+    const book = new ExcelJS.Workbook();
+    const sheet = book.addWorksheet("Estimate");
+    sheet.addRows([["Service", "Currency", "Monthly cost"], ["VM", "USD", 20], ["Storage", "CAD", 2]]);
+    expect(await parseUpload("mixed.xlsx", new Uint8Array(await book.xlsx.writeBuffer()))).toMatchObject({
+      ok: false, code: "mapping", error: expect.stringContaining("currencies"),
+    });
+    for (const row of [{ monthly: "USD 12" }, { currency: "EUR", monthly: 55 }, { monthly: "1,2,3" }]) {
+      const data = { currency: "CAD", lines: [{ service: "VM", monthly: "100" }, { service: "Storage", ...row }] };
+      expect(await parseUpload("mixed.json", Buffer.from(JSON.stringify(data)))).toMatchObject({ ok: false, code: "mapping" });
+    }
+    const csv = "EstimateName,Currency,MonthlyTotal\nOne,CAD,USD 5\nTwo,USD,1,234.56\nThree,CAD,\"1,234.56\"";
+    expect(await parseUpload("mixed.csv", Buffer.from(csv))).toMatchObject({ ok: true, rows: [
+      { status: "rejected" }, { status: "rejected" }, { status: "valid", estimate: { monthlyTotal: "1234.56" } },
+    ] });
+  });
+
+  it("keeps the specific region when an imported configuration contains a longer Azure region name", () => {
+    expect(repairShiftedRegion({ service: "Storage", label: "Logs", region: "East US 2; 100 GB" }).region).toBe("East US 2");
   });
 });
 

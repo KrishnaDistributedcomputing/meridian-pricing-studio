@@ -113,6 +113,9 @@ export function effectiveMonthly(cost: LineCost | undefined): number {
 }
 
 export function isHourly(line: BomLine): boolean {
+  if (line.kind === "disk" || line.kind === "bandwidth") return false;
+  if (line.kind === "aks") return line.components.some(part => part.followParent && part.prices.standard.unit === "hour");
+  if (line.kind === "cassandra") return line.components[0]?.prices.standard.unit === "hour";
   return line.prices?.standard?.unit === "hour";
 }
 

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { JsonLd } from "@/components/json-ld";
 import { GUIDE_FAQS, faqGraph, pageMeta } from "@/lib/agent/site";
-import { formatMoney } from "@/lib/format";
+import { Money } from "@/components/ui";
 import { LEARN, LEARNING_PATH, type LearnLink } from "@/lib/learn-links";
 import { costLine, costSheet } from "@/lib/pricing/engine";
 import { blankDocument, type BomLine, type PricingModel } from "@/lib/pricing/types";
@@ -67,7 +67,7 @@ function sample(model: PricingModel, quantity = 1): BomLine {
   };
 }
 
-const usd = (value: number, digits?: number) => formatMoney(value, "USD", digits);
+const usd = (value: number, digits?: number) => <Money value={value} currency="USD" digits={digits} />;
 const pct = (value: number) => `${Math.round(value * 100)}%`;
 
 function LearnChip({ link }: { link: LearnLink }) {
@@ -87,7 +87,9 @@ const SECTIONS = [
   { id: "licence", label: "Licences" },
   { id: "agreement", label: "Discounts and support" },
   { id: "around", label: "Costs around a VM" },
-  { id: "primary", label: "Why the calculator is primary" },
+  { id: "models", label: "Customize a quote" },
+  { id: "primary", label: "Calculator exports" },
+  { id: "refresh", label: "Refresh Azure pricing" },
   { id: "source", label: "Where prices come from" },
   { id: "learn", label: "Keep learning" },
   { id: "questions", label: "Questions" },
@@ -142,7 +144,7 @@ export default function GuidePage() {
       <header className="guide-hero">
         <div className="kicker">Pricing guide</div>
         <h1>How an Azure price is built</h1>
-        <p>Every figure in Meridian comes from Microsoft&apos;s public price list and a few plain rules. Follow one virtual machine through them below, then go deeper on Microsoft Learn.</p>
+        <p>Follow one virtual machine from hourly rate to monthly cost. Already have an estimate? <a href="#refresh">Compare saved and current prices</a> or <Link href="/calculator/demo">open the guided demo</Link>.</p>
         <p className="guide-snapshot">Worked example: <b>{SNAPSHOT.label}</b>, prices captured {SNAPSHOT.captured}. Other sizes and regions differ.</p>
       </header>
 
@@ -176,7 +178,7 @@ export default function GuidePage() {
               <figcaption>Monthly cost of one VM, by purchase model</figcaption>
               <ul className="guide-bars">
                 {rows.map((row) => (
-                  <li key={row.model} title={`${row.label}: ${usd(row.monthly)} a month`}>
+                  <li key={row.model}>
                     <span className="guide-bar-label">{row.label}</span>
                     <span className="guide-bar-track"><span className={`guide-bar${row.model === "payg" ? " base" : ""}`} style={{ width: `${Math.max(2, (row.monthly / widest) * 100)}%` }} /></span>
                     <span className="guide-bar-value">{usd(row.monthly)}<small>{row.model === "payg" ? "baseline" : `${pct((payg - row.monthly) / payg)} less`}</small></span>
@@ -219,7 +221,7 @@ export default function GuidePage() {
               <i aria-hidden="true">=</i>
               <span className="total"><b>{usd(payg)}</b><small>a month</small></span>
             </div>
-            <p>Reservations are published as the whole term. Meridian spreads them evenly: a 1-year price ÷ 12 and a 3-year price ÷ 36 per month. So {usd(SNAPSHOT.ri3, 0)} for three years is {usd(SNAPSHOT.ri3 / 36)} a month. Paid upfront, the whole amount shows now and the months show {usd(0)}.</p>
+            <p>Reservations are published as the whole term. Meridian spreads them evenly: a 1-year price ÷ 12 and a 3-year price ÷ 36 per month. So {usd(SNAPSHOT.ri3)} for three years is {usd(SNAPSHOT.ri3 / 36)} a month. Paid upfront, the whole amount shows now and the months show {usd(0)}.</p>
             <p>Hours you set on a line are used as typed. A dev environment run 10 hours a day on weekdays is about 217 hours, not 730:</p>
             <ul className="guide-bars compact" aria-label="Always on versus a weekday schedule">
               <li><span className="guide-bar-label">Always on · 730 h</span><span className="guide-bar-track"><span className="guide-bar base" style={{ width: "100%" }} /></span><span className="guide-bar-value">{usd(payg)}</span></li>
@@ -316,7 +318,7 @@ export default function GuidePage() {
             <p>A Windows VM&apos;s meter includes the Windows Server licence. If you already own licences with Software Assurance, Azure Hybrid Benefit removes that part. Dev/Test subscriptions remove it too. If both apply, the licence comes off once.</p>
             <figure className="guide-chart">
               <figcaption>One D4s v5 for a month: what the Windows meter is made of</figcaption>
-              <div className="guide-stack" role="img" aria-label={`Windows ${usd(windowsMonth)}: compute ${usd(linuxMonth)} plus licence ${usd(licence)}`}>
+              <div className="guide-stack" role="group" aria-label="Windows monthly cost by component">
                 <span className="seg compute" style={{ width: `${(linuxMonth / windowsMonth) * 100}%` }}>Compute {usd(linuxMonth)}</span>
                 <span className="seg licence" style={{ width: `${(licence / windowsMonth) * 100}%` }}>Licence {usd(licence)}</span>
               </div>
@@ -358,31 +360,40 @@ export default function GuidePage() {
             </div>
           </section>
 
+          <section id="models" aria-labelledby="models-title">
+            <h2 id="models-title">How do I customize an Azure quote?</h2>
+            <p>Open the <Link href="/#cost-models">Azure cost models</Link> and choose a workload. Check its regions, change quantities and review the itemized monthly costs, annual total and any upfront charges in USD.</p>
+            <p>For a hybrid network, open the <Link href="/architectures/expressroute#expressroute-connection">ExpressRoute connection diagram</Link> and compare one or two circuits. Choose the peering billing zone separately from the VNet region. The <Link href="/architectures/expressroute#provider-costs">combined CSV</Link> adds quoted provider fees to Microsoft charges. Provider fees stay in your browser tab.</p>
+            <p>The homepage diagram and <Link href="/architectures">architecture library</Link> start with a Dec 20–21, 2026 snapshot of USD retail rates covering 376 cost lines across 55 designs. The interactive pages update when Azure pricing loads. Rates may be cached for up to six hours. Choose <b>Refresh prices</b> for a new lookup.</p>
+            <p>In the <Link href="/architectures/serverless-api#serverless-guide">serverless API walkthrough</Link>, compare Starter, Growth and High traffic. Choose <b>Data flow</b> to follow a request through the Cosmos DB write and Event Hubs publication. Open <b>Security flow</b> for the access checks, then inspect the audit trail and regional recovery plan.</p>
+            <p>Sign in and select <b>Save quote</b> to keep a named what-if sheet. Choose <b>Share quote</b> to create a read-only link. Anyone with the link can see later edits until the link expires after 90 days or you revoke it. See <Link href="/docs/cost-modeling#customize-and-share-a-cost-model">how to customize and share a model</Link>.</p>
+          </section>
+
           <section id="primary" aria-labelledby="primary-title">
-            <h2 id="primary-title">Why the Azure calculator is the primary source</h2>
-            <p>The official figure for any Azure estimate is the costing sheet exported from Microsoft&apos;s Azure Pricing Calculator. Meridian stores that sheet as it was exported and builds around it; the Retail Prices API is used only to check it.</p>
-            <ul className="guide-reasons">
-              <li><b>It is Microsoft&apos;s own number.</b> Customers, account teams and partners all quote from the calculator, so an estimate built there matches what Microsoft and the customer see.</li>
-              <li><b>It prices the whole configuration.</b> The calculator applies each service&apos;s rules together: tiers, included amounts, licences, reservations and savings plans, support, and region. A list of individual meter rates can miss how they combine.</li>
-              <li><b>It is a fixed, shareable record.</b> An export has a date, its totals and a share link. Meridian keeps every upload as a read-only version, so what was agreed can always be shown later; people add comments rather than change the figures.</li>
-              <li><b>It keeps approvals honest.</b> Capacity requests and showback point at one signed-off sheet, not a number that moves each time a rate is looked up again.</li>
-            </ul>
-            <h3>What the Retail Prices API is for</h3>
-            <p>Microsoft&apos;s Retail Prices API publishes list rates per meter. Meridian uses it to cross-check calculator figures, for quick what-if sheets, and for the service catalog. It shows retail (pay-as-you-go) rates without your agreement&apos;s negotiated prices, so it never replaces the calculator&apos;s numbers.</p>
-            <h3>In practice</h3>
+            <h2 id="primary-title">Which prices does an Azure Pricing Calculator export contain?</h2>
+            <p>The export records the configuration, usage and prices you selected in Microsoft&apos;s calculator. If you signed in and selected an eligible agreement, the figures can include negotiated rates. Upload the workbook to <Link href="/estimates">Calculator estimates</Link> to preserve that baseline.</p>
+            <p>For updated agreement prices, sign in to the Azure Pricing Calculator, select the agreement and upload a new export under <b>Versions</b>. Meridian keeps the earlier file with its original version.</p>
+            <div className="guide-learn"><LearnChip link={LEARN.calculatorGuide} /><LearnChip link={LEARN.calculator} /></div>
+          </section>
+
+          <section id="refresh" aria-labelledby="refresh-title">
+            <h2 id="refresh-title">How do I refresh Azure pricing before saving?</h2>
+            <p>Choose <b>Refresh Azure pricing</b> to preview current retail rates alongside the saved costs. Closing the preview leaves the saved prices unchanged.</p>
             <ol>
-              <li>Build and price the estimate in the Azure Pricing Calculator.</li>
-              <li>Export it and upload it under <a href="/estimates">Calculator estimates</a>.</li>
-              <li>Tag it, comment on it and use it for capacity requests and showback in Meridian.</li>
-              <li>When the configuration changes, update it in the calculator and upload the new export as the next version.</li>
+              <li>Open the latest active, itemized estimate in <Link href="/estimates">Calculator estimates</Link> with edit access.</li>
+              <li>Review the monthly, annual and upfront totals, then check individual charges. Each line Meridian cannot match keeps its saved amount.</li>
+              <li>Save the comparison as a new version if you accept the changes. Under <b>Versions</b> you can reopen the original upload and compare versions.</li>
             </ol>
-            <div className="guide-learn"><LearnChip link={LEARN.calculator} /><LearnChip link={LEARN.retailApi} /></div>
+            <h3>Why did some charges stay the same?</h3>
+            <p>A verified rate can be unchanged. A line that lacks enough information to identify its Azure meter keeps its earlier amount. Check the line status before using the total. Negotiated estimates require an updated calculator export.</p>
+            <h3>What happens to a what-if sheet?</h3>
+            <p>In <Link href="/sheets">What-if sheets</Link>, confirming the preview updates the open sheet in place. Clone the sheet first if you need a separate baseline. See the <Link href="/docs/cost-modeling#refresh-azure-pricing">step-by-step refresh guide</Link>.</p>
           </section>
 
           <section id="source" aria-labelledby="source-title">
             <h2 id="source-title">Where prices come from</h2>
-            <p>Official estimates come from the Azure calculator (see above). For validation, what-if sheets and the catalog, Meridian reads Microsoft&apos;s Retail Prices API at <code>prices.azure.com</code>, filtered by service, region and size, and follows its next-page links only while they stay on that host. USD is Microsoft&apos;s reference currency; CAD, EUR, GBP, AUD, JPY and INR are requested from the same API. If a rate or exchange ratio can&apos;t be read, the sheet says so rather than inventing one.</p>
-            <div className="guide-learn"><LearnChip link={LEARN.retailApi} /><LearnChip link={LEARN.calculator} /></div>
+            <p>Meridian requests public rates from Microsoft&apos;s Azure Retail Prices API at <code>prices.azure.com</code> by service, region and SKU. Microsoft publishes retail prices in USD and provides other currencies for budget planning. Check actual charges in Microsoft Cost Management.</p>
+            <div className="guide-learn"><LearnChip link={LEARN.retailApi} /><LearnChip link={LEARN.costManagement} /></div>
           </section>
 
           <section id="learn" aria-labelledby="learn-title">

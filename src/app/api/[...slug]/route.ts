@@ -1,15 +1,15 @@
+import { checkSheetNumbers } from "@/lib/pricing/line-input";
 import { timingSafeEqual } from "node:crypto";
 import { getReference } from "@/lib/reference";
+import { connectionFailure } from "@/lib/pg-pool";
 import { cookies } from "next/headers";
 import { catalogProgress, crawlCatalog, listProducts, listServices, refreshCatalog } from "@/lib/azure/catalog";
 import { buildStatus, buildStep, listServiceContexts, serviceDetail } from "@/lib/pricing-context/store";
 import { priceCacheStats, priceRefreshRuns, refreshPriceCache, retailFailureMessage } from "@/lib/azure/client";
 import { getAzureNews } from "@/lib/azure-news";
 import { REGIONS } from "@/lib/azure/regions";
-import { queryPrices } from "@/lib/azure/client";
-import { escapeOData } from "@/lib/azure/url";
-import { aiMeterNames, perMillion } from "@/lib/ai/cost";
-import { quoteDrafts, searchMeters, searchMetersWithAge, prewarmCatalogPrices, unitsPerUsd, type WorkDraft } from "@/lib/azure/resolve";
+import { tokenPrices } from "@/lib/ai/token-prices";
+import { quoteDrafts, searchMetersWithAge, prewarmCatalogPrices, unitsPerUsd, type WorkDraft } from "@/lib/azure/resolve";
 import { catalogRows } from "@/lib/azure/catalog-rows";
 import { buildVmView } from "@/lib/azure/vm-view";
 import { passwordsMatch } from "@/lib/account-policy";
@@ -28,6 +28,7 @@ import {
   FORGOT_MESSAGE,
   issueResetToken,
   loginAvailable,
+  loginStatus,
   openSession,
   rateLimit,
   registerUser,
@@ -40,7 +41,8 @@ import {
   deleteAccount,
   type SessionUser,
 } from "@/lib/auth";
-import { executiveSummary, sendSummary, smtpConfigured } from "@/lib/email";
+import { sheetEmail } from "@/lib/sheet-email";
+import { sendSummary, smtpConfigured } from "@/lib/email";
 import { sendWeeklyReports, setWeeklyReport, weeklyReportSetting } from "@/lib/weekly-report";
 import { sheetFileName, sheetToCsv } from "@/lib/export-bom";
 import { searchSpecs } from "@/lib/vm/specs";
@@ -59,6 +61,7 @@ import {
   saveSheet,
   shareSheet,
   sheetFromToken,
+  tagTemplateQuote,
   unshareSheet,
 } from "@/lib/sheets";
 import { templateDrafts, templateList } from "@/lib/templates";
@@ -80,7 +83,7 @@ import {
 import { isCapacityAction, priceOptions, quotaFamily } from "@/lib/capacity-core";
 import { createCustomer, deleteCustomer, getCustomer, listCustomers, setCustomerStatus, updateCustomer } from "@/lib/customers";
 import { addTeamMember, attachTeamEstimate, attachTeamSheet, createTeam, deleteTeam, detachTeamEstimate, detachTeamSheet, listTeams, removeTeamMember } from "@/lib/teams";
-import { CURRENCIES, blankDocument, type CurrencyCode } from "@/lib/pricing/types";
+import { CURRENCIES, ENVIRONMENT_LABEL, blankDocument, type CurrencyCode } from "@/lib/pricing/types";
 import { beginOAuth, completeOAuth, providerStatus } from "@/lib/oauth";
 import { RETAIL_LIMITS, type RetailAction } from "@/lib/retail-limit";
 import { publicOrigin } from "@/lib/origin";
@@ -141,11 +144,17 @@ async function dispatch(request: Request, ctx: Ctx) {
     if (slug === "auth/microsoft" && request.method === "GET") return beginOAuth("microsoft", request);
     if (slug === "auth/callback/google" && request.method === "GET") return completeOAuth("google", request);
     if (slug === "auth/callback/microsoft" && request.method === "GET") return completeOAuth("microsoft", request);
-    if (slug === "auth/status") return json({ loginAvailable: await loginAvailable(), usernameHint: accessSecret() ? "admin" : null });
-    if (slug === "auth/login" && request.method === "POST") return login(request);
-    if (slug === "auth/register" && request.method === "POST") return register(request);
-    if (slug === "auth/forgot-password" && request.method === "POST") return forgotPassword(request);
-    if (slug === "auth/reset-password" && request.method === "POST") return resetPassword(request);
+    if (slug === "auth/status" && request.method === "GET") {
+      try { return json({ loginAvailable: await loginStatus(), usernameHint: accessSecret() ? "admin" : null }); }
+      catch (error) {
+        console.error("Account status unavailable", connectionFailure(error) ?? "UNKNOWN");
+        return json({ error: "Sign-in status is temporarily unavailable." }, 503);
+      }
+    }
+    if (slug === "auth/login" && request.method === "POST") return await login(request);
+    if (slug === "auth/register" && request.method === "POST") return await register(request);
+    if (slug === "auth/forgot-password" && request.method === "POST") return await forgotPassword(request);
+    if (slug === "auth/reset-password" && request.method === "POST") return await resetPassword(request);
     if (slug === "azure-news" && request.method === "GET") return azureNews(request);
     if (slug.startsWith("vm/") && request.method === "GET") return publicVm(request, decodeURIComponent(slug.slice(3)));
     if (request.method === "GET" || request.method === "HEAD") {
@@ -204,6 +213,11 @@ async function dispatch(request: Request, ctx: Ctx) {
     });
   } catch (error) {
     const status = typeof error === "object" && error && "status" in error ? Number((error as { status: number }).status) : 500;
+    if (slug.startsWith("auth/") && !(status >= 400 && status < 500)) {
+      const failure = connectionFailure(error);
+      console.error("Account request failed", failure ?? "UNKNOWN");
+      return json({ error: "Meridian could not confirm your request. Try again shortly." }, failure || status === 503 ? 503 : 500);
+    }
     const message = error instanceof Error ? error.message : "Something went wrong.";
     if (status >= 500) console.error(message);
     return json({ error: status >= 500 ? "Something went wrong." : message }, status >= 400 && status < 600 ? status : 500);
@@ -332,6 +346,7 @@ async function inOrganization(request: Request, slug: string, user: SessionUser)
     if (sheetMatch && request.method === "DELETE") return removeSheet(sheetMatch[1], user);
     const priceCheck = slug.match(/^sheets\/([^/]+)\/price-check$/);
     if (priceCheck && request.method === "POST") {
+      if (!(await checkPermission(user.id, "sheets:edit", { resourceType: "sheet", resourceId: priceCheck[1] }))) return json({ error: "Edit access is required to refresh pricing." }, 403);
       if (!(await rateLimit(`price-check:${user.id}`, 20, 60 * 60))) return json({ error: "Prices were checked many times in the last hour. Try again later." }, 429);
       const result = await checkSheetPrices(priceCheck[1], user.id);
       return result ? json(result) : json({ error: "That what-if sheet is not available to you." }, 404);
@@ -358,8 +373,8 @@ async function inOrganization(request: Request, slug: string, user: SessionUser)
       await revokeLink(revoke[1], user.id, decodeURIComponent(revoke[2]));
       return json({ ok: true });
     }
-    const mail = slug.match(/^sheets\/([^/]+)\/email$/);
-    if (mail && request.method === "POST") return emailSheet(request, mail[1], user);
+    const mail = slug.match(/^sheets\/([^/]+)\/email(\/send)?$/);
+    if (mail && request.method === "POST") return sheetEmail(request, mail[1], user.id, Boolean(mail[2]));
     const csv = slug.match(/^sheets\/([^/]+)\/csv$/);
     if (csv && request.method === "GET") return sheetCsv(csv[1], user);
     return json({ error: "Not found." }, 404);
@@ -759,8 +774,8 @@ async function forgotPassword(request: Request) {
           "If you did not ask for this, you can ignore the email.",
         ].join("\n"),
       });
-    } catch (error) {
-      console.error(error instanceof Error ? error.message : "Reset email failed");
+    } catch {
+      console.error("Reset email failed");
     }
   }
   return json({ message: FORGOT_MESSAGE });
@@ -857,6 +872,7 @@ function publicUser(user: SessionUser) {
     displayName: user.displayName,
     email: user.email,
     platformAdmin: user.platformAdmin,
+    displayPreferences: user.displayPreferences,
     org: user.orgId ? { id: user.orgId, name: user.orgName, slug: user.orgSlug, role: user.orgRole, kind: user.orgKind } : null,
   };
 }
@@ -874,6 +890,7 @@ async function quote(request: Request) {
 
 async function create(request: Request, user: SessionUser) {
   const body = await readBody(request);
+  checkSheetNumbers((body as { document?: unknown }).document ?? body);
   const document = sanitizeDocument((body as { document?: unknown }).document ?? blankDocument({ name: stringValue(body, "name") || "Untitled what-if sheet" }));
   return json({ sheet: await createSheet(user, document) });
 }
@@ -888,16 +905,17 @@ async function fromTemplate(request: Request, user: SessionUser) {
   if (!template) return json({ error: "Unknown template." }, 404);
   const currency = customer ? customer.currency : currencyOf(body);
   const quoted = await quoteDrafts(template.drafts, currency);
+  const tagged = tagTemplateQuote(template, quoted.lines, (body as { architectureTags?: unknown }).architectureTags);
   const fx = await unitsPerUsd(currency);
   const document = sanitizeDocument({
     ...blankDocument({
       name: template.info.name,
       currency,
       defaultRegion: region || template.info.region,
-      projectName: "Production",
+      projectName: ENVIRONMENT_LABEL[tagged.items[0]?.environment ?? "production"],
     }),
     ...(customer ? { clientId: customer.id } : {}),
-    items: quoted.lines,
+    ...tagged,
     unitsPerUsd: fx.unitsPerUsd,
     fxSource: fx.source,
   });
@@ -907,6 +925,7 @@ async function fromTemplate(request: Request, user: SessionUser) {
 
 async function importSheet(request: Request, user: SessionUser) {
   const body = await readBody(request);
+  checkSheetNumbers((body as { document?: unknown }).document ?? body);
   const document = sanitizeDocument((body as { document?: unknown }).document ?? body);
   document.name = document.name || "Imported what-if sheet";
   return json({ sheet: await createSheet(user, document) });
@@ -921,7 +940,9 @@ async function oneSheet(id: string, user: SessionUser) {
 async function updateSheet(request: Request, id: string, user: SessionUser) {
   if (!(await checkPermission(user.id, "sheets:edit", { resourceType: "sheet", resourceId: id }))) return json({ error: "You can view this sheet, not edit it." }, 403);
   const body = await readBody(request);
-  const sheet = await saveSheet(id, user.id, (body as { document?: unknown }).document ?? body);
+  const { document, expectedRevision } = body as { document?: unknown; expectedRevision?: unknown };
+  if (expectedRevision !== undefined && typeof expectedRevision !== "string") return json({ error: "Invalid sheet revision." }, 400);
+  const sheet = await saveSheet(id, user.id, document ?? body, expectedRevision);
   if (!sheet) return json({ error: "You can view this sheet, not edit it." }, 403);
   return json({ sheet });
 }
@@ -954,31 +975,6 @@ async function addShare(request: Request, id: string, user: SessionUser) {
   const result = await shareSheet(id, user.id, stringValue(body, "username"), permission);
   if (!result.ok) return json({ error: result.error }, 400);
   return json({ ok: true, shares: await listShares(id, user.id) });
-}
-
-async function emailSheet(request: Request, id: string, user: SessionUser) {
-  if (!(await rateLimit(`email:${user.id}`, 8, 60 * 60))) {
-    return json({ error: "Too many emails were sent just now. Wait a while." }, 429);
-  }
-  const sheet = await getSheet(id, user.id);
-  if (!sheet || sheet.permission === "view") return json({ error: "You need edit access to email this sheet." }, 403);
-  const body = await readBody(request);
-  const recipients = stringValue(body, "to")
-    .split(/[,\s;]+/)
-    .map((value) => value.trim())
-    .filter((value) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value))
-    .slice(0, 10);
-  if (!recipients.length) return json({ error: "Add at least one email address." }, 400);
-  let token = (await listLinks(id, user.id)).find((link) => !link.revoked && !link.expired)?.token;
-  if (!token && sheet.permission === "owner") token = (await createShareLink(id, user.id))?.token;
-  const origin = publicOrigin(request);
-  const shareUrl = token && origin ? `${origin}/shared/${token}` : token ? `/shared/${token}` : "";
-  const summary = executiveSummary(sheet.document, shareUrl);
-  const subject = stringValue(body, "subject") || summary.subject;
-  const note = stringValue(body, "note");
-  const text = [note, note ? "" : "", summary.text].filter((line) => line !== undefined).join("\n").slice(0, 8000);
-  const sent = await sendSummary({ to: recipients, subject: subject.slice(0, 200), text });
-  return json({ ...sent, smtpConfigured: smtpConfigured(), subject, text, shareUrl });
 }
 
 async function sheetCsv(id: string, user: SessionUser) {
@@ -1058,27 +1054,8 @@ async function aiPrices(request: Request) {
   if (!REGIONS.some((item) => item.id === region)) return json({ error: "Choose a listed region." }, 400);
   if (!CURRENCIES.includes(currency as CurrencyCode)) return json({ error: "Choose a listed currency." }, 400);
   try {
-    const names = aiMeterNames();
-    // The price service refuses long filters, so ask for a few meters at a time.
-    const chunks: string[][] = [];
-    for (let index = 0; index < names.length; index += 6) chunks.push(names.slice(index, index + 6));
-    const results = await Promise.all(
-      chunks.map((chunk) =>
-        queryPrices({
-          filter: `serviceName eq 'Foundry Models' and armRegionName eq '${escapeOData(region)}' and (${chunk.map((name) => `meterName eq '${escapeOData(name)}'`).join(" or ")})`,
-          currency,
-          maxPages: 1,
-          ttlMs: 24 * 60 * 60 * 1000,
-        }),
-      ),
-    );
-    const rates: Record<string, number> = {};
-    for (const item of results.flatMap((result) => result.items)) {
-      if (item.tierMinimumUnits > 0 || item.type && item.type !== "Consumption") continue;
-      rates[item.meterName] = perMillion(item.retailPrice, item.unitOfMeasure);
-    }
-    const result = { fetchedAt: results.map((entry) => entry.fetchedAt).sort()[0], source: results.some((entry) => entry.source === "stale") ? "stale" : results[0]?.source };
-    return json({ rates, region, currency, fetchedAt: result.fetchedAt, source: result.source }, 200, { "cache-control": "public, s-maxage=3600, stale-while-revalidate=86400" });
+    const result = await tokenPrices(region, currency);
+    return json(result, 200, { "cache-control": "public, s-maxage=3600, stale-while-revalidate=86400" });
   } catch (error) {
     return json({ error: error instanceof Error ? error.message : "Microsoft's price list did not answer." }, 502);
   }
@@ -1091,29 +1068,25 @@ async function catalogRates(request: Request) {
   const service = param(request, "service");
   const query = param(request, "q");
   const product = param(request, "product");
-  const region = param(request, "region");
+  const region = param(request, "region").toLowerCase();
   const currency = param(request, "currency") || "USD";
   if (service.length < 2 && query.length < 2) return json({ items: [] });
   if (region && !REGIONS.some((item) => item.id === region)) return json({ error: "Choose a listed region." }, 400);
   if (!CURRENCIES.includes(currency as CurrencyCode)) return json({ error: "Choose a listed currency." }, 400);
   try {
-    const lookup = await searchMetersWithAge({
-      serviceName: service,
-      query: product || query,
-      region,
-      currency,
-    });
+    const scope = { serviceName: service, productName: product, query, currency };
+    const lookup = await searchMetersWithAge({ ...scope, region });
     const rows = catalogRows(lookup.items);
     // Public list prices: let the CDN keep an answer for an hour and serve it stale while it refreshes.
     const cached = { "cache-control": "public, s-maxage=3600, stale-while-revalidate=86400" };
     const age = { fetchedAt: lookup.fetchedAt, source: lookup.source };
     if (rows.length || !region || !service) return json({ items: rows, ...age }, 200, cached);
-    // Nothing in this region: say where the service is sold, so the page can offer those regions.
-    const anywhere = await searchMeters({ serviceName: service, query: product || query, region: "", currency }).catch(() => []);
-    const listed = new Set(REGIONS.map((item) => item.id));
-    const found = new Set(anywhere.map((item) => item.armRegionName));
-    const regions = REGIONS.map((item) => item.id).filter((id) => found.has(id)).slice(0, 12);
-    return json({ items: rows, regions, global: anywhere.some((item) => !listed.has(item.armRegionName)), ...age }, 200, cached);
+    // Suggest only locations with usable PAYG rates for this exact selection.
+    // A sovereign cloud or an unlisted region is not evidence of Global billing.
+    const anywhere = await searchMetersWithAge(scope).then(result => result.items).catch(() => []);
+    const found = new Set(catalogRows(anywhere, anywhere.length).map(row => row.armRegionName?.trim().toLowerCase()));
+    const regions = REGIONS.map(item => item.id).filter(id => id !== region && id !== "global" && found.has(id)).slice(0, 12);
+    return json({ items: rows, regions, global: region !== "global" && found.has("global"), ...age }, 200, cached);
   } catch (error) {
     return json({ error: retailFailureMessage(error) }, 502);
   }

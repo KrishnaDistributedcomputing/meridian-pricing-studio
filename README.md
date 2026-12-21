@@ -41,14 +41,7 @@ Published deployments use Postgres (`cursor-app.json`). Local development uses a
 
 ## Deploy to Azure
 
-Meridian also runs on Azure App Service (Linux, Node 22) with Azure Database for PostgreSQL Flexible Server. The template is `infra/azure/main.bicep`.
-
-```bash
-az login
-infra/azure/provision.sh --location canadacentral --github
-```
-
-The script creates the resource group, App Service, and Postgres, generates `MERIDIAN_ACCESS_SECRET`, `CRON_SECRET`, and the database password, builds the package, deploys it, and prints the URL. Database migrations run each time the app starts. With `--github` (and `gh` signed in), it also sets the secrets that let `.github/workflows/azure-deploy.yml` redeploy every push to `main`, and `azure-cron.yml` calls the two daily jobs. Re-running it updates in place and keeps existing secrets.
+Meridian runs on Linux App Service with Azure Database for PostgreSQL Flexible Server. Follow the [restricted deployment and upgrade guide](docs/azure-deployment.md) for approved egress, separate database logins, staging checks and GitHub environment federation. Review [Azure resources and hourly usage](docs/azure-resources.md) to enable platform-admin monitoring.
 
 Default sizes are App Service B1 and Postgres Burstable B1ms. If your subscription lacks quota for one of them in a region, put Postgres elsewhere with `--db-location` (the live deployment runs the app in `canadaeast` and Postgres in `canadacentral`).
 
@@ -62,6 +55,8 @@ npm run build
 ```
 
 `test:live` calls the public Retail Prices API for Canada Central and East US in USD and CAD.
+
+The default suite uses local RSS fixtures. Run `MERIDIAN_LIVE_NEWS=1 npm test -- src/lib/news-feed.test.ts` to check the live Azure updates and blog feeds separately. It requires outbound HTTPS to `www.microsoft.com` and `azure.microsoft.com`.
 
 ## Documentation
 

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { sql } from "../db";
 import { assertRetailUrl, buildRetailUrl } from "./url";
 
@@ -53,19 +54,50 @@ class RetailError extends Error {
   }
 }
 
-export async function queryPrices(query: PriceQuery): Promise<{ items: RetailItem[]; source: "live" | "cache" | "stale"; fetchedAt: string }> {
+type RetailResult = { items: RetailItem[]; source: "live" | "cache" | "stale"; fetchedAt: string };
+const refreshScope = new AsyncLocalStorage<{ pending: Map<string, Promise<RetailResult>>; deadline: number }>();
+
+/** Manual reviews bypass cached rates, but share identical lookups within that review.
+ * A failed live lookup must not substitute an old price for a reviewed rate. */
+export function withLivePrices<T>(fn: () => Promise<T>, budgetMs: 45_000 | 75_000 = 45_000): Promise<T> {
+  return refreshScope.run({ pending: new Map(), deadline: Date.now() + budgetMs }, fn);
+}
+
+export async function queryPrices(query: PriceQuery): Promise<RetailResult> {
   const currency = query.currency || "USD";
   const maxPages = Math.min(query.maxPages ?? 4, 8);
   const ttlMs = query.ttlMs ?? 6 * 60 * 60 * 1000;
   const key = `${currency}|${maxPages}|${query.filter ?? ""}`;
   const now = Date.now();
+  const refresh = refreshScope.getStore();
+  if (refresh) {
+    const existing = refresh.pending.get(key);
+    if (existing) return existing;
+    if (now >= refresh.deadline) throw new RetailError("Price review timed out", "timeout");
+    const live = fetchLive(query.filter, currency, maxPages).then(async (items) => {
+      const fetchedAt = new Date().toISOString();
+      if (items.length) {
+        remember(key, items, fetchedAt, ttlMs);
+        await writeDbCache(key, items, ttlMs);
+      }
+      return { items, source: "live" as const, fetchedAt };
+    });
+    refresh.pending.set(key, live);
+    return live;
+  }
+  // An effective end date can pass during the cache lifetime.
+  const cached = (entry: Pick<CacheEntry, "items" | "fetchedAt">, source: "cache" | "stale"): RetailResult => ({
+    items: selectCurrent(entry.items.filter(item => item.currencyCode === currency), now),
+    source, fetchedAt: entry.fetchedAt,
+  });
   const hit = memory.get(key);
-  if (hit && hit.expires > now) return { items: hit.items, source: "cache", fetchedAt: hit.fetchedAt };
+  // A catalogue search may have cached this filter longer than the quote permits.
+  if (hit && hit.expires > now && Date.parse(hit.fetchedAt) + ttlMs > now) return cached(hit, "cache");
 
   const dbHit = await readDbCache(key);
-  if (dbHit && Date.parse(dbHit.freshUntil) > now) {
-    remember(key, dbHit.items, dbHit.fetchedAt, ttlMs);
-    return { items: dbHit.items, source: "cache", fetchedAt: dbHit.fetchedAt };
+  if (dbHit && Date.parse(dbHit.freshUntil) > now && Date.parse(dbHit.fetchedAt) + ttlMs > now) {
+    remember(key, dbHit.items, dbHit.fetchedAt, Math.min(ttlMs, Date.parse(dbHit.freshUntil) - now));
+    return cached(dbHit, "cache");
   }
 
   try {
@@ -75,8 +107,8 @@ export async function queryPrices(query: PriceQuery): Promise<{ items: RetailIte
     await writeDbCache(key, picked, ttlMs);
     return { items: picked, source: "live", fetchedAt };
   } catch (error) {
-    if (hit) return { items: hit.items, source: "stale", fetchedAt: hit.fetchedAt };
-    if (dbHit) return { items: dbHit.items, source: "stale", fetchedAt: dbHit.fetchedAt };
+    if (hit && hit.staleUntil > now) return cached(hit, "stale");
+    if (dbHit && Date.parse(dbHit.fetchedAt) + 7 * 24 * 60 * 60 * 1000 > now) return cached(dbHit, "stale");
     if (error instanceof RetailError) throw error;
     throw new RetailError(error instanceof Error ? error.message : "Price request failed", "upstream");
   }
@@ -93,7 +125,7 @@ async function fetchLive(filter: string | undefined, currency: string, maxPages:
     pages += 1;
     if (!page.next) break;
   }
-  return selectCurrent(items);
+  return selectCurrent(items.filter(item => item.currencyCode === currency));
 }
 
 export async function fetchPage(url: string): Promise<{ items: RetailItem[]; next: string | null }> {
@@ -102,13 +134,15 @@ export async function fetchPage(url: string): Promise<{ items: RetailItem[]; nex
 }
 
 async function fetchPageAttempt(url: string, attempt: number): Promise<{ items: RetailItem[]; next: string | null }> {
+  const deadline = refreshScope.getStore()?.deadline ?? Infinity;
+  if (Date.now() >= deadline) throw new RetailError("Price review timed out", "timeout");
   if (Date.now() < pauseUntil) {
     const wait = pauseUntil - Date.now();
-    if (wait > 20_000) throw new RetailError("Microsoft's price service asked us to slow down", "rate");
+    if (wait > 20_000 || pauseUntil >= deadline) throw new RetailError("Microsoft's price service asked us to slow down", "rate");
     await sleep(wait);
   }
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20_000);
+  const timer = setTimeout(() => controller.abort(), Math.min(20_000, deadline - Date.now()));
   try {
     const response = await fetch(url, {
       signal: controller.signal,
@@ -119,6 +153,7 @@ async function fetchPageAttempt(url: string, attempt: number): Promise<{ items: 
     if ((response.status === 429 || response.status >= 500) && attempt < 4) {
       const wait = Math.min(retryMs(response, attempt), 15_000);
       pauseUntil = Math.max(pauseUntil, Date.now() + wait);
+      if (pauseUntil >= deadline) throw new RetailError("Price review timed out", "timeout");
       await sleep(wait);
       return fetchPageAttempt(url, attempt + 1);
     }
@@ -127,7 +162,7 @@ async function fetchPageAttempt(url: string, attempt: number): Promise<{ items: 
     return parsePage(await response.json());
   } catch (error) {
     const timedOut = error instanceof Error && error.name === "AbortError";
-    if (attempt < 4 && (timedOut || (error instanceof RetailError && error.code !== "upstream"))) {
+    if (attempt < 4 && Date.now() + 1_000 * (attempt + 1) < deadline && (timedOut || (error instanceof RetailError && error.code !== "upstream"))) {
       await sleep(1_000 * (attempt + 1));
       return fetchPageAttempt(url, attempt + 1);
     }
@@ -147,7 +182,7 @@ function parsePage(body: unknown): { items: RetailItem[]; next: string | null } 
 }
 
 function noteRateLimit(response: Response) {
-  const remaining = Number(response.headers.get("x-ms-ratelimit-remaining-retailprices-requests"));
+  const remaining = Number(response.headers.get("x-ms-ratelimit-remaining-retailprices-requests") ?? NaN);
   const retryAfter = Number(response.headers.get("x-ms-ratelimit-retailprices-retry-after"));
   if (Number.isFinite(remaining) && remaining <= 2) {
     const seconds = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 5;
@@ -166,12 +201,15 @@ export function selectCurrent(items: RetailItem[], now = Date.now()): RetailItem
   const current = items.filter((item) => {
     const start = item.effectiveStartDate ? Date.parse(item.effectiveStartDate) : 0;
     const end = item.effectiveEndDate ? Date.parse(item.effectiveEndDate) : Number.POSITIVE_INFINITY;
-    return (Number.isNaN(start) || start <= now) && (Number.isNaN(end) || end >= now);
+    return start <= now && end >= now;
   });
-  const pool = current.length ? current : items;
+
   const best = new Map<string, RetailItem>();
-  for (const item of pool) {
-    const key = [item.meterId, item.skuId, item.type, item.reservationTerm ?? "", item.tierMinimumUnits, item.meterName].join("|");
+  for (const item of current) {
+    // Azure can reuse a billing meter across multiple ARM locations and sizes.
+    const key = [item.currencyCode, item.armRegionName, item.serviceName, item.productName, item.armSkuName,
+      item.skuName, item.meterId, item.skuId, item.type, item.reservationTerm, item.tierMinimumUnits,
+      item.meterName, item.unitOfMeasure].join("|");
     const previous = best.get(key);
     const started = Date.parse(item.effectiveStartDate ?? "") || 0;
     const previousStarted = previous ? Date.parse(previous.effectiveStartDate ?? "") || 0 : -1;
@@ -185,7 +223,7 @@ function remember(key: string, items: RetailItem[], fetchedAt: string, ttlMs: nu
     items,
     fetchedAt,
     expires: Date.now() + ttlMs,
-    staleUntil: Date.now() + 7 * 24 * 60 * 60 * 1000,
+    staleUntil: Date.parse(fetchedAt) + 7 * 24 * 60 * 60 * 1000,
   });
   if (memory.size > 400) {
     const oldest = memory.keys().next().value;

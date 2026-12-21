@@ -1,3 +1,4 @@
+import { renewalAt } from "../pricing/renewals";
 import { costSheet } from "../pricing/engine";
 import type { EstimateDocument, FinopsPlan, SheetCost } from "../pricing/types";
 import { addMonths, planOf } from "./plan";
@@ -18,6 +19,8 @@ export type Forecast = {
   months: ForecastMonth[];
   /** Full run rate once every wave has landed, before growth. */
   steadyState: number;
+  /** Net monthly commitments and support at full run rate. */
+  fixedMonthly: number;
   peak: ForecastMonth | null;
   total: number;
   years: { label: string; total: number }[];
@@ -46,7 +49,7 @@ export function forecast(doc: EstimateDocument, cost?: SheetCost, planOverride?:
 
   for (let month = 0; month < plan.horizonMonths; month += 1) {
     const growthFactor = Math.pow(1 + growth, month / 12);
-    const byGroup: Record<string, number> = {};
+    const byGroup: Record<string, number> = Object.create(null);
     let total = 0;
     let upfront = 0;
     doc.items.forEach((line, index) => {
@@ -56,14 +59,15 @@ export function forecast(doc: EstimateDocument, cost?: SheetCost, planOverride?:
       const wave = waves.get(key);
       const start = wave?.startOffset ?? 0;
       const share = rampShare(month, start, wave?.rampMonths ?? 1);
-      let amount = lineCost.monthly * share * growthFactor;
+      // A monthly commitment begins at the wave start just like a prepaid
+      // reservation. Only consumption and runtime licences ramp or grow.
+      const fixed = lineCost.fixedMonthly ?? 0;
+      let amount = (month >= start ? fixed : 0) + (lineCost.monthly - fixed) * share * growthFactor;
       // Upfront reservations are paid once, in the month the wave starts, and again at renewal.
       if (lineCost.upfront > 0 && month >= start) {
-        const term = line.model === "ri-1" ? 12 : 36;
-        if ((month - start) % term === 0) {
-          amount += lineCost.upfront;
-          upfront += lineCost.upfront;
-        }
+        const payment = month === start ? lineCost.upfront : renewalAt(lineCost.upfrontTerms, month - start);
+        amount += payment;
+        upfront += payment;
       }
       if (amount === 0) return;
       byGroup[key] = (byGroup[key] ?? 0) + amount;
@@ -87,6 +91,7 @@ export function forecast(doc: EstimateDocument, cost?: SheetCost, planOverride?:
   return {
     months,
     steadyState: sheet.monthly,
+    fixedMonthly: sheet.lines.reduce((sum, line) => sum + (line.fixedMonthly ?? 0), sheet.supportMonthly),
     peak,
     total: cumulative,
     years,

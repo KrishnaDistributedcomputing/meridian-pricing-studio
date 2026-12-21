@@ -1,14 +1,13 @@
 import type { MetadataRoute } from "next";
-import { SITE_URL } from "@/lib/agent/site";
+import { PRIVATE_PREFIXES, SITE_URL } from "@/lib/agent/site";
 
 export default function robots(): MetadataRoute.Robots {
   return {
-    rules: {
-      userAgent: "*",
-      allow: "/",
-      disallow: ["/studio", "/sheets", "/settings", "/catalog", "/teams", "/estimates", "/admin", "/api/", "/s/"],
-    },
-    sitemap: `${SITE_URL}/sitemap.xml`,
+    // Explicit search agents inherit the same exclusions as the wildcard group.
+    rules: ["*", "OAI-SearchBot"].map(userAgent => ({
+      userAgent, allow: "/", disallow: PRIVATE_PREFIXES,
+    })),
+    sitemap: SITE_URL + "/sitemap.xml",
     host: SITE_URL,
   };
 }

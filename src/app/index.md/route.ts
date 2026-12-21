@@ -1,3 +1,4 @@
+import { SITE_URL } from "@/lib/agent/site";
 import { markdownDocument } from "@/lib/agent/negotiate";
 
 export function GET() {
@@ -5,6 +6,7 @@ export function GET() {
     headers: {
       "Content-Type": "text/markdown; charset=utf-8",
       "Vary": "Accept",
+      Link: `<${SITE_URL}/>; rel="canonical"`,
       "Cache-Control": "public, max-age=300",
     },
   });

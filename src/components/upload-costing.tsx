@@ -115,7 +115,7 @@ export function UploadCostingButton({
         const bulkResponse = await fetch("/api/estimates/bulk", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ importId: preview.importId, rows }),
+          body: JSON.stringify({ importId: preview.importId, rows, negotiated }),
         });
         const bulk = await bulkResponse.json();
         if (!bulkResponse.ok) throw new Error(bulk.error || "Those rows were not saved.");

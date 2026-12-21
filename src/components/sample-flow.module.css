@@ -1,0 +1,76 @@
+.demo { min-width: 0; }
+.demo :global(.segmented) { flex-wrap: wrap; }
+.demo :global(.demo-body) > p { margin: 6px 0; }
+.demo :global(.demo-callout) { margin-bottom: 12px; }
+.demo :global(.demo-table) { margin-top: 0; }
+.figure {
+  container-type: inline-size;
+  margin: 14px 0;
+  padding: 12px 16px 16px;
+  border: 1px solid var(--line, #dbe3ec);
+  border-radius: 8px;
+  background: var(--bg-elev, white);
+  color: var(--ink, #1d2433);
+}
+.figure figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--muted, #586576);
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+.figure strong { color: var(--ink, #1d2433); font-weight: 650; }
+.figure button {
+  background: transparent;
+  border: 1px solid var(--line-strong, #bdcbdc);
+  border-radius: 6px;
+  padding: 7px 12px;
+  cursor: pointer;
+  color: var(--ink, #1d2433);
+  font: inherit;
+  font-weight: 600;
+}
+.figure button:hover { background: var(--bg-hover, #eef4fa); }
+.graph {
+  position: relative;
+  display: grid;
+  align-items: center;
+  gap: 10px 12%;
+}
+.wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.node, .wires g { color: var(--route); }
+:global([data-theme="dark"]) .node, :global([data-theme="dark"]) .wires g {
+  color: color-mix(in srgb, var(--route) 55%, white);
+}
+.node {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid color-mix(in srgb, currentColor 50%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  padding: 10px 14px;
+  line-height: 1.3;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.node svg { flex-shrink: 0; }
+.price {
+  display: block;
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  color: var(--ink, #1d2433);
+}
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@container (max-width: 690px) {
+  .graph { display: flex; flex-direction: column; align-items: stretch; }
+  .node { margin-left: calc(var(--level) * 38px); padding: 8px 10px; font-size: 13px; gap: 8px; }
+}
+@container (max-width: 320px) {
+  .node { padding: 8px; gap: 6px; }
+  .node svg { width: 18px; height: 18px; }
+}

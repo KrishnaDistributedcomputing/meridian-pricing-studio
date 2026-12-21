@@ -26,6 +26,9 @@ export async function grantAccess(
       if (!team.length) return { ok: false as const, code: "invalid", error: "Choose a team in this organization." };
     }
     const pin = scope === "version" ? input.pinnedVersion ?? row.current_version : null;
+    if (pin != null && (!Number.isSafeInteger(pin) || pin < 1 || pin > row.current_version)) {
+      return { ok: false as const, code: "invalid", error: "Choose an existing estimate version." };
+    }
     const grantId = id();
     await query(
       `insert into saved_estimate_grants (

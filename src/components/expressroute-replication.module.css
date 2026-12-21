@@ -1,0 +1,7 @@
+.wide, .small { display:block; width:100%; height:auto; }
+.small { display:none; max-width:425px; margin:auto; }
+.description { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+@container (max-width:860px) {
+  .wide { display:none; }
+  .small { display:block; }
+}

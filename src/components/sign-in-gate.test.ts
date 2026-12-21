@@ -10,4 +10,11 @@ describe("sign-in gate", () => {
     expect(gateFor("/estimates/e1").kicker).toBe("Calculator estimates");
     expect(gateFor("/admin").title).toBe("Sign in to continue");
   });
+
+  it("distinguishes versioned imports from updates to a what-if sheet", () => {
+    const estimates = gateFor("/estimates/one").points.join(" ");
+    expect(estimates).toContain("eligible itemized estimates");
+    expect(estimates).toContain("new version");
+    expect(gateFor("/sheets").points.join(" ")).toContain("before updating the sheet");
+  });
 });

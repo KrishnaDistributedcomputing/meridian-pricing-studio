@@ -2,18 +2,20 @@ import Link from "next/link";
 import { useState } from "react";
 import { lineSupportsModel } from "@/lib/pricing/engine";
 import { ENVIRONMENTS, ENVIRONMENT_LABEL, MODEL_SHORT, type BomLine, type Environment, type PricingModel } from "@/lib/pricing/types";
-import { formatMoney } from "@/lib/format";
+import { useDisplayFormat } from "@/lib/display-client";
+import { fieldRules, type NumberField } from "@/lib/pricing/line-input";
+import { logicalQuantity } from "@/lib/pricing/workload";
 import { regionLabel, REGIONS } from "@/lib/azure/regions";
 import type { WorkDraft } from "@/lib/azure/resolve";
 import { CAPACITY_GUIDE_URL, capacityTips, costSteps } from "@/lib/vm-capacity";
-import { environmentOf } from "@/lib/finops/plan";
+import { environmentOf, isHourly } from "@/lib/finops/plan";
 import { Field, Money, Percent, Tip } from "../ui";
 import { MODELS } from "./pricing-models";
 
 /** Reservation terms a pay-as-you-go line could move to, for the "Reservation available" hint. */
-function reservable(line: BomLine): string {
+function reservable(line: BomLine, sheetHybridBenefit: boolean): string {
   if (line.model !== "payg") return "";
-  const terms = (["ri-1m", "ri-1", "ri-3"] as const).filter((model) => lineSupportsModel(line, model));
+  const terms = (["ri-1m", "ri-1", "ri-3"] as const).filter((model) => lineSupportsModel(line, model, sheetHybridBenefit));
   return terms.map((model) => MODEL_SHORT[model]).join(", ");
 }
 
@@ -33,11 +35,15 @@ export function BomRow({
   onDelete,
   onDrop,
   onRequote,
+  invalid,
+  onNumber,
 }: {
+  invalid?: Partial<Record<NumberField, string>>;
+  onNumber: (field: NumberField, value: string) => void;
   sheetId: string;
   index: number;
   line: BomLine;
-  cost: { upfront: number; monthly: number; annual: number; savingsPct: number | null; unpriced: boolean };
+  cost: { upfront: number; monthly: number; annual: number; savingsPct: number | null; unpriced: boolean; missingCompute?: boolean };
   currency: string;
   sheetTerms: { eaDiscountPct: number; devTest: boolean; hybridBenefit: boolean };
   expanded: boolean;
@@ -50,6 +56,23 @@ export function BomRow({
   onDelete: () => void;
   onDrop: (from: number) => void;
 }) {
+  const terms = reservable(line, sheetTerms.hybridBenefit);
+  const numberInput = (field: NumberField) => {
+    const rules = fieldRules(line, field);
+    const value = field === "quantity" ? logicalQuantity(line) : line.hoursPerMonth;
+    const error = invalid?.[field] !== undefined;
+    const id = `line-${line.id}-${field}`;
+    return <div className="field">
+      <label className="field-label" htmlFor={id}>{rules.label}</label>
+      <input id={id} className="text-input" type="number" required disabled={readOnly}
+        step={rules.integer ? 1 : "any"} min={0} max={rules.max}
+        value={invalid?.[field] ?? value} aria-invalid={error} aria-describedby={error ? id + "-error" : undefined}
+        onChange={event => onNumber(field, event.target.value)} />
+      {error && <span className="warn small" id={id + "-error"}>{rules.error}</span>}
+      {!error && line.kind === "vm" && field === "quantity" && value === 0 &&
+        <span className="small muted">Zero VMs. Separate disks and traffic can still incur charges.</span>}
+    </div>;
+  };
   return (
     <article
       className="bom-row"
@@ -62,11 +85,12 @@ export function BomRow({
       <button type="button" className="handle" aria-label="Drag to reorder" disabled={!draggable}>⋮⋮</button>
       <div>
         <header>
-          <input className="role" disabled={readOnly} value={line.role} onChange={(event) => onChange({ role: event.target.value })} />
+          <input className="role" aria-label={`Role for ${line.serviceName} · ${line.id.slice(0, 8)}`} disabled={readOnly} value={line.role} onChange={(event) => onChange({ role: event.target.value })} />
           <span className="pill">{line.serviceFamily}</span>
-          {line.priceSource === "unpriced" || cost.unpriced ? <span className="pill warn">Price unavailable</span> : null}
+          {line.priceSource === "unpriced" || cost.unpriced ? <span className="pill warn">{cost.missingCompute ? "VM compute rate unavailable" : "Price unavailable"}</span> : null}
           {line.priceSource === "reference" ? <span className="pill warn">Reference rate</span> : null}
-          {reservable(line) ? <span className="pill" title={`Reservations published for this meter: ${reservable(line)}. Change the commitment under Edit.`}>Reservation available</span> : null}
+          {line.priceSource === "stale" ? <span className="pill warn" title="Azure prices could not be refreshed. Verify this rate before sharing.">Stale rate</span> : null}
+          {terms ? <span className="pill" title={`Reservations published for this meter: ${terms}. Change the commitment under Edit.`}>Reservation available</span> : null}
         </header>
         <p className="spec">
           {line.spec} <Tip label={line.spec} />
@@ -79,13 +103,19 @@ export function BomRow({
         </div>
         {expanded ? (
           <div className="expand">
-            <Field label="Hours / month"><input className="text-input" type="number" disabled={readOnly} value={line.hoursPerMonth} onChange={(event) => onChange({ hoursPerMonth: Number(event.target.value) })} /></Field>
-            <Field label="Quantity"><input className="text-input" type="number" disabled={readOnly} value={line.quantity} onChange={(event) => onChange({ quantity: Number(event.target.value) })} /></Field>
+            {(isHourly(line) || line.prices.standard?.unit === "day") && numberInput("hoursPerMonth")}
+            {numberInput("quantity")}
             <Field label="Commitment">
               <select className="text-input" disabled={readOnly} value={line.model} onChange={(event) => onChange({ model: event.target.value as PricingModel })}>
-                {MODELS.filter((model) => model === "payg" || model === line.model || lineSupportsModel(line, model)).map((model) => <option key={model} value={model}>{MODEL_SHORT[model]}</option>)}
+                {MODELS.filter((model) => model === "payg" || model === line.model || lineSupportsModel(line, model, sheetTerms.hybridBenefit)).map((model) => <option key={model} value={model}>{MODEL_SHORT[model]}</option>)}
               </select>
             </Field>
+            {line.model.startsWith("ri-") && <Field label="Reservation billing">
+              <select className="text-input" disabled={readOnly} value={line.riBilling} onChange={event => onChange({ riBilling: event.target.value === "upfront" ? "upfront" : "monthly" })}>
+                <option value="monthly">Monthly</option>
+                <option value="upfront">Upfront</option>
+              </select>
+            </Field>}
             {line.kind === "vm" ? <SiteRecoveryFields line={line} readOnly={readOnly} onRequote={onRequote} /> : null}
             {line.kind === "vm" ? <VmGuide line={line} sheetTerms={sheetTerms} currency={currency} /> : null}
             <Field label="Group tag" hint="The workload this line belongs to. Budget & forecast plans migration waves by this tag."><input className="text-input" disabled={readOnly} value={line.group} onChange={(event) => onChange({ group: event.target.value })} /></Field>
@@ -98,7 +128,7 @@ export function BomRow({
             <Field label="Cost centre" hint="Use the value of your Azure costCenter tag so showback matches the invoice."><input className="text-input" disabled={readOnly} value={line.costCenter ?? ""} maxLength={80} onChange={(event) => onChange({ costCenter: event.target.value })} /></Field>
             <Field label="Owner" hint="The team or person accountable for this spend."><input className="text-input" disabled={readOnly} value={line.owner ?? ""} maxLength={120} onChange={(event) => onChange({ owner: event.target.value })} /></Field>
             {line.kind === "aks" ? <TeamSplitField line={line} readOnly={readOnly} onChange={(teamSplit) => onChange({ teamSplit })} /> : null}
-            {line.prices?.ahb ? (
+            {line.prices?.ahb || line.components.some(part => part.followParent && part.prices.ahb) ? (
               <Field label="Hybrid Benefit" hint="Bring your own Windows Server or SQL Server licences with Software Assurance.">
                 <select className="text-input" disabled={readOnly} value={line.hybridBenefit == null ? "" : line.hybridBenefit ? "on" : "off"} onChange={(event) => onChange({ hybridBenefit: event.target.value === "" ? null : event.target.value === "on" })}>
                   <option value="">Sheet default</option>
@@ -134,6 +164,7 @@ function Figure({ label, value, currency, extra }: { label: string; value: numbe
       <span>{label}</span>
       <b>{value == null ? "—" : <Money value={value} currency={currency} />}</b>
       {extra != null && extra > 0.004 ? <span className="good"><Percent value={extra} /></span> : null}
+      {extra != null && extra < -0.004 ? <span className="warn"><Percent value={-extra} /> above PAYG</span> : null}
     </div>
   );
 }
@@ -183,7 +214,8 @@ function SiteRecoveryFields({ line, readOnly, onRequote }: { line: BomLine; read
 
 /** For a VM line: how its cost is reached, and how to design for capacity (Microsoft Well-Architected). */
 function VmGuide({ line, sheetTerms, currency }: { line: BomLine; sheetTerms: { eaDiscountPct: number; devTest: boolean; hybridBenefit: boolean }; currency: string }) {
-  const steps = costSteps(line, sheetTerms, (value) => formatMoney(value, currency, value > 0 && value < 1 ? 4 : 2));
+  const { rate } = useDisplayFormat();
+  const steps = costSteps(line, sheetTerms, (value) => rate(value, currency, value > 0 && value < 1 ? 4 : 2));
   const tips = capacityTips(line);
   return (
     <div className="vm-guide span-all">
