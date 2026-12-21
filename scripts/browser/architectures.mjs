@@ -93,4 +93,30 @@ export async function checkArchitecture({page, step}) {
     await checkMotion(links);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+
+  step("ExpressRoute paths, BGP and peering site failure");
+  await page.goto("/architectures/expressroute#expressroute-connection");
+  const er = page.locator("#expressroute-connection");
+  const button = name => er.getByRole("button", { name, exact: true });
+  const paths = er.locator("svg:visible [data-flow-path]");
+  await expect(er.locator("[data-er-status]")).toContainText("Both links active");
+  await expect(paths).toHaveCount(5);
+  const request = await paths.evaluateAll(nodes => nodes.map(node => node.getAttribute("d")));
+  await button("Blob response").click();
+  await expect(er).toContainText("HTTPS response");
+  await expect(paths).toHaveCount(5);
+  expect(await paths.evaluateAll(nodes => nodes.map(node => node.getAttribute("d")))).not.toEqual(request);
+  await button("BGP exchange").click();
+  await expect(paths).toHaveCount(4);
+  await button("Link A down").click();
+  await expect(paths).toHaveCount(2);
+  await expect(er.locator("[data-er-status]")).toContainText("Link B carries traffic");
+  await button("Site 1 down").click();
+  await expect(er.locator("[data-er-status]")).toContainText("Site 1 isolated");
+  await expect(paths).toHaveCount(0);
+  await button("Restore links").click();
+  await expect(paths).toHaveCount(4);
+  await expect(page.locator("#scenario select option")).toHaveCount(4);
+  await expect(page.locator("#provider-costs button")).toBeDisabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 }

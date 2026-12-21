@@ -18,8 +18,8 @@ function links(id: string) {
 }
 
 describe("direction of architecture flows", () => {
-  it("keeps all 40 transaction paths consistent with requests, returns and cost dependencies", () => {
-    expect(designs).toHaveLength(40);
+  it("keeps all 55 transaction paths consistent with requests, returns and cost dependencies", () => {
+    expect(designs).toHaveLength(55);
     for (const { model, design, route } of designs) {
       const nodes = componentCosts(design, []);
       const edges = links(model.id);
@@ -84,6 +84,7 @@ describe("direction of architecture flows", () => {
       "serverless-api": ["Azure Functions"],
       ai: ["Chat application"], "ai-copilot": ["App Service"],
       "ai-docs": ["Azure Functions", "Azure Functions"], "ai-content": ["Publishing API"],
+      "private-dns": ["On-premises client"],
       "file-services": ["Domain-joined workstation"], "data-platform": ["Scheduled export job"],
     });
   });

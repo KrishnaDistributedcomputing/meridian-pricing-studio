@@ -1,3 +1,4 @@
+import { byWorkload } from "./expansion";
 // These are proposed logical flows. Service indexes refer to publicDesign.nodes,
 // never to the order of a retail response. Controls follow runbook.security.
 export type Gate = [principal: string, target: number, required: string];
@@ -9,6 +10,7 @@ function flow(payloads: string[], ...gates: FlowProfile["gates"]): FlowProfile {
   return { payloads, gates };
 }
 export const flowProfiles: Record<string, FlowProfile> = {
+  ...byWorkload(item => item.flow),
   "three-tier": flow(["HTTPS request", "Filtered request", "Business operation", "SQL transaction", "Persistent blocks"],
     ["Web client", 0, "TLS and WAF policy"], ["Web tier", 2, "Allowed subnet and port"], ["App identity", 3, "Restricted SQL role"]),
   avd: flow(["Brokered session", "SMB profile mount", "Management session", "Connection events"],

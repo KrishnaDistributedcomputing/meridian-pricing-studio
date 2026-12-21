@@ -63,7 +63,7 @@ describe("landing cost model routes", () => {
       expect(response.status).toBe(200);
       expect(response.headers.get("cache-control")).toContain("s-maxage=300");
       const body = await response.json() as { results: ModelResult[] };
-      expect(body.results).toHaveLength(BATCH_SIZE);
+      expect(body.results).toHaveLength(Math.min(BATCH_SIZE, costModels.length - start));
       for (const result of body.results) {
         ids.push(result.id);
         expect(result.quote?.id).toBe(result.id);

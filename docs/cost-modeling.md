@@ -4,13 +4,22 @@ Build a quote from an Azure workload, link an estimate to an animated design or 
 
 ## Customize and share a cost model
 
-1. Open the [Azure cost models](/#cost-models) and select a workload. You can preview all 40 models without signing in. Check the regions, purchase terms and exclusions before changing quantities.
+1. Open the [Azure cost models](/#cost-models) and select a workload. You can preview all 55 models without signing in. Check the regions, purchase terms and exclusions before changing quantities.
 2. Under **Customize workload**, adjust the quantities. For example, change the number of session hosts in the [Azure Virtual Desktop model](/?model=avd#cost-models). Check the monthly change against the starting estimate. Profile storage and log ingestion have their own controls.
 3. Check the unit rates and usage in **Monthly breakdown**. Review the monthly and annual totals and any upfront charges in USD. Meridian can reuse rates from Microsoft’s Azure Retail Prices API for up to six hours. Choose **Refresh prices** for a new lookup. If a rate is unavailable, retry before quoting.
 4. Name the quote and select **Save quote**. Sign in if prompted. Meridian checks the rates again. If a cost changes, review the new amount before saving. Find the result under [What-if sheets](/sheets). Your organization’s sheet access rules apply. Saving alone creates no public link.
 5. To give someone access, select **Share quote**, confirm **Create read-only link** and choose **Copy link**. Anyone with the link can view the sheet’s current amounts and download the line items, including later edits. The link expires after 90 days. Revoke it sooner from the sheet’s sharing controls.
 
-The homepage diagram and [architecture library](/architectures) start with a Dec 20–21, 2026 snapshot of Azure retail prices in USD covering 286 lines across 40 designs. The interactive pages request current rates. If a price lookup fails, check the source label and retry before relying on the estimate. Markdown retains the dated snapshot.
+The homepage diagram and [architecture library](/architectures) start with a Dec 20–21, 2026 snapshot of Azure retail prices in USD covering 376 lines across 55 designs. The interactive pages request current rates. If a price lookup fails, check the source label and retry before relying on the estimate. Markdown retains the dated snapshot.
+
+### How do I estimate an ExpressRoute connection?
+
+Open the [ExpressRoute connection diagram](/architectures/expressroute#expressroute-connection). Switch between the storage request, the response and the BGP exchange. Simulate a single link failure, then a peering site outage. Both links of the first circuit terminate at one site. To test losing that site, [compare two circuits](/architectures/expressroute#scenario), apply the proposal and run the simulation again.
+
+- Select the VNet region for the gateway and storage. Ask your carrier for the peering location’s billing zone. Check [Standard circuit reach](https://learn.microsoft.com/en-us/azure/expressroute/expressroute-locations-providers) before pairing the two locations.
+- Enter total monthly reads and writes across the links. Reads count toward ExpressRoute outbound traffic and Private Link ingress. Writes count toward Private Link egress. The second circuit adds a monthly fee while traffic and the shared regional gateway stay constant.
+- Add [carrier fees](/architectures/expressroute#provider-costs) for each circuit. The combined CSV includes monthly service, one-time setup and the first-year total. The carrier fields stay in the current tab. Saving an Azure quote retains only the Microsoft charges.
+- A second circuit protects against loss of a peering site only when provisioned at a different site with independent access paths. A second region, backup VPN, routers and DNS services require separate estimates.
 
 ### Which serverless profile should I use?
 

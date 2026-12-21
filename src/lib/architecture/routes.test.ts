@@ -5,6 +5,21 @@ import { runbook } from "./runbooks";
 
 // Lock the meaning of the node indexes even if a design is later reordered.
 const expected: Record<string, string[]> = {
+  expressroute: ["ExpressRoute circuit", "ErGw2AZ gateway", "Private endpoint", "Blob Storage"],
+  "site-vpn": ["VPN Gateway", "Hub peering", "Internal load balancer", "Spoke app VMs"],
+  "secure-egress": ["Private workers", "NAT Gateway", "Public IP pool", "Internet transfer"],
+  bastion: ["Bastion public IP", "Bastion Standard", "Private Linux VMs"],
+  "private-dns": ["Inbound resolver", "Private DNS zone", "Blob endpoint", "Private storage"],
+  "container-apps": ["Container Apps API", "Product catalogue"],
+  "app-service-sql": ["App Service", "SQL Database"],
+  "queue-workers": ["Service Bus queue", "Functions workers", "Order receipts"],
+  "sftp-ingestion": ["Blob SFTP endpoint", "Landing container", "Event Grid", "Validation function", "Accepted files"],
+  "data-factory": ["Data Factory", "Copy runtime", "Landing lake"],
+  "sql-modernization": ["SQL private endpoint", "Azure SQL Database", "Database storage"],
+  "data-warehouse": ["SQL private endpoint", "Serverless SQL", "Curated lake"],
+  "central-monitoring": ["Analytics workspace", "Log data export", "SIEM event stream"],
+  "domain-services": ["Entra Connect Sync", "AD DS and DNS", "Directory data disks"],
+  "vm-scale-set": ["Internal load balancer", "Linux scale set", "Application objects"],
   "private-app": ["Application Gateway", "App Service", "Azure SQL"],
   "tenant-gateway": ["API Management", "Foundry model"],
   "sql-ag": ["Primary SQL VM", "Secondary SQL VM", "Replica disks"],

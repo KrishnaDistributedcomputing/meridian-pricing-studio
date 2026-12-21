@@ -88,6 +88,12 @@ export function ArchitectureScenario({ model, current, roles, scenario, apply, s
     const {label,min,max,step}=full.inputs[i];
     const n=numbers[i];
     const invalid=!fields[i]||!Number.isSafeInteger(n)||n<min||n>max||(n-min)%step!==0;
+    if (model.id === "expressroute" && i === 5) return <label key={label}>{label}
+      <select className="text-input" value={fields[i]} onChange={e=>edit(fields.map((raw,j)=>j===i ? e.target.value : raw))}>
+        {[1,2,3,4].map(zone=><option key={zone} value={zone}>Zone {zone}</option>)}
+      </select>
+      <small>Use the billing zone of the provider’s peering location. This is separate from the gateway region and its availability zones.</small>
+    </label>;
     return <label key={label}>{label}
       <input type="number" className="text-input" inputMode="numeric" value={fields[i]} min={min} max={max} step={step}
         aria-invalid={invalid} aria-label={label} onChange={e=>edit(fields.map((raw,j)=>j===i ? e.target.value : raw))} />

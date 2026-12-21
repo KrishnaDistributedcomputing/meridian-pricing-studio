@@ -1,3 +1,4 @@
+import { byWorkload } from "./expansion";
 /**
  * Baseline review notes for the public designs. Quantities refer to templateDrafts
  * at default sizing. The checks and additional purchases are recommendations.
@@ -9,6 +10,7 @@
  * https://learn.microsoft.com/azure/storage/common/storage-redundancy
  */
 export const operations: Record<string, { security: string; storage: string; ha: string; dr: string }> = {
+  ...byWorkload(item => item.operations),
   "private-app": {
     security: "Limit app ingress to the gateway. Use virtual network integration for outbound calls and grant the app identity access only to its SQL objects and vault secrets.",
     storage: "The SQL line covers four vCores. Size database files, backup retention and private endpoint traffic separately.",

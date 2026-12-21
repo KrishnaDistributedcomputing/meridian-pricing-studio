@@ -45,6 +45,7 @@ export function Library({ entries, order }: { entries: Entry[]; order: StartingM
         <p>Explore {entries.length} designs with live pricing, security boundaries, audit queries, governance and recovery exercises.</p>
       </div>
       <div className={s.actions}>
+        <Link className={s.link} href="/architectures/expressroute#expressroute-connection">ExpressRoute connection and failover →</Link>
         <a href="#prices" className={s.link}>Compare retail estimates ↓</a>
         <ArchitectureWorkbook active={!!(file.workbook || file.plan)} onApply={apply} />
       </div>

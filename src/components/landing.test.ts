@@ -18,7 +18,7 @@ describe("public pricing studio", () => {
       expect(html).toContain(`href="${target}"`);
     }
     expect(html).toContain(`${costModels.length} animated architectures`);
-    expect(html).toContain('href="#cost-models">40 cost models</a>');
+    expect(html).toContain('href="#cost-models">55 cost models</a>');
     expect(html).toContain("Share quote");
     expect(html).toContain('id="cost-models"');
     expect(html).toContain("Refresh Azure pricing");

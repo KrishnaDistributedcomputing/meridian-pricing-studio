@@ -1,3 +1,4 @@
+import { byWorkload } from "./expansion";
 import { regionLabel } from "../azure/regions";
 import { templateDrafts, templateList } from "../templates";
 import { AREAS, PILLARS, type Design } from "./types";
@@ -7,7 +8,7 @@ import { workloads } from "./workloads";
 import { patterns } from "./patterns";
 import { currentRole } from "./roles";
 
-const designs = new Map(Object.entries({ ...patterns, ...platform, ...workloads, ...ai }));
+const designs = new Map(Object.entries({ ...patterns, ...platform, ...workloads, ...ai, ...byWorkload(item => item.design) }));
 export const designFor = (id: string): Design | undefined => designs.get(id);
 export const catalog = templateList()
   .filter(item => designs.has(item.id))
@@ -34,7 +35,31 @@ function basis(d: Draft) {
   if (d.includeBaseCompute) return d.skuEquals + " · base compute plus zone redundancy · " + d.hoursPerMonth + " h";
   if (d.productName === "Files v2") return "Azure Files · " + d.skuEquals + " · " + number(d.usage) + " GB";
   // Spell out retail meter blocks on the public architecture and workbook.
+  if (d.serviceName === "Azure DNS") return d.meterName === "Private Queries"
+    ? number(d.usage) + " million private queries" : d.meterName + " · " + number(d.quantity) + " × 1 month";
   switch (d.meterName) {
+    case "Azure Managed VNET Orchestration Activity Run": return number(Number(d.usage) * 1000) + " activity runs";
+    case "Azure Managed VNET Data Movement": return number(d.hoursPerMonth) + " DIU-hours";
+    case "Standard Data Processed": if (d.serviceName === "Azure Synapse Analytics") return number(d.usage) + " TB scanned"; break;
+    case "Standard Data Processed - Ingress":
+    case "Standard Data Processed - Egress": return d.meterName + " · " + number(d.usage) + " GB";
+    case "Standard Private Endpoint": return number(d.quantity) + " private endpoint(s) × " + number(d.hoursPerMonth) + " h";
+    case "Standard Registry Unit":
+    case "S2 DTUs": return d.meterName + " · " + number(d.quantity) + " × " + number(d.hoursPerMonth) + " h ÷ 24";
+    case "Standard vCPU Active Usage": return number(d.usage) + " billable vCPU-seconds";
+    case "Standard Memory Active Usage": return number(d.usage) + " billable GiB-seconds";
+    case "Standard Requests": return number(d.usage) + " million billable requests";
+    case "Basic Messaging Operations": return number(d.usage) + " million messaging operations";
+    case "SSH File Transfer Protocol LRS Hour Enabled": return number(d.usage) + " SFTP enabled hours";
+    case "Standard Operations": if (d.serviceName === "Event Grid") return number(Number(d.usage) * 100_000) + " operations"; break;
+    case "Standard Metered Data 1 Gbps Circuit": return number(d.quantity) + " × 1 Gbps circuit · 1 month";
+    case "Metered Data - Data Transfer Out": return number(d.usage) + " GB outbound across all circuits";
+    case "On Demand Execution Time": return number(d.usage) + " GB-seconds";
+    case "On Demand Total Executions": return number(Number(d.usage) * 10) + " invocations";
+    case "Hot Write Operations":
+    case "Hot Read Operations": return number(Number(d.usage) * 10_000) + " storage operations";
+    case "General Purpose Data Stored": return number(d.quantity) + " × " + number(d.usage) + " GB provisioned";
+    case "Hot LRS Data Stored": return number(d.usage) + " GB stored";
     case "Consumption Calls": return number(Number(d.usage) * 10_000) + " API calls";
     case "Standard Execution Time": return number(d.usage) + " GB-seconds";
     case "Standard Total Executions": return number(Number(d.usage) * 10) + " invocations";

@@ -9,19 +9,19 @@ import { LandingCostModels } from "./landing-cost-models";
 describe("public Azure cost models", () => {
   const html = renderToStaticMarkup(createElement(LandingCostModels));
   it("publishes one clickable, machine-readable deep link per scenario without JavaScript", () => {
-    expect(new Set(costModels.map((item) => item.id)).size).toBe(40);
+    expect(new Set(costModels.map((item) => item.id)).size).toBe(55);
     for (const { id } of costModels) {
       const path = "/?model=" + id + "#cost-models";
       expect(html).toContain('href="' + path + '"');
       expect(html).toContain('"url":"https://pricing.azuretools.wiki' + path + '"');
     }
-    expect(html).toContain('"numberOfItems":40');
+    expect(html).toContain('"numberOfItems":55');
     expect(html).not.toContain("Illustrative budget");
   });
 
   it("groups every catalog entry once and keeps dedicated calculators out of the counts", () => {
     const sections = [...html.matchAll(/<section [^>]*aria-labelledby="models-([\w-]+)"[^>]*>([\s\S]*?)<\/section>/g)];
-    const expected = { web: 6, devops: 4, compute: 6, network: 4, data: 6, "ai-apps": 8, "ai-platforms": 6 };
+    const expected = { web: 8, devops: 5, compute: 7, hybrid: 5, network: 6, data: 10, "ai-apps": 8, "ai-platforms": 6 };
     expect(sections.map(([, id]) => id)).toEqual(Object.keys(expected));
     const ids = sections.flatMap(([, id, content]) => {
       const cards = [...content.matchAll(/href="\/\?model=([\w-]+)#cost-models"/g)].map(([, key]) => key);
@@ -35,7 +35,7 @@ describe("public Azure cost models", () => {
     expect(calculators).toContain('href="/avd"');
     expect(calculators).toContain('href="/fabric"');
     expect(html).toContain('aria-label="Search cost models"');
-    expect(html).toContain('role="status">40 of 40 models');
+    expect(html).toContain('role="status">55 of 55 models');
   });
 
   it("states the outcome and usage rules and identifies the illustrative example", () => {

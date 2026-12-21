@@ -58,20 +58,27 @@ function expired(quote: ModelQuote, now: number) {
 type Family = { id: string; label: string; members: Record<string, string> };
 const families: Family[] = [
   { id: "web", label: "Web apps & APIs", members: {
+    "app-service-sql": "App Service", "queue-workers": "Service Bus",
     "private-app": "Private Link", "serverless-api": "Azure Functions", "three-tier": "Azure SQL",
     "web-postgres": "PostgreSQL", ecommerce: "AKS storefront", "web-active-active": "Active-active",
   } },
   { id: "devops", label: "AKS & DevOps", members: {
-    aks: "Elasticsearch", "aks-prod": "Managed Redis", "dev-test": "Dev/test", "build-runners": "Linux agents",
+    "container-apps": "Container Apps", aks: "Elasticsearch", "aks-prod": "Managed Redis", "dev-test": "Dev/test", "build-runners": "Linux agents",
   } },
   { id: "compute", label: "Compute & desktops", members: {
-    avd: "Azure Virtual Desktop", "windows-migration": "Windows Server", "file-services": "SMB",
+    "vm-scale-set": "VM Scale Sets", avd: "Azure Virtual Desktop", "windows-migration": "Windows Server", "file-services": "SMB",
     "hpc-batch": "Spot VMs", "sap-hana": "SAP HANA", "enterprise-bom": "Enterprise VMs",
   } },
+  { id: "hybrid", label: "Hybrid connectivity", members: {
+    expressroute: "ExpressRoute", "site-vpn": "Site-to-site VPN", "private-dns": "DNS Private Resolver",
+    "domain-services": "AD DS and Entra", bastion: "Azure Bastion",
+  } },
   { id: "network", label: "Network & recovery", members: {
+    "secure-egress": "NAT Gateway", "central-monitoring": "Azure Monitor",
     "landing-zone": "Hub network", "branch-firewall": "Azure Firewall", "canada-dr": "Disaster recovery", "backup-archive": "Geo-redundancy",
   } },
   { id: "data", label: "Data & storage", members: {
+    "data-factory": "Data Factory", "sql-modernization": "SQL migration", "data-warehouse": "Synapse SQL", "sftp-ingestion": "SFTP",
     "sql-ag": "SQL Server", "redis-cache": "Managed Redis", "data-platform": "Cassandra",
     "iot-streaming": "IoT Hub", "event-archive": "Event Hubs", "blob-delivery": "Blob Storage",
   } },
@@ -92,7 +99,7 @@ function groupedModels(models: Scenario[], terms: string[]) {
       const model = remaining.get(key);
       if (!model) return [];
       remaining.delete(key);
-      const text = [label, tag, model.id, model.title, model.purpose, model.category, regionLabel(model.region),
+      const text = [label, tag, model.id, model.id === "expressroute" && "express route hybrid bgp circuit failover", model.title, model.purpose, model.category, regionLabel(model.region),
         model.secondaryRegion && regionLabel(model.secondaryRegion), ...model.assumptions,
         ...model.inputs.map(i => i.label)].join(" ").toLowerCase();
       return terms.every(term => text.includes(term)) ? [{ model, tag }] : [];
@@ -134,6 +141,7 @@ export function ModelExplorer({ models, children }: { models: Scenario[]; childr
     return () => window.removeEventListener("popstate", navigate);
   }, [models]);
 
+  const expressroute = visible.some(group => group.cards.some(card => card.model.id === "expressroute"));
   const fabric = (family === "all" || family === "data") && terms.every(term => "microsoft fabric capacity analytics power bi onelake warehouse data factory spark direct lake azure pricing costing calculator".includes(term));
   const avd = (family === "all" || family === "compute") && terms.every(term => "avd azure virtual desktop pooled access session hosts users fslogix remoteapp pricing costing calculator canada central".includes(term));
   function clearFilters() {
@@ -172,8 +180,9 @@ export function ModelExplorer({ models, children }: { models: Scenario[]; childr
           onClick={() => setFamily(id)}>{label}<span>{count}</span></button>)}
       </div>
     </div>
-    {(fabric || avd) && <nav aria-label="Detailed costing engines" className={s.calculators}>
-      <span>Dedicated calculators</span>
+    {(fabric || avd || expressroute) && <nav aria-label="Detailed costing engines" className={s.calculators}>
+      <span>Detailed designs and calculators</span>
+      {expressroute && <a href="/architectures/expressroute#expressroute-connection">ExpressRoute connection and failover →</a>}
       {avd && <a href="/avd">AVD costing in 3D →</a>}
       {fabric && <a href="/fabric">Microsoft Fabric calculator →</a>}
     </nav>}
@@ -400,9 +409,12 @@ function ModelDetails({ model: reference, draft, profile, baseline: initial, upd
               const invalid = !fields[i] || !Number.isInteger(n) || n < min || n > max || (n - min) % step !== 0;
               return <label key={label}>
                 <span>{label}</span>
-                <input type="number" inputMode="numeric" value={fields[i]} required disabled={locked} min={min} max={max} step={step}
+                {model.id === "expressroute" && i === 5 ? <select className="text-input" value={fields[i]} disabled={locked}
+                  onChange={event => reprice(fields.map((v, j) => i === j ? event.target.value : v))}>
+                  {[1,2,3,4].map(zone => <option key={zone} value={zone}>Zone {zone}</option>)}
+                </select> : <input type="number" inputMode="numeric" value={fields[i]} required disabled={locked} min={min} max={max} step={step}
                   aria-invalid={invalid} aria-describedby={invalid ? "range-" + i : undefined}
-                  onChange={event => reprice(fields.map((v, j) => i === j ? event.target.value : v))} />
+                  onChange={event => reprice(fields.map((v, j) => i === j ? event.target.value : v))} />}
                 {invalid && <small id={"range-" + i}>Enter {min} to {max} in steps of {step}.</small>}
               </label>;
             })}

@@ -5,12 +5,12 @@ import { costModels, modelDrafts } from "./catalog";
 import { apiProfiles, defaultApiProfile } from "./serverless";
 
 describe("landing page retail workloads", () => {
-  it("covers all 34 reference architectures and six distinct, narrower bills of materials", () => {
+  it("covers all 49 reference architectures and six distinct, narrower bills of materials", () => {
     const complete = costModels.filter(model => model.id === model.templateId);
     const focused = costModels.filter(model => model.id !== model.templateId);
     expect(complete.map(model => model.id).sort()).toEqual(templateList().map(item => item.id).sort());
     expect(focused).toHaveLength(6);
-    expect(new Set(costModels.map(model => model.title)).size).toBe(40);
+    expect(new Set(costModels.map(model => model.title)).size).toBe(55);
     const bills = new Set<string>();
     for (const model of costModels) {
       const { drafts, labels } = modelDrafts(model.id, model.inputs.map(i => i.initial));
@@ -23,7 +23,7 @@ describe("landing page retail workloads", () => {
       for (const draft of drafts) expect(componentFor(model.templateId, String(draft.role)), model.id).toBeDefined();
       bills.add(JSON.stringify(drafts));
     }
-    expect(bills.size).toBe(40);
+    expect(bills.size).toBe(55);
     expect(() => modelDrafts("constructor", [])).toThrow("Unknown cost model");
   });
 
@@ -31,7 +31,7 @@ describe("landing page retail workloads", () => {
     const identity = ({ role, region, sku, meterName, serviceName }: Record<string, unknown>) =>
       [role, region, sku, meterName, serviceName];
     for (const model of costModels) {
-      expect(model.inputs).toHaveLength(model.id === "serverless-api" ? 6 : 3);
+      expect(model.inputs).toHaveLength(["expressroute","serverless-api"].includes(model.id) ? 6 : 3);
       const defaults = model.inputs.map(input => input.initial);
       const initial = modelDrafts(model.id, defaults);
       model.inputs.forEach(({ min, max, initial: value, step, label }, index) => {
@@ -45,7 +45,9 @@ describe("landing page retail workloads", () => {
           values[index] = n;
           const changed = modelDrafts(model.id, values);
           if (n !== value) expect(changed.drafts, context).not.toEqual(initial.drafts);
-          expect(changed.drafts.map(identity), context).toEqual(initial.drafts.map(identity));
+          const expected = initial.drafts.map(draft => model.id === "expressroute" && index === 5 && draft.region === "zone1"
+            ? { ...draft, region: "zone" + n } : draft);
+          expect(changed.drafts.map(identity), context).toEqual(expected.map(identity));
           for (const draft of changed.drafts) {
             expect(Number(draft.quantity ?? 1), context).toBeLessThanOrEqual(100_000);
             expect(Number(draft.hoursPerMonth ?? 730), context).toBeLessThanOrEqual(8760);

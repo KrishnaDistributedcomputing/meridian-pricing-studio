@@ -37,6 +37,10 @@ describe("regional architecture pricing", () => {
             expect(d.destination).toBe(regionLabel(regional.secondaryRegion!));
             expect(d.destination).not.toBe(regionLabel(r.id));
           }
+          if (d.lockRegion && model.meterSites[String(d.role)] === "zone") {
+            expect(d.region).toBe("zone1");
+            continue;
+          }
           if (![regional.region,regional.secondaryRegion,"global"].includes(String(d.region).toLowerCase())) {
             throw new Error(model.id+" unexpected "+d.region+" for "+r.id);
           }

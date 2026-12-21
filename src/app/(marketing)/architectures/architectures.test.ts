@@ -82,7 +82,7 @@ describe("public architecture library", () => {
       const html = renderToStaticMarkup(await ArchitecturePage(props));
       const total = design.lines.reduce((sum, line) => sum + line.monthly, 0);
       expect(meta.alternates?.canonical).toBe("https://pricing.azuretools.wiki/architectures/" + id);
-      expect(html).toContain(["serverless-api", "branch-firewall", "landing-zone"].includes(id) ? "Dec 21, 2026 snapshot" : "Dec 20, 2026 snapshot");
+      expect(html).toContain((costModels.indexOf(model) >= 40 || ["serverless-api", "branch-firewall", "landing-zone"].includes(id)) ? "Dec 21, 2026 snapshot" : "Dec 20, 2026 snapshot");
       expect(html, id).not.toMatch(/USD 0\.00(?:\s|<|$)/);
       if (id === "serverless-api") {
         expect(html).toContain('aria-pressed="true">Growth</button>');

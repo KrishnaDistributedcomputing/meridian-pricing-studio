@@ -5,6 +5,7 @@ import { ModelRegions } from "@/components/model-regions";
 import { locate, locationQuery, moved, placement, type Placement } from "@/lib/cost-models/regions";
 import { regionLabel } from "@/lib/azure/regions";
 import type { NetworkPlan } from "@/lib/architecture/network/types";
+import dynamic from "next/dynamic";
 import { OperationsMap } from "@/components/operations-map";
 import { ArchitectureScenario } from "@/components/architecture-scenario";
 import { extraComponents, matchesQuote } from "@/lib/architecture/comparison";
@@ -51,6 +52,9 @@ type ModelProps = {
   batch: number;
   url: string;
 };
+
+const ExpressRouteDesign = dynamic(() => import("@/components/expressroute-design").then(m => m.ExpressRouteDesign));
+const ProviderCosts = dynamic(() => import("@/components/expressroute-provider").then(m => m.ProviderCosts));
 
 export function Model({ profileData, network, nodes, lines, model: reference, batch, url, book, route }: ModelProps) {
   const [location, setLocation] = useState<CostModel>();
@@ -203,9 +207,11 @@ export function Model({ profileData, network, nodes, lines, model: reference, ba
       </aside>
     </header>
     <nav className={g.quick} aria-label="Architecture sections">
+      {model.id === "expressroute" && <><a href="#expressroute-connection">Connection and failover</a><a href="#provider-costs">Provider fees</a></>}
       <a href="#operations">Architecture map</a><a href="#reference-design">Reference design</a><a href="#costs">Cost breakdown</a><a href="#scenario">Compare changes</a>
       <a href="#security">Security</a><a href="#audit">Auditing</a><a href="#governance">Governance</a><a href="#recovery">HA and DR</a>
     </nav>
+    {model.id === "expressroute" && <ExpressRouteDesign circuits={values[0]} billingZone={values[5]}/>}
     <section id="operations" className={g.anchor} aria-label="Architecture and trust boundaries">
       {network.update && <div className={g.reference} id="reference-design">
         <div><strong>{network.update.title}</strong><span>{network.update.change}</span></div>
@@ -260,6 +266,7 @@ export function Model({ profileData, network, nodes, lines, model: reference, ba
           <td>{usd(selected === null ? total : shown.reduce((sum, line) => sum + line.monthly, 0))}</td></tr></tfoot>
       </table>}
     </section>
+    {model.id === "expressroute" && <ProviderCosts circuits={values[0]} billingZone={values[5]} quote={quote} region={regionLabel(model.region)} />}
     <ArchitectureScenario key={quote?.fingerprint ?? "waiting"} current={quote} update={network.update} scenario={book.scenario}
       model={model} roles={roles} apply={apply} save={save} />
   </>;

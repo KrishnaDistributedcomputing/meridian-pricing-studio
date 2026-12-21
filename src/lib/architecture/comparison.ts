@@ -1,3 +1,4 @@
+import { byWorkload } from "./expansion";
 import { controlInputs } from "../cost-models/controls";
 import type { CostModel, ModelQuote, StartingModel } from "../cost-models/types";
 import { toCsv } from "../format";
@@ -7,6 +8,7 @@ import { toCsv } from "../format";
 // identifies the data or configuration that the recovery copy protects.
 // Both indexes refer to the baseline diagram, independent of the quote order.
 const controlSources: Record<string, [workload: number, recovery: number]> = {
+  ...byWorkload(item => item.controlSources),
   "three-tier": [2, 3], avd: [0, 1], ai: [0, 1], "backup-archive": [0, 0],
   "private-app": [1, 2], "landing-zone": [0, 0], "ai-docs": [1, 4],
   "iot-streaming": [2, 3], "web-postgres": [1, 2], "windows-migration": [0, 5],
@@ -43,6 +45,7 @@ export function matchesQuote(quote: ModelQuote | undefined, model: StartingModel
     if (!line || !expected.delete(line.architectureRole) || !Number.isFinite(line.monthly) || line.monthly < 0) return false;
     const site = model.meterSites[line.architectureRole];
     const region = site === "global" || line.architectureRole === controlInputs[0].role ? "global"
+      : site === "zone" ? "zone" + (model.id === "expressroute" ? values[5] : 1)
       : site === "secondary" ? model.secondaryRegion : model.region;
     if (!region || typeof line.region !== "string" || line.region.toLowerCase() !== region) return false;
     total += line.monthly;
