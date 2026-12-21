@@ -35,6 +35,14 @@ export function ArchitectureScenario({ model, current, roles, scenario, apply, s
   const { money,dateTime,settings }=useDisplayFormat();
   const usd=(n:number)=>chargeLabel(n,"USD",money);
   const comparison=useRef<HTMLDivElement>(null);
+  const jumpToComparison=useRef(false);
+  useEffect(()=>{
+    if (jumpToComparison.current && (preview || error)) {
+      jumpToComparison.current=false;
+      comparison.current?.focus({preventScroll:true});
+      comparison.current?.scrollIntoView({block:"start"});
+    }
+  },[preview,error]);
   const controller=useRef<AbortController | null>(null);
   useEffect(()=>()=>controller.current?.abort(),[]);
   const numbers=fields.map(Number);
@@ -43,15 +51,17 @@ export function ArchitectureScenario({ model, current, roles, scenario, apply, s
   const inputs=normal(numbers);
   const dirty=!!current && (inputs.length!==current.values.length || inputs.some((v,i)=>current.values[i]!==v));
   function edit(values:string[]) {
+    jumpToComparison.current=false;
     controller.current?.abort();
     setPending(false);
     setError("");
     setPreview(undefined);
     setFields(values);
   }
-  async function compare(next:string[]) {
+  async function compare(next:string[], jump=false) {
     if (!current || !next.every(Boolean) || !validInputs(full,next.map(Number))) return;
     edit(next);
+    jumpToComparison.current=jump;
     const values=normal(next.map(Number));
     const ctrl = new AbortController();
     controller.current=ctrl;
@@ -104,9 +114,7 @@ export function ArchitectureScenario({ model, current, roles, scenario, apply, s
       </li>)}</ul>
       <p>The comparison keeps your applied workload quantities and any higher control quantities. Review the difference before applying changes.</p>
       <button type="button" className="btn primary" disabled={!current || pending || covered}
-        onClick={() => void compare(proposed.map(String)).then(() => {
-          requestAnimationFrame(() => comparison.current?.scrollIntoView({block:"start"}));
-        })}>{covered ? "Controls already covered" : "Compare control costs"}</button>
+        onClick={() => void compare(proposed.map(String),true)}>{covered ? "Controls already covered" : "Compare control costs"}</button>
       {!current && <p role="status">Waiting for current prices. <a href="#assumptions">Check pricing status</a></p>}
       {pending && <p role="status">Checking Azure prices…</p>}
     </section>}
@@ -130,7 +138,7 @@ export function ArchitectureScenario({ model, current, roles, scenario, apply, s
       <button className="btn" type="button" onClick={()=>edit(full.inputs.map((_,i)=>String(current?.values[i] ?? full.inputs[i].initial)))}>Discard changes</button>
       {current && <button type="button" className="btn" onClick={()=>download(model,current)}>Download current CSV</button>}
     </div>
-    <div ref={comparison} className={s.comparison}>
+    <div ref={comparison} className={s.comparison} tabIndex={-1}>
     {error && <p role="alert">{error}</p>}
     {!current && <p role="status">Comparison requires a complete Azure quote. <a href="#assumptions">Check pricing status ↑</a></p>}
     {current && !preview && dirty && !pending && !error && <p role="status">The current estimate still uses the applied quantities above.</p>}
@@ -142,7 +150,9 @@ export function ArchitectureScenario({ model, current, roles, scenario, apply, s
           ? (delta > 0 ? "Increase " : "Decrease ") + usd(Math.abs(delta)) : (delta > 0 ? "+" : "") + usd(delta)}</b></div>
       </div>
       <p>Proposed annual total {usd(preview.annual)} · Oldest Azure rate {dateTime(preview.pricedAt)}. The comparison includes any rate changes.</p>
-      <ul className={s.changes}>{changedCharges(current,preview).map((line,i)=><li key={i}>{line.name} · {usd(line.before)} → <strong>{usd(line.after)}</strong></li>)}</ul>
+      <ul className={s.changes}>{changedCharges(current,preview).map((line,i)=><li key={i}>{line.name} · {line.before === line.after
+          ? <strong>{line.after === 0 ? "No additional charge at this usage" : "Unchanged at " + usd(line.after)}</strong>
+          : <>{usd(line.before)} → <strong>{usd(line.after)}</strong></>}</li>)}</ul>
       <div className={s.buttons}>
         <button type="button" className="btn primary" onClick={()=>apply(preview)}>Apply to architecture</button>
         <button type="button" className="btn" onClick={()=>download(model,preview)}>Download proposed CSV</button>

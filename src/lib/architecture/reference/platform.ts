@@ -34,7 +34,7 @@ export const platformUpdates: Record<string, ReferenceUpdate> = {
     basis: "Add one Blob private endpoint for the separate checkpoint account. Price checkpoint capacity, writes, private DNS, endpoint traffic and repeated compute independently.",
   },
   "ai-rag": {
-    title: "Permission checks before retrieval",
+    title: "Tenant isolation for GPU retrieval",
     change: "Add a private Azure AI Search index in the retrieval region. Index each chunk with its tenant and permitted groups. The orchestrator builds a mandatory filter from verified identity data and checks current source permissions before releasing a passage to the GPU.",
     reference: ["Security filters in Azure AI Search", "https://learn.microsoft.com/en-us/azure/search/search-security-trimming-for-azure-search"],
     paths: [

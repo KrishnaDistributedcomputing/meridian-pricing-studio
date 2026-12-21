@@ -65,7 +65,7 @@ export function NetworkMap({ plan, nodes, playing, dark, section, ingestion, des
       {update && <section className={s.revision} data-reference-update="">
         <div className={s.patternHead}>
           <div className={s.title}><Icon name="network" size={20}/>{update.title}</div>
-          <a href={update.reference[1]} target="_blank" rel="noopener noreferrer">{update.reference[0]} ↗</a>
+          <a href={update.reference[1]} target="_blank" rel="noopener noreferrer">Microsoft Learn · {update.reference[0]}</a>
         </div>
         {!dark && <div className={s.proposal}>{update.change}</div>}
         {update.paths.map((hop, i) => path(hop, start + i))}

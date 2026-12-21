@@ -2,7 +2,7 @@ import type { ReferenceUpdate } from "./types";
 
 export const dataUpdates: Record<string, ReferenceUpdate> = {
   "ai-copilot": {
-    title: "Permission-aware document retrieval",
+    title: "Sync employee access groups for Copilot",
     change: "Add a permissions worker that indexes allowed group IDs alongside each document. Build filters from the signed-in employee’s verified memberships before sending any retrieved passages to the model. Block retrieval if permissions are stale.",
     reference: ["Security filters in Azure AI Search", "https://learn.microsoft.com/en-us/azure/search/search-security-trimming-for-azure-search"],
     paths: [
