@@ -82,3 +82,31 @@ export function compare(states: QuoteState[], terms: Terms, currency: string): C
   const parts = lines.every((item) => item.state.quote) ? lines.flatMap((item) => item.state.quote!.parts) : [];
   return { terms, lines, scenarios: scenarios(parts, terms, workbook) };
 }
+
+// Keep the requested term during a refresh. Fall back visibly when the full
+// baseline is priced but the requested commitment is no longer available.
+export function selectedScenario(data: Comparison, requested: PlanOption) {
+  const baseline = data.scenarios[0];
+  const requestedCost = data.scenarios.find(s => s.model === requested);
+  return requestedCost && (requestedCost.monthly != null || baseline.monthly == null) ? requestedCost : baseline;
+}
+
+export function scenarioLine(data: Comparison, index: number, option: PlanOption) {
+  const line = data.lines[index];
+  const match = line.scenarios.find(s => s.model === option);
+  return match?.monthly != null || data.basis ? match : line.scenarios[0];
+}
+
+export function quoteProblem(data: Comparison, requested: PlanOption) {
+  const scenario = data.scenarios.find(item => item.model === requested);
+  if (data.lines.some(line => line.state.quote?.source === "stale")) return "Refresh stale prices in Compare before downloading a quote.";
+  if (scenario?.monthly == null || !data.lines.length || data.lines.some(line => !line.state.quote || line.state.error)) {
+    return "Choose a fully priced option in Compare to download a quote.";
+  }
+  if (data.basis && (!data.basis.files[requested] || data.lines.some(({state}, i) =>
+    state.quote?.source !== "workbook" || scenarioLine(data, i, requested)?.monthly == null))) {
+    return "Load the matching calculator export to quote this option.";
+  }
+  if (!(scenario.monthly > 0) || !Number.isFinite(scenario.monthly)) return "A quote needs a positive monthly total.";
+  return "";
+}

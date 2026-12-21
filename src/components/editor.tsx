@@ -61,6 +61,53 @@ function SheetEditor({ id }: { id: string }) {
   }));
 
   useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      if (!saves.hasChanges) return;
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    // Next links do not fire beforeunload. Save first, then let the original
+    // link handle routing, menu state and focus in its usual way.
+    let destination: HTMLAnchorElement | null = null;
+    const follow = (event: MouseEvent) => {
+      if (!saves.hasChanges || event.defaultPrevented || event.button !== 0 ||
+          event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (!(link instanceof HTMLAnchorElement) || link.hasAttribute("download") ||
+          (link.target && link.target !== "_self") || link.origin !== location.origin ||
+          (link.pathname === location.pathname && link.search === location.search)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      destination = link;
+      const href = link.href;
+      void saves.flush().then(saved => {
+        if (destination !== link || !link.isConnected || link.href !== href || !latest.current) return;
+        destination = null;
+        if (!saved) {
+          if (!window.confirm("Leave without saving your changes to this sheet? Choose Cancel to keep editing.")) return;
+          saves.discard();
+        }
+        link.click();
+      });
+    };
+    const retry = () => { void saves.flush(); };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") retry();
+    };
+    window.addEventListener("beforeunload", warn);
+    document.addEventListener("click", follow, true);
+    window.addEventListener("online", retry);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      document.removeEventListener("click", follow, true);
+      window.removeEventListener("online", retry);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [dirty, saves]);
+
+  useEffect(() => {
     let alive = true;
     void api<{ sheet: SavedSheet }>(`/api/sheets/${id}`)
       .then((data) => {
@@ -163,9 +210,16 @@ function SheetEditor({ id }: { id: string }) {
         <div className="sheet-head-row">
         <label className="field sheet-title">
           <span className="field-label">What-if sheet</span>
-          <input className="name-input" value={doc.name} disabled={readOnly} onChange={(event) => update({ ...doc, name: event.target.value })} />
+          <input className="name-input" placeholder="e.g. Toronto application · production" value={doc.name} disabled={readOnly} onChange={(event) => update({ ...doc, name: event.target.value })} />
         </label>
         <div className="btn-row sheet-actions">
+          {!readOnly && (
+            <button type="button" className="btn primary" onClick={() => void saves.flush()}
+              disabled={!dirty || status === "Saving…" || !!invalid.current.size || busy}
+              title="Edits save automatically. Save now to write the latest changes immediately.">
+              {saveError ? "Retry save" : "Save now"}
+            </button>
+          )}
           {doc.architectureId && (
             <button type="button" className="btn primary" onClick={() => setView(view === "diagram" ? "bom" : "diagram")}>
               {view === "diagram" ? "View costs" : "View architecture"}
@@ -197,6 +251,7 @@ function SheetEditor({ id }: { id: string }) {
                       detail: "The sheet, its lines, and its share links are removed. This cannot be undone.",
                       onConfirm: async () => {
                         await api(`/api/sheets/${encodeURIComponent(id)}`, { method: "DELETE" });
+                        saves.discard();
                         forgetSheet(id);
                         router.push("/sheets");
                       },
@@ -208,8 +263,7 @@ function SheetEditor({ id }: { id: string }) {
           <span className="muted" role="status">{status}{readOnly ? " · view only" : ""}</span>
         </div>
         </div>
-        {saveError && <p className="warn" role="alert">{saveError} <button className="text-btn" type="button"
-          onClick={() => void saves.flush()}>Retry save</button></p>}
+        {saveError && <p className="warn" role="alert">{saveError} Your edits are still here. Retry save before leaving.</p>}
         {invalid.current.size > 0 && <p className="warn" role="alert">
           Check the quantities and hours for {doc.items.filter(item => invalid.current.has(item.id)).map(item => item.role).join(", ")}.
           Totals use the last valid values. Saving and exports are paused.

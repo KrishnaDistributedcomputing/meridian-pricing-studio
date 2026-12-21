@@ -3,6 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 import ExcelJS from "exceljs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/ai/quotes/route";
+import { aiPrices } from "@/app/api/[...slug]/ai-prices";
 import { appDb } from "../estimates/app-db";
 import { refreshEstimate } from "../estimates/refresh";
 import { downloadVersion, fromVersion, openEstimate, type EstimateDb } from "../estimates/store";
@@ -14,11 +15,12 @@ import { tokenPrices } from "./token-prices";
 
 const stubs = vi.hoisted(() => ({
   assertSameOrigin: vi.fn(), userFromRequest: vi.fn(), rateLimit: vi.fn(),
-  checkPermission: vi.fn(), queryPrices: vi.fn(),
+  checkPermission: vi.fn(), queryPrices: vi.fn(), clientKey: () => "fixture",
+  withLivePrices: vi.fn((run: () => Promise<unknown>) => run()),
 }));
 vi.mock("../auth", () => stubs);
 vi.mock("../rbac", () => stubs);
-vi.mock("../azure/client", () => ({ ...stubs, withLivePrices: (run: () => Promise<unknown>) => run() }));
+vi.mock("../azure/client", () => stubs);
 vi.mock("../activity", () => ({ withActivity: (_: unknown, __: unknown, ___: unknown, ____: unknown, fn: () => Promise<Response>) => fn() }));
 vi.mock("../estimates/app-db", () => ({ appDb: vi.fn() }));
 
@@ -42,6 +44,13 @@ const cadInput = { ...input, region: "canadacentral", currency: "CAD" as const, 
 const cadBody = {
   ...body, input: cadInput, expected: quoteAmounts(aiCost(model, input.workload, cadRates, embedding, 35)),
 };
+const fullMonth = { ...cadInput, workload: { ...cadInput.workload, daysPerMonth: 31 }, discountPct: 12.5 };
+const fullMonthBody = {
+  ...body, input: fullMonth, expected: quoteAmounts(aiCost(model, fullMonth.workload, cadRates, embedding, 12.5)),
+};
+const custom = { ...input, presetId: "chat", workload: { ...input.workload, requestsPerDay: 2500,
+  inputTokens: 3200, outputTokens: 720, embeddingTokens: 150 } };
+const customBody = { ...body, input: custom, expected: quoteAmounts(aiCost(model, custom.workload, rates, embedding)) };
 function prices(region = "eastus", currencyCode = "USD") {
   return {
     source: "live", fetchedAt: "2026-12-20T12:00:00.000Z",
@@ -62,6 +71,34 @@ beforeEach(() => {
 });
 
 describe("AI quotes", () => {
+  it("uses the live scope and no-store for an explicit refresh and rejects stale, malformed or throttled requests", async () => {
+    const lookup = (query = "region=eastus&currency=USD", method = "POST") =>
+      aiPrices(new Request("https://example.org/api/ai/prices?" + query, { method }));
+    expect((await lookup(undefined, "GET")).status).toBe(200);
+    expect(stubs.withLivePrices).not.toHaveBeenCalled();
+    const refreshed = await lookup();
+    expect(refreshed.headers.get("cache-control")).toBe("no-store");
+    expect(await refreshed.json()).toMatchObject({ rates, region: "eastus", currency: "USD", source: "live" });
+    expect(stubs.withLivePrices).toHaveBeenCalledOnce();
+    stubs.queryPrices.mockResolvedValueOnce({ ...prices(), source: "stale" });
+    expect((await lookup()).status).toBe(503);
+    for (const query of ["region=eastus", "region=eastus&currency=BAD", "region=bad&currency=USD", "region=eastus&region=eastus&currency=USD"]) {
+      expect((await lookup(query)).status).toBe(400);
+    }
+    stubs.rateLimit.mockResolvedValueOnce(false);
+    expect((await lookup()).status).toBe(429);
+    expect(stubs.queryPrices).toHaveBeenCalledTimes(3);
+  });
+
+  it("bounds custom quantities and allows optional embeddings independently of the workload preset", () => {
+    expect(quoteInput(custom)?.workload).toEqual(custom.workload);
+    expect(quoteInput({ ...input, workload: { ...input.workload, embeddingTokens: 0, cachedPct: 17, batchPct: 8 } })).toBeTruthy();
+    for (const patch of [{ requestsPerDay: 0 }, { requestsPerDay: 1000001 }, { inputTokens: 64001 },
+      { outputTokens: 4001 }, { cachedPct: 100 }, { batchPct: 101 }, { batchPct: -1 }, { embeddingTokens: 8001 },
+      { embeddingTokens: 0.5 }, { embeddingTokens: "100" }, { embeddingTokens: null }, { extra: 1 }]) {
+      expect(quoteInput({ ...input, workload: { ...input.workload, ...patch } })).toBeNull();
+    }
+  });
   it("retrieves comparison meters together and saves against the exact seven requested meters", async () => {
     const data = prices();
     data.items.push({ ...data.items[0], meterName: "Unrelated Global model" });
@@ -103,6 +140,16 @@ describe("AI quotes", () => {
     expect(quoteInput({ ...input, workload: { ...input.workload, inputTokens: -1 } })).toBeNull();
     expect(quoteInput({ ...input, workload: { ...input.workload, inputTokens: 600, cachedPct: 40 } })).toBeNull();
     expect(quoteInput({ ...input, region: "unknown" })).toBeNull();
+  });
+
+  it("accepts each whole-day schedule offered in the form and rejects invalid month lengths", () => {
+    for (let daysPerMonth = 1; daysPerMonth <= 31; daysPerMonth++) {
+      const selected = { ...input, workload: { ...input.workload, daysPerMonth } };
+      expect(quoteInput(selected)?.workload).toEqual(selected.workload);
+    }
+    for (const daysPerMonth of [0, 0.5, 22.5, 32, "22", null]) {
+      expect(quoteInput({ ...input, workload: { ...input.workload, daysPerMonth } })).toBeNull();
+    }
   });
 
   it("checks discount precision, bounds and currency before requesting rates", async () => {
@@ -204,8 +251,10 @@ describe("AI quotes", () => {
 
   it.each([
     { currency: "USD", payload: body, monthly: 204.9, charges: [90, 2.25, 112.5, 0.15], negotiated: false },
+    { currency: "USD", payload: customBody, monthly: 118.125, charges: [36, 0.9, 81, 0.225], negotiated: false },
     { currency: "CAD", payload: cadBody, monthly: 266.37, charges: [117, 2.925, 146.25, 0.195], negotiated: true },
-  ])("persists the reviewed $currency RAG totals, workbook, permissions and refresh inputs", async ({
+    { currency: "CAD", payload: fullMonthBody, monthly: 370.5275, charges: [162.75, 4.06875, 203.4375, 0.27125], negotiated: true },
+  ])("persists the reviewed $currency RAG totals, workbook, permissions and refresh inputs for $payload.input.workload.daysPerMonth days", async ({
     currency, payload, monthly, charges, negotiated,
   }) => {
     const raw = new PGlite();
@@ -221,6 +270,7 @@ describe("AI quotes", () => {
       };
       vi.mocked(appDb).mockReturnValue(db);
       const { region } = payload.input;
+      const discount = "discountPct" in payload.input ? payload.input.discountPct + "%" : "0%";
       stubs.queryPrices.mockResolvedValue(prices(region, currency));
       const result = await request(payload);
       expect(result.status).toBe(201);
@@ -251,7 +301,7 @@ describe("AI quotes", () => {
         stubs.queryPrices.mockResolvedValue(updated);
         const preview = await runInOrg("org-default", () => refreshEstimate(db, "owner", id, 1));
         if (!preview.ok || !("review" in preview)) throw new Error("Expected a comparison");
-        expect(preview.review.blocked).toContain("saved 35% MACC discount");
+        expect(preview.review.blocked).toContain("saved " + discount + " MACC discount");
         expect(Number(preview.review.monthly.after)).toBeCloseTo(monthly + charges[0], 8);
         const save = await runInOrg("org-default", () => refreshEstimate(db, "owner", id, 1, preview.review));
         expect(save).toMatchObject({ ok: false, code: "invalid", error: preview.review.blocked });
@@ -282,8 +332,9 @@ describe("AI quotes", () => {
       if (negotiated) {
         const values = book.worksheets.flatMap(page => page.getSheetValues().flat()).join(" ");
         expect(values).toMatch(/MACC/i);
-        expect(values).toContain("35%");
+        expect(values).toContain(discount);
       }
+      expect(book.getWorksheet("Workload")?.getCell("B7").text).toBe(String(payload.input.workload.daysPerMonth));
       expect(book.getWorksheet("Workload")?.getCell("B11").value).toBe("50%");
       expect(book.getWorksheet("Workload")?.getCell("B12").text).toContain("Batch uses separate regional rates");
       expect(sheet.getCell("C3").text).toBe("Global Standard + Global Batch");

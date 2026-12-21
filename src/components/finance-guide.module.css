@@ -1,0 +1,4 @@
+.number { min-width: 0; }
+.number small[role="alert"] { color: var(--danger); display: block; margin-top: 5px; }
+.plan { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 16px; margin-top: 12px; }
+.plan input[type="month"] { min-width: 0; max-width: 100%; }

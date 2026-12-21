@@ -2,22 +2,25 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { regionLabel, regionsByGeography } from "@/lib/azure/regions";
 import { catalogSelection } from "@/lib/catalog-links";
 import { bookHas } from "@/lib/pricing/engine";
 import { CURRENCIES, HOURS_PER_MONTH, type BomLine, type PricingModel } from "@/lib/pricing/types";
-import { vmMarket, vmQuery, type VmMarket } from "@/lib/vm/market";
+import { useDisplayFormat, useFormatProfile } from "@/lib/display-client";
+import { vmMarket, vmRouteMarket, vmQuery, type VmMarket } from "@/lib/vm/market";
 import { api } from "./api";
 
 const groups = regionsByGeography().filter(group => group.geography !== "Global");
 
 export function useVmMarket(initial?: VmMarket) {
+  const { settings } = useDisplayFormat();
+  const profile = useFormatProfile();
   const [market, setMarket] = useState(initial);
   useEffect(() => {
     if (initial) return;
     const params = new URLSearchParams(window.location.search);
-    setMarket(vmMarket({ region: params.getAll("region").length > 1 ? params.getAll("region") : params.get("region"), currency: params.get("currency") }));
+    setMarket(vmRouteMarket({ region: params.getAll("region").length > 1 ? params.getAll("region") : params.get("region"), currency: params.get("currency") }));
   }, [initial]);
 
   function change(next: VmMarket) {
@@ -27,16 +30,18 @@ export function useVmMarket(initial?: VmMarket) {
     url.searchParams.set("currency", next.currency);
     window.history.replaceState(null, "", url);
   }
-  return { market: market ?? vmMarket(), ready: Boolean(market), change };
+  const ready = !!market && (!!market.currency || profile?.status !== "loading");
+  return { market: { ...(market ?? vmMarket()), currency: market?.currency || settings.currency }, ready, change };
 }
 
 export function VmControls({ market, change, snapshot = false }: { market: VmMarket; change: (next: VmMarket) => void; snapshot?: boolean }) {
   const { region, currency } = market;
+  const hint = useId();
   return <>
     <div className={snapshot ? "snapshot-controls" : "btn-row"} style={{ alignItems: "center" }}>
       <label className="field" style={{ minWidth: 0 }}>
         <span className="field-label">Region</span>
-        <select className="text-input" aria-label={snapshot ? "Snapshot region" : "Region"} value={region} onChange={event => change({ ...market, region: event.target.value })}>
+        <select className="text-input" aria-describedby={hint} aria-label={snapshot ? "Snapshot region" : "Region"} value={region} onChange={event => change({ ...market, region: event.target.value })}>
           {!region && <option disabled value="">Choose a region</option>}
           {groups.map(({ geography, regions }) => <optgroup key={geography} label={geography}>
             {regions.map(item => <option key={item.id} value={item.id}>{item.name}{item.access ? ` (${item.access})` : ""}</option>)}
@@ -45,12 +50,13 @@ export function VmControls({ market, change, snapshot = false }: { market: VmMar
       </label>
       <label className="field">
         <span className="field-label">Currency</span>
-        <select className="text-input" aria-label={snapshot ? "Snapshot currency" : "Currency"} value={currency} onChange={event => change({ ...market, currency: event.target.value })}>
+        <select className="text-input" aria-describedby={hint} aria-label={snapshot ? "Snapshot currency" : "Currency"} value={currency} onChange={event => change({ ...market, currency: event.target.value })}>
           {CURRENCIES.map(code => <option key={code}>{code}</option>)}
         </select>
       </label>
       {!snapshot && region && <Link href={catalogSelection("/catalog", "", "Virtual Machines", region, currency)}>VM prices by service</Link>}
     </div>
+    <p className="small muted" id={hint}>Select a VM location and currency. For example, East US with CAD shows East US rates in Canadian dollars.</p>
     {!region && <p role="alert" className="warn">Choose an Azure region to price this size.</p>}
   </>;
 }

@@ -1,8 +1,11 @@
 "use client";
 
+import { CurrencyReview } from "./currency-review";
 import { useEffect, useRef, useState } from "react";
 import { regionLabel } from "@/lib/azure/regions";
-import { calculateFabric, fabricGroups, fabricRegionFromUrl, incompleteFabricMessage, isFabricRegion, limits, missingFabricRates, pilot, planKeys, PLANS, scenarios, SKUS, validFabricInput, type FabricInput, type FabricLine, type FabricRates } from "@/lib/fabric/engine";
+import { calculateFabric, fabricGroups, fabricRegionFromUrl, incompleteFabricMessage, isFabricRegion, missingFabricRates, missingProPrice, pilot, planKeys, PLANS, scenarios, SKUS, validFabricInput, type FabricInput, type FabricLine, type FabricRates } from "@/lib/fabric/engine";
+import { fabricField, type FabricQuantity } from "@/lib/fabric/inputs";
+import { CostField, CostHelpToggle } from "./cost-field";
 import { useDisplayFormat } from "@/lib/display-client";
 import { chargeLabel } from "@/lib/architecture/charge-label";
 import { RETAIL_LIMITS } from "@/lib/retail-limit";
@@ -15,7 +18,6 @@ import { FabricPractices, FabricRegionNote } from "./fabric-practices";
 import { FabricDiagram } from "./fabric-diagram";
 import s from "./fabric.module.css";
 
-type Numeric = keyof typeof limits;
 const returnKey = "meridian.fabric.quote";
 const hoursLabel = (hours: number) => hours === 730 ? "Always on · 730 h average" : hours === 176 ? "22 days × 8 hours" : hours === 0 ? "Paused all month" : hours + " active hours";
 
@@ -54,6 +56,7 @@ export function FabricCalculator() {
   const money = (value: number, empty?: string) => chargeLabel(value, "USD", formatMoney, empty);
   const [input, setInput] = useState<FabricInput>(pilot);
   const [ready,setReady] = useState(false);
+  const [scenarioVersion, setScenarioVersion] = useState(0);
   const initialized = useRef(false);
   const [name,setName] = useState("Microsoft Fabric analytics");
   const [rates,setRates] = useState<FabricRates>();
@@ -67,14 +70,6 @@ export function FabricCalculator() {
   const [link,setLink] = useState("");
   const region = input.region;
   const currentRequest = useRef(0);
-  const licenseDetails = useRef<HTMLDetailsElement>(null);
-
-  useEffect(() => {
-    if (licenseDetails.current && (input.coveredAuthors > input.authors || input.coveredViewers > input.viewers)) {
-      licenseDetails.current.open = true;
-    }
-  }, [input.authors, input.viewers, input.coveredAuthors, input.coveredViewers]);
-
   useEffect(() => {
     if (initialized.current) return;
     initialized.current = true;
@@ -130,6 +125,7 @@ export function FabricCalculator() {
   const missing = regional && valid ? missingFabricRates(regional,input) : [];
   const active = valid && !missing.length ? regional : undefined;
   const q = active ? calculateFabric(input,active) : undefined;
+  const partial = !!q?.unpricedSeats;
   const prior = previous?.region === region && valid && !missingFabricRates(previous,input).length ? calculateFabric(input,previous) : undefined;
   function clear() { setNotice(""); setPrevious(undefined); setSaved(""); setLink(""); }
   function patch(values: Partial<FabricInput>) {
@@ -140,16 +136,21 @@ export function FabricCalculator() {
     } else if (rates) setError("");
     setInput(prev=>({...prev,...values}));
   }
-  function number(key: Numeric, label: string) {
-    const v = input[key];
-    const max = key === "coveredAuthors" ? input.authors : key === "coveredViewers" ? input.viewers : limits[key];
-    return <label>{label}<input type="number" min="0" max={Number.isFinite(max) ? max : limits[key]} required
-      step={key === "pro" || key === "extra" ? "0.01" : "1"} value={Number.isFinite(v) ? v : ""}
-      onChange={e=>patch({[key]:e.target.valueAsNumber})} /></label>;
+  function applyScenario(example: FabricInput) {
+    setScenarioVersion(v => v + 1);
+    patch({ ...example, region });
+  }
+  function number(key: FabricQuantity) {
+    const value = input[key];
+    const { max, step, ...field } = fabricField(key, input);
+    return <CostField {...field} key={key + scenarioVersion} id={"fabric-input-" + key} onPick={raw => patch({ [key]: Number(raw) })}>
+      <input type="number" min={0} max={max} step={step} required inputMode={step === 1 ? "numeric" : "decimal"}
+        value={Number.isFinite(value) ? value : ""} onChange={e => patch({ [key]: e.target.valueAsNumber })} />
+    </CostField>;
   }
 
   async function save() {
-    if (!q || !active || !name.trim() || busy) return;
+    if (!q || partial || !active || !name.trim() || busy) return;
     setBusy(true);setError("");setNotice("");
     try {
       const res = await fetch("/api/fabric", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({input,expected:active,name:name.trim()})});
@@ -173,7 +174,7 @@ export function FabricCalculator() {
     finally { setBusy(false); }
   }
   async function share() {
-    if (!saved || busy) return;
+    if (!saved || partial || busy) return;
     setBusy(true);setError("");
     try {
       if (link) {
@@ -187,18 +188,21 @@ export function FabricCalculator() {
     finally {setBusy(false);}
   }
 
-  return <>
+  return <div data-cost-section>
     <div className={s.scenarios}>
-      <div role="group" aria-label="Example workloads">
+      <div role="group" aria-label="Example workloads" aria-describedby="fabric-example-help">
         {scenarios.map(item => <button type="button" key={item.label} disabled={busy}
           aria-pressed={Object.entries(item.input).every(([k,v])=>k==="region" || input[k as keyof FabricInput]===v)}
-          onClick={()=>patch({...item.input, region})}>{item.label}</button>)}
+          onClick={()=>applyScenario(item.input)}>{item.label}</button>)}
       </div>
+      <CostHelpToggle />
       <a href="#budget">View cost breakdown ↓</a>
     </div>
+    <p id="fabric-example-help" className={s.scenarioHelp}>Choose a starting point. Pilot uses F4 for 176 hours, Department uses F16 all month and Enterprise uses F64 with OneLake recovery. Switching examples replaces your quantities and keeps your region.</p>
     <div className={s.workspace}>
       <section className={s.graph} aria-label="Fabric architecture">
         <FabricDiagram sku={"F"+input.cu} region={region ? regionLabel(region) : "Choose a region"} monthly={q?.monthly ?? null}
+          unpricedSeats={q?.unpricedSeats}
           capacity={q?.capacity ?? null} spark={q?.spark ?? null} storage={q?.storage ?? null} licenses={q?.licenses ?? null} dr={q?.dr ?? null} extra={q ? input.extra : null} />
         <div className={s.source}>
           <span role="status">{loading ? "Looking up Microsoft Fabric rates…" : active ? "Azure retail · " + dateTime(active.pricedAt) : !region ? "Select a region" : valid ? "Prices unavailable" : "Check quantities"}</span>
@@ -208,65 +212,87 @@ export function FabricCalculator() {
         {error && !q && <p role="alert" className={s.error}>{error}</p>}
         {!!missing.length && <p role="alert" className={s.error}>This estimate needs verified rates for {missing.join(", ")}. Change the workload or choose another region to see a total.</p>}
       </section>
-      <fieldset disabled={busy} className={s.inputs}>
-        <div className={s.row}><h2>Size the workload</h2><button className="text-btn" onClick={()=>patch({...pilot,region})}>Reset</button></div>
+      <fieldset disabled={busy} className={s.inputs} aria-labelledby="fabric-workload">
+        <div className={s.row}><h2 id="fabric-workload">Size the workload</h2><button type="button" className="text-btn" onClick={()=>applyScenario(pilot)}>Reset</button></div>
         <div className={s.fields}>
-          <label>Azure region<select value={region} onChange={e=>patch({region:e.target.value})}>
-            {!region && <option value="" disabled>Choose a region</option>}
-            {fabricGroups.map(group=><optgroup key={group.geography} label={group.geography}>
-              {group.regions.map(item=><option key={item.id} value={item.id}>{item.name}{item.access && " · "+item.access}</option>)}
-            </optgroup>)}</select></label>
-          <label>Capacity SKU<select value={input.cu} onChange={e=>patch({cu:Number(e.target.value)})}>
-            {SKUS.map(cu=><option key={cu} value={cu}>F{cu} · {cu} CU</option>)}</select></label>
-          <label>Purchase option<select value={input.plan} onChange={e=>patch({plan:e.target.value as FabricInput["plan"]})}>
-            {(Object.keys(PLANS) as (keyof typeof PLANS)[]).map(id=>{
-              const disabled = regional?.[planKeys[id]] === null;
-              return <option key={id} value={id} disabled={disabled}>{PLANS[id]}{disabled && " · unavailable"}</option>;
-            })}</select></label>
-          {number("hours","Active hours / month")}
+          <CostField label="Azure region" help="Choose where the capacity runs. This sets the retail rates in USD."
+            example="Switch from Canada Central to East US to compare rates for the same workload.">
+            <select value={region} onChange={e=>patch({region:e.target.value})}>
+              {!region && <option value="" disabled>Choose a region</option>}
+              {fabricGroups.map(group=><optgroup key={group.geography} label={group.geography}>
+                {group.regions.map(item=><option key={item.id} value={item.id}>{item.name}{item.access && " · "+item.access}</option>)}
+              </optgroup>)}
+            </select>
+          </CostField>
+          <CostField label="Capacity SKU" help="The F number is the size of one shared pool in capacity units (CU)."
+            example="F4 running for 8 hours provides 32 CU-hours.">
+            <select value={input.cu} onChange={e=>patch({cu:Number(e.target.value)})}>
+              {SKUS.map(cu=><option key={cu} value={cu}>F{cu} · {cu} CU</option>)}
+            </select>
+          </CostField>
+          <CostField label="Purchase option" help="Pay for active hours or reserve the full capacity for a term."
+            example="A one-year reservation costs one twelfth of the term price per month, even while paused.">
+            <select value={input.plan} onChange={e=>patch({plan:e.target.value as FabricInput["plan"]})}>
+              {(Object.keys(PLANS) as (keyof typeof PLANS)[]).map(id=>{
+                const disabled = regional?.[planKeys[id]] === null;
+                return <option key={id} value={id} disabled={disabled}>{PLANS[id]}{disabled && " · unavailable"}</option>;
+              })}
+            </select>
+          </CostField>
+          {number("hours")}
+          {number("hot")}
+          {number("spark")}
         </div>
-        <p>Azure retail prices vary by location. Verify <a href="https://learn.microsoft.com/en-us/fabric/admin/region-availability">Fabric workload availability</a> and your tenant’s region before deployment.</p>
+        <p>Verify <a href="https://learn.microsoft.com/en-us/fabric/admin/region-availability">Fabric workload availability</a> and your tenant’s region before deployment.</p>
         {!!unavailable.length && <p role="status">The {regionLabel(region)} rate card is incomplete. Unavailable prices include {unavailable.join(", ")}. Only estimates with all required prices can be saved.</p>}
-        <p>{Number.isFinite(input.hours) && hoursLabel(input.hours)} · <button type="button" className="text-btn" onClick={()=>patch({hours:730})}>Use 730 h</button></p>
-        <div className={s.fields}>
-          {number("hot","Hot storage (GB)")}
-          {number("spark","Spark autoscale (CU-h)")}
-        </div>
-        <label className={s.check}><input type="checkbox" checked={input.bcdr} onChange={e=>patch({bcdr:e.target.checked})}/>OneLake disaster recovery (BCDR)</label>
-        <details id="fabric-external">
-          <summary>Other storage and external services</summary>
-          <div className={s.fields}>
-            {number("cool","Cool storage (GB)")}{number("cold","Cold storage (GB)")}
-            {number("cache","KQL cache (GB)")}{number("extra","External budget (USD/mo)")}
-          </div>
-          <p>Use average billed volumes across all layers. Cache stays outside BCDR. The quote includes one F capacity. Budget for gateways, private networking, source systems, dedicated monitoring, on-demand usage and overages separately.</p>
-        </details>
-        <h3 id="fabric-access">Power BI access</h3>
-        <div className={s.fields}>{number("authors","Publishers")}{number("viewers","Read-only viewers")}</div>
-        <p>{input.cu>=64 ? "F64+ allows eligible internal viewers to use Fabric Free with the Viewer role." : "Below F64, internal viewers and publishers need qualifying paid licenses."}</p>
-        <details ref={licenseDetails}>
-          <summary>Existing licenses and Pro price</summary>
-          <div className={s.fields}>
-            {number("coveredAuthors","Covered publishers")}{number("coveredViewers","Covered viewers")}{number("pro","Pro per seat (USD/mo)")}
-          </div>
-          <p>Count people once. Remove eligible Pro, PPU or E5 users from new purchases. The default is the <a href={proSource}>US Pro list price</a> paid yearly. Replace it with your own price.</p>
-        </details>
-        {!valid && region && <p className={s.error} role="alert">Use nonnegative whole units, 0–744 hours and at most two decimals for prices. Covered seats cannot exceed the population. Check each field’s limit.</p>}
+        {Number.isFinite(input.hours) && <p>{hoursLabel(input.hours)} · <button type="button" className="text-btn" onClick={()=>patch({hours:730})}>Use 730 h</button></p>}
       </fieldset>
     </div>
+    <fieldset disabled={busy} id="fabric-external" className={s.moreInputs} aria-labelledby="fabric-storage-title">
+      <h2 id="fabric-storage-title">Other storage and external services</h2>
+      <p>Use average billed volumes across all layers. Budget separately for gateways, private networking, source systems, monitoring, extra transactions and overages.</p>
+      <div className={s.fields}>
+        {number("cool")}{number("cold")}{number("cache")}{number("extra")}
+        <CostField label="OneLake disaster recovery" help="Compare the cost of replicating data to a paired region. Verify BCDR availability separately."
+          example="500 GB of hot data uses the protected rate once. KQL cache keeps its regular rate.">
+          <select value={input.bcdr ? "paired" : "standard"} onChange={e=>patch({ bcdr: e.target.value === "paired" })}>
+            <option value="standard">No geo-replication</option>
+            <option value="paired">Include OneLake BCDR</option>
+          </select>
+        </CostField>
+      </div>
+      <a href="#fabric-recovery">Compare recovery costs and check region pairing →</a>
+    </fieldset>
+    <fieldset disabled={busy} id="fabric-access" className={s.moreInputs} aria-labelledby="fabric-access-title">
+      <h2 id="fabric-access-title">Power BI access</h2>
+      <p>{input.cu>=64 ? "F64+ allows eligible internal viewers to use Fabric Free with the Viewer role." : "Below F64, internal viewers and publishers need qualifying paid licenses."} Count each person once and check existing Pro, PPU or E5 coverage.</p>
+      <div className={s.fields}>
+        {number("authors")}{number("coveredAuthors")}{number("viewers")}{number("coveredViewers")}{number("pro")}
+      </div>
+      <p>Check the <a href={proSource}>US Pro list price</a> for annual billing and replace the example with your own price.</p>
+      {input.coveredAuthors > input.authors && <p className={s.error} role="alert">Covered publishers cannot exceed {input.authors}. Review publisher counts.</p>}
+      {input.coveredViewers > input.viewers && <p className={s.error} role="alert">Covered viewers cannot exceed {input.viewers}. Review viewer counts.</p>}
+      {q && partial && <p role="status" className={s.change}>Partial estimate. The subtotal excludes {q.unpricedSeats} new Pro {q.unpricedSeats === 1 ? "seat" : "seats"}. {missingProPrice}</p>}
+    </fieldset>
+    {!valid && region && <p className={s.error} role="alert">Use nonnegative whole units, 0–744 hours and at most two decimals for prices. Check each field’s limit.</p>}
     <section className={s.budget} id="budget">
       <div className={s.row}><h2>Cost breakdown</h2><span>USD · {region ? regionLabel(region) : "Choose a region"}</span></div>
       {q && active ? <>
         <div className={s.summary} aria-live="polite">
-          <div><span>Monthly estimate</span><b data-monthly={q.monthly}>{money(q.monthly)}</b></div>
-          <div><span>Annual run rate</span><b>{money(q.annual)}</b></div>
+          <div><span>{partial ? "Monthly subtotal" : "Monthly estimate"}</span><b data-monthly={q.monthly}>{money(q.monthly)}</b></div>
+          <div><span>{partial ? "Annual subtotal" : "Annual run rate"}</span><b>{money(q.annual)}</b></div>
           <div><span>{q.term ? "Full "+q.term+"-month CU commitment" : "Budgeted capacity"}</span>
             <b>{q.term ? money(q.commitment) : (input.cu*input.hours).toLocaleString(settings.locale)+" CU-h"}</b></div>
         </div>
-        {prior && <p role="status" className={s.change}>Before {money(prior.monthly)} · Now {money(q.monthly)} · Change {formatMoney(q.monthly-prior.monthly, "USD")} per month</p>}
+        {!partial && <CurrencyReview from="USD" rows={[
+          ["Monthly estimate", q.monthly], ["Annual run rate", q.annual],
+          ...q.lines.map(line => [line.label + " / month", line.monthly] as [string, number]),
+        ]}/>}
+        {partial && <p role="status" id="fabric-seat-warning" className={s.change}>These subtotals exclude {q.unpricedSeats} unpriced Power BI Pro {q.unpricedSeats === 1 ? "seat" : "seats"}. {missingProPrice} <a href="#fabric-access">Review Power BI access</a></p>}
+        {prior && <p role="status" className={s.change}>{partial && "Subtotal · "}Before {money(prior.monthly)} · Now {money(q.monthly)} · Change {formatMoney(q.monthly-prior.monthly, "USD")} per month</p>}
         <div className={s.lines} role="list" aria-label="Monthly cost details">
           {q.lines.map(line=><div key={line.key} role="listitem"><strong>{line.label}</strong><span><QuoteFormula parts={formulaParts(line, input.hours, q.term)} currency="USD" /></span>
-            <b>{money(line.monthly, line.key === "payg" ? "Paused" : line.key === "pro" && !line.quantity ? "No added cost" : "Not added")}</b></div>)}
+            <b>{money(line.monthly, line.key === "payg" ? "Paused" : line.key === "pro" ? partial ? "Needs price" : "No added cost" : "Not added")}</b></div>)}
         </div>
         <p>Shared capacity covers Data Factory, Spark on the pool, Warehouse, Direct Lake and Power BI compute. Only enter separately billed autoscale CU-hours. BCDR replaces the primary storage rate for protected tiers. {q.dr ? <>It adds {money(q.dr)} per month here.</> : "This quote has no additional BCDR charge."}</p>
         <p>New Pro seats include {q.publishers.toLocaleString(settings.locale)} publishers and {q.viewers.toLocaleString(settings.locale)} viewers. Seat prices and the external budget are assumptions. Azure rates may be cached for up to six hours. Totals use unrounded charges.</p>
@@ -280,17 +306,21 @@ export function FabricCalculator() {
             </button>;
           })}
         </div>
-        <p>Reservations cover the entire selected CU count. Their commitment continues through pauses and is already included in the monthly total. Pausing can incur settlement charges for smoothed work. Check overages and validate capacity with measured peaks.</p>
+        <p>Reservations cover the entire selected CU count. Their commitment continues through pauses and is already included in the monthly {partial ? "subtotal" : "total"}. Pausing can incur settlement charges for smoothed work. Check overages and validate capacity with measured peaks.</p>
         <div className={s.quote}>
-          <label>Quote name<input maxLength={140} value={name} disabled={busy} onChange={e=>{clear();setName(e.target.value);}}/></label>
-          {saved ? <a className="btn primary" href={"/s/"+encodeURIComponent(saved)}>Open saved quote</a> :
-            <button className="btn primary" disabled={busy||!name.trim()} onClick={()=>void save()}>{busy ? "Checking rates…" : "Save quote"}</button>}
-          <button className="btn quiet" onClick={()=>exportBudget(input,active)}>Download CSV</button>
+          <CostField label="Quote name" className={s.quoteName} help="Include the workload, capacity and region so you can find the saved estimate."
+            example="Sales reporting · F16 · Canada Central">
+            <input maxLength={140} value={name} disabled={busy} onChange={e=>{clear();setName(e.target.value);}}/>
+          </CostField>
+          {saved && !partial ? <a className="btn primary" href={"/s/"+encodeURIComponent(saved)}>Open saved quote</a> :
+            <button className="btn primary" aria-describedby={partial ? "fabric-seat-warning" : undefined} disabled={busy||partial||!name.trim()} onClick={()=>void save()}>{busy ? "Checking rates…" : "Save quote"}</button>}
+          <button className="btn quiet" aria-describedby={partial ? "fabric-seat-warning" : undefined} disabled={partial} onClick={()=>exportBudget(input,active)}>Download CSV</button>
         </div>
-        {!saved && <p>Sign in to save to a private what-if sheet. Saving rechecks Azure prices. You can create a read-only link after saving.</p>}
+        {partial ? <p><a href="#fabric-access">Review the Pro seat price or coverage</a> to enable saving, sharing and CSV export.</p>
+          : !saved && <p>Sign in to save to a private what-if sheet. Saving rechecks Azure prices. You can create a read-only link after saving.</p>}
         {notice && <p role="status" className={s.change}>{notice}</p>}
         {error && <p role="alert" className={s.error}>{error}</p>}
-        {saved && <div className={s.sharing}>
+        {saved && !partial && <div className={s.sharing}>
           {link ? <><input aria-label="Read-only quote link" readOnly value={window.location.origin+"/shared/"+link} onFocus={e=>e.target.select()}/>
             <button className="btn quiet" onClick={async () => {
               try {
@@ -306,5 +336,5 @@ export function FabricCalculator() {
     <FabricPractices input={input} valid={valid}/>
     <FabricRecovery input={input} rates={active} busy={busy} apply={bcdr=>patch({bcdr})} />
     <FabricControls quote={q} region={region} />
-  </>;
+  </div>;
 }

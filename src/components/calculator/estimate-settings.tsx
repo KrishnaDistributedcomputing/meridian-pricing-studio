@@ -5,7 +5,7 @@ import { CURRENCIES } from "@/lib/pricing/types";
 import { useOrgTerms } from "@/lib/session-client";
 import type { Terms } from "@/lib/calculator/types";
 import { api } from "../api";
-import { Field } from "../ui";
+import { CostField, CostHelpToggle } from "../cost-field";
 import { Regions } from "./configuration";
 import s from "./builder.module.css";
 
@@ -69,12 +69,18 @@ export function EstimateSettings({ settings, initialCustomer, onChange, locked, 
   const { customerId, discount } = settings;
   const custom = customerId === "custom";
   return (
-    <fieldset disabled={locked} className={s.meta} data-workbook={!!workbookCurrency}>
+    <fieldset data-cost-section disabled={locked} className={s.meta} data-workbook={!!workbookCurrency}>
       <legend className="sr-only">Estimate settings</legend>
-      <Field label="Estimate name">
+      <div className={s.metaHeading}>
+        <h2>Estimate settings</h2>
+        <CostHelpToggle />
+      </div>
+      <CostField label="Estimate name" help="Name the scenario for your design and Excel export." example="Orders portal · production">
         <input className="text-input" maxLength={90} required value={settings.name} onChange={(e) => onChange({ name: e.target.value })} />
-      </Field>
-      <Field label={terms.record + " pricing"}>
+      </CostField>
+      <CostField label={terms.record + " pricing"}
+        help={workbookCurrency ? "Keep the exported costs or choose an agreement to model a further discount." : "Start at list price, load account terms or enter a discount."}
+        example={workbookCurrency ? "Use As exported when the workbook already includes discounts." : "Choose Public retail if you have no agreed discount."}>
         <select className="text-input" disabled={pending} value={customerId} onChange={(e) => {
           const id = e.target.value;
           onChange(choose(customers.find((c) => c.id === id), id));
@@ -84,35 +90,39 @@ export function EstimateSettings({ settings, initialCustomer, onChange, locked, 
           {customers.map((c) => <option value={c.id} key={c.id}>{c.name} · {c.discountPct}%</option>)}
           <option value="custom">Custom discount</option>
         </select>
-      </Field>
+      </CostField>
       {workbookCurrency ? <strong className={s.currency}>{workbookCurrency} · From calculator</strong> : <>
-      <Field label="Default region for new services">
+      <CostField label="Default region for new services" help="New services start in this location. Existing lines keep their regions." example="Choose Canada Central, then set a backup line to Canada East.">
         <select className="text-input" value={settings.region} onChange={e => {
           onChange({ region:e.target.value });
           try { localStorage.setItem("meridian.calculator.region",e.target.value); } catch { /* Keep the selection for this tab. */ }
         }}><Regions /></select>
-      </Field>
-      <Field label="Currency">
+      </CostField>
+      <CostField label="Currency" help="Price the full estimate in one currency." example="CAD for Canadian dollars.">
         <select className="text-input" value={settings.currency} onChange={(e) => onChange({ currency: e.target.value })}>
           {CURRENCIES.map((c) => <option key={c}>{c}</option>)}
         </select>
-      </Field>
+      </CostField>
       </>}
       {customerId && <div className={s.terms}>
         {custom ? <>
-          <Field label="Customer name (optional)"><input className="text-input" maxLength={140} value={settings.customer}
-            onChange={(e) => onChange({ customer: e.target.value })} /></Field>
-          <Field label="PAYG discount (%)"><input className="text-input" type="number" min={0} max={50} step={0.01} required
-            value={discount} onChange={(e) => onChange({ discount: e.target.value })} /></Field>
+          <CostField label="Customer name (optional)" help="Identify who the pricing assumption is for." example="Contoso Canada">
+            <input className="text-input" maxLength={140} value={settings.customer} onChange={(e) => onChange({ customer: e.target.value })} />
+          </CostField>
+          <CostField label="PAYG discount (%)" help="Enter your agreed percentage off pay-as-you-go charges." example="10% off 200 reduces the amount to 180."
+            presets={[0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50].map(value => ({ value, label: value + "%" }))}
+            onPick={discount => onChange({ discount })}>
+            <input className="text-input" type="number" min={0} max={50} step={0.01} required value={discount} onChange={(e) => onChange({ discount: e.target.value })} />
+          </CostField>
         </> : <strong>{settings.agreement} · {discount}% {workbookCurrency && !apply ? "available, not applied" : "off PAYG"}</strong>}
-        {workbookCurrency && Number(discount) > 0 && <label className={s.check}>
+        {workbookCurrency && Number(discount) > 0 && <CostField label="Apply an additional discount"
+          help="Select only if the exported prices exclude the agreement discount." example="Leave this off if your workbook already includes the same 10%.">
           <input type="checkbox" checked={apply} onChange={(e) => toggle(e.target.checked)} />
-          Model an extra discount only if the export excludes it
-        </label>}
-        {Number(discount) > 0 && (!workbookCurrency || apply) && <label className={s.check}><input type="checkbox" checked={settings.discountCommitments}
-          onChange={(e) => onChange({ discountCommitments: e.target.checked })} />
-          Also discount commitments if the agreement allows it
-        </label>}
+        </CostField>}
+        {Number(discount) > 0 && (!workbookCurrency || apply) && <CostField label="Also discount commitments"
+          help="Select only when the agreement covers reservations and savings plans." example="Keep this off for a PAYG-only discount.">
+          <input type="checkbox" checked={settings.discountCommitments} onChange={(e) => onChange({ discountCommitments: e.target.checked })} />
+        </CostField>}
       </div>}
       {message && <p className={s.full} role="status">{message}</p>}
       {!pricingTerms(settings) && <p className={s.error} role="alert">Use a discount from 0 to 50% with up to two decimal places.</p>}

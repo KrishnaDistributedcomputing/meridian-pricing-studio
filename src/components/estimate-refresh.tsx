@@ -96,14 +96,14 @@ function ReviewTable({ review, lines }: { review: RefreshReview; lines: Props["l
       {heading("Estimate total")}
       <tbody>{total("Monthly", review.monthly)}{total("Annual", review.annual)}{total("Upfront", review.upfront)}</tbody>
     </table>
-    <p className="muted">The annual change uses 12 months at the same usage. Upfront charges are shown separately.</p>
+    <p className="muted" id="estimate-period-help">Compare recurring charges by month or year. A monthly increase of 10 adds 120 over 12 months at the same usage. Upfront shows one-time payments separately.</p>
     {Object.values(other).some((amount) => Number(amount) !== 0) && <p className="warn">
       Adjustments outside the service lines stay fixed. Monthly {money(other.monthly, review.currency)}, upfront {money(other.upfront, review.currency)}
       {Number(other.annual) !== 0 && ", additional annual adjustment " + money(other.annual, review.currency)}.
     </p>}
     <div className={styles.toolbar}>
       <h3>Line items</h3>
-      <select className="text-input" aria-label="Compare line costs" value={period} onChange={(e) => setPeriod(e.target.value as typeof period)}>
+      <select className="text-input" aria-label="Compare line costs" aria-describedby="estimate-period-help" value={period} onChange={(e) => setPeriod(e.target.value as typeof period)}>
         <option value="monthly">Monthly</option><option value="annual">Annual</option><option value="upfront">Upfront</option>
       </select>
     </div>

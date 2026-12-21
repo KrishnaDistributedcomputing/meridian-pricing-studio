@@ -2,7 +2,8 @@ import { useState } from "react";
 import { REGIONS } from "@/lib/azure/regions";
 import { CURRENCIES, MODEL_SHORT } from "@/lib/pricing/types";
 import { api } from "../api";
-import { Dialog, Field } from "../ui";
+import { Dialog } from "../ui";
+import { CostField } from "../cost-field";
 import { MODELS } from "./pricing-models";
 
 export function CloneDialog({ id, open, name, onClose, onCloned }: { id: string; open: boolean; name: string; onClose: () => void; onCloned: (id: string) => void }) {
@@ -20,24 +21,24 @@ export function CloneDialog({ id, open, name, onClose, onCloned }: { id: string;
           body: JSON.stringify({ name: `${name} copy`, model: model || undefined, region: region || undefined, currency: currency || undefined, riBilling: "monthly" }),
         }).then((data) => onCloned(data.sheet.id)).finally(() => setPending(false));
       }}>
-        <Field label="Switch commitment" hint="Only lines that publish the chosen rate change. Usage meters stay as they are.">
+        <CostField label="Switch commitment" help="Change the payment model on lines that offer the selected rate." example="Choose a 1-year reservation to compare eligible VMs with your original estimate.">
           <select className="text-input" value={model} onChange={(event) => setModel(event.target.value)}>
             <option value="">Keep each line</option>
             {MODELS.map((item) => <option key={item} value={item}>{MODEL_SHORT[item]}</option>)}
           </select>
-        </Field>
-        <Field label="Move region">
+        </CostField>
+        <CostField label="Move region" help="Select where to look up new prices. Availability depends on the service." example="Compare Canada East with a sheet priced in Canada Central.">
           <select className="text-input" value={region} onChange={(event) => setRegion(event.target.value)}>
             <option value="">Keep regions</option>
             {REGIONS.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
-        </Field>
-        <Field label="Currency">
+        </CostField>
+        <CostField label="Currency" help="Choose the currency for the new quote." example="Select CAD for a budget in Canadian dollars.">
           <select className="text-input" value={currency} onChange={(event) => setCurrency(event.target.value)}>
             <option value="">Keep currency</option>
             {CURRENCIES.map((code) => <option key={code}>{code}</option>)}
           </select>
-        </Field>
+        </CostField>
         <button className="btn primary" disabled={pending}>{pending ? "Repricing…" : "Create the copy"}</button>
       </form>
     </Dialog>

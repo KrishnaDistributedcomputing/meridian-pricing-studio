@@ -50,13 +50,19 @@ export function Outlook({ current, baseline, currency, workbook }: { workbook: b
         {distinct && <circle cx={x(month)} cy={y(reference * month)} r="4" fill="var(--muted)" />}
         <circle cx={x(month)} cy={y(selected * month)} r="5" fill="var(--accent)" stroke="var(--bg-elev)" strokeWidth="2" />
       </svg>
-      <input aria-label="Projection month" type="range" min="1" max={months} value={month}
+      <label className={s.period}>Projection month
+        <select className="text-input" aria-describedby={id + "-help"} value={month}
+          onChange={e => setMonth(Number(e.currentTarget.value))}>
+          {Array.from({ length: months }, (_, index) => <option key={index} value={index + 1}>Month {index + 1}</option>)}
+        </select>
+      </label>
+      <input aria-label="Projection month" aria-describedby={id + "-help"} type="range" min="1" max={months} value={month}
         onChange={(e) => setMonth(Number(e.target.value))} />
       <div className={s.result} aria-live="polite">
         <span>Month {month} <strong>{money(selected * month)}</strong></span>
         {distinct && <span>{money(Math.abs(delta))} {delta > 0 ? "below" : "above"} {referenceLabel}</span>}
       </div>
-      <p>Flat usage, amortized costs. Upfront payments change cash flow.</p>
+      <p id={id + "-help"}>Compare total spend through the selected month at constant usage. <b>Example</b> Month 6 includes six monthly charges. Upfront charges are spread over their terms.</p>
     </section>
   );
 }

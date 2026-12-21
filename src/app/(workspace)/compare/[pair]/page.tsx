@@ -1,4 +1,4 @@
-import { vmMarket, vmQuery, type VmQuery } from "@/lib/vm/market";
+import { vmRouteMarket, vmQuery, type VmQuery } from "@/lib/vm/market";
 import type { Metadata } from "next";
 import { ComparePage } from "@/components/compare-page";
 import { pageMeta } from "@/lib/agent/site";
@@ -14,6 +14,6 @@ export async function generateMetadata({ params }: { params: Promise<{ pair: str
 
 export default async function CompareRoute({ params, searchParams }: { params: Promise<{ pair: string }>; searchParams: Promise<VmQuery> }) {
   const { pair } = await params;
-  const market = vmMarket(await searchParams);
+  const market = vmRouteMarket(await searchParams);
   return <ComparePage key={pair + vmQuery(market)} pair={decodeURIComponent(pair)} initialMarket={market} />;
 }

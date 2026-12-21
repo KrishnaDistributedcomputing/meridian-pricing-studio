@@ -145,5 +145,29 @@ export async function checkAvd({page, step}) {
   await button("Clear extras").click();
   await expect(audit).toHaveValue("0");
   await expect(budget).toContainText("9,379.95");
+  step("AVD tab recovery and shareable settings");
+  await poolField("internal", "business").selectOption("176");
+  await audit.selectOption("custom");
+  await amount.fill("150.01");
+  // Simulate a blocked clipboard. The fallback URL must work without the tab draft.
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {value:undefined}));
+  await button("Copy settings link").click();
+  const link = await page.getByLabel("AVD settings link").inputValue();
+  expect(new URL(link).search).toBe("?region=canadacentral");
+  expect(new URL(link).hash).toMatch(/^#avd=1,/);
+  await page.reload();
+  await expect(page.getByText(/Restored AVD settings/)).toBeVisible();
+  await expect(amount).toHaveValue("150.01");
+  await restore.click();
+  await expect(audit).toHaveValue("0");
+  await page.goto(link);
+  await expect(page.getByText(/Opened shared AVD settings/)).toBeVisible();
+  await expect(poolField("internal", "business")).toHaveValue("176");
+  await expect(amount).toHaveValue("150.01");
+  await page.getByRole("link", {name:"Host pools", exact:true}).click();
+  await expect(page).toHaveURL(/#avd-pools$/);
+  await page.goto(link + ",invalid");
+  await expect(page.getByText(/AVD settings link is invalid/)).toBeVisible();
+  await expect(amount).toHaveValue("150.01");
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 }

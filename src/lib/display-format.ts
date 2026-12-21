@@ -1,3 +1,4 @@
+import { CURRENCIES, type CurrencyCode } from "./pricing/types";
 import { stableTotal } from "./money-precision";
 
 // Display preferences never change stored decimal values, calculations or exports.
@@ -16,6 +17,7 @@ export const dateFormats = {
 };
 export const precisions = ["auto", "0", "1", "2", "3", "4", "5", "6"] as const;
 export type DisplayPreferences = {
+  currency: CurrencyCode;
   notation: "code" | "symbol";
   locale: keyof typeof numberFormats;
   precision: (typeof precisions)[number];
@@ -25,7 +27,7 @@ export type DisplayPreferences = {
 };
 
 export const defaultDisplay: DisplayPreferences = {
-  notation: "code", locale: "en-US", precision: "auto",
+  currency: "USD", notation: "code", locale: "en-US", precision: "auto",
   dateFormat: "medium", clock: "12", timeZone: "auto",
 };
 
@@ -46,6 +48,7 @@ export function isDisplayPatch(value: unknown): value is Partial<DisplayPreferen
   return entries.length > 0 && entries.every(([key, v]) => {
     if (typeof v !== "string") return false;
     switch (key) {
+      case "currency": return CURRENCIES.some(code => code === v);
       case "notation": return v === "code" || v === "symbol";
       case "locale": return Object.hasOwn(numberFormats, v);
       case "precision": return precisions.some((p) => p === v);
@@ -63,6 +66,7 @@ export function parseDisplay(raw: string | null): DisplayPreferences {
     const prefs = JSON.parse(raw);
     if (!prefs || typeof prefs !== "object") return defaultDisplay;
     return {
+      currency: CURRENCIES.find(code => code === prefs.currency) ?? defaultDisplay.currency,
       notation: prefs.notation === "symbol" ? "symbol" : "code",
       locale: typeof prefs.locale === "string" && Object.hasOwn(numberFormats, prefs.locale) ? prefs.locale : defaultDisplay.locale,
       precision: precisions.includes(prefs.precision) ? prefs.precision : "auto",

@@ -11,14 +11,24 @@ export class SheetSaves {
 
   constructor(
     private write: (document: EstimateDocument) => Promise<void>,
-    private report: (status: "Saving…" | "Saved" | "Not saved" | "Check inputs", error?: string) => void,
+    private report: (status: "Unsaved changes" | "Saving…" | "Saved" | "Not saved" | "Check inputs", error?: string) => void,
   ) {}
+
+  // Navigation can run in the same turn as flush(), before React renders "Saved".
+  get hasChanges() {
+    return !!this.draft;
+  }
+
+  discard() {
+    clearTimeout(this.timer);
+    this.draft = undefined;
+  }
 
   stage(document: EstimateDocument, valid = true) {
     this.draft = document;
     this.valid = valid;
     clearTimeout(this.timer);
-    this.report(valid ? "Saving…" : "Check inputs");
+    this.report(valid ? "Unsaved changes" : "Check inputs");
     if (valid) this.timer = setTimeout(() => void this.flush(), 700);
   }
 

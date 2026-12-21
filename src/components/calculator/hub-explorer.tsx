@@ -4,6 +4,7 @@ import { useDisplayFormat } from "../../lib/display-client";
 import { useRef, useState, type ReactNode } from "react";
 import { hub, hubIds, chargeTargets, exampleCosts, hubCharges, paths, targetName, type HubCostLine, type HubId } from "../../lib/calculator/hub";
 import { azureIcon, hubIcons, supportingIcons } from "./hub-icons";
+import { CostField } from "../cost-field";
 import { HubScene } from "./hub-scene";
 import s from "./hub-explorer.module.css";
 
@@ -116,7 +117,9 @@ export function HubExplorer({ lines, priceSource, currency, onAssign, options, s
                 <strong>{item.monthly == null ? "Unpriced" : money(item.monthly)}</strong>
                 {onAssign && <button type="button" aria-label={"Unlink " + item.name} onClick={() => onAssign(item.id)}>Unlink</button>}
               </div>)}
-              {onAssign && <label className={s.link}>Link a cost to {targetName(selected)}
+              {onAssign && <CostField className={s.link} label={"Link a cost to " + targetName(selected)}
+                help="Assign an existing charge to this resource without changing the full estimate."
+                example="Link firewall hours and data processing to Azure Firewall.">
                 <select aria-label="Link cost line" value="" disabled={!unmatched.length} onChange={(e) => {
                   if (e.target.value) onAssign(e.target.value, selected);
                 }}>
@@ -124,8 +127,9 @@ export function HubExplorer({ lines, priceSource, currency, onAssign, options, s
                   {unmatched.map((item) => <option key={item.id} value={item.id}>
                     {item.name} · {item.detail} · {item.monthly == null ? "Unpriced" : money(item.monthly)}
                   </option>)}
-                </select></label>}
-              <p>Link multiple charges if needed. Unlink a line before moving it. Linking leaves source prices and the full estimate unchanged.</p>
+                </select>
+              </CostField>}
+              <p>Unlink a charge before moving it to another service.</p>
             </>}
           {share > 0 && <div className={s.percent}><i style={{width:share+"%"}}/>{share.toFixed(1)}% of {sample ? "sample budget" : "mapped subtotal"}</div>}
         </div>

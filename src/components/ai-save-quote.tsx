@@ -8,7 +8,7 @@ import { regionLabel } from "@/lib/azure/regions";
 import { useDisplayFormat } from "@/lib/display-client";
 import { forgetSession, loadSession, type ClientSession } from "@/lib/session-client";
 import { CHANGED_EVENT } from "./api";
-import { Field } from "./ui";
+import { CostField } from "./cost-field";
 
 const RETURN_KEY = "meridian.ai-quote-return";
 
@@ -36,7 +36,8 @@ export function AiSaveQuote({ input, cost, initialName, close, updateRates }: {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
-  const { money, settings } = useDisplayFormat();
+  const [review, setReview] = useState<{ before: number; fetchedAt: string }>();
+  const { money, settings, dateTime } = useDisplayFormat();
   const model = AI_MODELS.find(item => item.id === input.modelId)!;
   const { workload: w, currency = "USD", discountPct = 0 } = input;
   useEffect(() => {
@@ -72,7 +73,9 @@ export function AiSaveQuote({ input, cost, initialName, close, updateRates }: {
         forgetSession();
         setSession(null);
       }
-      if (response.status === 409 && data.prices?.region === input.region && data.prices.currency === currency) {
+      if (response.status === 409 && data.prices?.region === input.region && data.prices.currency === currency
+          && data.prices.source === "live" && data.prices.rates) {
+        setReview({ before: cost.monthly, fetchedAt: data.prices.fetchedAt });
         updateRates(data.prices.rates);
       }
       if (!response.ok) throw new Error(data.error || "The quote could not be saved.");
@@ -97,11 +100,16 @@ export function AiSaveQuote({ input, cost, initialName, close, updateRates }: {
       </header>
       <form className="stack" onSubmit={submit}>
         {saved ? <p role="status" style={{ overflowWrap: "anywhere" }}><b>{name.trim()}</b> is now in Calculator estimates as version 1.</p> :
-          <Field label="Quote name">
+          <CostField label="Quote name" help="Use a name you can find later in Calculator estimates."
+            example={"Support pilot · " + model.label + " · " + regionLabel(input.region)}>
             <input className="text-input" value={name} onChange={e => setName(e.target.value)} required maxLength={140} disabled={saving} />
-          </Field>}
+          </CostField>}
         <div className="card pad">
           <b>{model.label} · {regionLabel(input.region)}</b>
+          {!saved && review && <p role="status">
+            Before {money(review.before, currency)} · Now {money(cost.monthly, currency)} per month.
+            {review.fetchedAt && " Checked " + dateTime(review.fetchedAt) + "."}
+          </p>}
           <p className="muted small">{cost.monthlyRequests.toLocaleString(settings.locale)} requests/month · {w.cachedPct}% cached · {w.batchPct}% Batch
             {w.embeddingTokens > 0 ? " · " + AI_MODELS.find(item => item.id === input.embeddingId)?.label : ""}</p>
           {discountPct > 0 && <p className="muted small">

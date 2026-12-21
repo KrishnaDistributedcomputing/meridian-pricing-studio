@@ -34,6 +34,25 @@ describe("public catalog rate selection", () => {
   }
   afterEach(() => { vi.restoreAllMocks(); });
 
+  it("uses a dated cross rate and rejects stale, unsupported or missing currency pairs", async () => {
+    const fx = (to: string) => pricing.GET(new Request("http://127.0.0.1:3456/api/prices/display-fx?from=CAD&to=" + to),
+      {params:Promise.resolve({path:["display-fx"]})});
+    const mock = vi.spyOn(retail,"queryPrices").mockImplementation(async ({currency}) => ({
+      items: [{ ...meter, serviceName:"Virtual Machines", armRegionName:"eastus", armSkuName:"Standard_D2s_v5",
+        productName:"Virtual Machines Dsv5 Series", meterName:"D2s v5", skuName:"D2s v5", unitOfMeasure:"1 Hour",
+        currencyCode:currency, retailPrice:currency==="CAD"?0.15:currency==="USD"?0.10:0.09 }],
+      source:"cache",fetchedAt:currency==="EUR"?"2026-12-20T14:00:00Z":"2026-12-21T10:00:00Z",
+    }));
+    expect((await fx("XXX")).status).toBe(400);
+    expect((await fx("CAD")).status).toBe(400);
+    expect(mock).not.toHaveBeenCalled();
+    const result = await (await fx("EUR")).json();
+    expect(result).toMatchObject({from:"CAD",to:"EUR",fetchedAt:"2026-12-20T14:00:00Z"});
+    expect(result.rate).toBeCloseTo(0.6,8);
+    mock.mockResolvedValue({items:[],source:"stale",fetchedAt:"2026-12-20T10:00:00Z"});
+    expect((await fx("EUR")).status).toBe(503);
+  });
+
   it("retrieves just the chosen product before applying the 60-meter display limit", async () => {
     const other = { ...meter, productName: "Azure Local with disconnected operations" };
     const lookup = answer([...Array.from({ length: 65 }, (_, i) => ({ ...other, meterName: "Core " + i })),

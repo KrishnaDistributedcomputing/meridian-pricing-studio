@@ -6,7 +6,8 @@ import { CANVAS_FILE_BYTES, parseCanvas, serializeCanvas, type CanvasDraft } fro
 import { useDisplayFormat } from "@/lib/display-client";
 import { readSession } from "@/lib/session-client";
 import { api } from "../api";
-import { Dialog, Field } from "../ui";
+import { Dialog } from "../ui";
+import { CostField } from "../cost-field";
 import { Icon } from "./icons";
 import s from "./canvas-dialog.module.css";
 
@@ -125,10 +126,10 @@ export function CanvasDialog({ mode, canvas, saved, close, onSaved, onOpen }: Pr
         event.stopPropagation();
         if (saving && valid && account !== "checking") save(member ? "private" : "file");
       }}>
-        {saving && <Field label="Canvas name">
+        {saving && <CostField label="Canvas name" help="Choose a name you can recognize when reopening the design." example="Orders portal · production">
           <input className="text-input" required maxLength={90} value={name} autoComplete="off" disabled={busy}
             onChange={event => setName(event.target.value)} />
-        </Field>}
+        </CostField>}
         <div className={s.note}>
           <Icon name="network" size={22} />
           <div>

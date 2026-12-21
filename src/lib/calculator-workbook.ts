@@ -2,7 +2,7 @@ import ExcelJS from "exceljs";
 import { REGIONS } from "./azure/regions";
 import { projectOutcomes, type Runway } from "./calculator/outcomes";
 import type { CalculatorPlan } from "./calculator-builder";
-import { MODELS } from "./calculator/comparison";
+import { MODELS, quoteProblem, scenarioLine, selectedScenario } from "./calculator/comparison";
 import type { Comparison, Scenario } from "./calculator/types";
 import { PLAN_LABEL, type PlanOption } from "./commitment-plan";
 
@@ -121,7 +121,7 @@ function importedScenario(line: Comparison["lines"][number], model: PlanOption, 
   return line.scenarios.find((s) => s.model === model && s.monthly != null && (model === "payg" || s.covered >= s.eligible));
 }
 
-function comparisonSheets(book: ExcelJS.Workbook, plan: CalculatorPlan, data: Comparison) {
+function comparisonSheets(book: ExcelJS.Workbook, plan: CalculatorPlan, data: Comparison, requested?: PlanOption) {
   if (data.lines.length !== plan.lines.length || data.lines.some(({ state }) => state.quote && state.quote.currency !== plan.currency)) {
     throw new Error("Refresh pricing for the current configuration and currency before exporting.");
   }
@@ -133,6 +133,11 @@ function comparisonSheets(book: ExcelJS.Workbook, plan: CalculatorPlan, data: Co
   ], basis
     ? `Imported Azure Pricing Calculator estimates · ${importTerms(data)}. Savings are measured against net PAYG. Annual amounts assume the same usage each month.`
     : `${terms.customer || "Retail pricing"} · ${terms.agreement} · ${terms.discountPct}% off ${terms.discountCommitments ? "PAYG and commitments" : "PAYG only"} · Savings are measured against net PAYG. Annual amounts assume the same usage each month.`);
+  if (requested) {
+    const selected = selectedScenario(data, requested);
+    const label = selected.model === requested ? PLAN_LABEL[requested] : PLAN_LABEL[requested] + " unavailable · showing PAYG";
+    summary.getCell("A3").value = label + " · " + summary.getCell("A3").text;
+  }
   summary.getRow(3).height = 60;
   const details = sheet(book, plan, "By service", [9, 26, 27, 26, 17, 17, 17, 26, 30], [
     "Line", "Service and role", "SKU and region", "Purchase option", sourceHeader, "Net / month", "Saved / month", "Coverage", basis ? "Calculator export" : "Retail source and date",
@@ -257,12 +262,12 @@ function addOutcomes(book: ExcelJS.Workbook, plan: CalculatorPlan, comparison: C
 }
 
 /** Create a local working copy for manual calculator entry. Only Excel's total cells contain formulas. */
-export async function buildCalculatorWorkbook(plan: CalculatorPlan, comparison?: Comparison, outcome?: OutcomeCase): Promise<Uint8Array> {
+export async function buildCalculatorWorkbook(plan: CalculatorPlan, comparison?: Comparison, outcome?: OutcomeCase, requested?: PlanOption): Promise<Uint8Array> {
   if (!plan.lines.length) throw new Error("Add a service before exporting.");
   const book = new ExcelJS.Workbook();
   book.creator = "Meridian Pricing Studio";
   book.calcProperties.fullCalcOnLoad = true;
-  if (comparison) comparisonSheets(book, plan, comparison);
+  if (comparison) comparisonSheets(book, plan, comparison, requested);
   const cost = sheet(book, plan, "Costing", [9, 26, 23, 29, 21, 10, 19, 19], [
     "Line", "Service", "Role", "SKU or meter", "Region", comparison?.basis ? "Copies" : "Qty", `Monthly (${plan.currency})`, `Upfront (${plan.currency})`,
   ], comparison?.basis
@@ -310,5 +315,63 @@ export async function buildCalculatorWorkbook(plan: CalculatorPlan, comparison?:
   }
   if (outcome) addOutcomes(book, plan, comparison, outcome);
   addNetworkDiagram(book, plan);
+  return new Uint8Array(await book.xlsx.writeBuffer());
+}
+
+// Construct a separate workbook from an allowlist. Removing worksheets from
+// the internal export risks retaining sensitive inputs in workbook metadata.
+export async function buildPlanningQuote(plan: CalculatorPlan, data: Comparison, requested: PlanOption) {
+  const issue = quoteProblem(data, requested);
+  if (issue) throw new Error(issue);
+  if (!plan.name.trim() || data.lines.length !== plan.lines.length ||
+    data.lines.some(({state}) => state.quote?.currency !== plan.currency)) {
+    throw new Error("Check the estimate name, configuration and currency before quoting.");
+  }
+  const book = new ExcelJS.Workbook();
+  book.creator = "Meridian";
+  const customer = data.terms.customer.trim();
+  const basis = data.basis ? "Imported Azure Pricing Calculator charges" : "Azure Retail Prices API";
+  const generated = new Date().toISOString().slice(0, 10);
+  const quote = sheet(book, plan, "Planning quote", [8, 24, 23, 27, 19, 10, 24, 20], [
+    "Line", "Service", "Workload", "SKU or meter", "Region", data.basis ? "Copies" : "Qty", "Price basis", "Net / month",
+  ], [customer && "Prepared for " + customer, PLAN_LABEL[requested], basis, "Generated " + generated + " UTC"].filter(Boolean).join(" · "));
+  quote.getRow(3).height = 54;
+  function money(cell: ExcelJS.Cell, amount: number) {
+    cell.value = amount || "Included";
+    cell.numFmt = amount > 0 && amount < 0.005 ? "0.00E+00" : MONEY;
+    cell.alignment = { ...cell.alignment, horizontal: "right" };
+  }
+  plan.lines.forEach((line, i) => {
+    const scenario = scenarioLine(data, i, requested);
+    if (scenario?.monthly == null || !Number.isFinite(scenario.monthly) || scenario.monthly < 0) throw new Error("Missing charge.");
+    const parts = data.lines[i].state.quote!.parts;
+    const model = parts.every(part => part.exportedPayg?.includes(requested)) ? "payg" : scenario.model;
+    const mix = model !== "payg" && scenario.covered < parts.length;
+    const row = addLine(quote, i + 1, [line.service, line.role, line.sku, line.region, line.quantity,
+      PLAN_LABEL[model] + (mix ? " + PAYG" : ""), scenario.monthly]);
+    money(row.getCell(8), scenario.monthly);
+  });
+  const total = quote.getRow(quote.rowCount + 1);
+  quote.mergeCells(total.number, 1, total.number, 7);
+  total.getCell(1).value = "Estimated monthly equivalent · " + plan.currency;
+  paint(total.getCell(1), NAVY, "FFFFFFFF", true);
+  paint(total.getCell(8), NAVY, "FFFFFFFF", true);
+  total.height = 32;
+  money(total.getCell(8), selectedScenario(data, requested).monthly!);
+  function note(text: string) {
+    const row = quote.getRow(quote.rowCount + 1);
+    quote.mergeCells(row.number, 1, row.number, 8);
+    row.getCell(1).value = text;
+    paint(row.getCell(1), "FFF3F7FB", NAVY);
+    row.height = 36;
+  }
+  note("Meridian planning estimate only. Microsoft has not issued a binding offer. Confirm pricing, availability and eligibility before purchase. Taxes, support and other charges are excluded unless itemized.");
+  note("Totals use unrounded monthly charges. " + (requested === "payg" ? "Usage and rates may vary each month." :
+    "Commitments are averaged over " + (requested.endsWith("-3") ? 36 : 12) + " months. Actual payment timing may differ. Uncovered usage stays on pay as you go."));
+  if (data.basis) note("One copy repeats the entire exported configuration. Amounts use the supplied estimates and any modeled adjustments. Verify the original export dates and charges.");
+  else {
+    const dates = data.lines.map(({state}) => state.quote!.fetchedAt.slice(0, 10)).filter(Boolean).sort();
+    if (dates.length) note("Azure rate lookup dates · " + [...new Set([dates[0], dates[dates.length - 1]])].join(" to ") + ". Cache dates can precede the quote date. Check negotiated pricing separately.");
+  }
   return new Uint8Array(await book.xlsx.writeBuffer());
 }

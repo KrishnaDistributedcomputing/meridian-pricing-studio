@@ -46,7 +46,9 @@ export function appNavGroups(_role: AppRole): NavGroup[] {
     {
       label: "Reference",
       items: [
+        { href: "/demo", label: "Product demo", hint: "Walk through a practice estimate from architecture to a shared quote." },
         { href: CATALOG_PATH, entry: CATALOG_ENTRY, label: CATALOG_TITLE, hint: "Compare Azure rates by region, unit and purchase option." },
+        { href: "/compare", label: "Compare VM sizes", hint: "Compare two virtual machines, their specifications and regional rates." },
         { href: "/guide", label: "Pricing guide", hint: "How Azure charges, reservations and savings plans, with Microsoft Learn links." },
         { href: "/docs", label: "Documentation", hint: "How Meridian is built and how it works out every figure." },
       ],
@@ -75,8 +77,8 @@ export function accountNav(_role: AppRole, platformAdmin = false): NavItem[] {
 export function isNavActive(pathname: string, href: string): boolean {
   if (href === "/calculator" && pathname === "/studio/calculator") return true;
   if (href === "/studio") return pathname === "/studio";
-  // An open sheet belongs to What-if sheets; VM size and comparison pages belong to the catalog.
+  // An open sheet belongs to What-if sheets; VM size pages belong to the catalog.
   if (href === "/sheets") return pathname === "/sheets" || pathname.startsWith("/sheets/") || pathname.startsWith("/s/");
-  if (href === CATALOG_PATH || href === CATALOG_ENTRY) return pathname === CATALOG_PATH || pathname === CATALOG_ENTRY || pathname.startsWith("/vm/") || pathname.startsWith("/compare");
+  if (href === CATALOG_PATH || href === CATALOG_ENTRY) return pathname === CATALOG_PATH || pathname === CATALOG_ENTRY || pathname.startsWith("/vm/");
   return pathname === href || pathname.startsWith(`${href}/`);
 }

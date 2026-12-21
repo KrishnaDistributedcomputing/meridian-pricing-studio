@@ -41,7 +41,7 @@ async function dispatch(request: Request, ctx: Ctx) {
     }
     if (slug === "azure-news" && request.method === "GET") return azureNews(request);
     if (slug.startsWith("vm/") && request.method === "GET") return publicVm(request, decodeURIComponent(slug.slice(3)));
-    if (slug === "ai/prices" && (request.method === "GET" || request.method === "HEAD")) return aiPrices(request);
+    if (slug === "ai/prices" && ["GET", "HEAD", "POST"].includes(request.method)) return aiPrices(request);
     if (slug.startsWith("shared/")) return shared(request, slug.slice("shared/".length));
     const inviteLookup = slug.match(/^invites\/([A-Za-z0-9_-]{20,80})$/);
     if (inviteLookup && request.method === "GET") {

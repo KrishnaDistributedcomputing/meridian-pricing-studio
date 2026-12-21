@@ -14,6 +14,24 @@ it("reconciles the shared F4 pilot and external seats without per-workload dupli
   expect(result.alternatives["ri-1"]).toBeCloseTo(1042*4/12);
   expect(result.alternatives["ri-3"]).toBeCloseTo(3126*4/36);
 });
+it("allows planning with unpriced Pro seats but exports only fully priced or covered seats", () => {
+  const free = { ...pilot, pro: 0 };
+  expect(validFabricInput(free)).toBe(true);
+  const partial = calculateFabric(free, rates);
+  expect(partial.unpricedSeats).toBe(10);
+  expect(partial.monthly).toBeCloseTo(4 * 176 * .2 + 500 * .025);
+  expect(partial.lines.at(-1)?.formula).toContain("excluded");
+  expect(() => fabricCsv(free, rates)).toThrow("Power BI Pro seat price");
+  expect(calculateFabric({ ...free, cu: 64 }, rates).unpricedSeats).toBe(2);
+  for (const complete of [
+    { ...free, cu: 64, coveredAuthors: 2 },
+    { ...free, coveredAuthors: 2, coveredViewers: 8 },
+    { ...free, pro: .01 },
+  ]) {
+    expect(calculateFabric(complete, rates).unpricedSeats).toBe(0);
+    expect(fabricCsv(complete, rates)).toContain("Total,,,,");
+  }
+});
 it("rounds the CSV total like the on-screen quote and annualizes unrounded amounts", () => {
   const csv = fabricCsv({ ...pilot, hot: 9 }, rates);
   // 140.8 + 9 × 0.025 + 140 = 281.025. Number.toFixed(2) would report 281.02.

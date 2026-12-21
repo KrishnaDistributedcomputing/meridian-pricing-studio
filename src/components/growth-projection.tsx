@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useDisplayFormat } from "@/lib/display-client";
 import type { UpfrontTerm } from "@/lib/pricing/types";
 import { growthProjection } from "@/lib/growth";
+import { CostHelpToggle } from "./cost-field";
+import { growthPresets, PlanNumber } from "./plan-number";
 
 /** What a monthly cost becomes over 1, 3 and 5 years at a yearly growth rate. */
 export function GrowthProjection({ monthly, upfront = 0, terms, fixedMonthly = 0, currency, growthPct, onGrowthChange, readOnly = false }: {
@@ -22,7 +24,7 @@ export function GrowthProjection({ monthly, upfront = 0, terms, fixedMonthly = 0
   const rows = growthProjection(monthly, pct, upfront, terms, fixedMonthly);
   const money = (value: number) => formatMoney(value, currency);
   return (
-    <section className="card pad growth-projection" aria-labelledby="growth-title">
+    <section className="card pad growth-projection" data-cost-section aria-labelledby="growth-title">
       <div className="growth-head">
         <div>
           <h3 id="growth-title">Cost over 1, 3 and 5 years</h3>
@@ -32,14 +34,12 @@ export function GrowthProjection({ monthly, upfront = 0, terms, fixedMonthly = 0
               ? " Prepaid reservations renew at the same price when each term ends."
               : " The imported upfront cost is counted once because its renewal term is unknown.")}</p>
         </div>
-        <label className="growth-rate">
-          <span>Growth a year</span>
-          <span className="growth-input">
-            <input className="text-input" type="number" min={-50} max={300} step={1} disabled={readOnly} value={pct} onChange={(event) => (onGrowthChange ? onGrowthChange(Number(event.target.value)) : setLocal(Number(event.target.value)))} />
-            <span>%</span>
-          </span>
-        </label>
+        <CostHelpToggle />
       </div>
+      <PlanNumber label="Growth a year" disabled={readOnly} min={-50} max={300} whole value={pct}
+        onSet={onGrowthChange ?? setLocal} presets={growthPresets}
+        help="Expected annual change in variable costs. Choose a negative rate for falling demand."
+        example={`At 10% growth, ${money(1000)} in month 1 becomes ${money(1100)} in month 13 before fixed costs.`} />
       <div className="growth-grid">
         {rows.map((row) => (
           <div key={row.year} className="growth-card">

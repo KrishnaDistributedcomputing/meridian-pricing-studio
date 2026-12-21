@@ -9,7 +9,9 @@ import { regionLabel, REGIONS } from "@/lib/azure/regions";
 import type { WorkDraft } from "@/lib/azure/resolve";
 import { CAPACITY_GUIDE_URL, capacityTips, costSteps } from "@/lib/vm-capacity";
 import { environmentOf, isHourly } from "@/lib/finops/plan";
-import { Field, Money, Percent, Tip } from "../ui";
+import { Money, Percent, Tip } from "../ui";
+import { CostField, CostHelpToggle } from "../cost-field";
+import { billing, commitment, lineGuide, recovery, volumes } from "./field-guide";
 import { MODELS } from "./pricing-models";
 
 /** Reservation terms a pay-as-you-go line could move to, for the "Reservation available" hint. */
@@ -62,12 +64,13 @@ export function BomRow({
     const value = field === "quantity" ? logicalQuantity(line) : line.hoursPerMonth;
     const error = invalid?.[field] !== undefined;
     const id = `line-${line.id}-${field}`;
-    return <div className="field">
-      <label className="field-label" htmlFor={id}>{rules.label}</label>
-      <input id={id} className="text-input" type="number" required disabled={readOnly}
-        step={rules.integer ? 1 : "any"} min={0} max={rules.max}
-        value={invalid?.[field] ?? value} aria-invalid={error} aria-describedby={error ? id + "-error" : undefined}
-        onChange={event => onNumber(field, event.target.value)} />
+    return <div style={{ minWidth: 0 }}>
+      <CostField compact alwaysInput label={rules.label} {...lineGuide(line, field === "hoursPerMonth")} onPick={raw => onNumber(field, raw)}>
+        <input id={id} className="text-input" type="number" required disabled={readOnly}
+          step={rules.integer ? 1 : "any"} min={0} max={rules.max}
+          value={invalid?.[field] ?? value} aria-invalid={error} aria-describedby={error ? id + "-error" : undefined}
+          onChange={event => onNumber(field, event.target.value)} />
+      </CostField>
       {error && <span className="warn small" id={id + "-error"}>{rules.error}</span>}
       {!error && line.kind === "vm" && field === "quantity" && value === 0 &&
         <span className="small muted">Zero VMs. Separate disks and traffic can still incur charges.</span>}
@@ -81,6 +84,7 @@ export function BomRow({
       onDragOver={(event) => event.preventDefault()}
       onDrop={(event) => onDrop(Number(event.dataTransfer.getData("text/plain")))}
       data-line={line.id}
+      data-cost-section=""
     >
       <button type="button" className="handle" aria-label="Drag to reorder" disabled={!draggable}>⋮⋮</button>
       <div>
@@ -101,43 +105,44 @@ export function BomRow({
           <button type="button" disabled={readOnly} onClick={onDuplicate}>Duplicate</button>
           <button type="button" disabled={readOnly} onClick={onDelete}>Delete</button>
         </div>
+        {expanded && <CostHelpToggle />}
         {expanded ? (
           <div className="expand">
             {(isHourly(line) || line.prices.standard?.unit === "day") && numberInput("hoursPerMonth")}
             {numberInput("quantity")}
-            <Field label="Commitment">
+            <CostField compact label="Commitment" {...commitment}>
               <select className="text-input" disabled={readOnly} value={line.model} onChange={(event) => onChange({ model: event.target.value as PricingModel })}>
                 {MODELS.filter((model) => model === "payg" || model === line.model || lineSupportsModel(line, model, sheetTerms.hybridBenefit)).map((model) => <option key={model} value={model}>{MODEL_SHORT[model]}</option>)}
               </select>
-            </Field>
-            {line.model.startsWith("ri-") && <Field label="Reservation billing">
+            </CostField>
+            {line.model.startsWith("ri-") && <CostField compact label="Reservation billing" {...billing}>
               <select className="text-input" disabled={readOnly} value={line.riBilling} onChange={event => onChange({ riBilling: event.target.value === "upfront" ? "upfront" : "monthly" })}>
                 <option value="monthly">Monthly</option>
                 <option value="upfront">Upfront</option>
               </select>
-            </Field>}
+            </CostField>}
             {line.kind === "vm" ? <SiteRecoveryFields line={line} readOnly={readOnly} onRequote={onRequote} /> : null}
             {line.kind === "vm" ? <VmGuide line={line} sheetTerms={sheetTerms} currency={currency} /> : null}
-            <Field label="Group tag" hint="The workload this line belongs to. Budget & forecast plans migration waves by this tag."><input className="text-input" disabled={readOnly} value={line.group} onChange={(event) => onChange({ group: event.target.value })} /></Field>
-            <Field label="Environment" hint="Drives scheduling and Dev/Test advice and the environment showback. Left blank, it is read from the group tag and name.">
+            <CostField compact label="Group tag" help="Use the same name to group costs and schedule a migration wave." example="Group the API and database as Checkout."><input className="text-input" disabled={readOnly} value={line.group} onChange={(event) => onChange({ group: event.target.value })} /></CostField>
+            <CostField compact label="Environment" help="Used for schedules, Dev/Test suggestions and cost allocation. Leave on Auto to infer it from the workload name and group." example="Mark a staging API as Non-production.">
               <select className="text-input" disabled={readOnly} value={line.environment ?? ""} onChange={(event) => onChange({ environment: (event.target.value || undefined) as Environment | undefined })}>
                 <option value="">{guessLabel(line)}</option>
                 {ENVIRONMENTS.map((env) => <option key={env} value={env}>{ENVIRONMENT_LABEL[env]}</option>)}
               </select>
-            </Field>
-            <Field label="Cost centre" hint="Use the value of your Azure costCenter tag so showback matches the invoice."><input className="text-input" disabled={readOnly} value={line.costCenter ?? ""} maxLength={80} onChange={(event) => onChange({ costCenter: event.target.value })} /></Field>
-            <Field label="Owner" hint="The team or person accountable for this spend."><input className="text-input" disabled={readOnly} value={line.owner ?? ""} maxLength={120} onChange={(event) => onChange({ owner: event.target.value })} /></Field>
+            </CostField>
+            <CostField compact label="Cost centre" help="Use the costCenter tag from your billing records." example="Enter CC-420 for the operations budget."><input className="text-input" disabled={readOnly} value={line.costCenter ?? ""} maxLength={80} onChange={(event) => onChange({ costCenter: event.target.value })} /></CostField>
+            <CostField compact label="Owner" help="Who is responsible for this cost?" example="Enter Platform team for shared services."><input className="text-input" disabled={readOnly} value={line.owner ?? ""} maxLength={120} onChange={(event) => onChange({ owner: event.target.value })} /></CostField>
             {line.kind === "aks" ? <TeamSplitField line={line} readOnly={readOnly} onChange={(teamSplit) => onChange({ teamSplit })} /> : null}
             {line.prices?.ahb || line.components.some(part => part.followParent && part.prices.ahb) ? (
-              <Field label="Hybrid Benefit" hint="Bring your own Windows Server or SQL Server licences with Software Assurance.">
+              <CostField compact label="Hybrid Benefit" help="Override the sheet default for eligible licences only." example="Use Off when Azure should include the Windows licence.">
                 <select className="text-input" disabled={readOnly} value={line.hybridBenefit == null ? "" : line.hybridBenefit ? "on" : "off"} onChange={(event) => onChange({ hybridBenefit: event.target.value === "" ? null : event.target.value === "on" })}>
                   <option value="">Sheet default</option>
                   <option value="on">On</option>
                   <option value="off">Off</option>
                 </select>
-              </Field>
+              </CostField>
             ) : null}
-            <Field label="Notes"><textarea className="text-input" disabled={readOnly} value={line.notes} onChange={(event) => onChange({ notes: event.target.value })} /></Field>
+            <CostField compact label="Notes" help="Record the assumptions behind this charge." example="Record “Load test uses four VMs in June.”"><textarea className="text-input" disabled={readOnly} value={line.notes} onChange={(event) => onChange({ notes: event.target.value })} /></CostField>
             <p className="muted">{regionLabel(line.region)} · {line.pricedCurrency} · {line.priceSource}</p>
             <p className="muted line-feedback">
               Missing an option, or does a price look wrong?{" "}
@@ -182,9 +187,9 @@ function TeamSplitField({ line, readOnly, onChange }: { line: BomLine; readOnly:
   const total = parsed.reduce((sum, part) => sum + part.pct, 0);
   return (
     <>
-      <Field label="Split by team or namespace" hint="One team or namespace per line with its share, e.g. payments 40. Showback by Team / namespace splits this line's cost this way; anything left goes to the owner.">
+      <CostField compact label="Split by team or namespace" help="Enter one team and percentage per line. The owner receives the unassigned share." example="Use “payments 40” for a 40% share.">
         <textarea className="text-input" rows={3} disabled={readOnly} value={text} placeholder={"payments 40\nsearch 35"} onChange={(event) => setText(event.target.value)} onBlur={() => onChange(parsed.length ? parsed : undefined)} />
-      </Field>
+      </CostField>
       {total > 100 ? <p className="warn small span-all">Shares add up to {total}%; only the first 100% is used.</p> : parsed.length ? <p className="muted small span-all">{total}% split{total < 100 ? `, ${100 - total}% to the owner` : ""}.</p> : null}
     </>
   );
@@ -195,18 +200,29 @@ function SiteRecoveryFields({ line, readOnly, onRequote }: { line: BomLine; read
   const current = (line.draft?.siteRecovery ?? null) as { targetRegion?: string; changeGb?: number } | null;
   const target = current?.targetRegion ?? "";
   const [changeGb, setChangeGb] = useState(String(current?.changeGb ?? 50));
+  function priceChanges(raw: string) {
+    const value = Number(raw);
+    if (!raw.trim() || !Number.isFinite(value) || value < 0) {
+      setChangeGb(String(current?.changeGb ?? 50));
+      return;
+    }
+    setChangeGb(raw);
+    if (value !== (current?.changeGb ?? 50)) onRequote({ siteRecovery: { targetRegion: target, changeGb: value } });
+  }
   return (
     <>
-      <Field label="Site Recovery" hint="Replicate these VMs to another region with Azure Site Recovery: a per-VM fee, replica disks there, and transfer of changed data. Failover compute is billed only during a failover or test.">
+      <CostField compact label="Site Recovery" {...recovery}>
         <select className="text-input" disabled={readOnly} value={target} onChange={(event) => onRequote({ siteRecovery: event.target.value ? { targetRegion: event.target.value, changeGb: Number(changeGb) || 0 } : null })}>
           <option value="">Off</option>
-          {REGIONS.filter((region) => region.id !== line.region).map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}
+          {REGIONS.filter((region) => region.id !== line.region && region.id !== "global").map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}
         </select>
-      </Field>
+      </CostField>
       {target ? (
-        <Field label="Changed data per VM (GB / month)" hint="Replication sends the data that changes on each VM's disks to the target region.">
-          <input className="text-input" type="number" min={0} disabled={readOnly} value={changeGb} onChange={(event) => setChangeGb(event.target.value)} onBlur={() => { if (Number(changeGb) !== current?.changeGb) onRequote({ siteRecovery: { targetRegion: target, changeGb: Number(changeGb) || 0 } }); }} />
-        </Field>
+        <CostField compact label="Changed data per VM (GB / month)" help="Monthly disk changes replicated from one VM."
+          example="2 GB of writes a day for 30 days = 60 GB." presets={[...volumes, 60].sort((a,b) => a-b)} onPick={priceChanges}>
+          <input className="text-input" type="number" min={0} step="any" disabled={readOnly} value={changeGb}
+            onChange={event => setChangeGb(event.target.value)} onBlur={event => priceChanges(event.target.value)} />
+        </CostField>
       ) : null}
     </>
   );

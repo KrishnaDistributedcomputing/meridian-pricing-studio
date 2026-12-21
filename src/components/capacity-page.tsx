@@ -31,6 +31,7 @@ import { VmSkuSelect } from "./vm-sku-select";
 import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { api } from "./api";
 import { Dialog, Field } from "./ui";
+import { CostField, CostHelpToggle } from "./cost-field";
 
 type Person = { id: string; name: string } | null;
 type CapacityRequest = {
@@ -376,67 +377,101 @@ function RequestForm({ initial, requestId, onCancel, onSaved }: { initial: Draft
   }
 
   return (
-    <form className="card pad capacity-form" onSubmit={(event) => { event.preventDefault(); void save(true); }}>
+    <form data-cost-section className="card pad capacity-form" onSubmit={(event) => { event.preventDefault(); void save(true); }}>
       <h2>{requestId ? "Edit capacity request" : "New capacity request"}</h2>
+      <CostHelpToggle />
       {error ? <p className="warn" role="alert">{error}</p> : null}
       <fieldset>
         <legend>What you need</legend>
         <div className="customer-grid">
-          <Field label="Title"><input className="text-input" required minLength={3} maxLength={140} value={draft.title} placeholder="e.g. Fraud model training cluster" onChange={(event) => set("title", event.target.value)} /></Field>
-          <Field label="Workload" hint="The application or platform this capacity is for."><input className="text-input" maxLength={140} value={draft.workload} onChange={(event) => set("workload", event.target.value)} /></Field>
-          <Field label="VM size" hint="Every Azure VM size in Microsoft's price list, grouped by series. Type in the filter to narrow it, e.g. D4s, A100 or 8 vcpu.">
+          <CostField label="Title" help="Use a short name approvers will recognize."
+            example="Checkout capacity for holiday traffic">
+            <input className="text-input" required minLength={3} maxLength={140} value={draft.title} placeholder="e.g. Fraud model training cluster" onChange={(event) => set("title", event.target.value)} />
+          </CostField>
+          <CostField label="Workload" help="Application or service that will run on the VMs."
+            example="Online checkout API">
+            <input className="text-input" maxLength={140} value={draft.workload} onChange={(event) => set("workload", event.target.value)} />
+          </CostField>
+          <CostField label="VM size" help="Choose the CPU and memory configuration for one VM. Search by size or processor count."
+            example="Filter by D4s or 8 vCPU.">
             <VmSkuSelect value={draft.sku} onChange={(sku) => set("sku", sku)} />
-          </Field>
-          <Field label="Region">
-            <select className="text-input" value={draft.region} onChange={(event) => {
-              const next = event.target.value;
-              const zonal = regionHasZones(next);
-              setDraft((current) => ({ ...current, region: next, ...(zonal ? {} : { placement: "regional" as const, zone: null }) }));
-            }}>
-              {liveRegions().map((region) => <option key={region.id} value={region.id}>{region.name}{regionHasZones(region.id) ? " · zones" : ""}</option>)}
-            </select>
+          </CostField>
+          <div style={{ minWidth: 0 }}>
+            <CostField label="Region" help="Azure location for the capacity and its VM family quota."
+              example="East US for resources deployed there.">
+              <select className="text-input" value={draft.region} onChange={(event) => {
+                const next = event.target.value;
+                const zonal = regionHasZones(next);
+                setDraft((current) => ({ ...current, region: next, ...(zonal ? {} : { placement: "regional" as const, zone: null }) }));
+              }}>
+                {liveRegions().map((region) => <option key={region.id} value={region.id}>{region.name}{regionHasZones(region.id) ? " · zones" : ""}</option>)}
+              </select>
+            </CostField>
             <ZoneNote region={draft.region} />
-          </Field>
-          <Field label="Placement" hint="Regional: Azure places the VMs anywhere in the region. Zonal: the VMs and any capacity reservation are pinned to one availability zone.">
+          </div>
+          <CostField label="Placement" help="Regional allows any placement in the region. Zonal pins this request to one zone."
+            example="Choose Zonal for hosts that must share a specific zone.">
             <select className="text-input" value={draft.placement} onChange={(event) => setDraft((current) => ({ ...current, placement: event.target.value as Draft["placement"], zone: event.target.value === "zonal" ? current.zone ?? 1 : null }))}>
               <option value="regional">Regional</option>
               {regionHasZones(draft.region) ? <option value="zonal">Zonal</option> : null}
             </select>
-          </Field>
+          </CostField>
           {draft.placement === "zonal" && regionHasZones(draft.region) ? (
-            <Field label="Availability zone" hint="Zone numbers are logical and differ per subscription. Check which physical datacenter zone it maps to before you raise the ask.">
-              <select className="text-input" value={draft.zone ?? 1} onChange={(event) => set("zone", Number(event.target.value))}>
-                {regionZones(draft.region).zones.map((zone) => {
-                  const physical = regionZones(draft.region).physical[String(zone)];
-                  return <option key={zone} value={zone}>Zone {zone}{physical ? ` → ${physical}` : ""}</option>;
-                })}
-              </select>
+            <div style={{ minWidth: 0 }}>
+              <CostField label="Availability zone" help="Choose a logical zone. Verify the physical mapping in the target subscription."
+                example="Choose Zone 2 to match an existing zonal deployment.">
+                <select className="text-input" value={draft.zone ?? 1} onChange={(event) => set("zone", Number(event.target.value))}>
+                  {regionZones(draft.region).zones.map((zone) => {
+                    const physical = regionZones(draft.region).physical[String(zone)];
+                    return <option key={zone} value={zone}>Zone {zone}{physical ? ` → ${physical}` : ""}</option>;
+                  })}
+                </select>
+              </CostField>
               <ZoneMapNote region={draft.region} zone={draft.zone ?? 1} />
-            </Field>
+            </div>
           ) : null}
-          <Field label="Support ticket" hint="The Azure support request number raised for the quota or capacity increase, if one is open."><input className="text-input" maxLength={60} value={draft.supportTicket} placeholder="e.g. 2412180010001234" onChange={(event) => set("supportTicket", event.target.value)} /></Field>
-          <Field label="Number of VMs"><input className="text-input" type="number" min={1} max={10000} required value={draft.quantity} onChange={(event) => set("quantity", Math.max(1, Math.floor(Number(event.target.value) || 1)))} /></Field>
-          <Field label="vCPUs required" hint="Number of VMs × vCPUs per VM. This is what the quota for the VM family must cover.">
-            <input className="text-input" readOnly value={spec ? (draft.quantity * spec.vcpus).toLocaleString("en-US") : "—"} aria-describedby="vcpu-note" />
-            <p className="field-note" id="vcpu-note">{spec ? `${draft.quantity} × ${spec.vcpus} vCPU` : "Pick a VM size"}</p>
-          </Field>
-          <Field label="Environment">
+          <CostField label="Support ticket" help="If a support request is open, copy its Azure case number."
+            example="2412180010001234">
+            <input className="text-input" maxLength={60} value={draft.supportTicket} placeholder="e.g. 2412180010001234" onChange={(event) => set("supportTicket", event.target.value)} />
+          </CostField>
+          <CostField label="Number of VMs" help="Count machines of this size in this location, including standby machines."
+            example="3 application servers and 1 spare require 4 VMs."
+            presets={[1, 2, 3, 4, 5, 8, 10, 16, 20, 32, 50, 100, 250, 500, 1000]} onPick={value => set("quantity", Number(value))}>
+            <input className="text-input" type="number" min={1} max={10000} required value={draft.quantity} onChange={(event) => set("quantity", Math.max(1, Math.floor(Number(event.target.value) || 1)))} />
+          </CostField>
+          <CostField label="vCPUs required" help="The VM family quota must cover this calculated total."
+            example={spec ? `${draft.quantity} × ${spec.vcpus} vCPUs = ${(draft.quantity * spec.vcpus).toLocaleString("en-US")} vCPUs.` : "4 VMs × 8 vCPUs require 32 vCPUs."}>
+            <input className="text-input" readOnly value={spec ? (draft.quantity * spec.vcpus).toLocaleString("en-US") : "—"} />
+          </CostField>
+          <CostField label="Environment" help="Identify what the machines will be used for."
+            example="Choose Disaster recovery for standby servers.">
             <select className="text-input" value={draft.environment} onChange={(event) => set("environment", event.target.value as CapacityEnvironment)}>
               {ENVIRONMENTS.map((value) => <option key={value} value={value}>{ENVIRONMENT_LABEL[value]}</option>)}
             </select>
-          </Field>
-          <Field label="Needed by"><input className="text-input" type="date" value={draft.neededBy} onChange={(event) => set("neededBy", event.target.value)} /></Field>
-          <Field label="Term in months" hint="How long the capacity is held. Used for the term totals below."><input className="text-input" type="number" min={1} max={60} value={draft.termMonths} onChange={(event) => set("termMonths", Math.min(60, Math.max(1, Math.floor(Number(event.target.value) || 1))))} /></Field>
+          </CostField>
+          <CostField label="Needed by" help="Date the capacity should be ready for use."
+            example="For a June 15 launch, allow testing time by requesting June 1.">
+            <input className="text-input" type="date" value={draft.neededBy} onChange={(event) => set("neededBy", event.target.value)} />
+          </CostField>
+          <CostField label="Term in months" help="Planning window used for the totals below. A commitment can extend beyond that window."
+            example="A 6-month pilot at USD 200 per month totals USD 1,200."
+            presets={[1, 3, 6, 12, 18, 24, 36, 48, 60].map(value => ({ value, label: value + (value === 1 ? " month" : " months") }))} onPick={value => set("termMonths", Number(value))}>
+            <input className="text-input" type="number" min={1} max={60} value={draft.termMonths} onChange={(event) => set("termMonths", Math.min(60, Math.max(1, Math.floor(Number(event.target.value) || 1))))} />
+          </CostField>
         </div>
-        <Field label="Business justification"><textarea className="text-input" rows={3} maxLength={4000} value={draft.justification} onChange={(event) => set("justification", event.target.value)} /></Field>
+        <CostField label="Business justification" help="Explain the demand, timing and effect of a shortfall."
+          example="Eight extra hosts are needed to keep order processing within target during the holiday peak.">
+          <textarea className="text-input" rows={3} maxLength={4000} value={draft.justification} onChange={(event) => set("justification", event.target.value)} />
+        </CostField>
       </fieldset>
 
       <fieldset>
         <legend>How to buy it</legend>
         <p className="muted">
           {spec ? `${draft.quantity} × ${shortSku(draft.sku)} is ${(draft.quantity * spec.vcpus).toLocaleString("en-US")} vCPUs` : shortSku(draft.sku)}
-          {estimate ? ` in the ${estimate.family} quota family` : ""} in {regionName(draft.region)}. Linux list prices in USD; pick the option you want approved.
+          {estimate ? ` in the ${estimate.family} quota family` : ""} in {regionName(draft.region)}. Choose the purchase option to request. Rates assume Linux and 730 hours per month in USD.
         </p>
+        <p className="field-note">For example, a 3-month pilot totals three monthly amounts. A one-year commitment still lasts 12 months.</p>
         {estimateError ? <p className="warn" role="alert">{estimateError}</p> : null}
         <PriceTable options={estimate?.options ?? null} selected={draft.commitment} onSelect={(value) => set("commitment", value)} termMonths={draft.termMonths} />
       </fieldset>
@@ -474,11 +509,11 @@ function PriceTable({ options, selected, onSelect, termMonths }: { options: Pric
             return (
               <tr key={commitment} className={selected === commitment ? "is-selected" : ""}>
                 {onSelect ? (
-                  <td><input id={id} type="radio" name="capacity-commitment" checked={selected === commitment} disabled={option.monthly == null} onChange={() => onSelect(commitment)} /></td>
+                  <td><input id={id} aria-describedby={id + "-help"} type="radio" name="capacity-commitment" checked={selected === commitment} disabled={option.monthly == null} onChange={() => onSelect(commitment)} /></td>
                 ) : null}
                 <td>
                   <label htmlFor={onSelect ? id : undefined}><b>{option.label}</b></label>
-                  <div className="muted">{option.monthly == null ? "Not sold for this size and region." : option.note}</div>
+                  <div id={onSelect ? id + "-help" : undefined} className="muted">{option.monthly == null ? "Not sold for this size and region." : option.note}</div>
                 </td>
                 <td className="right num">{money(option.monthly, "USD")}</td>
                 <td className="right num">{money(option.termTotal, "USD")}</td>
@@ -627,6 +662,7 @@ function Register({ register, canApprove, onChanged, onError }: { register: Regi
   const [limit, setLimit] = useState("");
   const [busy, setBusy] = useState(false);
   const registerTable = useTable(register, REGISTER_SORTERS);
+  const families = [...new Set(register.filter(row => row.region === region).map(row => row.family))].sort();
 
   async function saveQuota(input: { region: string; family: string; vcpuLimit: number | null }) {
     setBusy(true);
@@ -686,15 +722,23 @@ function Register({ register, canApprove, onChanged, onError }: { register: Regi
       {canApprove ? (
         <form className="card pad capacity-quota" onSubmit={(event) => { event.preventDefault(); void saveQuota({ region, family, vcpuLimit: limit === "" ? null : Number(limit) }); }}>
           <h2>Record a vCPU quota</h2>
-          <p className="muted">Copy the limit from the subscription&apos;s Usage + quotas blade. Leave the limit empty to remove it.</p>
+          <p className="muted">Copy the limit from the subscription’s Usage + quotas page. Leave the limit empty to remove it.</p>
           <div className="customer-grid terms">
-            <Field label="Region">
+            <CostField label="Region" help="Azure location for the capacity and its VM family quota."
+              example="East US for resources deployed there.">
               <select className="text-input" value={region} onChange={(event) => setRegion(event.target.value)}>
                 {liveRegions().map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
-            </Field>
-            <Field label="Quota family" hint="The VM family, such as Ds_v5 or NCads_A100_v4."><input className="text-input" required value={family} onChange={(event) => setFamily(event.target.value)} /></Field>
-            <Field label="vCPU limit"><input className="text-input" type="number" min={0} value={limit} onChange={(event) => setLimit(event.target.value)} /></Field>
+            </CostField>
+            <CostField label="Quota family" help="Select a family recorded in this region or enter the exact family for a new quota."
+              example="D4s_v5 and D8s_v5 belong to Ds_v5."
+              presets={families} alwaysInput onPick={setFamily}>
+              <input className="text-input" required value={family} onChange={(event) => setFamily(event.target.value)} />
+            </CostField>
+            <CostField label="vCPU limit" help="Enter the actual subscription limit in vCPUs, including capacity already in use."
+              example="If 48 of 100 vCPUs are used, enter 100.">
+              <input className="text-input" type="number" min={0} value={limit} onChange={(event) => setLimit(event.target.value)} />
+            </CostField>
           </div>
           <div className="btn-row"><button className="btn primary" type="submit" disabled={busy}>{busy ? "Saving…" : "Save quota"}</button></div>
         </form>

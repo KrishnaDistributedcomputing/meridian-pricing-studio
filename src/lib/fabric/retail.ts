@@ -5,7 +5,7 @@ import { costSheet } from "@/lib/pricing/engine";
 import { blankDocument, type BomLine, type PriceBook } from "@/lib/pricing/types";
 import { sanitizeDocument } from "@/lib/sheets";
 import {
-  calculateFabric, fabricQuoteScope, incompleteFabricMessage, isFabricRegion, PLANS, requiredFabricMeters, validFabricPrice,
+  calculateFabric, fabricQuoteScope, incompleteFabricMessage, isFabricRegion, missingProPrice, PLANS, requiredFabricMeters, validFabricPrice,
   type FabricInput, type FabricLine, type FabricRateKey, type FabricRates,
 } from "./engine";
 
@@ -113,6 +113,7 @@ function toSheetLine(input: FabricInput, rates: FabricRates, line: FabricLine): 
 
 export function fabricDocument(input: FabricInput, rates: FabricRates, name: string) {
   const result = calculateFabric(input, rates);
+  if (result.unpricedSeats) throw new Error(missingProPrice);
   const document = sanitizeDocument(blankDocument({
     name, currency: "USD", defaultRegion: input.region, projectName: serviceName,
     notes: [

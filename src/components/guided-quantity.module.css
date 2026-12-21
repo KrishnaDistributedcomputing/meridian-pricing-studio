@@ -20,5 +20,7 @@
   scroll-margin-top: 125px;
 }
 .field small { font-size: 13px; line-height: 1.5; color: var(--muted, var(--copy)); }
+.field .example { display: block; margin-top: 3px; color: var(--ink, var(--text)); }
+.example b { font-weight: 650; margin-inline-end: 3px; color: var(--accent-text, var(--action)); }
 .field small[role=alert] { color: var(--danger, #b43227); font-weight: 560; }
 .field input[aria-invalid=true] { border-color: var(--danger, #b43227); }

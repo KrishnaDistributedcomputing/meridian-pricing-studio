@@ -16,6 +16,16 @@ export type FabricInput = {
   hot: number; cool: number; cold: number; cache: number; bcdr: boolean; spark: number;
   authors: number; viewers: number; coveredAuthors: number; coveredViewers: number; pro: number; extra: number;
 };
+// A zero seat price can be used for planning. It is a complete quote only
+// when existing coverage and the capacity tier cover everyone who needs Pro.
+export function fabricAccess(input: FabricInput) {
+  const publishers = input.authors - input.coveredAuthors;
+  const viewers = input.cu >= 64 ? 0 : input.viewers - input.coveredViewers;
+  const seats = publishers + viewers;
+  return { publishers, viewers, seats, unpricedSeats: input.pro === 0 ? seats : 0 };
+}
+export const missingProPrice = "Enter a Power BI Pro seat price above zero or update existing license coverage before saving or exporting.";
+
 // Keep the scope with exported and saved estimates, even after a sheet is
 // copied to another region. Retail prices alone cannot confirm eligibility.
 export function fabricQuoteScope(input: FabricInput) {
@@ -146,14 +156,14 @@ export function calculateFabric(i: FabricInput, r: FabricRates) {
     storage += base;
     dr += amount - base;
   }
-  const publishers = i.authors - i.coveredAuthors;
-  const viewers = i.cu >= 64 ? 0 : i.viewers - i.coveredViewers;
-  const seats = publishers + viewers;
-  const licenses = add("pro", "Power BI Pro", seats, i.pro, n(seats) + " new seats × $" + n(i.pro) + "/month");
+  const access = fabricAccess(i);
+  const licenses = add("pro", "Power BI Pro", access.seats, i.pro, access.unpricedSeats
+    ? n(access.seats) + " new seats excluded pending a price"
+    : n(access.seats) + " new seats × $" + n(i.pro) + "/month");
   if (i.extra) add("extra", "External services", 1, i.extra, "Monthly budget · $" + n(i.extra));
   const monthly = stableTotal(lines.reduce((sum, line) => sum + line.monthly, 0));
   return {
-    lines, monthly, annual: stableTotal(monthly * 12), capacity: pool + spark, storage, dr, licenses, publishers, viewers, seats,
+    lines, monthly, annual: stableTotal(monthly * 12), capacity: pool + spark, storage, dr, licenses, ...access,
     alternatives, commitment: term ? i.cu * capacityRate : 0, term, pool, spark,
   };
 }

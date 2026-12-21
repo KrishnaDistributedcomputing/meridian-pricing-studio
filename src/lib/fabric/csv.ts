@@ -1,6 +1,6 @@
 import { regionLabel } from "@/lib/azure/regions";
 import { toCsv } from "@/lib/format";
-import { calculateFabric, fabricQuoteScope, PLANS, type FabricInput, type FabricRates } from "./engine";
+import { calculateFabric, fabricQuoteScope, missingProPrice, PLANS, type FabricInput, type FabricRates } from "./engine";
 
 const source = "https://azure.microsoft.com/en-us/pricing/details/microsoft-fabric/";
 export const proSource = "https://www.microsoft.com/en-us/microsoft-fabric/features/power-bi/pricing";
@@ -14,6 +14,7 @@ const detail = decimal(6);
 
 export function fabricCsv(input: FabricInput, rates: FabricRates) {
   const q = calculateFabric(input, rates);
+  if (q.unpricedSeats) throw new Error(missingProPrice);
   const pricedAt = new Date(rates.pricedAt).toISOString().slice(0, 16).replace("T", " ") + " UTC";
   return toCsv([
     ["Microsoft Fabric", regionLabel(input.region), "F" + input.cu, PLANS[input.plan], "USD", pricedAt],

@@ -66,10 +66,10 @@ export function Landing() {
           <div className={s.intro}>
             <span className={s.eyebrow}>Azure pricing &amp; FinOps studio</span>
             <h1 id="home-title">What will your <em>Azure</em> design cost?</h1>
-            <p>Customize a workload with Azure retail prices and share an itemized quote. Trace traffic across <Link href="/architectures">{costModels.length} animated architectures</Link> or import your Azure Pricing Calculator workbook.</p>
+            <p>Choose from <a href="#cost-models">{costModels.length} cost models</a>, adjust Azure usage and share an itemized quote. Trace traffic across <Link href="/architectures">{costModels.length} animated architectures</Link> or import your Azure Pricing Calculator workbook.</p>
             <div className={s.actions}>
               <Link className={s.primary} href="/calculator">Open calculator <Arrow /></Link>
-              <a className={s.secondary} href="#cost-models">{costModels.length} cost models</a>
+              <Link className={s.secondary} href="/demo"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2v12L14 8Z" fill="currentColor"/></svg>Try the demo</Link>
             </div>
             <p className={s.credit}>List prices from <a href="https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices">Microsoft’s Azure Retail Prices API</a></p>
           </div>
@@ -133,7 +133,7 @@ export function Landing() {
           <span className={s.eyebrow}>Architecture &amp; governance</span>
           <h2 id="workflow-title">From design review to budget approval.</h2>
           <p>Trace a component to its cost and see how it relates to the Azure Well-Architected Framework (WAF) and Cloud Adoption Framework (CAF).</p>
-          <Link className={s.textLink} href="/calculator/demo">Open the guided demo <Arrow /></Link>
+          <Link className={s.textLink} href="/calculator/demo">Try the network design demo <Arrow /></Link>
         </div>
         <div className={s.steps}>
           {workflows.map(item => (

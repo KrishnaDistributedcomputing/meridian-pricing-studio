@@ -15,6 +15,9 @@ import { currentCustomer, onRecentChange, recentSheets, setActiveOrg, type Recen
 
 const TITLES: Record<string, string> = {
   "/overview": "Overview",
+  "/ai": "AI costs",
+  "/engines": "Cost engines",
+  "/activity": "Audit trail",
   "/sheets": "What-if sheets",
   "/studio": "New estimate",
   "/studio/calculator": "Cost modeling",
@@ -39,12 +42,19 @@ function pageTitle(pathname: string): string {
   if (pathname.startsWith("/s/")) return "What-if sheet";
   if (pathname.startsWith("/estimates/")) return "Azure calculator estimate";
   if (pathname.startsWith("/vm/")) return "VM size";
-  if (pathname.startsWith("/compare")) return "Compare";
+  if (pathname.startsWith("/compare")) return "Compare VM sizes";
+  if (pathname === "/docs" || pathname.startsWith("/docs/")) return "Documentation";
   return TITLES[pathname] ?? "Meridian";
 }
 
 function NavIcon({ href }: { href: string }) {
   const common = { fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+  if (href === "/demo") return <svg viewBox="0 0 20 20" aria-hidden="true">
+    <circle cx="10" cy="10" r="7.5" {...common} /><path d="M8 6.5v7l5.5-3.5z" {...common} />
+  </svg>;
+  if (href === "/compare") return <svg viewBox="0 0 20 20" aria-hidden="true">
+    <path d="M2 4h6v12H2zM12 4h6v12h-6zM4 13h2m8 0h2" {...common} />
+  </svg>;
   if (href === "/overview") {
     return (
       <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -319,7 +329,7 @@ export function Shell({
           <input ref={searchRef} name="q" type="search" placeholder="Search Azure services" aria-label="Search services" aria-keyshortcuts="/" />
           <kbd aria-hidden="true">/</kbd>
         </form>
-        <span className="portal-meta">{isCalculator(pathname) ? "Modeling" : pathname === "/studio/changes" ? "Review" : "Retail rates · USD"}</span>
+        <span className="portal-meta">{isCalculator(pathname) ? "Modeling" : pathname === "/studio/changes" ? "Review" : "Retail rates"}</span>
         <div className="portal-account" ref={accountRef}>
           {viewer ? (
             <>

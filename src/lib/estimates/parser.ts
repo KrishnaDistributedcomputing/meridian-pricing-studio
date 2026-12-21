@@ -375,7 +375,7 @@ function parseCalculatorWorkbook(fileName: string, sheets: WorkbookSheet[], colu
     const field = LABEL_MAP[label];
     if (field && row[1]?.trim()) meta[field] = row[1].trim();
     else if (!meta.name && usableTitle(row.filter((cell) => cell.trim()).join(" "))) meta.name = row.filter((cell) => cell.trim()).join(" ").trim();
-    const code = row.join(" ").match(/\b(USD|CAD|EUR|GBP|AUD|INR|JPY)\b/);
+    const code = row.join(" ").match(/\b(USD|CAD|EUR|GBP|AUD|INR|JPY|CHF|BRL|SGD|SEK|NOK|NZD)\b/);
     if (code && !meta.currency) meta.currency = code[1];
   });
   const built = collectLines(header, chosen.sheet.rows.slice(headerAt + 1), fields);

@@ -3,8 +3,11 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { REGIONS } from "@/lib/azure/regions";
-import { useDisplayFormat } from "@/lib/display-client";
+import { REGIONS, regionsByGeography } from "@/lib/azure/regions";
+import { CURRENCIES } from "@/lib/pricing/types";
+import { CUSTOMER_ID, type Customer } from "@/lib/customer-terms";
+import { CostField } from "./cost-field";
+import { useDisplayFormat, useFormatProfile } from "@/lib/display-client";
 import { TEMPLATE_CATEGORIES, type TemplateCategory } from "@/lib/template-categories";
 import { api } from "./api";
 
@@ -43,10 +46,21 @@ function regionLabel(id: string): string {
   return REGIONS.find((region) => region.id === id)?.name ?? id;
 }
 
+const groups = regionsByGeography().filter(group => group.geography !== "Global");
+type Account = Pick<Customer, "id" | "name" | "currency" | "region">;
+
 export function Home() {
-  const { money, dateTime } = useDisplayFormat();
-  const router = useRouter();
   const params = useSearchParams();
+  return <Studio key={params.toString()} customerId={params.get("customer") ?? ""}
+    templateId={params.get("template")} initialCurrency={params.get("currency")} initialRegion={params.get("region")} />;
+}
+
+function Studio({ customerId, templateId, initialCurrency, initialRegion }: {
+  customerId: string; templateId: string | null; initialCurrency: string | null; initialRegion: string | null;
+}) {
+  const { money, dateTime, settings } = useDisplayFormat();
+  const profile = useFormatProfile();
+  const router = useRouter();
   const started = useRef(false);
   const [sheets, setSheets] = useState<SheetCard[]>([]);
   const [estimates, setEstimates] = useState<EstimateCard[]>([]);
@@ -56,8 +70,14 @@ export function Home() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   // Opened as "New estimate for <customer>": new sheets link to that customer and take their terms.
-  const customerId = /^cus_[a-f0-9]{24}$/.test(params.get("customer") ?? "") ? (params.get("customer") as string) : "";
-  const [customer, setCustomer] = useState<{ id: string; name: string; currency: string; region: string } | null>(null);
+  const [customer, setCustomer] = useState<Account | null>(null);
+  const [customerError, setCustomerError] = useState("");
+  const [pickedRegion, setRegion] = useState(REGIONS.find(r => r.id !== "global" && r.id === initialRegion)?.id ?? "");
+  const [pickedCurrency, setCurrency] = useState<string | undefined>(CURRENCIES.find(c => c === initialCurrency?.toUpperCase()));
+  const region = customer?.region ?? pickedRegion;
+  const currency = customer?.currency ?? pickedCurrency ?? settings.currency;
+  const waiting = customerId ? !customer : !pickedCurrency && profile?.status === "loading";
+  const blocked = waiting || !!busy;
   const [revealUrl, setRevealUrl] = useState("");
 
   async function reload() {
@@ -76,29 +96,37 @@ export function Home() {
   }, []);
 
   useEffect(() => {
-    if (!customerId) {
-      setCustomer(null);
+    if (!customerId) return;
+    const message = "This customer could not be loaded. Choose a customer or start without one.";
+    if (!CUSTOMER_ID.test(customerId)) {
+      setCustomerError(message);
       return;
     }
-    void api<{ customer: { id: string; name: string; currency: string; region: string } }>(`/api/customers/${customerId}`)
-      .then((data) => setCustomer(data.customer))
-      .catch(() => setCustomer(null));
+    const controller = new AbortController();
+    void api<{ customer: Account }>(`/api/customers/${customerId}`, { signal: controller.signal })
+      .then(({ customer }) => {
+        if (controller.signal.aborted) return;
+        if (customer?.id === customerId) setCustomer(customer);
+        else setCustomerError(message);
+      })
+      .catch(() => { if (!controller.signal.aborted) setCustomerError(message); });
+    return () => controller.abort();
   }, [customerId]);
 
   useEffect(() => {
-    const template = params.get("template");
-    if (!template || started.current) return;
+    if (!templateId || waiting || started.current) return;
     started.current = true;
-    void openTemplate(template);
-  }, [params]);
+    void openTemplate(templateId);
+  }, [templateId, waiting]);
 
   async function openTemplate(id: string) {
+    if (blocked) return;
     setBusy(id);
     setError("");
     try {
       const data = await api<{ sheet: { id: string } }>("/api/sheets/template", {
         method: "POST",
-        body: JSON.stringify({ templateId: id, currency: "USD", ...(customerId ? { clientId: customerId } : {}) }),
+        body: JSON.stringify({ templateId: id, currency, ...(region ? { region } : {}), ...(customer ? { clientId: customer.id } : {}) }),
       });
       router.push(`/s/${data.sheet.id}`);
     } catch (reason) {
@@ -121,15 +149,29 @@ export function Home() {
   }
 
   async function blank() {
-    const data = await api<{ sheet: { id: string } }>("/api/sheets", {
-      method: "POST",
-      body: JSON.stringify({
-        document: customer
-          ? { name: `${customer.name} estimate`, clientId: customer.id, currency: customer.currency, defaultRegion: customer.region }
-          : { name: "New what-if sheet", currency: "CAD", defaultRegion: "canadacentral" },
-      }),
-    });
-    router.push(`/s/${data.sheet.id}`);
+    if (blocked) return;
+    if (!region) {
+      document.getElementById("studio-region")?.focus();
+      setError("Choose an Azure region for your blank sheet.");
+      return;
+    }
+    setBusy("blank");
+    setError("");
+    try {
+      const document = {
+        name: customer ? `${customer.name} estimate` : "New what-if sheet",
+        ...(customer ? { clientId: customer.id } : {}),
+        currency, defaultRegion: region,
+      };
+      const data = await api<{ sheet: { id: string } }>("/api/sheets", {
+        method: "POST", body: JSON.stringify({ document }),
+      });
+      router.push(`/s/${data.sheet.id}`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not create a sheet.");
+    } finally {
+      setBusy("");
+    }
   }
 
   const featured = templates.find((template) => template.id === "enterprise-bom");
@@ -167,7 +209,6 @@ export function Home() {
           </p>
         </div>
         <div className="btn-row">
-          <button className="btn primary" type="button" onClick={() => void blank()}>Blank sheet</button>
           <Link className="btn quiet" href={customerId ? `/studio/calculator?customer=${customerId}` : "/calculator"}>Model Azure costs</Link>
           <label className="btn quiet">
             Import JSON
@@ -176,14 +217,44 @@ export function Home() {
           {customer ? <Link className="btn quiet" href="/studio">Not for {customer.name}</Link> : null}
         </div>
       </header>
-      {error ? <p className="warn">{error}</p> : null}
+      {customerId && !customer ? (
+        customerError ? <p className="warn" role="alert">{customerError} <Link href="/customers">Customers</Link> · <Link href="/studio">Start without a customer</Link></p>
+          : <p role="status">Loading customer pricing…</p>
+      ) : (
+        <div className="card pad btn-row" style={{ alignItems: "flex-start", marginBottom: 16, gap: 16 }}>
+          <div style={{ flex: "1 1 260px", minWidth: 0 }}>
+            <CostField id="studio-region" label="Azure region" help={customer ? "The linked customer sets the region." : "Choose a location for a blank sheet or keep each template’s own region."}
+              example="West Europe for resources in the Netherlands.">
+              <select className="text-input" value={region} disabled={!!customer || !!busy} onChange={e => { setRegion(e.target.value); setError(""); }}>
+                <option value="">Use template region</option>
+                {customer && !groups.some(group => group.regions.some(r => r.id === region)) && <option value={region}>{regionLabel(region)}</option>}
+                {groups.map(group => <optgroup key={group.geography} label={group.geography}>
+                  {group.regions.map(r => <option key={r.id} value={r.id}>{r.name}{r.access ? ` (${r.access})` : ""}</option>)}
+                </optgroup>)}
+              </select>
+            </CostField>
+          </div>
+          <div style={{ flex: "1 1 210px", minWidth: 0 }}>
+            <CostField label="Currency" help={customer ? "The linked customer sets the currency." : "Price new sheets and templates in this currency. Imports retain their own prices."}
+              example="EUR for a quote in euros.">
+              <select className="text-input" value={currency} disabled={!!customer || !!busy} onChange={e => setCurrency(e.target.value)}>
+                {CURRENCIES.map(code => <option key={code}>{code}</option>)}
+              </select>
+            </CostField>
+          </div>
+          <button className="btn primary" type="button" disabled={blocked} style={{ alignSelf: "center" }} onClick={() => void blank()}>
+            {busy === "blank" ? "Creating…" : "Blank sheet"}
+          </button>
+        </div>
+      )}
+      {error ? <p className="warn" role="alert">{error}</p> : null}
       {notice ? <p className="good">{notice}</p> : null}
       <div className="studio-fit">
         <section className="card studio-feature-card">
           <div className="kicker">Ready to load</div>
           <h2>{featured?.name}</h2>
           <p className="muted clamp-2">{featured?.summary} About {featured?.lines} lines, priced live when you open it.</p>
-          <button className="btn primary" type="button" disabled={busy === "enterprise-bom"} onClick={() => void openTemplate("enterprise-bom")}>
+          <button className="btn primary" type="button" disabled={blocked} onClick={() => void openTemplate("enterprise-bom")}>
             {busy === "enterprise-bom" ? "Pricing from Microsoft…" : "Open the enterprise BOM"}
           </button>
           <div className="studio-summaries">
@@ -241,7 +312,7 @@ export function Home() {
           </div>
           <div className="studio-template-grid">
             {shown.map((template) => (
-              <button key={template.id} type="button" disabled={Boolean(busy)} onClick={() => void openTemplate(template.id)}>
+              <button key={template.id} type="button" disabled={blocked} onClick={() => void openTemplate(template.id)}>
                 <strong>{busy === template.id ? "Pricing from Microsoft…" : template.name}</strong>
                 <span>{template.summary}</span>
               </button>

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { previousFormats, useDisplayFormat, useFormatProfile } from "@/lib/display-client";
 import { dateFormats, defaultDisplay, isDisplayPatch, numberFormats, parseDisplay, precisions, type DisplayPreferences } from "@/lib/display-format";
+import { CURRENCIES, type CurrencyCode } from "@/lib/pricing/types";
 import styles from "./format-settings.module.css";
 
 const commonZones = [
@@ -42,7 +43,7 @@ export function FormatSettings({ username }: { username?: string }) {
     <section className={`card ${styles.panel}`}>
       <header className="card-header">
         <h2>Currency, date and time</h2>
-        <p className="muted">Changes save automatically to your profile and apply on every device where you sign in. Prices stay in their original currencies.</p>
+        <p className="muted">Changes save automatically to your profile and apply on every device where you sign in. Your working currency sets the starting point for new estimates. Saved amounts, imported workbooks and customer agreements keep their original currencies.</p>
       </header>
       {previous && !profile.hasPreferences && (
         <div className={styles.import}>
@@ -55,6 +56,13 @@ export function FormatSettings({ username }: { username?: string }) {
       )}
       <div className={`card-body ${styles.layout}`}>
         <div className={styles.fields}>
+          <label className={`field ${styles.wide}`}>
+            <span className="field-label">Preferred currency</span>
+            <select className="text-input" aria-describedby="currency-example" value={settings.currency} onChange={e => update({ currency:e.target.value as CurrencyCode })}>
+              {CURRENCIES.map(code => <option key={code} value={code}>{code} · {new Intl.DisplayNames("en", { type:"currency" }).of(code)}</option>)}
+            </select>
+            <span id="currency-example" className="small muted">For example, choose CAD for new Canadian dollar budgets. Meridian requests Microsoft’s retail prices in the chosen currency. A region or an explicit quote choice can override it.</span>
+          </label>
           <label className="field">
             <span className="field-label">Currency display</span>
             <select className="text-input" value={settings.notation} onChange={(e) => update({ notation: e.target.value as DisplayPreferences["notation"] })}>
@@ -99,8 +107,8 @@ export function FormatSettings({ username }: { username?: string }) {
         <aside className={styles.preview} aria-label="Format preview" aria-live="polite">
           <div className="kicker">Live preview</div>
           <dl>
-            <dt>Monthly cost in USD</dt>
-            <dd>{money("5571.12034", "USD")}</dd>
+            <dt>Monthly example in {settings.currency}</dt>
+            <dd>{money("5571.12034", settings.currency)}</dd>
             <dt>Sample amount in JPY</dt>
             <dd>{money("12345.6789", "JPY")}</dd>
             <dt>Example upload</dt>

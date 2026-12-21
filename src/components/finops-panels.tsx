@@ -3,7 +3,7 @@
 import { upfrontTerms } from "@/lib/pricing/renewals";
 import { GrowthProjection } from "./growth-projection";
 import { RoiCalculator } from "./roi-calculator";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { forecast, workloadGroups, type Forecast } from "@/lib/finops/forecast";
 import { applyRecommendation, combinedSavings, commitmentCoverage, PHASES, phaseOf, recommendations, type Recommendation } from "@/lib/finops/optimize";
 import { governanceBicep } from "@/lib/finops/governance-kit";
@@ -14,7 +14,10 @@ import { useDisplayFormat } from "@/lib/display-client";
 import { formatPercent } from "@/lib/format";
 import type { EstimateDocument, FinopsPlan, MigrationWave, SheetCost } from "@/lib/pricing/types";
 import { Pager, SortTh, useTable, type Sorters } from "./data-table";
-import { Field, Segmented } from "./ui";
+import { Segmented } from "./ui";
+import { CostField, CostHelpToggle } from "./cost-field";
+import { budgetAmounts, growthPresets, PlanNumber } from "./plan-number";
+import styles from "./finance-guide.module.css";
 
 export type FinopsView = "bom" | "optimize" | "forecast" | "showback" | "readiness" | "diagram";
 
@@ -175,6 +178,7 @@ export function OptimizePanel({ doc, cost, readOnly, update, finops }: PanelProp
 
 export function ForecastPanel({ doc, cost, readOnly, update, finops }: PanelProps & { finops: ReturnType<typeof useFinops> }) {
   const { money: formatMoney } = useDisplayFormat();
+  const waveHelp = useId();
   const plan = planOf(doc);
   const fc = finops.forecast;
   const renewals = useMemo(() => upfrontTerms(cost), [cost]);
@@ -189,32 +193,42 @@ export function ForecastPanel({ doc, cost, readOnly, update, finops }: PanelProp
   };
   return (
     <div className="finops-panel">
-      <div className="card pad">
-        <h3>Budget</h3>
-        <div className="finops-form">
-          <Field label={`Monthly budget (${doc.currency})`} hint="Use the figure you will set in Azure Cost Management. 0 means no budget.">
-            <input className="text-input" type="number" min={0} disabled={readOnly} value={plan.monthlyBudget || ""} placeholder="Not set" onChange={(event) => setPlan({ monthlyBudget: Number(event.target.value) })} />
-          </Field>
-          <Field label="Alert at %" hint="Matches an Azure budget alert threshold. Months at or above it are flagged.">
-            <input className="text-input" type="number" min={1} max={200} disabled={readOnly} value={plan.alertPct} onChange={(event) => setPlan({ alertPct: Number(event.target.value) })} />
-          </Field>
-          <Field label="First month">
+      <div className="card pad" data-cost-section>
+        <div className="growth-head"><h3>Budget</h3><CostHelpToggle /></div>
+        <div className={styles.plan}>
+          <PlanNumber label={`Monthly budget (${doc.currency})`} disabled={readOnly} value={plan.monthlyBudget}
+            onSet={monthlyBudget => setPlan({ monthlyBudget })}
+            presets={[{ value: 0, label: "No budget set" }, ...budgetAmounts]}
+            help="Monthly spending limit used to flag forecast overruns. Use your approved amount."
+            example={`A budget of ${formatMoney(5000, doc.currency)} flags a month with ${formatMoney(5200, doc.currency)} of charges.`} />
+          <PlanNumber label="Alert at %" disabled={readOnly} value={plan.alertPct} min={1} max={200} whole
+            onSet={alertPct => setPlan({ alertPct })} presets={[50, 70, 75, 80, 90, 95, 100].map(value => ({ value, label: value + "%" }))}
+            help="Flag months reaching this share of the budget. This forecast sends no notifications."
+            example={`80% of ${formatMoney(5000, doc.currency)} is ${formatMoney(4000, doc.currency)}.`} />
+          <CostField label="First month" help="Calendar month when the forecast starts." example="Choose April to start an April–March fiscal year.">
             <input className="text-input" type="month" disabled={readOnly} value={plan.startMonth} onChange={(event) => event.target.value && setPlan({ startMonth: event.target.value })} />
-          </Field>
-          <Field label="Horizon">
+          </CostField>
+          <CostField label="Horizon" help="How far ahead to forecast, including the first month." example="36 months covers three complete years.">
             <select className="text-input" disabled={readOnly} value={plan.horizonMonths} onChange={(event) => setPlan({ horizonMonths: Number(event.target.value) })}>
               {HORIZONS.map((months) => <option key={months} value={months}>{months} months</option>)}
             </select>
-          </Field>
-          <Field label="Growth % a year" hint="Organic growth in usage after migration, compounded monthly.">
-            <input className="text-input" type="number" min={-50} max={300} disabled={readOnly} value={plan.growthPctPerYear} onChange={(event) => setPlan({ growthPctPerYear: Number(event.target.value) })} />
-          </Field>
-          <Field label="Business unit" hint="Unit economics: what the workload serves, such as active users, orders or transactions.">
-            <input className="text-input" maxLength={40} disabled={readOnly} value={plan.unitName} placeholder="e.g. active users" onChange={(event) => setPlan({ unitName: event.target.value })} />
-          </Field>
-          <Field label="Units a month" hint="How many of that unit the workload serves in a month at full run rate.">
-            <input className="text-input" type="number" min={0} disabled={readOnly} value={plan.unitsPerMonth || ""} placeholder="Not set" onChange={(event) => setPlan({ unitsPerMonth: Number(event.target.value) })} />
-          </Field>
+          </CostField>
+          <PlanNumber label="Growth % a year" disabled={readOnly} min={-50} max={300} value={plan.growthPctPerYear}
+            onSet={growthPctPerYear => setPlan({ growthPctPerYear })} presets={growthPresets}
+            help="Annual change in usage costs, compounded monthly. Fixed commitments stay level."
+            example={`At 10% growth, variable spend rises from ${formatMoney(1000, doc.currency)} to ${formatMoney(1100, doc.currency)} in a year.`} />
+          <CostField label="Business unit" help="Name the activity you want to price individually."
+            example="Select order to calculate the cost per order."
+            presets={[{ value: "", label: "No unit selected" }, "active user", "order", "transaction", "resolved case", "request"]}
+            onPick={unitName => setPlan({ unitName })}>
+            <input className="text-input" maxLength={40} disabled={readOnly} value={doc.finops?.unitName ?? plan.unitName}
+              placeholder="e.g. active user" onChange={(event) => setPlan({ unitName: event.target.value })} />
+          </CostField>
+          <PlanNumber label="Units a month" disabled={readOnly} value={plan.unitsPerMonth}
+            onSet={unitsPerMonth => setPlan({ unitsPerMonth })}
+            presets={[{ value: 0, label: "Volume not set" }, 100, 500, 1000, 5000, 10000, 50000, 100000, 1000000]}
+            help="Monthly count at full usage. Set a business unit above to see the unit cost."
+            example={`${formatMoney(5000, doc.currency)} divided by 1,000 orders costs ${formatMoney(5, doc.currency)} per order.`} />
         </div>
       </div>
 
@@ -250,7 +264,7 @@ export function ForecastPanel({ doc, cost, readOnly, update, finops }: PanelProp
 
       <div className="card pad">
         <h3>Migration waves</h3>
-        <p className="muted small">Each workload group (the line&apos;s group tag) starts in a month and ramps to full use. Groups left at month 1 with a 1-month ramp run from the start.</p>
+        <p className="muted small" id={waveHelp}>Select when each group starts and how long it takes to reach full usage. <b>Example</b> An April start with a 2-month ramp uses half the variable capacity in April and all of it in May. Commitments start in full in April.</p>
         <table className="table wave-table">
           <thead><tr><SortTh table={waveTable} sortKey="group">Workload</SortTh><SortTh table={waveTable} sortKey="monthly" numeric>Run rate</SortTh><th>Starts</th><th>Ramp</th></tr></thead>
           <tbody>
@@ -261,13 +275,14 @@ export function ForecastPanel({ doc, cost, readOnly, update, finops }: PanelProp
                   <td>{group.group} <span className="muted">· {group.lines} {group.lines === 1 ? "line" : "lines"}</span></td>
                   <td className="num">{formatMoney(group.monthly, doc.currency)}</td>
                   <td>
-                    <select className="text-input" aria-label={`${group.group} start month`} disabled={readOnly} value={wave.startOffset} onChange={(event) => setWave(group.group, { startOffset: Number(event.target.value) })}>
+                    <select className="text-input" aria-label={`${group.group} start month`} aria-describedby={waveHelp} disabled={readOnly} value={wave.startOffset} onChange={(event) => setWave(group.group, { startOffset: Number(event.target.value) })}>
+                      {wave.startOffset >= plan.horizonMonths && <option value={wave.startOffset}>Month {wave.startOffset + 1} · beyond forecast</option>}
                       {Array.from({ length: Math.min(36, plan.horizonMonths) }, (_, index) => <option key={index} value={index}>{fc.months[index]?.label ?? `Month ${index + 1}`}</option>)}
                     </select>
                   </td>
                   <td>
-                    <select className="text-input" aria-label={`${group.group} ramp`} disabled={readOnly} value={wave.rampMonths} onChange={(event) => setWave(group.group, { rampMonths: Number(event.target.value) })}>
-                      {[1, 2, 3, 4, 6, 9, 12].map((months) => <option key={months} value={months}>{months === 1 ? "All at once" : `${months} months`}</option>)}
+                    <select className="text-input" aria-label={`${group.group} ramp`} aria-describedby={waveHelp} disabled={readOnly} value={wave.rampMonths} onChange={(event) => setWave(group.group, { rampMonths: Number(event.target.value) })}>
+                      {Array.from({ length: 24 }, (_, i) => i + 1).map((months) => <option key={months} value={months}>{months === 1 ? "All at once" : `${months} months`}</option>)}
                     </select>
                   </td>
                 </tr>
@@ -330,6 +345,7 @@ function forecastCsv(doc: EstimateDocument, fc: Forecast): string {
 
 export function ShowbackPanel({ doc, cost }: PanelProps) {
   const { money: formatMoney } = useDisplayFormat();
+  const spreadHelp = useId();
   const [dimension, setDimension] = useState<ShowbackDimension>("costCenter");
   const [spread, setSpread] = useState(true);
   const data = useMemo(() => showback(doc, dimension, spread, cost), [doc, dimension, spread, cost]);
@@ -339,9 +355,10 @@ export function ShowbackPanel({ doc, cost }: PanelProps) {
       <div className="card pad">
         <div className="showback-tools">
           <Segmented label="Allocate by" value={dimension} onChange={setDimension} options={(Object.keys(DIMENSION_LABEL) as ShowbackDimension[]).map((value) => ({ value, label: DIMENSION_LABEL[value] }))} />
-          <label className="check"><input type="checkbox" checked={spread} onChange={(event) => setSpread(event.target.checked)} /> Spread shared platform and support</label>
+          <label className="check"><input type="checkbox" aria-describedby={spreadHelp} checked={spread} onChange={(event) => setSpread(event.target.checked)} /> Spread shared platform and support</label>
           <button type="button" className="btn quiet" onClick={() => download(`${slug(doc.name)}-showback.csv`, showbackCsv(doc, data, dimension), "text/csv")}>Showback CSV</button>
         </div>
+        <p className="muted small" id={spreadHelp}>Choose a grouping such as cost centre, then decide whether to distribute shared costs by direct spend. <b>Example</b> A cost centre with 30% of direct spend receives 30% of shared costs when enabled.</p>
         {data.allocatedRatio != null && data.allocatedRatio < 1 && dimension !== "group" ? (
           <p className="warn">{formatPercent(1 - data.allocatedRatio, 0)} of spend has no {DIMENSION_LABEL[dimension].toLowerCase()}. Set it on each line under Edit.</p>
         ) : null}

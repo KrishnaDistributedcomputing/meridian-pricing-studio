@@ -2,7 +2,7 @@ import { recordActivity } from "@/lib/activity";
 import { assertSameOrigin, clientKey, rateLimit, userFromRequest } from "@/lib/auth";
 import { withLivePrices } from "@/lib/azure/client";
 import { BodyError, readBoundedJson } from "@/lib/bounded-body";
-import { isFabricRegion, validFabricInput } from "@/lib/fabric/engine";
+import { fabricAccess, isFabricRegion, missingProPrice, validFabricInput } from "@/lib/fabric/engine";
 import { fabricDocument, fabricRates, IncompleteFabricRates, reviewedRatesMatch, validReviewedRates } from "@/lib/fabric/retail";
 import { checkPermission } from "@/lib/rbac";
 import { RETAIL_LIMITS } from "@/lib/retail-limit";
@@ -61,6 +61,7 @@ export async function POST(request: Request) {
         !name || name.length > 140 || /[\u0000-\u001f\u007f]/.test(name)) {
       throw new BodyError("Check your quote name, Fabric settings and reviewed prices.");
     }
+    if (fabricAccess(input).unpricedSeats) throw new BodyError(missingProPrice);
     return await runInOrg(org, async () => {
       if (!(await checkPermission(user.id, "sheets:create", { resourceType: "workspace" }))) {
         return respond({ error: "You do not have permission to create a what-if sheet." }, 403);

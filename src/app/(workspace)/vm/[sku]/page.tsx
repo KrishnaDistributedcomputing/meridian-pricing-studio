@@ -1,4 +1,4 @@
-import { vmMarket, vmQuery, type VmQuery } from "@/lib/vm/market";
+import { vmRouteMarket, vmQuery, type VmQuery } from "@/lib/vm/market";
 import type { Metadata } from "next";
 import { permanentRedirect } from "next/navigation";
 import { VmPage } from "@/components/vm-page";
@@ -25,7 +25,7 @@ export default async function VmRoute({
 }) {
   const { sku } = await params;
   const paramsQuery = await searchParams;
-  const market = vmMarket(paramsQuery);
+  const market = vmRouteMarket(paramsQuery);
   const name = decodeURIComponent(sku);
   // One page per size: send other casings (/vm/standard_d4s_v5) to Azure's own name.
   const canonical = canonicalSku(name);

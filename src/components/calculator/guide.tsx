@@ -2,6 +2,8 @@ import { useState } from "react";
 import Link from "next/link";
 import type { CalculatorPlan } from "@/lib/calculator-builder";
 import type { Comparison } from "@/lib/calculator/types";
+import { PLAN_LABEL, type PlanOption } from "@/lib/commitment-plan";
+import { quoteProblem, selectedScenario } from "@/lib/calculator/comparison";
 import { Icon } from "./icons";
 import s from "./builder.module.css";
 
@@ -9,17 +11,20 @@ type Props = {
   plan: CalculatorPlan;
   data: Comparison;
   edit: (index: number) => void;
-  download: () => void;
+  requested: PlanOption;
+  download: (quote: boolean) => void;
   busy: boolean;
   downloaded: boolean;
   error: string;
 };
 
-export function Guide({ plan, data, edit, download, busy, downloaded, error }: Props) {
+export function Guide({ plan, data, edit, requested, download, busy, downloaded, error }: Props) {
   const [index, setIndex] = useState(0);
   const { lines, currency, name } = plan;
   const { terms } = data;
   const line = lines[index];
+  const issue = quoteProblem(data, requested);
+  const selected = selectedScenario(data, requested);
   const problems = data.lines.filter(({ state }) => !state.quote || state.quote.source === "stale").length;
   const pending = data.lines.some(({ state }) => !state.quote && !state.error);
   return (
@@ -74,9 +79,16 @@ export function Guide({ plan, data, edit, download, busy, downloaded, error }: P
         <Icon name="sheet" size={30} />
         <h2>{name || "Name your estimate"}</h2>
         <p>{lines.length} {lines.length === 1 ? "service" : "services"} · {currency}</p>
+        <h3>{PLAN_LABEL[selected.model]}</h3>
+        <p>Download a single-sheet quote in Excel with the customer name, services, quantities and estimated net prices. Private notes and discount details stay out.</p>
+        <button type="button" className="btn" disabled={!!issue || busy || !name} onClick={() => download(true)}>
+          <Icon name="download" />Download quote
+        </button>
+        {!pending && issue && <p>{issue}</p>}
+        <h3>Internal workbook</h3>
         <p>Export an Excel workbook with the guide, comparisons, service prices and configuration, plus a sheet to record confirmed costs.</p>
         {pending ? <p role="status">Waiting for prices…</p> : problems > 0 && <p role="alert" className={s.error}>Check {problems} missing or stale service {problems === 1 ? "price" : "prices"} before quoting.</p>}
-        <button className="btn primary" disabled={pending || busy || !name} onClick={download}>
+        <button className="btn primary" disabled={pending || busy || !name} onClick={() => download(false)}>
           <Icon name="download" />{busy ? "Creating workbook…" : "Download Excel"}
         </button>
         {error && <p role="alert" className={s.error}>{error}</p>}
