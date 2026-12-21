@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { enterpriseState, peeringFaults, recoverySteps, regionalFaults } from "./expressroute-dr";
+import { enterpriseState, peeringFaults, recoverySteps, regionalFaults, peerTraffic, peerNames, journeys, type PeeringState, type Journey, type CircuitSpeed } from "./expressroute-dr";
 
 describe("ExpressRoute enterprise exercise", () => {
   it("distinguishes a link, a peering location and a region", () => {
@@ -27,6 +27,53 @@ describe("ExpressRoute enterprise exercise", () => {
       if (s.secondaryDown) expect(s.active).toBe(1);
       if (s.active) expect(s.dns).toBe(s.active);
       if (r !== "Primary down") expect(s.phase).toBe(0);
+    }
+  });
+});
+
+describe("per-flow ExpressRoute traffic",()=>{
+  const trace = (p:PeeringState, view:Journey="Request", speed:CircuitSpeed=10, single=false) =>
+    peerTraffic(enterpriseState(p,"Healthy",0),view,speed,single);
+  it.each([
+    ["All links up",[4,3,0,0]],
+    ["Link 1A down",[0,7,0,0]],
+    ["Link 1B down",[7,0,0,0]],
+    ["Site 1 down",[0,0,4,3]],
+    ["Converging",[0,0,4,3]],
+    ["Site 1 restored",[4,3,0,0]],
+    ["Site 2 down",[4,3,0,0]],
+    ["Both sites down",[0,0,0,0]],
+  ] as const)("keeps each flow on one healthy link during %s",(peering,expected)=>{
+    for (const view of ["Request","Return"] as const) {
+      const group=trace(peering,view);
+      expect(peerNames.map(group.gbps)).toEqual(expected);
+      expect(group.carried).toEqual(expected.reduce<number>((a,b)=>a+b,0));
+      const one=trace(peering,view,1,true);
+      expect(peerNames.filter(one.selected)).toHaveLength(group.carried?1:0);
+      expect(one.carried).toBe(group.carried ? 0.1 : 0);
+    }
+  });
+  it("keeps regional recovery separate from peering convergence",()=>{
+    const pending=enterpriseState("Site 1 restored","Primary down",1);
+    expect(peerTraffic(pending,"Request",10,false).carried).toBe(0);
+    const recovered=enterpriseState("Site 1 restored","Primary down",3);
+    const active=peerTraffic(recovered,"Request",1,false);
+    expect(active.destination).toBe(2);
+    expect(peerNames.map(active.gbps)).toEqual([.4,.3,0,0]);
+    expect(active.carried).toBe(.7);
+  });
+  it("never sends traffic on a failed peer or treats DNS and ASR as client throughput",()=>{
+    for(const p of peeringFaults) for(const r of regionalFaults) for(const view of journeys) {
+      const state=enterpriseState(p,r,0);
+      const demo=peerTraffic(state,view,10,false);
+      for(const peer of peerNames) if(demo.selected(peer)) {
+        expect(state.up[peer]).toBe(true);
+        expect(Number(peer[0])).toBe(state.circuit);
+      }
+      if(view==="Private DNS"||view==="Replication") {
+        expect(demo.carried).toBe(0);
+        expect(peerNames.filter(demo.selected)).toHaveLength(view==="Private DNS"&&state.circuit?1:0);
+      }
     }
   });
 });

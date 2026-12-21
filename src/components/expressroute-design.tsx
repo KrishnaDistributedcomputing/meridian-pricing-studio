@@ -6,7 +6,7 @@ import { ExpressRouteEnterprise } from "./expressroute-enterprise";
 import s from "./expressroute-design.module.css";
 
 const modes = ["Blob request", "Blob response", "BGP exchange"] as const;
-const states = ["Healthy", "Link A down", "Site 1 down"] as const;
+const states = ["Healthy", "Link A down", "Link B down", "Site 1 down"] as const;
 type Mode = typeof modes[number];
 type Failure = typeof states[number];
 type Device = "office" | "router" | "carrier" | "edge" | "gateway" | "storage";
@@ -17,7 +17,6 @@ type Peer = {
   customer: string;
   microsoft: string;
   up: boolean;
-  selected: boolean;
 };
 const mint = "#65ead3", blue = "#86caff", lilac = "#c7b3ff", amber = "#ffcf85", red = "#ff9a9e";
 const paints: Record<Device,string> = { office: mint, router: mint, carrier: amber, edge: blue, gateway: lilac, storage: blue };
@@ -116,16 +115,19 @@ function Connection({ peers, mode, vlan, site, playing, small }: Topology & {sma
     [542,8,174,358,`Peering site ${site}`],
     [724,8,348,358,"Azure VNet · 10.20.0.0/16"],
   ] as const;
-  function wire(i:number, p:Peer, branch:number) {
+  function wire(i:number, up:boolean, branch=0) {
     const [x,y]=point(i, i===0||i===4?0:branch);
     const [a,b]=point(i+1,i>=3?0:branch);
-    const start:Point=small?[x,y+68]:[x+51,y], end:Point=small?[a,b-44]:[a-51,b];
+    // Give each branch its own arrowhead where the paths fork or merge.
+    const offset=branch===1?-10:10;
+    const from=i===0?offset:0, to=i===3?offset:0;
+    const start:Point=small?[x+from,y+68]:[x+51,y+from], end:Point=small?[a+to,b-44]:[a-51,b+to];
     const d=reply?path(end,start,small):path(start,end,small);
-    if (!p.selected || bgp) return <path key={i} d={d} fill="none" stroke={!p.up && i<4 ? red : "#809eba"} strokeWidth="2" strokeDasharray="5 5" opacity=".72"/>;
-    return <FlowArrow key={i} d={d} index={i} color={reply?lilac:mint} playing={playing} strokeWidth={2.75} radius={3.5} arrowSize={10} duration={1.8}/>;
+    if (!up || bgp) return <path key={i} d={d} fill="none" stroke={!up && i<4 ? red : "#809eba"} strokeWidth="2" strokeDasharray="5 5" opacity=".72"/>;
+    return <FlowArrow key={i} d={d} index={branch===2?i+2:i} color={branch===2?blue:reply?lilac:mint} playing={playing} strokeWidth={2.75} radius={3.5} arrowSize={10} duration={1.8}/>;
   }
   const step=(i:number,peer="")=>String(reply ? 7-i : i)+peer;
-  const active=peers.find(p=>p.selected) ?? peers[0];
+  const bothUp=peers.every(p=>p.up);
   return <svg aria-hidden="true" className={small?s.small:s.wide} viewBox={small?"0 0 340 936":"0 0 1080 375"}>
     {zones.map(([x,y,w,h,label],i)=><g key={label}>
       <rect x={x} y={y} width={w} height={h} rx={16} fill={["#2d9c9b","#9a793f","#3767b9","#646ab3"][i]} fillOpacity=".09" stroke={["#56acb2","#b49e70","#76a3d9","#8e9bd8"][i]} strokeDasharray="5 5" strokeOpacity=".68"/>
@@ -135,9 +137,9 @@ function Connection({ peers, mode, vlan, site, playing, small }: Topology & {sma
       const row=i+1;
       const [x,y]=point(2,row);
       const [cx,cy]=point(1,row),[mx,my]=point(3,row);
-      return <g key={p.link}>
-        {wire(0,p,row)}
-        {wire(3,p,row)}
+      return <g key={p.link} data-er-peer={site+p.link}>
+        {wire(0,p.up,row)}
+        {wire(3,p.up,row)}
         {bgp ? <>
           {[false,true].map(back=>{
             const from:Point=small?[cx+(back?39:-39),cy+68]:[cx+51,cy+(back?10:-10)];
@@ -149,15 +151,15 @@ function Connection({ peers, mode, vlan, site, playing, small }: Topology & {sma
           <text x={x} y={small?y-9:y-28} fill={amber} fontSize={small?13:15} textAnchor="middle">VLAN {vlan}</text>
           <text x={x} y={small?y+11:y+38} fontSize={small?13:15} fill={p.up?mint:red} fontWeight="700" textAnchor="middle">{p.up?"eBGP up":"Down"}</text>
         </> : <>
-          {wire(1,p,row)}
-          {wire(2,p,row)}
-          <Station at={[x,y]} small={small} device="carrier" number={step(3,p.link)} title={`Link ${p.link}`} sub={!p.up?"Offline":p.selected?"Selected":"Available"} unavailable={!p.up}/>
+          {wire(1,p.up,row)}
+          {wire(2,p.up,row)}
+          <Station at={[x,y]} small={small} device="carrier" number={step(3,p.link)} title={`Link ${site}${p.link}`} sub={!p.up?"Offline":bothUp?"Active":"All flows"} unavailable={!p.up}/>
         </>}
         <Station at={[cx,cy]} small={small} device="router" number={step(2,p.link)} title={`Router ${p.link}`} sub={p.customer} unavailable={!p.up}/>
         <Station at={[mx,my]} small={small} device="edge" number={step(4,p.link)} title={`MSEE ${p.link}`} sub={p.microsoft} unavailable={!p.up}/>
       </g>;
     })}
-    {wire(4,active,0)}
+    {wire(4,peers.some(p=>p.up))}
     <Station at={point(0)} small={small} device="office" number={step(1)} title="On-premises" sub="10.10.0.0/16"/>
     <Station at={point(4)} small={small} device="gateway" number={step(5)} title="VNet gateway" sub="ErGw2AZ"/>
     <Station at={point(5)} small={small} device="storage" number={step(6)} title="Blob endpoint" sub="10.20.1.4"/>
@@ -210,20 +212,19 @@ export function ExpressRouteDesign({circuits=1,billingZone=1}:{circuits?:number;
   const vlan=site===2?220:210;
   const peers:Peer[]=["A","B"].map((link,i)=>{
     const base=(site-1)*8+i*4;
-    const up=site===2 || failure==="Healthy" || (failure==="Link A down" && i===1);
-    return {link, prefix:`10.254.0.${base}/30`,customer:`10.254.0.${base+1}`,microsoft:`10.254.0.${base+2}`,
-      up, selected:up && (failure==="Link A down" ? i===1 : i===0)};
+    const up=site===2 || (failure!=="Site 1 down" && failure!==`Link ${link} down`);
+    return {link, prefix:`10.254.0.${base}/30`,customer:`10.254.0.${base+1}`,microsoft:`10.254.0.${base+2}`,up};
   });
-  const selected=peers.find(peer=>peer.selected);
+  const active=peers.filter(peer=>peer.up);
   const topology={mode,peers,vlan,site,playing};
-  const headline=!selected?"Site 1 isolated":site===2?"Rerouted via site 2":failure==="Link A down"?"Link B carries traffic":"Both links active";
-  const outcome=!selected
+  const headline=!active.length?"Site 1 isolated":site===2?"Rerouted via site 2":active.length===1?`Link ${active[0].link} carries traffic`:"Both links active";
+  const outcome=!active.length
     ? "Both peerings are down. There is no second site in this estimate. The Azure endpoint remains available locally, but the on-premises client has lost its private route."
     : site===2
-    ? "The second circuit advertises the same networks. Both sessions at site 1 are unavailable. Check the new path, application latency and remaining bandwidth before restoring service."
-    : failure==="Link A down"
-    ? "After routes converge, the surviving link carries the traffic. Size either link to handle peak demand. Sessions may need to reconnect."
-    : "Each circuit has two active links. A single flow uses one path at a time. The example follows link A. Return traffic can take a different path.";
+    ? "Links 2A and 2B carry separate flows after site 1 loses both peers. Restore links to see the preferred circuit resume traffic after route convergence."
+    : active.length===1
+    ? "After convergence, all flows use the surviving link. Verify it can carry peak demand. Interrupted sessions may need to reconnect."
+    : "Equal-cost multipath (ECMP) distributes concurrent flows across links 1A and 1B. A TCP session normally follows one path per direction. The split can be uneven, and replies can use a different link.";
   return <div id="expressroute-connection" className={s.shell}>
     <ExpressRouteEnterprise circuits={circuits}/>
     <section id="expressroute-peering" aria-labelledby={id} style={{scrollMarginTop:95}}>
@@ -249,7 +250,7 @@ export function ExpressRouteDesign({circuits=1,billingZone=1}:{circuits?:number;
       <div className={s.canvas}>
         <div className={s.caption} aria-live="polite">
           <strong>{mode==="BGP exchange"?"Control plane":mode==="Blob request"?"HTTPS request":"HTTPS response"}</strong>
-          {!selected ? <span>Both links at site 1 are down. No route to the private endpoint.</span>
+          {!active.length ? <span>Both links at site 1 are down. No route to the private endpoint.</span>
             : mode==="BGP exchange"
             ? <span><b>On-premises prefix → Microsoft</b> · <em>Azure prefix → Customer</em> · TCP 179</span>
             : mode==="Blob request"
@@ -262,14 +263,14 @@ export function ExpressRouteDesign({circuits=1,billingZone=1}:{circuits?:number;
       <div className={s.status} aria-live="polite" aria-atomic="true" data-er-status={failure}>
         <div>
           <span>Simulation · Site {site}</span>
-          <strong style={{color:!selected?red:failure==="Healthy"?mint:amber}}>{headline}</strong>
+          <strong style={{color:!active.length?red:failure==="Healthy"?mint:amber}}>{headline}</strong>
         </div>
         <p>{outcome}</p>
         {failure!=="Healthy" && <button type="button" onClick={()=>{setFailure("Healthy");healthy.current?.focus();}}>Restore links</button>}
       </div>
       <div className={s.sessions}>
         {peers.map(peer=><div key={peer.link}>
-          <strong>Link {peer.link} · {peer.prefix}</strong>
+          <strong>Link {site}{peer.link} · {peer.prefix}</strong>
           <span>VLAN {vlan} · <b style={{color:peer.up?mint:red}}>{peer.up?"BGP established":"BGP down"}</b></span>
           <span>AS 65010 · {peer.customer}</span><span>AS 12076 · {peer.microsoft}</span>
         </div>)}

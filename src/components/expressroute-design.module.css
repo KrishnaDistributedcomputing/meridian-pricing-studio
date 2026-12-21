@@ -120,6 +120,7 @@
 @container (max-width:660px) {
   .setup ol { grid-template-columns:1fr; }
   .toolbar > div { display:grid; width:100%; grid-template-columns:repeat(3,1fr); align-items:stretch; }
+  .toolbar > div:last-child { grid-template-columns:repeat(2,1fr); }
   .toolbar button { padding:8px 4px; }
   .status p { flex-basis:100%; }
 }

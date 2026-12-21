@@ -1,13 +1,13 @@
 import type { ReactNode } from "react";
 import { Equipment, type EquipmentKind } from "./expressroute-equipment";
 import { FlowArrow } from "./flow-motion";
-import type { EnterpriseState, Journey, Side } from "@/lib/architecture/expressroute-dr";
+import { gatewayFor, type EnterpriseState, type Journey, type Side, type PeerName, type PeerTraffic } from "@/lib/architecture/expressroute-dr";
 import s from "./expressroute-enterprise.module.css";
 
 const mint = "#69ebd5", sky = "#86ccff", violet = "#c2adff", gold = "#ffcf84", red = "#ff9199";
 type Point = [number,number];
 const sides: Side[] = [1,2];
-type Props = { state:EnterpriseState; view:Exclude<Journey,"Replication">; playing:boolean; small:boolean };
+type Props = { state:EnterpriseState; load:PeerTraffic; view:Exclude<Journey,"Replication">; playing:boolean; small:boolean };
 type Signal = "traffic" | "ready" | "offline" | "copy";
 const paint = { traffic:mint, ready:"#7297bc", offline:red, copy:gold };
 
@@ -20,9 +20,9 @@ function curve(from:Point,to:Point,vertical:boolean) {
 
 // Both layouts share the same route decisions. On mobile the WAN feeds two
 // columns. On desktop the same two sites and regions form horizontal lanes.
-export function EnterpriseTopology({ state:t, view, playing, small }:Props) {
+export function EnterpriseTopology({ state:t, load, view, playing, small }:Props) {
   const reply=view==="Return", dns=view==="Private DNS";
-  const target=dns?t.dns:t.active;
+  const target=load.destination;
   const focus=dns?sky:reply?violet:mint;
   const lane=(side:Side)=>small ? (side===1?87:265) : (side===1?99:372);
   const at=(col:number,side:Side):Point=>small
@@ -36,7 +36,7 @@ export function EnterpriseTopology({ state:t, view, playing, small }:Props) {
     return <g key={name} data-er-wire={name} data-signal-state={status}>
       {motion ? <>
         <path d={d} stroke={color} strokeOpacity=".13" strokeWidth="8" fill="none"/>
-        <FlowArrow d={d} color={color} duration={1.85} index={i} strokeWidth={2.7} arrowSize={9}
+        <FlowArrow d={d} color={color} duration={1.85} index={name.endsWith("B")?i+3:i} strokeWidth={2.7} arrowSize={9}
           radius={3.1} playing={playing} strokeDasharray={status==="copy"?"6 3":undefined}/>
       </> : <path d={d} stroke={color} opacity={status==="offline" ? .73 : .8} strokeWidth="1.8" fill="none" strokeDasharray={status==="offline"?"3 6":"6 5"}/>}
     </g>;
@@ -109,28 +109,34 @@ export function EnterpriseTopology({ state:t, view, playing, small }:Props) {
       const active=t.circuit===n && target!==null;
       const siteStatus:Signal=!t.links[n]?"offline":active?"traffic":"ready";
       const regionStatus:Signal=down(n)?"offline":target===n&&t.circuit?"traffic":"ready";
-      const second=t.links[n]===1;
-      const wireB=second||reply;
+      const peerA:PeerName = `${n}A`, peerB:PeerName = `${n}B`;
+      const status=(peer:PeerName):Signal=>!t.up[peer]?"offline":load.selected(peer)?"traffic":"ready";
+      const label=(peer:PeerName)=>peer+" "+(!t.up[peer]?"Down":load.selected(peer)?
+        (dns?"DNS":load.gbps(peer)+" Gbps"):"Up");
       const region=n===1?20:30;
       const app=n===1?"Primary app":"DR app";
       const standby=n===2 && !down(n) && t.active!==n && t.phase!==1;
       const address=`10.${region+1}.1.10`;
       return <g key={n}>
         {segment(0,1,n,siteStatus,"wan-"+n)}
-        {segment(1,n,n,!second && !wireB?siteStatus:second||!t.links[n]?"offline":"ready","peering-"+n+"A",-10)}
-        {segment(1,n,n,wireB?siteStatus:t.links[n]?"ready":"offline","peering-"+n+"B",10)}
+        {segment(1,n,n,status(peerA),"peering-"+peerA,small?-18:-10)}
+        {segment(1,n,n,status(peerB),"peering-"+peerB,small?18:10)}
         {segment(3,n,n,regionStatus,"hub-"+n)}
         {segment(4,n,n,regionStatus,"service-"+n)}
         {station(1,n,"edge",small?`Edge ${n}A / ${n}B`:`Routers ${n}A / ${n}B`,`VLAN ${n===1?210:220}`,mint,!t.links[n])}
         {station(2,n,"msee","MSEE pair","AS 12076",sky,!t.links[n])}
-        {station(3,n,"gateway","ErGw2AZ",small?`10.${region}.0.0/26`:"GatewaySubnet",sky,down(n))}
+        {station(3,n,"gateway",gatewayFor(load.speed),small?`10.${region}.0.0/26`:"GatewaySubnet",sky,down(n))}
         {station(4,n,dns?"dns":"app",dns?"DNS inbound":app,
           dns?`10.${region}.2.4`:standby?"VMs off · ASR":n===1&&t.zoneLoss?"1 VM healthy":`ILB ${address}`,violet,down(n))}
         {station(5,n,dns?"dns":"blob",dns?"Private zone":n===2&&t.readOnly?"Read replica":"Blob endpoint",
           `10.${region}.1.4`,mint,down(n))}
+        {[peerA,peerB].map((peer,i)=><text key={peer} fontWeight="650"
+          x={small?lane(n)+(i?26:-26):337} y={small?307:lane(n)+(i?32:-24)}
+          textAnchor={small?(i?"start":"end"):"middle"}
+          fill={!t.up[peer]?red:load.selected(peer)?focus:"#c7d9ef"} fontSize={small?12.5:12}>
+          {small?peer:label(peer)}
+        </text>)}
         {!small && <>
-          <text x="342" y={lane(n)-25} fill="#e2edff" fontSize="13">1 Gbps</text>
-          <text x="342" y={lane(n)+33} fill={second?red:"#cfddf5"} fontSize="13">{second?"A down":"eBGP"}</text>
           <text x="772" y={lane(n)-13} fill="#d9e9ff" fontSize="13.5">{dns?"Port 53":"Peering"}</text>
           <text x="965" y={lane(n)-13} fill="#d9e9ff" fontSize="13.5">{dns?"Lookup":"TLS 443"}</text>
         </>}
