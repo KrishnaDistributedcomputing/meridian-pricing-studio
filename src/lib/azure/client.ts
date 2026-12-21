@@ -54,6 +54,13 @@ class RetailError extends Error {
   }
 }
 
+/** Only expose a retry delay for a request actually blocked by Azure. */
+export function retailRetrySeconds(error: unknown): number | undefined {
+  if (error instanceof RetailError && error.code === "rate") {
+    return Math.max(1, Math.ceil((pauseUntil - Date.now()) / 1000));
+  }
+}
+
 type RetailResult = { items: RetailItem[]; source: "live" | "cache" | "stale"; fetchedAt: string };
 const refreshScope = new AsyncLocalStorage<{ pending: Map<string, Promise<RetailResult>>; deadline: number }>();
 
@@ -136,33 +143,37 @@ export async function fetchPage(url: string): Promise<{ items: RetailItem[]; nex
 async function fetchPageAttempt(url: string, attempt: number): Promise<{ items: RetailItem[]; next: string | null }> {
   const deadline = refreshScope.getStore()?.deadline ?? Infinity;
   if (Date.now() >= deadline) throw new RetailError("Price review timed out", "timeout");
-  if (Date.now() < pauseUntil) {
-    const wait = pauseUntil - Date.now();
-    if (wait > 20_000 || pauseUntil >= deadline) throw new RetailError("Microsoft's price service asked us to slow down", "rate");
-    await sleep(wait);
+  const waitUntil = Date.now() + 20_000;
+  while (Date.now() < pauseUntil) {
+    if (pauseUntil > waitUntil || pauseUntil >= deadline) throw new RetailError("Microsoft's price service asked us to slow down", "rate");
+    await sleep(pauseUntil - Date.now());
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.min(20_000, deadline - Date.now()));
+  let reading = true;
   try {
     const response = await fetch(url, {
       signal: controller.signal,
       headers: { accept: "application/json", "user-agent": "meridian-pricing-studio" },
       cache: "no-store",
     });
-    noteRateLimit(response);
+    noteRateLimit(response, attempt);
     if ((response.status === 429 || response.status >= 500) && attempt < 4) {
-      const wait = Math.min(retryMs(response, attempt), 15_000);
-      pauseUntil = Math.max(pauseUntil, Date.now() + wait);
-      if (pauseUntil >= deadline) throw new RetailError("Price review timed out", "timeout");
-      await sleep(wait);
+      // The next attempt checks the full cooldown against its remaining budget.
+      // Never shorten Microsoft's wait just to fit this request.
       return fetchPageAttempt(url, attempt + 1);
     }
     if (response.status === 429) throw new RetailError("Microsoft's price service is rate limiting requests", "rate");
     if (!response.ok) throw new RetailError(`Microsoft's price service returned ${response.status}`, "upstream");
-    return parsePage(await response.json());
+    const body = await response.json();
+    reading = false;
+    return parsePage(body);
   } catch (error) {
     const timedOut = error instanceof Error && error.name === "AbortError";
-    if (attempt < 4 && Date.now() + 1_000 * (attempt + 1) < deadline && (timedOut || (error instanceof RetailError && error.code !== "upstream"))) {
+    // Fetch rejects with TypeError on a dropped socket. A partial response can
+    // also fail JSON decoding. Retry once, without retrying invalid page links.
+    const interrupted = reading && attempt === 0 && (error instanceof TypeError || error instanceof SyntaxError);
+    if (attempt < 4 && Date.now() + 1_000 * (attempt + 1) < deadline && (timedOut || interrupted)) {
       await sleep(1_000 * (attempt + 1));
       return fetchPageAttempt(url, attempt + 1);
     }
@@ -181,20 +192,17 @@ function parsePage(body: unknown): { items: RetailItem[]; next: string | null } 
   return { items, next };
 }
 
-function noteRateLimit(response: Response) {
+function noteRateLimit(response: Response, attempt: number) {
   const remaining = Number(response.headers.get("x-ms-ratelimit-remaining-retailprices-requests") ?? NaN);
-  const retryAfter = Number(response.headers.get("x-ms-ratelimit-retailprices-retry-after"));
-  if (Number.isFinite(remaining) && remaining <= 2) {
-    const seconds = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 5;
-    pauseUntil = Math.max(pauseUntil, Date.now() + seconds * 1000);
-  }
-}
-
-function retryMs(response: Response, attempt: number): number {
-  const azure = Number(response.headers.get("x-ms-ratelimit-retailprices-retry-after"));
-  const standard = Number(response.headers.get("retry-after"));
-  const seconds = Number.isFinite(azure) && azure > 0 ? azure : Number.isFinite(standard) && standard > 0 ? standard : 2 ** attempt;
-  return seconds * 1000;
+  // Azure also sends the window length on successful responses with requests
+  // left. A positive balance must not put the whole process into cooldown.
+  const exhausted = response.status === 429 || (Number.isFinite(remaining) && remaining <= 0);
+  if (!exhausted && response.status < 500) return;
+  const azure = exhausted ? Number(response.headers.get("x-ms-ratelimit-retailprices-retry-after")) : 0;
+  const retry = response.headers.get("retry-after");
+  const standard = retry && !Number.isFinite(Number(retry)) ? (Date.parse(retry) - Date.now()) / 1000 : Number(retry);
+  const seconds = Math.max(Number.isFinite(azure) ? azure : 0, Number.isFinite(standard) ? standard : 0);
+  pauseUntil = Math.max(pauseUntil, Date.now() + 1000 * (seconds > 0 ? seconds : exhausted ? 5 : 2 ** attempt));
 }
 
 export function selectCurrent(items: RetailItem[], now = Date.now()): RetailItem[] {

@@ -46,8 +46,8 @@ export function markdownDocument(pathname: string): string | null {
   if (pathname === "/catalog" || pathname === CATALOG_ENTRY) return catalogMarkdown();
   if (pathname === "/demo") return [
     "# Meridian interactive product demo", "",
-    "Build a support centre budget using practice rates. No sign-in is required. Demo choices stay separate from saved estimates.",
-    "Trace an application request, size virtual machines, compare a reservation, estimate AI summaries and Fabric reporting, size virtual desktops, simulate a zone failure, estimate cost per resolution, preview rate changes, then export or share the practice scenario.",
+    "Build a support centre budget using Microsoft Azure retail prices. Compare a Canada Central USD pay-as-you-go export from Azure Pricing Calculator in your browser. No sign-in is required. Demo choices stay separate from saved estimates.",
+    "Trace an application request, size virtual machines, compare a reservation, estimate AI summaries and Fabric reporting, size virtual desktops, simulate a zone failure, estimate cost per resolution, preview rate changes, then export a dated estimate or share quantities for repricing.",
     "", mdLink("Start the interactive demo", "/demo"), mdLink("Open the architecture library", "/architectures"),
     mdLink("Azure AI costs", "/ai"), ...costingLinks(), "",
   ].join("\n");

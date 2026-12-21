@@ -2,31 +2,40 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { cadPerUsd, chapters, choices, demoCsv, demoHash, demoQuote, initialDemo, readDemo, type Scenario } from "@/lib/product-demo";
+import { validPrices, chapters, choices, demoCsv, demoHash, demoQuote, initialDemo, readDemo, type Scenario } from "@/lib/product-demo";
+import { AI_MODELS } from "@/lib/ai/cost";
+import { pilot } from "@/lib/fabric/engine";
+import { regionLabel } from "@/lib/azure/regions";
+import type { DemoPrices } from "@/lib/demo-rates";
+import snapshot from "@/lib/demo-retail-snapshot.json";
+import { DemoImport } from "./demo-import";
 import { CostField } from "./cost-field";
 import { Icon } from "./calculator/icons";
 import s from "./product-demo.module.css";
 
 const number = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 const usd = (n: number) => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const rate = (n:number) => n.toLocaleString("en-US",{maximumFractionDigits:8});
+const stamp = (n:string) => new Date(n).toLocaleString("en-CA",{dateStyle:"medium",timeStyle:"short",timeZone:"UTC"})+" UTC";
+const mini = AI_MODELS.find(m=>m.id==="gpt-5-mini")!;
 const instructions = [
   "A support team uses virtual desktops to work on customer cases. Select a service to see its role and monthly budget, then build the estimate step by step.",
-  "In Cost modeling, add Virtual Machines and choose the size, OS and attached disk. Try four Linux D4s v5 servers, then cut their hours to a single shift.",
+  "Try four Standard_D4s_v5 Linux VMs in Canada Central. Each has one P10 Premium SSD (LRS). Change the hours to model a single shift, or use your Azure Pricing Calculator export.",
   "Open Compare costs. Switch between the two plans and try a shorter schedule in the previous step. The disk stays provisioned either way.",
   "Each case generates one summary using GPT-5 mini. Send half through Batch if those summaries can wait. Compare that with reusing a repeated prompt prefix.",
   "Choose a Fabric capacity and operating schedule. Try F32 and F64 with 475 report viewers. Compare capacity and licence costs together.",
   "One hundred employees share Windows desktops. Set their busiest simultaneous session count and a tested number of sessions per host.",
   "Assume an even distribution across three zones. Take the largest zone offline and check whether everyone can reconnect.",
   "One summary represents one attempted case. Set the resolution rate and choose how quickly demand reaches the full monthly volume.",
-  "In a saved estimate, choose Refresh Azure pricing. Preview an example change to the app VM and disk rates, then decide whether to use it.",
-  "Review the charges. Download a practice CSV or copy a link that opens this exact scenario. Use the live tools for a customer quote.",
+  "Fetch current Microsoft prices for the same quantities. Review the difference before applying the rates. If prices are unchanged, the totals will match.",
+  "Review the charges and download a dated estimate. Shared links check Azure prices again when opened.",
 ];
 
 function PracticeMap({ q }: { q: ReturnType<typeof demoQuote> }) {
   const [node, setNode] = useState(1);
   const items = [
     { title: "AVD", icon: "vm", price: q.desktops, detail: "Agents open the case app from a pooled desktop. The budget includes profiles, access, operations and a reserve." },
-    { title: "Case app", icon: "app", price: q.compute + q.disks, detail: "Application VMs handle case updates. Each has a persistent OS disk. Network and database charges are outside this exercise." },
+    { title: "Case app", icon: "app", price: q.application, detail: q.workbook ? "The applied Azure Pricing Calculator export replaces the app servers and disks." : "Application VMs handle case updates. Each has a persistent OS disk. Network and database charges are outside this exercise." },
     { title: "AI notes", icon: "sheet", price: q.ai.monthly, detail: "The app requests a summary for each case. Input, cached input and output tokens use separate meters." },
     { title: "Fabric", icon: "monitor", price: q.fabric.monthly, detail: "The app exports case metrics to OneLake for reporting. The budget includes capacity, storage and Power BI seats." },
   ];
@@ -56,16 +65,73 @@ export function ProductDemo() {
   const budget = useRef<HTMLDivElement>(null);
   const { index, values: v } = state;
   const [id, , heading, url] = chapters[index];
-  const q = demoQuote(v);
-  const before = demoQuote({ ...v, refreshed: 0 });
-  const after = demoQuote({ ...v, refreshed: 1 });
+  const [original,setOriginal] = useState<DemoPrices|null>(null);
+  const [proposal,setProposal] = useState<DemoPrices|null>(null);
+  const [applied,setApplied] = useState(false);
+  const [offline,setOffline] = useState(false);
+  const [busy,setBusy] = useState(true);
+  const [error,setError] = useState("");
+  const [workbook,setWorkbook] = useState<number|null>(null);
+  const request = useRef<AbortController|null>(null);
+  async function lookup(refresh:boolean) {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    const timeout = window.setTimeout(()=>controller.abort(),50000);
+    setBusy(true); setError("");
+    try {
+      const res = await fetch("/api/demo/prices",{method:refresh?"POST":"GET",cache:"no-store",signal:controller.signal});
+      const data = await res.json();
+      if (controller !== request.current) return;
+      if (!res.ok || !validPrices(data) || (refresh && data.source !== "live")) throw Error();
+      if (refresh) {setProposal(data);setApplied(false);}
+      else {setOriginal(data);setOffline(false);}
+    } catch {
+      if (controller === request.current) setError("Azure could not confirm every required price. Try again in a minute.");
+    } finally {
+      window.clearTimeout(timeout);
+      if (controller === request.current) setBusy(false);
+    }
+  }
+  useEffect(()=>{
+    void lookup(false);
+    return ()=>{request.current?.abort();request.current=null;};
+  },[]);
   const last = index === chapters.length - 1;
   useEffect(() => {
-    function load() { setState(readDemo(window.location.hash)); setOutage(false); setShare(""); }
+    function load() {
+      setState(readDemo(window.location.hash)); setOutage(false); setShare(""); setWorkbook(null);
+    }
     load();
     window.addEventListener("hashchange", load);
     return () => window.removeEventListener("hashchange", load);
   }, []);
+
+  if (!original) return <main className={s.tour}>
+    <div className={s.tag}>Interactive product demo</div>
+    <h1>Build a support centre estimate</h1>
+    <section className={s.panel}>
+      <h2>Azure Pricing Calculator</h2>
+      <p>Canada Central · Linux D4s v5 and P10 disks · USD</p>
+      {busy ? <p role="status">Checking Microsoft Azure prices for compute, storage, AI, Fabric and desktops…</p> :
+        <><p role="alert">{error}</p>
+          <div className={s.actions}>
+            <button className="btn primary" type="button" onClick={()=>void lookup(false)}>Retry Azure prices</button>
+            <button className="btn" type="button" onClick={()=>{
+              setOriginal(snapshot as DemoPrices);setOffline(true);setError("");
+            }}>Use Azure snapshot from {stamp(snapshot.fetchedAt)}</button>
+          </div></>}
+    </section>
+  </main>;
+  const prices = applied && proposal ? proposal : original;
+  const q = demoQuote(v,prices,workbook);
+  const before = demoQuote(v,original,workbook);
+  const after = proposal ? demoQuote(v,proposal,workbook) : null;
+  const bookActive = workbook !== null;
+  function reset(){
+    request.current?.abort();request.current=null;setBusy(false);setError("");
+    setProposal(null);setApplied(false);setWorkbook(null);open(0,initialDemo);
+  }
 
   function open(next: number, values = v, navigate = true) {
     setState({ index: next, values });
@@ -82,7 +148,7 @@ export function ProductDemo() {
   function change(patch: Partial<Scenario>) { open(index, { ...v, ...patch }, false); }
   function choice(key: keyof Scenario, label: string, help: string, example: string, format = number) {
     return <CostField label={label} help={help} example={example}>
-      <select className="text-input" value={v[key]} onChange={e=>change({[key]:Number(e.target.value)})}>
+      <select className="text-input" disabled={bookActive && (key==="vms" || key==="hours")} value={v[key]} onChange={e=>change({[key]:Number(e.target.value)})}>
         {choices[key].map(n=><option key={n} value={n}>{format(n)}</option>)}
       </select>
     </CostField>;
@@ -94,26 +160,33 @@ export function ProductDemo() {
     catch { setCopied(false); }
   }
   function download() {
-    const href = URL.createObjectURL(new Blob(["\ufeff",demoCsv(v)],{type:"text/csv;charset=utf-8"}));
+    const href = URL.createObjectURL(new Blob(["\ufeff",demoCsv(v,prices,workbook)],{type:"text/csv;charset=utf-8"}));
     const a = document.createElement("a");
-    a.href=href; a.download="Meridian-practice-quote.csv"; a.click();
+    a.href=href; a.download="Meridian-Azure-estimate.csv"; a.click();
     setTimeout(()=>URL.revokeObjectURL(href),30000);
   }
   const month = q.forecast.months[0];
   const required = q.avd.spare + q.zone.additional;
-  const extra = demoQuote({...v,spare:required}).monthly - q.monthly;
+  const extra = demoQuote({...v,spare:required},prices,workbook).monthly - q.monthly;
   const pct = (n:number)=>n+"%";
   return <main className={s.tour}>
     <div className={s.head}>
       <div>
         <div className={s.tag}>Interactive product demo</div>
         <h1>Build a support centre estimate</h1>
-        <p>Canada Central · Sample rates in USD · No sign-in needed</p>
+        <p>Canada Central · AI in {regionLabel(prices.aiRegion)} · USD · No sign-in needed</p>
+        <p className={s.source} data-demo-source={offline && !applied ? "snapshot" : prices.source}>
+          {offline && !applied ? "Dated Azure snapshot" : prices.source==="live" ? "Live Azure retail" : "Azure retail · cached"} · Oldest price fetched {stamp(prices.fetchedAt)}
+        </p>
       </div>
       <div ref={budget} className={s.total} aria-live="polite" aria-atomic="true">
         <span>Full monthly budget</span><b data-demo-total="">{usd(q.monthly)}</b>
       </div>
     </div>
+    {workbook != null && <div className={s.imported}>
+      <span><strong>Azure Pricing Calculator export · {usd(workbook)}/mo</strong> replaces the application VMs and disks. This amount stays in this tab.</span>
+      <button className="btn" type="button" onClick={()=>setWorkbook(null)}>Remove workbook</button>
+    </div>}
     <div className={s.layout}>
       <nav className={s.rail} aria-label="Demo chapters">
         {chapters.map(([key, label],i)=><button type="button" key={key} aria-current={i===index?"step":undefined}
@@ -122,7 +195,7 @@ export function ProductDemo() {
       <div className={s.panel}>
         <div className={s.row}>
           <strong>Step {index+1} of {chapters.length}</strong>
-          <button type="button" className={s.restart} onClick={()=>open(0,initialDemo)}>Start over</button>
+          <button type="button" className={s.restart} onClick={reset}>Start over</button>
         </div>
         <progress value={index+1} max={chapters.length} aria-label="Tour progress"/>
         <select className={"text-input "+s.mobile} aria-label="Jump to a demo step" value={index} onChange={e=>open(+e.target.value)}>
@@ -133,20 +206,26 @@ export function ProductDemo() {
           <p>{instructions[index]}</p>
           {id==="design" && <PracticeMap q={q}/>}
           {id==="calculator" && <>
+            <div className={s.sourceBox}>
+              <b>Azure Pricing Calculator</b>
+              <p>Meridian uses Microsoft’s <a href="https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/pricing-calculator/" target="_blank" rel="noreferrer">Azure Retail Prices API</a>, the source of Azure Pricing Calculator list prices. Use an export below for your own estimate.</p>
+            </div>
             <div className={s.fields}>
               {choice("vms","Application VMs","How many copies of the case app run in parallel.","Two servers each need a disk.")}
               {choice("hours","Hours per VM","How long each VM runs per month.","22 days × 8 hours = 176 hours.", n=>n+" h")}
             </div>
-            <div className={s.result}><b>Pay as you go · {usd(q.payg+q.disks)}/month</b>
-              {v.vms} VMs × {v.hours} h × ${q.hourly}/h = {usd(q.payg)}. Add {v.vms} P10 disks at {usd(q.disk)} each.
-              {!!v.reserve && " The budget above uses your reservation. Compare both options next."}
+            <div className={s.result}><b>{bookActive?"Retail comparison only":"Pay as you go"} · {usd(q.payg+q.disks)}/month</b>
+              {v.vms} VMs × {v.hours} h × ${rate(q.hourly)}/h = {usd(q.payg)}. Add {v.vms} P10 disks at ${rate(q.disk)} each.
+              {!bookActive && !!v.reserve && " The budget above uses your reservation. Compare both options next."}
             </div>
+            <DemoImport monthly={q.payg+q.disks} applied={bookActive} onApply={setWorkbook}/>
           </>}
           {id==="commitment" && <>
+            {bookActive && <p>Your workbook total stays fixed. Remove it to choose a retail purchase option.</p>}
             <div className={s.cards}>
-              {["Pay as you go","Reserve for one year"].map((item,i)=><button key={item} type="button" aria-pressed={v.reserve===i} onClick={()=>change({reserve:i})}>
+              {["Pay as you go","Reserve for one year"].map((item,i)=><button key={item} type="button" disabled={bookActive} aria-pressed={!bookActive && v.reserve===i} onClick={()=>change({reserve:i})}>
                 {item}<b>{usd(i?q.reservation:q.payg)}/mo</b>
-                <small>{i?"$1,200 per VM spread over 12 months":v.hours+" hours per VM at $"+q.hourly+"/h"}</small>
+                <small>{i?usd(12*prices.reservedMonthly)+" per VM spread over 12 months":v.hours+" hours per VM at $"+rate(q.hourly)+"/h"}</small>
               </button>)}
             </div>
             <div className={s.result}><b>{q.payg>q.reservation?"Reservation":"Pay as you go"} costs {usd(Math.abs(q.payg-q.reservation))} less per month</b>
@@ -159,7 +238,8 @@ export function ProductDemo() {
               {choice("batch","Batch requests","Share of summaries that can finish later.","50% sends half through Batch.",pct)}
             </div>
             <div className={s.result}><b>{number(q.ai.monthlyRequests)} summaries · {usd(q.ai.monthly)}/month</b>
-              Input {usd(q.ai.input)} + cached input {usd(q.ai.cached)} + output {usd(q.ai.output)}. Sample prices per million tokens are $0.25, $0.025 and $2. Batch uses half those rates.</div>
+              Input {usd(q.ai.input)} + cached input {usd(q.ai.cached)} + output {usd(q.ai.output)}. {regionLabel(prices.aiRegion)} rates per million tokens, in input, cached input and output order.
+              {[mini.meters,mini.batch!].map((set,i)=><small key={i} className={s.rateLine}>{i?"Batch":"Standard"} · {[set.input,set.cached!,set.output!].map(key=>"$"+rate(prices.tokens[key])).join(" / ")}</small>)}</div>
           </>}
           {id==="fabric" && <>
             <div className={s.fields}>
@@ -168,7 +248,7 @@ export function ProductDemo() {
               {choice("viewers","Report viewers","Exclude the two authors already counted.","8 viewers plus 2 authors make 10 people.")}
             </div>
             <div className={s.result}><b>Reporting · {usd(q.fabric.monthly)}/month</b>
-              {v.cu} CU × {v.fabricHours} h × $0.18, plus {usd(q.fabric.storage)} for 500 GB and {q.fabric.seats} Pro seats at $14.
+              {v.cu} CU × {v.fabricHours} h × ${rate(prices.fabric.payg)}, plus {usd(q.fabric.storage)} for 500 GB and {q.fabric.seats} Pro seats at ${pilot.pro} each (licence assumption).
               {" "}{v.cu>=64?"At F64 or above, the example assumes eligible free viewers. Both authors still need Pro.":"Below F64 this example buys Pro for every viewer and author."}</div>
           </>}
           {id==="avd" && <>
@@ -178,8 +258,8 @@ export function ProductDemo() {
               {choice("spare","Peak spare hosts","Extra machines running at the peak.","One spare adds one host and disk.")}
             </div>
             <div className={s.result}><b>{q.avd.demand} required + {v.spare} spare = {q.avd.hosts} hosts · {usd(q.desktops)}/month</b>
-              {number(q.avd.hours)} VM-hours and {number(q.avd.profiles)} GiB of profiles. The AVD guide includes 20 new licences, support and a 15% infrastructure reserve.
-              {" "}CAD {number(q.avd.budget)} ÷ {cadPerUsd.toFixed(2)} CAD per USD.</div>
+              {number(q.avd.hours)} VM-hours and {number(q.avd.profiles)} GiB of profiles. Azure meters cover the D8s v5 hosts, P10 disks and Azure Files. The budget assumes 20 new licences at CAD 40 each, CAD 300 for shared services, CAD 200 for support, a 15% infrastructure reserve and CAD 5,000 for setup.
+              {" "}CAD {number(q.avd.budget)} ÷ {rate(prices.cadPerUsd)} CAD per USD using the East US D2s v5 retail price ratio.</div>
           </>}
           {id==="recovery" && <>
             <div className={s.zones}>
@@ -208,21 +288,29 @@ export function ProductDemo() {
           </>}
           {id==="refresh" && <>
             <div className={s.cards}>
-              <div>Original budget<b>{usd(before.monthly)}</b><small>VM $0.214/h · Disk $19.71/mo</small></div>
-              <div>Proposed budget<b>{usd(after.monthly)}</b><small>VM $0.20/h · Disk $18/mo</small></div>
+              <div>Original budget<b>{usd(before.monthly)}</b><small>{stamp(original.fetchedAt)}</small></div>
+              <div>Proposed budget<b>{after ? usd(after.monthly) : "Awaiting refresh"}</b><small>{proposal ? stamp(proposal.fetchedAt) : "Check all Azure meters below"}</small></div>
             </div>
-            <div className={s.result} role="status"><b>Monthly reduction · {usd(before.monthly-after.monthly)}</b>
-              Usage is unchanged. {v.reserve?"The reserved VM price stays fixed. Only disks change.":"Both compute and disk rates change."} {v.refreshed?"Updated sample rates applied.":"Original rates still apply."}</div>
-            <button type="button" className="btn" onClick={()=>change({refreshed:v.refreshed?0:1})}>{v.refreshed?"Restore original rates":"Apply sample rates"}</button>
+            {bookActive && <p>Refreshing leaves your applied workbook amount unchanged.</p>}
+            {!applied && <button type="button" className="btn" disabled={busy} onClick={()=>{setProposal(null);void lookup(true);}}>{busy?"Checking prices…":"Refresh Azure prices"}</button>}
+            {error && <p role="alert">{error} Your original estimate is unchanged.</p>}
+            {after && <>
+              <div className={s.result} role="status"><b>Monthly change · {usd(after.monthly-before.monthly)}</b>
+                {applied?"Updated Azure rates applied.":"Original rates still apply."} Usage and budget assumptions stay the same.</div>
+              <dl className={s.lines}>{before.lines.map((line,i)=><div key={line.label}>
+                <dt>{line.label}</dt><dd>{usd(line.cost)} → {usd(after.lines[i].cost)}</dd>
+              </div>)}</dl>
+              <button type="button" className="btn" onClick={()=>setApplied(!applied)}>{applied?"Restore original rates":"Apply Azure rates"}</button>
+            </>}
           </>}
           {id==="quote" && <>
             <dl className={s.lines}>{q.lines.map(line=><div key={line.label}>
               <dt>{line.label}<small>{line.formula}</small></dt><dd>{usd(line.cost)}</dd>
             </div>)}</dl>
             <div className={s.result}><b>Full month {usd(q.monthly)} · First year {usd(q.forecast.staged)}</b>
-              Year one includes {usd(q.setup)} setup and your rollout schedule. Totals use unrounded amounts. Your demo link contains only the sample choices and opens an editable copy.</div>
-            <div className={s.actions}><button type="button" className="btn" onClick={download}><Icon name="download"/> Download practice CSV</button>
-              <button type="button" className="btn" onClick={copy}><Icon name="link"/> Copy demo link</button></div>
+              Year one includes {usd(q.setup)} setup and your rollout schedule. Totals use unrounded amounts. {bookActive ? "The CSV includes your workbook amount. Remove the workbook to share a demo link." : "Links include sizing choices only. Prices can change when reopened."}</div>
+            <div className={s.actions}><button type="button" className="btn" onClick={download}><Icon name="download"/> Download estimate CSV</button>
+              <button type="button" className="btn" disabled={bookActive} onClick={copy}><Icon name="link"/> Copy demo link</button></div>
             {share && <div className={s.share}><span role="status">{copied?"Demo link copied.":"Select and copy this link."}</span>
               <input className="text-input" readOnly aria-label="Shareable demo link" onFocus={e=>e.target.select()} value={share}/></div>}
           </>}
@@ -232,7 +320,7 @@ export function ProductDemo() {
           {last?<Link className="btn primary" href="/calculator">Open calculator <Icon name="arrow"/></Link>:
             <button type="button" className="btn primary" onClick={()=>open(index+1)}>Next step <Icon name="arrow"/></button>}
         </div>
-        <div className={s.caption}>Practice only. No changes are saved to your account. <Link href={url}>{id === "outcomes" ? "Open calculator, then choose Outcomes" : id === "quote" ? "Open saved sheets" : id === "refresh" ? "Open calculator estimates" : "Open " + chapters[index][1].toLowerCase() + " in Meridian"}{["calculator","outcomes","refresh","quote"].includes(id) && " (sign-in required)"}</Link></div>
+        <div className={s.caption}>Planning estimate before tax. No changes are saved to your account. <Link href={url}>{id === "outcomes" ? "Open calculator, then choose Outcomes" : id === "quote" ? "Open saved sheets" : id === "refresh" ? "Open calculator estimates" : "Open " + chapters[index][1].toLowerCase() + " in Meridian"}{["calculator","outcomes","refresh","quote"].includes(id) && " (sign-in required)"}</Link></div>
       </div>
     </div>
   </main>;

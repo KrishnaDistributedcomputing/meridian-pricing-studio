@@ -1,14 +1,50 @@
+import ExcelJS from "exceljs";
 import { expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
-export async function checkProductDemo({page, step}) {
+export async function checkProductDemo({page, step, live = false}) {
+  const snapshot = JSON.parse(await readFile(new URL("../../src/lib/demo-retail-snapshot.json",import.meta.url),"utf8"));
+  let served = snapshot;
+  let down = true;
+  if (!live) await page.route("**/api/demo/prices",route => {
+    if (down) return route.fulfill({status:503,json:{error:"Offline"}});
+    if (route.request().method() === "POST") served = {...snapshot, disk:16.75, source:"live"};
+    return route.fulfill({json:served});
+  });
   step("Public product tour and interactive pricing");
-  await page.goto("/demo");
+  await page.goto("/demo#calculator");
   const main = page.getByRole("main");
   const button = name => main.getByRole("button",{name,exact:true});
   const next = () => button("Next step").click();
   const pick = (name,n) => main.getByRole("combobox",{name,exact:true}).selectOption(String(n));
   const price = main.locator("[data-demo-total]");
+  if (!live) {
+    await expect(main.getByRole("alert")).toContainText("Azure could not confirm");
+    await expect(price).toHaveCount(0);
+    down = false;
+    await button("Retry Azure prices").click();
+  }
+  await expect(main.getByText("Step 2 of 10")).toBeVisible({timeout:55000});
+  const summary = main.locator("summary").filter({hasText:"Compare your Azure Pricing Calculator export"});
+  await summary.click();
+  const book = new ExcelJS.Workbook();
+  const sheet = book.addWorksheet("Your Estimate");
+  sheet.addRows([["Currency","USD"],["Service type","Region","Description","Estimated monthly cost","Estimated upfront cost"],
+    ["Virtual Machines","Canada Central","D4s v5",200,0],["Managed Disks","Canada Central","P10",25.85,0],["Total","","",225.85,0]]);
+  const original = await price.textContent();
+  await main.locator('input[type=file]').setInputFiles({name:"Estimate.xlsx",mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer:Buffer.from(await book.xlsx.writeBuffer())});
+  const apply = button("Use workbook monthly total");
+  await expect(apply).toBeDisabled();
+  await main.getByRole("checkbox",{name:/pay-as-you-go export/}).check();
+  await apply.click();
+  await expect(main.getByText(/Azure Pricing Calculator export · .*225.85/)).toBeVisible();
+  await expect(price).not.toHaveText(original);
+  await expect(main.getByRole("combobox",{name:"Application VMs"})).toBeDisabled();
+  expect(page.url()).not.toContain("225.85");
+  await button("Reset and remove workbook").click();
+  await expect(price).toHaveText(original);
+  await button("Previous").click();
   await expect(main.getByText("Step 1 of 10")).toBeVisible();
   const first = await price.textContent();
   await button("AI notes").click();
@@ -34,14 +70,18 @@ export async function checkProductDemo({page, step}) {
   await pick("Cases resolved",90);
   await next();
   const old = await price.textContent();
-  await button("Apply sample rates").click();
-  await expect(price).not.toHaveText(old);
+  await button("Refresh Azure prices").click();
+  await expect(button("Apply Azure rates")).toBeVisible({timeout:55000});
+  await expect(price).toHaveText(old);
+  await button("Apply Azure rates").click();
+  if (!live) await expect(price).not.toHaveText(old);
+  await expect(button("Restore original rates")).toBeVisible();
   await next();
   step("Demo quote export, share, recovery and reset");
-  await expect(main.getByText("Step 10 of 10")).toBeVisible();
+  await expect(main.getByText("Step 10 of 10")).toBeVisible({timeout:55000});
   const final = await price.textContent();
   const download = page.waitForEvent("download");
-  await button("Download practice CSV").click();
+  await button("Download estimate CSV").click();
   const csv = await readFile(await(await download).path(),"utf8");
   expect(csv).toContain('"Full monthly budget","","'+final.replace(/[$,]/g,"")+'"');
   await button("Copy demo link").click();
@@ -49,11 +89,12 @@ export async function checkProductDemo({page, step}) {
   expect(link).toContain("/demo#quote?");
   await page.goto(link);
   await page.reload();
-  await expect(main.getByText("Step 10 of 10")).toBeVisible();
+  await expect(main.getByText("Step 10 of 10")).toBeVisible({timeout:55000});
   await expect(price).toHaveText(final);
   await button("Previous").click();
-  await expect(button("Restore original rates")).toBeVisible();
+  await expect(button("Refresh Azure prices")).toBeVisible();
   await button("Start over").click();
-  await expect(price).toHaveText(first);
+  await expect(main.getByText("Step 1 of 10")).toBeVisible();
+  await expect(main.getByText(/Case app ·/)).toBeVisible();
   expect(await main.evaluate(el=>el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
 }

@@ -83,3 +83,10 @@
   .scene > svg > g:not(:first-of-type) { transform:translateX(-20px); }
 }
 @media(max-width:400px) { .controls :global(.btn) svg { display:none; } }
+.tour .source {font-size:13px; margin-top:3px;}
+.rateLine {display:block; font-size:14px; margin-top:5px;}
+.sourceBox {border-left:3px solid var(--accent); padding:4px 14px; margin:18px 0;}
+.sourceBox a {color:var(--accent-text); text-decoration:underline;}
+.sourceBox p {font-size:14px;}
+.imported {display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; background:var(--accent-soft); padding:14px; margin-bottom:15px; border-radius:12px;}
+.tour .cards button:disabled {opacity:.7;cursor:default;}

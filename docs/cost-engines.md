@@ -1,6 +1,10 @@
 # Cost engines
 
-[Try the interactive product demo](/demo) or [choose a cost engine](/engines). The ten-step demo uses sample USD rates and a Canada Central support team. Change quantities, compare a reservation, test a zone outage and review the price change. Download a practice CSV or copy a link to reopen those choices. No account or workspace changes are required.
+[Try the interactive product demo](/demo) or [choose a cost engine](/engines). The ten-step demo uses Azure retail prices in USD for Canada Central and East US GPT-5 mini pricing for Standard and Batch. The price date is the oldest meter used. Licence prices, allowances, reserve and setup are assumptions. If Azure is unavailable, you can explicitly choose a dated Azure snapshot.
+
+In the [calculator step](/demo#calculator), compare an itemized Excel export from [Azure Pricing Calculator](https://azure.microsoft.com/pricing/calculator/). Use Canada Central, USD, pay as you go, application VMs and disks only. Confirm the export excludes AI, Fabric and AVD before applying it. It replaces only the app subtotal. The workbook stays in your browser.
+
+Change quantities, compare a reservation, test a zone outage and preview fresh prices before applying them. Download a dated CSV or share a link to reload choices at current rates. Remove an applied workbook before sharing a link. No account or workspace changes are required.
 
 ## Choosing values and comparing currencies
 
