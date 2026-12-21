@@ -409,6 +409,9 @@ async function reprice(document: EstimateDocument, region?: string, cloning = fa
     }
     return {
       ...line, ...finopsTags(saved), id: saved.id, hybridBenefit: saved.hybridBenefit,
+      // The Blob resolver prices one capacity block. A sheet can contain multiple
+      // copies of that block, or zero when a user has disabled the line.
+      quantity: saved.kind === "storage" ? saved.quantity : line.quantity,
       role: saved.role || line.role, group: saved.group || line.group, notes: saved.notes || line.notes,
     };
   });

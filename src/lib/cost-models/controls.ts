@@ -1,4 +1,4 @@
-import type { CostModel } from "./types";
+import type { CostModel, ModelInput } from "./types";
 
 export const controlInputs = [
   { label: "Additional private endpoints", min: 0, max: 200, step: 1, initial: 0, role: "Additional private endpoints", icon: "network", component:"Private Link", detail:"730 hours each. Data processing and private DNS are separate." },
@@ -14,10 +14,11 @@ export function withControls<T extends CostModel>(model: T): T {
     "Optional controls are additional to the base configuration. Zero adds no service. Private endpoints use a global meter. Other additions use the workload region or its existing log meter. Check eligibility and data residency before deployment.",
   ] };
 }
+export function validQuantity({ min, max, step }: Pick<ModelInput, "min" | "max" | "step">, v: number) {
+  return Number.isSafeInteger(v) && v >= min && v <= max && (v - min) % step === 0;
+}
+
 export function validInputs(model: CostModel, values: unknown): values is number[] {
   return Array.isArray(values) && values.length === model.inputs.length &&
-    model.inputs.every(({ min, max, step }, i) => {
-      const v = values[i];
-      return Number.isSafeInteger(v) && v >= min && v <= max && (v - min) % step === 0;
-    });
+    model.inputs.every((input, i) => validQuantity(input, values[i]));
 }

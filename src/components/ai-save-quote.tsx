@@ -107,7 +107,7 @@ export function AiSaveQuote({ input, cost, initialName, close, updateRates }: {
           {discountPct > 0 && <p className="muted small">
             {money(cost.retailMonthly, currency)} before discount · {discountPct}% MACC discount · {money(cost.discountAmount, currency)} saved per month
           </p>}
-          <p><b>{money(cost.monthly, currency)}</b> / month · <b>{money(cost.monthly * 12, currency)}</b> / year</p>
+          <p><b>{money(cost.monthly, currency)}</b> / month · <b>{money(cost.annual, currency)}</b> / year</p>
           <span className="muted small">{currency} · {deployment(model, w)} · Token charges only</span>
         </div>
         {saved ? <div className="btn-row">

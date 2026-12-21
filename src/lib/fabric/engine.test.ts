@@ -24,6 +24,17 @@ it("rounds the CSV total like the on-screen quote and annualizes unrounded amoun
   expect(committed).toContain("Reservation term commitment (already amortized),12504.00");
   expect(committed).toContain("Total,,,,524.83,6298.00");
 });
+it("keeps a half-cent boundary intact when adding fractional OneLake charges", () => {
+  const input = { ...pilot, cu: 2, hours: 324, hot: 3, coveredAuthors: 2, coveredViewers: 8 };
+  // USD 129.60 capacity + 0.075 storage. Binary addition can yield 129.67499999999998.
+  const quote = calculateFabric(input, rates);
+  expect(quote.monthly).toBe(129.675);
+  expect(quote.annual).toBeCloseTo(1556.10, 8);
+  expect(fabricCsv(input, rates)).toContain("Total,,,,129.68,1556.10");
+  // Keep sub-cent amounts below that boundary distinct.
+  expect(fabricCsv(input, { ...rates, hot: .024999 })).toContain("Total,,,,129.67,1556.10");
+});
+
 it("replaces tier costs on BCDR and keeps cache, autoscale and external costs distinct", () => {
   const result = calculateFabric({...pilot,hot:200,cool:100,cold:120,bcdr:true,cache:30,extra:40,spark:35},rates);
   expect(result.lines.map(l=>l.key)).toEqual(["payg","spark","hotDr","coolDr","coldDr","cache","pro","extra"]);

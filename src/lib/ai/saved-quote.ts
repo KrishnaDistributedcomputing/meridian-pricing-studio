@@ -4,7 +4,7 @@ import ExcelJS from "exceljs";
 import { regionLabel } from "../azure/regions";
 import { decimalAdd } from "../estimates/money";
 import type { ParsedEstimate, ParsedLine } from "../estimates/parser";
-import { AI_MODELS, aiCost, batchBasis, batchMeter, deployment, MIN_CACHE_TOKENS, tokenRate, WORKLOAD_PRESETS } from "./cost";
+import { AI_MODELS, aiCost, annualAmount, batchBasis, batchMeter, deployment, MIN_CACHE_TOKENS, tokenRate, WORKLOAD_PRESETS } from "./cost";
 import { quoteInput, quoteAmounts, type AiQuoteInput } from "./quote-input";
 import { tokenPrices } from "./token-prices";
 
@@ -59,7 +59,7 @@ export async function priceAiQuote(input: AiQuoteInput, name: string) {
   const monthlyTotal = decimalAdd(lines.map(line => line.monthlyCost!));
   const estimate: ParsedEstimate = {
     name, customer: "", project: "", tags: ["AI quote"], currency, currencyFlag: null,
-    monthlyTotal, annualTotal: decimalAdd(Array(12).fill(monthlyTotal)), upfrontTotal: "0", createdUtc: prices.fetchedAt,
+    monthlyTotal, annualTotal: annualAmount(monthlyTotal), upfrontTotal: "0", createdUtc: prices.fetchedAt,
     priceLevel: "PAYG", scenario: `${model.label} · ${regionLabel(region)} · ${tier}`,
     costingUrl: null, urlError: null, supportPlan: "", agreement: "", summaryOnly: false, lines,
     assumptions: {
@@ -127,8 +127,8 @@ export async function aiWorkbook({ estimate, amounts }: NonNullable<Awaited<Retu
   quote.addRow(["MACC discount", estimate.assumptions["MACC discount"], "Included in totals"]);
   band(quote, ["Service", "Model", "Charge", "Region", "Monthly tokens", `Weighted ${currency} / 1M`, `Monthly ${currency}`, `Annual ${currency}`]);
   for (const line of estimate.lines) {
-    const monthly = Number(line.monthlyCost);
-    quote.addRow([line.service, line.sku, line.label.split(" · ")[0], line.region, Number(line.quantity), line.rates.retailPerMillion, monthly, monthly * 12]);
+    const monthly = line.monthlyCost!;
+    quote.addRow([line.service, line.sku, line.label.split(" · ")[0], line.region, Number(line.quantity), line.rates.retailPerMillion, Number(monthly), Number(annualAmount(monthly))]);
   }
   const total = quote.addRow(["Total", "", "", "", "", "", Number(estimate.monthlyTotal), Number(estimate.annualTotal)]);
   total.font = { bold: true };

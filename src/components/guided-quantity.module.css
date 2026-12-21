@@ -1,0 +1,24 @@
+.field {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: subgrid;
+  grid-row: span 3;
+  align-content: start;
+  gap: 6px;
+}
+.controls { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; align-self: start; }
+.field label { font-weight: 600; font-size: 14px; line-height: 1.4; align-self: end; }
+.field :is(input,select) {
+  min-width: 0;
+  width: 100%;
+  min-height: 42px;
+  font-size: 16px;
+  color: var(--ink, var(--text));
+  background-color: var(--bg-elev, var(--surface));
+  text-overflow: ellipsis;
+  scroll-margin-top: 125px;
+}
+.field small { font-size: 13px; line-height: 1.5; color: var(--muted, var(--copy)); }
+.field small[role=alert] { color: var(--danger, #b43227); font-weight: 560; }
+.field input[aria-invalid=true] { border-color: var(--danger, #b43227); }

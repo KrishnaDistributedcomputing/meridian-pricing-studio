@@ -9,7 +9,7 @@ import { downloadVersion, fromVersion, openEstimate, type EstimateDb } from "../
 import { runInOrg } from "../tenant";
 import { AI_MODELS, aiCost, WORKLOAD_PRESETS } from "./cost";
 import { quoteAmounts, quoteInput } from "./quote-input";
-import { isAiQuote, matchAiQuote, priceAiQuote } from "./saved-quote";
+import { aiWorkbook, isAiQuote, matchAiQuote, priceAiQuote } from "./saved-quote";
 import { tokenPrices } from "./token-prices";
 
 const stubs = vi.hoisted(() => ({
@@ -74,6 +74,25 @@ describe("AI quotes", () => {
     expect(quote?.amounts).toEqual(expected);
     expect(stubs.queryPrices).toHaveBeenCalledTimes(2);
     for (const meter of Object.keys(rates)) expect(stubs.queryPrices.mock.calls[1][0].filter).toContain(`meterName eq '${meter}'`);
+  });
+
+  it("keeps annual amounts exact in the workbook when a discounted line falls on a half cent", async () => {
+    const chat = AI_MODELS.find(item => item.id === "gpt-5.2")!;
+    const data = prices();
+    data.items = [chat.meters.input, chat.meters.cached!, chat.meters.output!].map((meterName, i) =>
+      ({ ...data.items[0], meterName, retailPrice: [1.75, 0.175, 14][i] }));
+    stubs.queryPrices.mockResolvedValueOnce(data);
+    const quote = await priceAiQuote({
+      ...input, presetId: "chat", modelId: chat.id, discountPct: 35,
+      workload: { ...WORKLOAD_PRESETS[0].workload, requestsPerDay: 5000, daysPerMonth: 22 },
+    }, "Monthly chat");
+    if (!quote) throw new Error("Expected a quote");
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(Uint8Array.from(await aiWorkbook(quote)).buffer);
+    const sheet = book.getWorksheet("AI quote")!;
+    expect(sheet.getCell("G6").value).toBe(131.38125);
+    expect(sheet.getCell("H6").value).toBe(1576.575);
+    expect(sheet.getCell("H9").value).toBe(Number(quote.amounts.annual));
   });
 
   it("accepts every preset and rejects quantities and models outside the form", () => {

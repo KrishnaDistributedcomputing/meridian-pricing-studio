@@ -1,4 +1,4 @@
-import { billedHours, componentModel, componentOnly, isFabricAssumption, modelRate, pickBook, wantsHybridBenefit } from "./engine";
+import { billedHours, componentModel, componentOnly, componentUsage, isFabricAssumption, modelRate, pickBook, wantsHybridBenefit } from "./engine";
 import type { BomLine, EstimateDocument, PriceBook, PricingModel, RiBilling } from "./types";
 
 const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 12 });
@@ -51,9 +51,9 @@ export function billingBasisParts(line: BomLine, doc: Terms): BillingPart[] {
   }
   for (const component of line.components) {
     const { model, riBilling } = componentModel(line, component);
-    const quantity = component.quantity * (component.perUnit ? line.quantity : 1);
+    const { quantity, prices } = componentUsage(line, component);
     if (parts.length) parts.push("  +  ");
-    const book = pickBook(component.prices, component.followParent && hybrid, component.followParent && doc.devTest, model);
+    const book = pickBook(prices, component.followParent && hybrid, component.followParent && doc.devTest, model);
     parts.push(component.label.replace(/^[\d,]+ × /, "") + " · ",
       ...formula(book, model, riBilling, quantity, component.hoursPerMonth));
   }

@@ -33,11 +33,38 @@ const clone = () => runInOrg("org1", () => cloneSheet("sheet", user, { region: "
 afterEach(() => vi.restoreAllMocks());
 
 describe("workload quantities on refresh and clone", () => {
+  it.each([0, 3])("keeps %i copies of Blob capacity on refresh and currency conversion", async copies => {
+    vi.spyOn(azure, "queryPrices").mockImplementation(async ({ currency }) => {
+      const item: azure.RetailItem = {
+        serviceName: "Storage", serviceFamily: "Storage", productName: "General Block Blob v2",
+        skuName: "Hot LRS", meterName: "Hot LRS Data Stored", meterId: "hot", type: "Consumption",
+        armRegionName: "eastus", location: "US East", unitOfMeasure: "1 GB/Month", currencyCode: currency,
+        retailPrice: currency === "USD" ? 0.02 : 0.03, unitPrice: 0.02, tierMinimumUnits: 0,
+      };
+      return { items: [item], source: "live", fetchedAt: new Date().toISOString() };
+    });
+    const original = await resolver.quoteDrafts([
+      { kind: "storage", region: "eastus", access: "Hot", redundancy: "LRS", gb: 1000 },
+    ], "USD");
+    const doc = stored([withLogicalQuantity(original.lines[0], copies)]);
+    expect(costSheet(doc).monthly).toBeCloseTo(copies * 20);
+    const preview = (await review())!;
+    expect(preview.kept).toEqual({});
+    expect(costSheet(preview.document).monthly).toBeCloseTo(copies * 20);
+    await save(preview.document);
+    const copy = (await clone())!.sheet.document;
+    expect(copy.items[0].quantity).toBe(copies);
+    expect(copy.items[0].pricedCurrency).toBe("CAD");
+    expect(costSheet(copy).monthly).toBeCloseTo(copies * 30);
+  });
+
   it.each([true, false])("preserves nodes, disks and Redis instances through two refreshes and a clone (dedicated HA %s)", async dedicated => {
     vi.spyOn(azure, "queryPrices").mockImplementation(async ({ filter, currency }) => {
       const item = (name: string, sku: string, rate: number, unit = "1 Hour"): azure.RetailItem => ({
         meterName: name, skuName: sku, currencyCode: currency, retailPrice: rate, unitPrice: rate, type: "Consumption",
-        unitOfMeasure: unit, serviceFamily: "Databases", serviceName: name, productName: name, tierMinimumUnits: 0,
+        unitOfMeasure: unit, serviceFamily: "Databases", tierMinimumUnits: 0,
+        serviceName: sku === "B10" ? "Redis Cache" : name,
+        productName: sku === "B10" ? "Azure Managed Redis - Balanced" : name,
         location: "US East", armRegionName: "eastus", meterId: name,
       });
       const items = filter?.includes("Cassandra") ? [
@@ -49,7 +76,7 @@ describe("workload quantities on refresh and clone", () => {
     });
     const initial = await resolver.quoteDrafts([
       { kind: "cassandra", sku: "Standard_D32s_v4", quantity: 3, disksPerNode: 2, diskGb: 100 },
-      { kind: "redis", sku: "B10", ha: true, quantity: 1 },
+      { kind: "redis", region: "eastus", sku: "B10", ha: true, quantity: 1 },
     ], "USD");
     const doc = stored(initial.lines);
     const multiplier = dedicated ? 1 : 2;

@@ -10,6 +10,8 @@
  * - the same workload is priced on every model, so a smaller model or routing can be weighed.
  */
 
+import { decimalAdd } from "../estimates/money";
+
 export type AiModel = {
   id: string;
   label: string;
@@ -90,6 +92,7 @@ type Charges = {
   discountAmount: number;
   discountPct: number;
   monthly: number;
+  annual: number;
   perThousandRequests: number;
   /** What the Batch and caching choices save a month against sending everything at the standard rate. */
   saved: number;
@@ -137,6 +140,22 @@ export function parseAiDiscount(value: string): number | null {
   return /^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(value) && Number(value) <= 100 ? Number(value) : null;
 }
 
+// Store sub-cent amounts with the same precision as saved estimate lines.
+// Remove floating-point noise only after applying the full rates and discount.
+// Otherwise an exact CAD 831.945 can display as 831.94 before saving.
+export const amount = (n: number) => Number(n.toPrecision(15)).toFixed(10);
+
+export const annualAmount = (monthly: string) => decimalAdd(Array<string>(12).fill(monthly));
+
+export function tokenTotals(parts: Pick<Charges, "input" | "cached" | "output" | "embedding">) {
+  const lines = {
+    input: amount(parts.input), cached: amount(parts.cached),
+    output: amount(parts.output), embedding: amount(parts.embedding),
+  };
+  const monthly = decimalAdd(Object.values(lines));
+  return { ...lines, monthly, annual: annualAmount(monthly) };
+}
+
 /** Monthly cost of a workload on one model. Embeddings, if any, are priced on the chosen embedding model. */
 export function aiCost(model: AiModel, workload: AiWorkload, rates: TokenRates, embeddingModel?: AiModel, discountPct = 0): AiCost {
   if (!Number.isFinite(discountPct) || parseAiDiscount(String(discountPct)) === null) throw new RangeError("Invalid agreement discount.");
@@ -165,7 +184,7 @@ export function aiCost(model: AiModel, workload: AiWorkload, rates: TokenRates, 
   if (missing.length) return {
     modelId: model.id, priced: false, missing, monthlyRequests: requests,
     input: null, cached: null, output: null, embedding: null,
-    retailMonthly: null, discountAmount: null, discountPct: null, monthly: null, perThousandRequests: null, saved: null,
+    retailMonthly: null, discountAmount: null, discountPct: null, monthly: null, annual: null, perThousandRequests: null, saved: null,
   };
   const inputTokens = workload.inputTokens;
   const input = millions(inputTokens * (1 - cachedShare)) * tokenRate(model, "input", rates, model.meters.input, workload.batchPct);
@@ -174,23 +193,26 @@ export function aiCost(model: AiModel, workload: AiWorkload, rates: TokenRates, 
   const embedding = model.kind === "chat" && workload.embeddingTokens > 0 ? millions(workload.embeddingTokens) * (embeddingRate ?? 0) : 0;
   const retailMonthly = input + cached + output + embedding;
   const factor = (100 - discountPct) / 100;
-  const monthly = retailMonthly * factor;
+  const net = { input: input * factor, cached: cached * factor, output: output * factor, embedding: embedding * factor };
+  const totals = tokenTotals(net);
+  const monthly = Number(totals.monthly);
   const standard = millions(inputTokens) * (inputRate ?? 0) + (model.kind === "embedding" ? 0 : millions(workload.outputTokens) * (outputRate ?? 0)) + embedding;
   return {
     modelId: model.id,
     priced: true,
     missing: [],
     monthlyRequests: requests,
-    input: input * factor,
-    cached: cached * factor,
-    output: output * factor,
-    embedding: embedding * factor,
-    retailMonthly,
-    discountAmount: retailMonthly - monthly,
+    input: Number(totals.input),
+    cached: Number(totals.cached),
+    output: Number(totals.output),
+    embedding: Number(totals.embedding),
+    retailMonthly: Number(amount(retailMonthly)),
+    discountAmount: Number(amount(retailMonthly * (discountPct / 100))),
     discountPct,
     monthly,
-    perThousandRequests: requests > 0 ? (monthly / requests) * 1000 : 0,
-    saved: Math.max(0, standard - retailMonthly),
+    annual: Number(totals.annual),
+    perThousandRequests: requests > 0 ? (retailMonthly * factor / requests) * 1000 : 0,
+    saved: Number(amount(Math.max(0, standard - retailMonthly))),
   };
 }
 

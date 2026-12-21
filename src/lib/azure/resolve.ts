@@ -220,7 +220,7 @@ async function quoteAks(draft: WorkDraft, currency: string, context: QuoteContex
   const clusters = num(draft.clusters, 1);
   const os = text(draft.os, "linux");
   const model = modelOf(draft.model);
-  const tier = text(draft.tier, "standard");
+  const tier = text(draft.tier, "standard").toLowerCase();
   const vm = await quoteVm(
     { ...draft, kind: "vm", quantity: nodes, disks: [], egress: undefined, role: "nodes" },
     currency,
@@ -266,8 +266,9 @@ async function quoteAks(draft: WorkDraft, currency: string, context: QuoteContex
       };
     };
     if (includeFee) {
-      components.unshift(fee(tier === "automatic" ? "Automatic Hosted Control Plane" : "Standard Uptime SLA",
-        "AKS cluster", clusters, HOURS_PER_MONTH));
+      const meter = tier === "automatic" ? "Automatic Hosted Control Plane"
+        : tier === "premium" ? "Standard Long Term Support" : "Standard Uptime SLA";
+      components.unshift(fee(meter, "AKS cluster", clusters, HOURS_PER_MONTH));
     }
     if (tier === "automatic") {
       const vmSize = decodeSku(sku);
@@ -587,16 +588,20 @@ async function quoteRedis(draft: WorkDraft, currency: string, context: QuoteCont
     context,
     2,
   );
+  // One reservation must cover the same SKU and meter as one billed node
+  // (or one HA pair when a dedicated pair price exists).
+  const regional = items.filter(item => item.serviceName === "Redis Cache" && item.armRegionName === region &&
+    item.productName === product && item.skuName.toUpperCase() === sku && item.unitOfMeasure === "1 Hour");
   const isHa = (item: RetailItem) => /high availability|\bha\b/i.test(item.meterName);
-  const consumption = items.find((item) => item.type === "Consumption" && item.skuName.toUpperCase() === sku && !isHa(item));
-  const haMeter = items.find((item) => item.type === "Consumption" && isHa(item) && item.skuName.toUpperCase().includes(sku));
-  const ri1 = items.find((item) => item.type === "Reservation" && item.reservationTerm === "1 Year");
-  const ri3 = items.find((item) => item.type === "Reservation" && item.reservationTerm === "3 Years");
-  const chosen = ha && haMeter ? haMeter : consumption;
+  const consumption = regional.filter(item => item.type === "Consumption");
+  const dedicated = ha && consumption.some(isHa);
+  const selected = consumption.filter(item => isHa(item) === dedicated);
+  const rates = retailTiers(selected);
+  const chosen = rates.length === 1 && rates[0].price > 0 ? selected[0] : undefined;
   const book: PriceBook = chosen
-    ? { unit: "hour", payg: chosen.retailPrice, ri1: ri1?.retailPrice, ri3: ri3?.retailPrice }
+    ? { unit: "hour", payg: chosen.retailPrice, ...reservationTerms(matchReservation(chosen, regional)) }
     : emptyBook();
-  const pair = ha && !haMeter;
+  const pair = ha && !dedicated;
   return baseLine({
     kind: "redis",
     serviceName: "Azure Managed Redis",
@@ -667,7 +672,8 @@ async function bandwidthComponent(input: {
     `serviceName eq 'Bandwidth' and armRegionName eq '${escapeOData(target.scope ?? input.region)}' and productName eq '${escapeOData(target.productName)}' and meterName eq '${escapeOData(target.meterName)}'`,
     input.currency, input.context, 2,
   ) : [];
-  const meters = items.filter(item => item.type === "Consumption" && item.unitOfMeasure === "1 GB" &&
+  const meters = items.filter(item => item.serviceName === "Bandwidth" && item.type === "Consumption" &&
+    item.armRegionName === (target?.scope ?? input.region) && item.unitOfMeasure === "1 GB" &&
     item.meterName === target?.meterName && item.productName === target.productName);
   const book = metersToBook(meters, input.gb);
   const where = input.destination ? ` to ${input.destination}` : "";
@@ -696,7 +702,9 @@ async function quoteStorage(draft: WorkDraft, currency: string, context: QuoteCo
     context,
     3,
   );
-  const stored = items.filter((item) => item.meterName === `${tier} ${redundancy} Data Stored` && item.type === "Consumption");
+  const stored = items.filter(item => item.serviceName === "Storage" && item.productName === "General Block Blob v2" &&
+    item.armRegionName === region && item.unitOfMeasure === "1 GB/Month" &&
+    item.meterName === `${tier} ${redundancy} Data Stored` && item.type === "Consumption");
   const book = metersToBook(stored, gb);
   return baseLine({
     kind: "storage",
@@ -854,7 +862,10 @@ async function siteRecoveryParts(input: {
     input.context,
     1,
   );
-  const fee = items.find((item) => item.type === "Consumption");
+  const rates = retailTiers(items.filter(item => item.serviceName === "Azure Site Recovery" &&
+    item.armRegionName === input.sourceRegion && item.meterName === "VM Replicated to Azure" &&
+    item.type === "Consumption" && item.unitOfMeasure === "1/Month"));
+  const fee = rates.length === 1 && rates[0].price > 0 ? rates[0].price : undefined;
   if (!fee) input.context.warnings.push(`Site Recovery did not return a price in ${regionLabel(input.sourceRegion)}.`);
   const parts: BomComponent[] = [
     {
@@ -862,7 +873,7 @@ async function siteRecoveryParts(input: {
       label: "Site Recovery protected instance",
       serviceName: "Azure Site Recovery",
       spec: `Azure Site Recovery · VM replicated to Azure (${regionLabel(input.targetRegion)}) · per VM per month`,
-      prices: { standard: fee ? { unit: "month", payg: fee.retailPrice, usage: 1 } : emptyBook("month") },
+      prices: { standard: fee ? { unit: "month", payg: fee, usage: 1 } : emptyBook("month") },
       quantity: 1,
       hoursPerMonth: HOURS_PER_MONTH,
       model: "payg",
@@ -1149,6 +1160,7 @@ function skuLoose(item: RetailItem, sku: string): boolean {
 function tierLabel(tier: string): string {
   if (tier === "free") return "Free tier";
   if (tier === "automatic") return "Automatic";
+  if (tier === "premium") return "Premium tier (LTS)";
   return "Standard tier";
 }
 

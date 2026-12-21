@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { validInputs, withControls, modelReturnKey as returnKey } from "@/lib/cost-models/controls";
+import { GuidedQuantity } from "./guided-quantity";
 import { ModelRegions } from "./model-regions";
 import { locate, locationQuery, moved, placement, type Placement } from "@/lib/cost-models/regions";
 import { regionLabel } from "@/lib/azure/regions";
@@ -404,20 +405,10 @@ function ModelDetails({ model: reference, draft, profile, baseline: initial, upd
             </button>)}
           </div>}
           <div className={s.inputs}>
-            {model.inputs.map(({ label, min, max, step }, i) => {
-              const n = Number(fields[i]);
-              const invalid = !fields[i] || !Number.isInteger(n) || n < min || n > max || (n - min) % step !== 0;
-              return <label key={label}>
-                <span>{label}</span>
-                {model.id === "expressroute" && i === 5 ? <select className="text-input" value={fields[i]} disabled={locked}
-                  onChange={event => reprice(fields.map((v, j) => i === j ? event.target.value : v))}>
-                  {[1,2,3,4].map(zone => <option key={zone} value={zone}>Zone {zone}</option>)}
-                </select> : <input type="number" inputMode="numeric" value={fields[i]} required disabled={locked} min={min} max={max} step={step}
-                  aria-invalid={invalid} aria-describedby={invalid ? "range-" + i : undefined}
-                  onChange={event => reprice(fields.map((v, j) => i === j ? event.target.value : v))} />}
-                {invalid && <small id={"range-" + i}>Enter {min} to {max} in steps of {step}.</small>}
-              </label>;
-            })}
+            {model.inputs.map((input, i) =>
+              <GuidedQuantity key={input.label} input={input} value={fields[i]} disabled={locked}
+                change={value => reprice(fields.map((v, j) => i === j ? value : v))} />
+            )}
           </div>
           <button className={s.secondary} type="button" disabled={locked || !valid || (!quote && !priceError)} onClick={() => reprice([...fields], true)}>
             Refresh prices

@@ -152,6 +152,25 @@ describe("Azure retail matches for existing saved estimates", () => {
     expect((await matchRetailLines([row], "USD"))[0].matched).toBe(false);
   });
 
+  it.each(["Log Analytics", "Bandwidth"])("shares one %s tier across exact-meter rows and review batches", async service => {
+    const id = "11111111-2222-3333-4444-555555555555";
+    const row = vm({
+      service, sku: "Standard", label: "Metered volume", quantity: "1", usage: "4",
+      originalSettings: { "Product name": service, "Meter name": "Volume", "Billing unit": "1 GB", "Meter ID": id },
+    });
+    const retail = meter({
+      serviceName: service, productName: service, meterName: "Volume", meterId: id,
+      skuName: "Standard", armSkuName: "", retailPrice: 0, unitOfMeasure: "1 GB",
+    });
+    rates([retail, { ...retail, tierMinimumUnits: 5, retailPrice: 2 }]);
+    // The first 5 GB are free once. Share the USD 10 total in proportion to 4 GB and 6 GB.
+    const lines = [row, ...Array.from({ length: 9 }, () => vm()), { ...row, usage: "6" }];
+    const matches = await matchRetailLines(lines, "USD");
+    expect(matches[0]).toMatchObject({ matched: true, monthlyCost: "4.00" });
+    expect(matches[10]).toMatchObject({ matched: true, monthlyCost: "6.00" });
+    expect(matches[1]).toMatchObject({ matched: false, monthlyCost: "12.34" });
+  });
+
   it("bounds distinct Azure lookups and keeps over-limit items in the result", async () => {
     const lines = Array.from({ length: 61 }, (_, index) => vm({
       service: "Key Vault", sku: "Standard", usage: "100", quantity: "1",

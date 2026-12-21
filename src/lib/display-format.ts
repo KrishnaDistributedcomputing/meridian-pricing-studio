@@ -1,3 +1,5 @@
+import { stableTotal } from "./money-precision";
+
 // Display preferences never change stored decimal values, calculations or exports.
 export const numberFormats = {
   "en-US": "1,234,567.89",
@@ -127,7 +129,7 @@ export function createDisplayFormat(settings = defaultDisplay, deviceZone = "UTC
   const formatters = new Map<string, Intl.NumberFormat>();
   function money(value: string | number | null | undefined, currency: string, digits?: number) {
     if (value == null) return "—";
-    const raw = String(value).trim();
+    const raw = typeof value === "number" ? String(stableTotal(value)) : value.trim();
     if (!/^[+-]?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?$/.test(raw)) return "—";
     const decimal = raw.replace(/,/g, "");
     if (!Number.isFinite(Number(decimal))) return "—";

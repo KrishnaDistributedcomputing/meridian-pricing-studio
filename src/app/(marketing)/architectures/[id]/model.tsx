@@ -267,7 +267,7 @@ export function Model({ profileData, network, nodes, lines, model: reference, ba
       </table>}
     </section>
     {model.id === "expressroute" && <ProviderCosts circuits={values[0]} billingZone={values[5]} quote={quote} region={regionLabel(model.region)} />}
-    <ArchitectureScenario key={quote?.fingerprint ?? "waiting"} current={quote} update={network.update} scenario={book.scenario}
+    <ArchitectureScenario key={[model.id, model.region, model.secondaryRegion, ...values].join("/")} applied={values} current={quote} update={network.update} scenario={book.scenario}
       model={model} roles={roles} apply={apply} save={save} />
   </>;
 }

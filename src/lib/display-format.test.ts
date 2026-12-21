@@ -12,6 +12,15 @@ describe("display preferences", () => {
     expect(money("9007199254740993.12", "USD")).toBe("USD 9,007,199,254,740,993.12");
   });
 
+  it("corrects binary noise at half cents without changing imported decimals or tiny rates", () => {
+    const { money } = createDisplayFormat();
+    expect(money(2 * 324 * 0.20 + 3 * 0.025, "USD")).toBe("USD 129.68");
+    expect(money(-129.67499999999998, "USD")).toBe("USD -129.68");
+    expect(money(129.67499999, "USD")).toBe("USD 129.67");
+    expect(money("129.67499999999998", "USD")).toBe("USD 129.67");
+    expect(money(0.00000000156, "USD", 11)).toBe("USD 0.00000000156");
+  });
+
   it("keeps small unit rates legible when monthly totals use fewer decimal places", () => {
     const whole = createDisplayFormat({ ...defaultDisplay, precision: "0" });
     expect(whole.money(155.75, "CAD")).toBe("CAD 156");

@@ -1,16 +1,17 @@
-import { CURRENCIES, type CurrencyCode } from "./pricing/types";
+import { stableTotal } from "./money-precision";
 
 export function currencyDigits(currency: string): number {
   return currency === "JPY" ? 0 : 2;
 }
 
 export function formatMoney(amount: number, currency: string, digits?: number): string {
-  const value = Number.isFinite(amount) ? amount : 0;
+  if (!Number.isFinite(amount)) return "—";
+  const value = stableTotal(amount);
   const fraction = digits ?? currencyDigits(currency);
   try {
     return new Intl.NumberFormat("en-US", {
       style: "currency",
-      currency: CURRENCIES.includes(currency as CurrencyCode) ? currency : "USD",
+      currency,
       minimumFractionDigits: fraction,
       maximumFractionDigits: fraction,
     }).format(value);

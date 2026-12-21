@@ -101,6 +101,21 @@ describe("calculator retail lookups", () => {
     expect(monitor.quote?.parts[0].payg).toBeCloseTo(3.29245 * 145);
   });
 
+  it("accepts an exact regional Key Vault alias and still prefers the matching primary meter", async () => {
+    const draft = input("catalog", { service: "Key Vault", product: "Key Vault", sku: "Standard",
+      meter: "Operations", unit: "10K", usage: "100" });
+    const batch = readBatch({ currency: "CAD", drafts: [draft] });
+    const alias = { ...compute, serviceName: "Key Vault", productName: "Key Vault", meterName: "Operations",
+      unitOfMeasure: "10K", skuName: "Standard", armSkuName: "", isPrimaryMeterRegion: false, retailPrice: 0.042945 };
+    const unrelated = [{ ...alias, armRegionName: "eastus" }, { ...alias, skuName: "Premium", retailPrice: 1 }];
+    const [missing] = await quoteBatch(batch, async () => answer(unrelated));
+    expect(missing.quote).toBeUndefined();
+    const [shared] = await quoteBatch(batch, async () => answer([alias, ...unrelated]));
+    expect(shared.quote?.parts[0].payg).toBeCloseTo(4.2945);
+    const [primary] = await quoteBatch(batch, async () => answer([alias, { ...alias, isPrimaryMeterRegion: true, retailPrice: 0.05 }]));
+    expect(primary.quote?.parts[0].payg).toBeCloseTo(5);
+  });
+
   it("shares retail requests while pricing each quantity separately and preserving the oldest source", async () => {
     const calls: PriceQuery[] = [];
     const attached = input("vm", { osDisk: disk.values.sku });
