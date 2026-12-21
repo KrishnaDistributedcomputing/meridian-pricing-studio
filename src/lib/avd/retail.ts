@@ -68,7 +68,7 @@ export function pickAvdRates(rows: RetailItem[], region = DEFAULT_AVD_REGION): R
   };
 }
 
-export async function avdRetail(region = DEFAULT_AVD_REGION): Promise<RetailCard> {
+export async function avdRetail(region = DEFAULT_AVD_REGION, bundle?: () => ReturnType<typeof queryPrices>): Promise<RetailCard> {
   if (!isAvdRegion(region)) throw new AvdPriceError("Choose an Azure region for AVD.");
   async function lookup(label: string, filter: string) {
     const result = await queryPrices({ filter: "armRegionName eq '" + region + "' and " + filter, currency: "CAD", maxPages: 1 })
@@ -78,11 +78,14 @@ export async function avdRetail(region = DEFAULT_AVD_REGION): Promise<RetailCard
     }
     return result;
   }
-  const [required, optional] = await Promise.all([
+  // A fixed demo request can supply all of its desktop meters in one response.
+  const results = bundle ? [await bundle()] : await Promise.all([
     Promise.all(sources.map(([name, filter]) => lookup(name, filter))),
     Promise.all(optionalSources.map(([name, filter]) => lookup(name, filter).catch(() => undefined))),
-  ]);
-  const results = [...required, ...optional.filter(r => r !== undefined)];
+  ]).then(([required, optional]) => [...required, ...optional.filter(r => r !== undefined)]);
+  if (results.some(r => r.source === "stale" || !Number.isFinite(Date.parse(r.fetchedAt)))) {
+    throw new AvdPriceError("Current AVD prices are unavailable.");
+  }
   const rates = pickAvdRates(results.flatMap(r => r.items), region);
   const externalAvailable = rates.apps !== undefined && rates.desktop !== undefined;
   return {

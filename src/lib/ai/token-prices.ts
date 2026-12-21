@@ -5,7 +5,7 @@ import { escapeOData } from "../azure/url";
 import { aiMeterNames, perMillion, type TokenRates } from "./cost";
 
 /** Public comparisons and private quotes use the same regional, per-million rate selection. */
-export async function tokenPrices(region: string, currency: string, names = aiMeterNames()) {
+export async function tokenPrices(region: string, currency: string, names = aiMeterNames(), query = queryPrices) {
   // A quote needs at most seven exact meters. The full comparison exceeds
   // Azure's filter length limit. Fetch the Global products together, then
   // enforce exact meter membership below to avoid parallel rate-limit bursts.
@@ -14,7 +14,7 @@ export async function tokenPrices(region: string, currency: string, names = aiMe
     ? "(productName eq 'Azure OpenAI GPT5' or productName eq 'Azure OpenAI' or productName eq 'Azure OpenAI Reasoning')" +
       " and (contains(meterName,' Gl') or contains(meterName,'glbl'))"
     : `(${names.map((name) => `meterName eq '${escapeOData(name)}'`).join(" or ")})`;
-  const result = await queryPrices({
+  const result = await query({
     filter: `serviceName eq 'Foundry Models' and armRegionName eq '${escapeOData(region)}' and ${scope}`,
     currency,
     maxPages: comparison ? 2 : 1,

@@ -83,14 +83,14 @@ export async function quoteDrafts(drafts: WorkDraft[], currency: string, workers
   return { lines, warnings, unitsPerUsd: fx.unitsPerUsd, fxSource: fx.source };
 }
 
-export async function unitsPerUsd(currency: string): Promise<{ unitsPerUsd: number; source: FxSource; fetchedAt?: string }> {
+export async function unitsPerUsd(currency: string, query = queryPrices): Promise<{ unitsPerUsd: number; source: FxSource; fetchedAt?: string }> {
   if (!currency || currency === "USD") return { unitsPerUsd: 1, source: "identity" };
   try {
     const filter =
       "serviceName eq 'Virtual Machines' and armRegionName eq 'eastus' and armSkuName eq 'Standard_D2s_v5' and priceType eq 'Consumption'";
     const [usd, local] = await Promise.all([
-      queryPrices({ filter, currency: "USD", maxPages: 1, ttlMs: 24 * 60 * 60 * 1000 }),
-      queryPrices({ filter, currency, maxPages: 1, ttlMs: 24 * 60 * 60 * 1000 }),
+      query({ filter, currency: "USD", maxPages: 1, ttlMs: 24 * 60 * 60 * 1000 }),
+      query({ filter, currency, maxPages: 1, ttlMs: 24 * 60 * 60 * 1000 }),
     ]);
     if (usd.source === "stale" || local.source === "stale") return { unitsPerUsd: 1, source: "unavailable" };
     const usdRate = linuxHourly(vmRetailRows(usd.items, "Standard_D2s_v5", "USD", "eastus"));
