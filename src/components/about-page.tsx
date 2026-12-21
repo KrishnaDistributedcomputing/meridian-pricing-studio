@@ -100,7 +100,7 @@ and armSkuName eq 'Standard_D4s_v5'`}</code>
         Linux and Windows are separate products in the same response. A product name that contains “Windows” is the Windows meter. Everything else on that SKU is treated as the base Linux rate. Hybrid Benefit prices Windows compute from that Linux rate, because the license is already owned.
       </p>
       <p>
-        USD is the currency Microsoft publishes as authoritative, and Meridian requests it directly. CAD, EUR, GBP, AUD, JPY, and INR are requested from the same API. When a support fee has to move from USD, the ratio is the live East US <code>Standard_D2s_v5</code> Linux pay-as-you-go price in that currency divided by the USD price. The quote says when a figure was converted from USD retail. If that ratio cannot be read, the sheet says the exchange rate is unavailable and does not invent one.
+        USD is the currency Microsoft publishes as authoritative, and Meridian requests it directly. CAD, EUR, GBP, AUD, JPY, INR, CHF, BRL, SGD, SEK, NOK and NZD are requested from the same API. When a support fee has to move from USD, the ratio is the live East US <code>Standard_D2s_v5</code> Linux pay-as-you-go price in that currency divided by the USD price. The quote says when a figure was converted from USD retail. If that ratio cannot be read, the sheet says the exchange rate is unavailable and does not invent one.
       </p>
       <p>
         Hardware context is labeled the same way. A memory size or other figure taken from a curated catalog is marked catalog. Disk IOPS, throughput, NIC counts, and anything inferred from the series pattern are marked derived. A derived figure is a sizing hint. It is not a Microsoft invoice line.

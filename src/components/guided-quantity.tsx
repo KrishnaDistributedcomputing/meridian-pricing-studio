@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import { useDisplayFormat } from "@/lib/display-client";
+import { inputExample } from "@/lib/cost-models/input-examples";
 import { inputHelp } from "@/lib/cost-models/input-help";
 import { choiceLabel, inputOptions } from "@/lib/cost-models/input-options";
 import { validQuantity } from "@/lib/cost-models/controls";
@@ -21,6 +22,7 @@ export function GuidedQuantity({ input, value, change, disabled, id }: Props) {
   const field = id ?? uid;
   const { settings: { locale } } = useDisplayFormat();
   const { label, min, max, step } = input;
+  const example = inputExample(input, locale);
   const { values, custom } = inputOptions(input);
   // Typing a preset on the way to a larger number must never close the input.
   const [typed, setTyped] = useState<string>();
@@ -52,6 +54,9 @@ export function GuidedQuantity({ input, value, change, disabled, id }: Props) {
         </small>
       </>}
     </div>
-    <small id={uid + "-help"}>{inputHelp(input)}</small>
+    <small id={uid + "-help"}>
+      {inputHelp(input)}
+      {example && <span className={s.example}><b>Example</b> {example}</span>}
+    </small>
   </div>;
 }

@@ -67,6 +67,9 @@ export async function checkEditor({page, origin, id, step}) {
   const rows = page.locator("article[data-line]");
   const row = rows.first();
   const saved = page.locator(".sheet-actions [role=status]");
+  const saveNow = button(page.locator(".sheet-actions"), "Save now");
+  const wouldWarn = () => page.evaluate(() =>
+    !window.dispatchEvent(new Event("beforeunload", {cancelable: true})));
   const add = button(page, "Add a service");
   const quantity = row.getByRole("spinbutton", {name: "Quantity", exact: true});
   const more = async label => {
@@ -85,6 +88,8 @@ export async function checkEditor({page, origin, id, step}) {
   step("create sheet and check keyboard focus");
   await page.goto(path);
   await expect(title).toHaveValue("VM draft");
+  await expect(saveNow).toBeDisabled();
+  expect(await wouldWarn()).toBe(false);
   const share = button(page.locator(".sheet-actions"), "Share");
   for (const close of ["escape", "close", "backdrop"]) {
     await focusCycle(page, share, "Share this sheet", close);
@@ -105,6 +110,42 @@ export async function checkEditor({page, origin, id, step}) {
   await expect(revoke).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(share).toBeFocused();
+
+  step("what-if service presets and inline help");
+  await add.click();
+  const chooser = page.getByRole("dialog", {name: "Add to this BOM"});
+  const select = label => chooser.getByRole("combobox", {name: label, exact: true});
+  for (const [service, field] of [
+    [/^Virtual Machines/, "Hours / month"], [/^Azure Kubernetes Service/, "Nodes"],
+    [/^Managed Disks/, "Count"], [/^Managed Cassandra/, "Node SKU"],
+    [/^Azure Managed Redis/, "SKU"], [/^Storage account/, "Capacity GB"],
+    [/^Data transfer/, "Gigabytes / month"], [/^Azure SQL Database/, "SKU"],
+    [/^Log Analytics/, "GB ingested"], [/^Any Azure service/, "Region"],
+  ]) {
+    await chooser.getByRole("button", {name: service}).click();
+    await expect(select(field)).toHaveAccessibleDescription(/Example/);
+    if (field === "Hours / month") {
+      await select(field).selectOption("176");
+      await select(field).selectOption("custom");
+      const custom = chooser.getByRole("spinbutton", {name: "Custom Hours / month"});
+      await expect(custom).toHaveValue("176");
+      await custom.fill("190.5");
+      await expect(custom).toHaveValue("190.5");
+    }
+    if (service.test("Azure Managed Redis")) {
+      await select("Tier").selectOption("Memory Optimized");
+      await expect(select(field)).toHaveValue("M20");
+      await expect(select(field).locator('[value="B20"]')).toHaveCount(0);
+    }
+    if (service.test("Managed Disks")) {
+      await select("Series").selectOption("premium-v2");
+      await select("Capacity per disk (GiB)").selectOption("32");
+      await expect(select("IOPS per disk").locator('[value="40000"]')).toHaveCount(0);
+    }
+    await fits(page);
+    await button(chooser, "Back").click();
+  }
+  await button(chooser, "Close").click();
 
   step("add VM while preserving title edits");
   const delayed = Promise.withResolvers();
@@ -147,13 +188,22 @@ export async function checkEditor({page, origin, id, step}) {
 
   step("invalid VM counts and write failure");
   await button(row, "Edit").click();
+  const quickCount = row.getByRole("combobox", {name: "Quantity presets"});
+  await expect(quickCount).toHaveAccessibleDescription(/Example/);
+  await quickCount.selectOption("4");
+  await expect(quantity).toHaveValue("4");
+  await verify(4);
   for (const invalid of ["-1", "", "1.5"]) {
     await quantity.fill(invalid);
     await expect(quantity).toHaveAttribute("aria-invalid", "true");
     await expect(saved).not.toHaveText("Saved");
+    await expect(saveNow).toBeDisabled();
+    expect(await wouldWarn()).toBe(true);
   }
   await quantity.fill("0");
+  await saveNow.click();
   await expect(saved).toHaveText("Saved");
+  expect(await wouldWarn()).toBe(false);
   await page.reload();
   await verify(0);
   await button(row, "Edit").click();
@@ -166,11 +216,20 @@ export async function checkEditor({page, origin, id, step}) {
   await quantity.fill("2");
   await more("Print quote");
   await expect(saved).toHaveText("Not saved");
+  expect(await wouldWarn()).toBe(true);
+  const brand = page.locator("a.portal-brand");
+  const leaving = page.waitForEvent("dialog");
+  const following = brand.click();
+  const warning = await leaving;
+  expect(warning.message()).toContain("Leave without saving");
+  await warning.dismiss();
+  await following;
   await expect(quantity).toHaveValue("2");
   await expect(page).toHaveURL(origin + path);
   await page.unroute(api, failSave);
   await button(page, "Retry save").click();
   await expect(saved).toHaveText("Saved");
+  expect(await wouldWarn()).toBe(false);
 
   step("print during an outstanding write");
   const held = Promise.withResolvers();
@@ -227,4 +286,11 @@ export async function checkEditor({page, origin, id, step}) {
   expect(quotes).toBe(2);
   await checkLabels(page);
   await fits(page);
+
+  step("save pending edits before workspace navigation");
+  await title.fill("Toronto final");
+  await brand.click();
+  await expect(page).toHaveURL(origin + "/overview");
+  await page.goto(path);
+  await expect(title).toHaveValue("Toronto final");
 }

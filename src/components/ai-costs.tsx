@@ -1,5 +1,6 @@
 "use client";
 
+import { CurrencyReview } from "./currency-review";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { AI_MODELS, aiCost, batchBasis, deployment, MIN_CACHE_TOKENS, parseAiDiscount, WORKLOAD_PRESETS, type AiWorkload, type TokenRates } from "@/lib/ai/cost";
@@ -8,14 +9,25 @@ import { currencyForRegion } from "@/lib/azure/region-currency";
 import { CURRENCIES, type CurrencyCode } from "@/lib/pricing/types";
 import { useDisplayFormat } from "@/lib/display-client";
 import { LEARN } from "@/lib/learn-links";
-import { Field } from "./ui";
-import { OPTIONS } from "@/lib/ai/quote-input";
+import { CostField, CostHelpToggle } from "./cost-field";
+import styles from "./ai-costs.module.css";
+import { aiBounds, OPTIONS, validAiQuantity } from "@/lib/ai/quote-input";
 import { AiSaveQuote, resumeAiQuote } from "./ai-save-quote";
 
-const { requestsPerDay: REQUESTS, inputTokens: PROMPT, outputTokens: ANSWER, cachedPct: CACHED, batchPct: BATCH } = OPTIONS;
+const quantityKeys = Object.keys(OPTIONS) as (keyof AiWorkload)[];
+const DISCOUNTS = [
+  { value: "", label: "Retail price" },
+  ...[5, 10, 15, 20, 25, 30, 35, 50].map(value => ({ value, label: value + "%" })),
+];
 const REGION_GROUPS = regionsByGeography().filter(group => group.geography !== "Global");
 const CHAT_MODELS = AI_MODELS.filter((model) => model.kind === "chat");
 const EMBED_MODELS = AI_MODELS.filter((model) => model.kind === "embedding");
+
+function activeDays(days: number) {
+  if (days === 22) return "22 days · Weekdays";
+  if (days === 30) return "30 days · Typical month";
+  return days === 1 ? "1 day" : days + " days";
+}
 
 const PRACTICES: { title: string; body: string; link?: (typeof LEARN)[keyof typeof LEARN] }[] = [
   { title: "Pick the smallest model that does the job", body: "Mini and nano models cost a tenth or less of the flagship. Test quality on your own prompts, and route only the hard requests to a large model.", link: LEARN.aiCosts },
@@ -29,16 +41,23 @@ const PRACTICES: { title: string; body: string; link?: (typeof LEARN)[keyof type
 
 /** What an AI workload costs a month on Azure OpenAI, by model, from live list prices. */
 export function AiCosts() {
-  const { money, rate, date, settings } = useDisplayFormat();
-  const number = (value: number) => value.toLocaleString(settings.locale);
+  const { money, rate, dateTime, settings } = useDisplayFormat();
+  const number = (value: number) => Number.isFinite(value) ? value.toLocaleString(settings.locale) : "—";
   const [presetId, setPresetId] = useState(WORKLOAD_PRESETS[0].id);
   const [modelId, setModelId] = useState("gpt-5-mini");
   const [embeddingId, setEmbeddingId] = useState("embed-3-small");
   const [region, setRegion] = useState("eastus");
-  const [currency, setCurrency] = useState<CurrencyCode>(() => currencyForRegion(region));
+  // Preferences can arrive after hydration. Manual, region and draft choices take priority.
+  const [chosenCurrency, setCurrency] = useState<CurrencyCode>();
+  const currency = chosenCurrency ?? settings.currency ?? "USD";
   const [discount, setDiscount] = useState("");
   const discountPct = parseAiDiscount(discount);
-  const [workload, setWorkload] = useState<AiWorkload>({ requestsPerDay: 5000, daysPerMonth: 30, ...WORKLOAD_PRESETS[0].workload });
+  const [entered, setWorkload] = useState<AiWorkload>({ requestsPerDay: 5000, daysPerMonth: 30, ...WORKLOAD_PRESETS[0].workload });
+  // Preserve the cache setting while typing through a temporary short prompt.
+  const shortPrompt = entered.inputTokens < MIN_CACHE_TOKENS;
+  const workload = useMemo(() => shortPrompt ? { ...entered, cachedPct: 0 } : entered, [entered, shortPrompt]);
+  const invalid = quantityKeys.filter(key => !validAiQuantity(key, workload[key]));
+  const valid = invalid.length === 0;
   const [prices, setPrices] = useState<{ region: string; currency: CurrencyCode; rates: TokenRates } | null>(null);
   const rates = prices?.region === region && prices.currency === currency ? prices.rates : null;
   const [quoteName, setQuoteName] = useState<string | null>(null);
@@ -55,6 +74,7 @@ export function AiCosts() {
     setQuoteName(draft.name);
   }, []);
 
+  const [refresh, setRefresh] = useState<{ previous: TokenRates | null }>();
   const [fetchedAt, setFetchedAt] = useState<string | null>(null);
   const [error, setError] = useState("");
 
@@ -62,11 +82,13 @@ export function AiCosts() {
     const controller = new AbortController();
     setPrices(null);
     setError("");
-    fetch(`/api/ai/prices?region=${region}&currency=${currency}&batch=1`, { signal: controller.signal })
+    fetch(`/api/ai/prices?region=${region}&currency=${currency}`, {
+      method: refresh ? "POST" : "GET", signal: controller.signal,
+    })
       .then(async (response) => {
         const body = await response.json();
         if (!response.ok) throw new Error(body.error || "Prices could not be loaded.");
-        if (body.region !== region || body.currency !== currency || !body.rates || body.source === "stale") {
+        if (body.region !== region || body.currency !== currency || !body.rates || body.source === "stale" || (refresh && body.source !== "live")) {
           throw new Error("Current token prices are unavailable for this region. Select another region or try again later.");
         }
         if (!controller.signal.aborted) {
@@ -76,7 +98,7 @@ export function AiCosts() {
       })
       .catch((reason: unknown) => !controller.signal.aborted && setError(reason instanceof Error ? reason.message : "Prices could not be loaded."));
     return () => controller.abort();
-  }, [region, currency]);
+  }, [region, currency, refresh]);
 
   const set = (patch: Partial<AiWorkload>) => setWorkload((current) => ({ ...current, ...patch }));
   const pickPreset = (id: string) => {
@@ -86,23 +108,36 @@ export function AiCosts() {
   };
   const model = AI_MODELS.find((item) => item.id === modelId)!;
   const embeddingModel = AI_MODELS.find((item) => item.id === embeddingId)!;
-  const cost = rates && discountPct !== null ? aiCost(model, workload, rates, embeddingModel, discountPct) : null;
+  const before = refresh?.previous && valid && discountPct !== null
+    ? aiCost(model, workload, refresh.previous, embeddingModel, discountPct) : null;
+  const cost = rates && valid && discountPct !== null ? aiCost(model, workload, rates, embeddingModel, discountPct) : null;
   const comparison = useMemo(() => {
-    if (!rates || discountPct === null) return [];
+    if (!rates || !valid || discountPct === null) return [];
     return CHAT_MODELS.flatMap((item) => {
       const result = aiCost(item, workload, rates, embeddingModel, discountPct);
       return result.priced ? [{ model: item, cost: result }] : [];
     })
       .sort((a, b) => a.cost.monthly - b.cost.monthly);
-  }, [rates, workload, embeddingModel, discountPct]);
+  }, [rates, workload, embeddingModel, discountPct, valid]);
   const cheapest = comparison[0]?.cost.monthly ?? 0;
   const preset = WORKLOAD_PRESETS.find((item) => item.id === presetId)!;
-  const shortPrompt = workload.inputTokens < MIN_CACHE_TOKENS;
-  const select = (value: number, options: number[], format: (value: number) => string, onPick: (value: number) => void, disabled = false) => (
-    <select className="text-input" disabled={disabled} value={value} onChange={(event) => onPick(Number(event.target.value))}>
-      {options.map((option) => <option key={option} value={option}>{format(option)}</option>)}
-    </select>
-  );
+  const monthlyRequests = workload.requestsPerDay * workload.daysPerMonth;
+  const tokens = (n: number) => n ? number(n) + " tokens" : "None";
+  const percent = (n: number) => n ? n + "%" : "None";
+  function quantity(key: keyof AiWorkload, label: string, help: string, example: string, format = number) {
+    const [min, max] = aiBounds[key];
+    const value = workload[key];
+    const update = (n: number) => set({ [key]: n });
+    const disabled = key === "cachedPct" && shortPrompt;
+    return <CostField key={key + (key === "requestsPerDay" ? "" : presetId) + disabled}
+      label={label} help={help} example={example}
+      presets={OPTIONS[key].map(n => ({ value: n, label: format(n) }))} onPick={raw => update(Number(raw))}>
+      <input type="number" className="text-input" inputMode="numeric" required min={min} max={max} step={1}
+        disabled={disabled} value={Number.isFinite(value) ? value : ""}
+        aria-invalid={invalid.includes(key)} aria-describedby={invalid.includes(key) ? "ai-limit-" + key : undefined}
+        onChange={e => update(e.target.valueAsNumber)} />
+    </CostField>;
+  }
 
   return (
     <div className="page ai-costs">
@@ -112,61 +147,79 @@ export function AiCosts() {
           <h1>AI costs</h1>
           <p>Compare Azure OpenAI models in Microsoft Foundry. Estimate token charges using regional retail prices, prompt caching, Batch usage and your negotiated discount.</p>
         </div>
-        <button className="btn primary" type="button" disabled={!cost?.priced}
-          onClick={() => setQuoteName(preset.label + " · " + model.label)}>Save quote</button>
+        <div className="btn-row">
+          <button className="btn" type="button" disabled={!rates && !error}
+            onClick={() => setRefresh({ previous: rates ?? refresh?.previous ?? null })}>
+            {error ? "Retry Azure prices" : "Refresh Azure prices"}
+          </button>
+          <button className="btn primary" type="button" disabled={!cost?.priced}
+            onClick={() => setQuoteName(preset.label + " · " + model.label)}>Save quote</button>
+        </div>
       </header>
       {quoteName !== null && discountPct !== null && cost?.priced && <AiSaveQuote
         input={{ presetId, modelId, embeddingId, region, currency, discountPct, workload }} cost={cost} initialName={quoteName}
         close={() => setQuoteName(null)}
-        updateRates={next => setPrices({ region, currency, rates: { ...rates, ...next } })}
+        updateRates={next => {
+          // The save check covers only this quote's meters. Avoid attributing
+          // that timestamp to other models in the comparison.
+          setPrices({ region, currency, rates: { ...rates, ...next } });
+          setFetchedAt(null);
+        }}
       />}
 
-      <section className="card pad ai-form" aria-labelledby="ai-form-title">
-        <h2 id="ai-form-title" className="sr-only">Describe the workload</h2>
+      <section className="card pad ai-form" data-cost-section aria-labelledby="ai-form-title">
+        <div className={styles.heading}>
+          <h2 id="ai-form-title">Describe the workload</h2>
+          <CostHelpToggle />
+        </div>
         <div className="ai-fields">
-          <Field label="What it does" hint={preset.note}>
+          <CostField label="What it does" help="Choose a starting task. This resets token, cache, Batch and search assumptions."
+            example="Choose Search over documents for a bot that answers from staff policies.">
             <select className="text-input" value={presetId} onChange={(event) => pickPreset(event.target.value)}>
               {WORKLOAD_PRESETS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
             </select>
-          </Field>
-          <Field label="Model" hint={model.note}>
+          </CostField>
+          <CostField label="Model" help="The model sets the input and output rates. Compare the same workload below."
+            example="Try GPT-5 mini for a support pilot and check answer quality.">
             <select className="text-input" value={modelId} onChange={(event) => setModelId(event.target.value)}>
               {CHAT_MODELS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
             </select>
-          </Field>
-          <Field label="Requests a day">{select(workload.requestsPerDay, REQUESTS, number, (requestsPerDay) => set({ requestsPerDay }))}</Field>
-          <Field label="Days a month">
-            <select className="text-input" value={workload.daysPerMonth} onChange={(event) => set({ daysPerMonth: Number(event.target.value) })}>
-              <option value={30}>Every day (30)</option>
-              <option value={22}>Working days (22)</option>
+          </CostField>
+          {quantity("requestsPerDay", "Requests a day", "Count each call to the chat model. One task can make several calls.",
+            "1,000 tickets × 5 calls per ticket = 5,000 requests a day.")}
+          <CostField label="Days a month" help="Count the days with this traffic. The annual estimate repeats this month 12 times."
+            example={number(workload.requestsPerDay) + " requests × " + number(workload.daysPerMonth) + (workload.daysPerMonth === 1 ? " day" : " days") + " = " + number(monthlyRequests) + " a month."}>
+            <select className="text-input" value={workload.daysPerMonth} onChange={event => set({ daysPerMonth: Number(event.target.value) })}>
+              {OPTIONS.daysPerMonth.map(day => <option key={day} value={day}>{activeDays(day)}</option>)}
             </select>
-          </Field>
-          <Field label="Prompt size" hint="Tokens sent with each request: instructions, history, retrieved text and the question. About 750 words is 1,000 tokens.">
-            {select(workload.inputTokens, PROMPT, (value) => `${number(value)} tokens`, (inputTokens) => set({ inputTokens, ...(inputTokens < MIN_CACHE_TOKENS ? { cachedPct: 0 } : {}) }))}
-          </Field>
-          <Field label="Answer size" hint="Tokens returned per request. Reasoning models also bill their hidden reasoning tokens as output, so allow more.">
-            {select(workload.outputTokens, ANSWER, (value) => `${number(value)} tokens`, (outputTokens) => set({ outputTokens }))}
-          </Field>
-          <Field label="Prompt served from cache" hint="Use the average share of input tokens served from cache across requests. A cache hit requires an identical prefix of at least 1,024 tokens.">
-            {select(workload.cachedPct, CACHED, (value) => (value ? `${value}%` : "None"), (cachedPct) => set({ cachedPct }), shortPrompt)}
-          </Field>
-          <Field label="Sent through Batch" hint="Share of requests sent asynchronously. This estimate uses published Global Batch rates for the selected region.">
-            {select(workload.batchPct, BATCH, (value) => (value ? `${value}%` : "None"), (batchPct) => set({ batchPct }))}
-          </Field>
+          </CostField>
+          {quantity("inputTokens", "Prompt size", "Average input tokens per call, including instructions, history, retrieved text and the question.",
+            "500 instruction tokens + 1,000 from history and the question = 1,500.", tokens)}
+          {quantity("outputTokens", "Answer size", "Average billed output tokens per call, including reasoning tokens where applicable.",
+            "300 reply tokens + 100 reasoning tokens = 400 output tokens.", tokens)}
+          {quantity("cachedPct", "Prompt served from cache", "Share of input tokens reused across calls. A hit requires at least 1,024 identical starting tokens.",
+            "30,000 cached out of 100,000 input tokens means 30%.", percent)}
+          {quantity("batchPct", "Sent through Batch", "Share of requests that can wait for a later response. Those calls use Global Batch rates.",
+            "If 500 of 1,000 calls run overnight in Batch, choose 50%.", percent)}
+          {quantity("embeddingTokens", "Embedding tokens per request", "Average tokens sent separately for search on each call. Choose None to skip embeddings.",
+            "Two search queries of 75 tokens each add 150 embedding tokens per request.", tokens)}
           {workload.embeddingTokens > 0 ? (
-            <Field label="Embedding model" hint={number(workload.embeddingTokens) + " embedding tokens per request for search."}>
+            <CostField label="Embedding model" help="This model turns a question into numbers to find similar passages. Search tokens cost extra."
+              example={number(workload.embeddingTokens) + " tokens × " + number(monthlyRequests) + " calls = " + number(workload.embeddingTokens * monthlyRequests) + " embedding tokens a month."}>
               <select className="text-input" value={embeddingId} onChange={(event) => setEmbeddingId(event.target.value)}>
                 {EMBED_MODELS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
               </select>
-            </Field>
+            </CostField>
           ) : null}
         </div>
         {shortPrompt && <p className="muted small">Caching is off for prompts under 1,024 tokens.</p>}
         {workload.batchPct > 0 && <p className="muted small">{batchBasis(model, workload)}</p>}
-        <div className="ai-fields ai-pricing">
-          <Field label="Region" hint="Choose a region to load Foundry token prices. Meter availability varies by model and region.">
+        <div className={"ai-fields ai-pricing " + styles.pricing}>
+          <CostField label="Region" help="Choose the Azure region for your deployment. Model and Batch rates vary by region."
+            example="Canada Central loads its regional prices and selects CAD.">
             <select className="text-input" value={region} onChange={(event) => {
               const next = event.target.value;
+              setRefresh(undefined);
               setRegion(next);
               setCurrency(currencyForRegion(next));
             }}>
@@ -176,17 +229,20 @@ export function AiCosts() {
                 </optgroup>
               ))}
             </select>
-          </Field>
-          <Field label="Currency" hint="The region selects a currency automatically. You can override it until you select another region.">
-            <select className="text-input" value={currency} onChange={event => setCurrency(event.target.value as CurrencyCode)}>
+          </CostField>
+          <CostField label="Currency" help="Choose the currency for this quote. Changing regions resets it to the regional default."
+            example="Keep Canada Central selected and choose USD for a US budget.">
+            <select className="text-input" value={currency} onChange={event => { setRefresh(undefined); setCurrency(event.target.value as CurrencyCode); }}>
               {CURRENCIES.map(code => <option key={code}>{code}</option>)}
             </select>
-          </Field>
-          <Field label="MACC discount (%) · optional">
+          </CostField>
+          <CostField label="MACC discount (%) · optional" help="Use only a negotiated discount that covers all token charges, including embeddings."
+            example={"10% off " + money(1000, currency) + " leaves " + money(900, currency) + "."}
+            presets={DISCOUNTS} onPick={setDiscount}>
             <input className="text-input" type="text" inputMode="decimal" autoComplete="off" placeholder="0"
               aria-invalid={discountPct === null} aria-describedby="ai-discount-note" value={discount}
               onChange={event => setDiscount(event.target.value)} />
-          </Field>
+          </CostField>
           {discountPct === null ? (
             <p id="ai-discount-note" className="small" role="alert">Enter 0 to 100% with up to two decimal places, or leave blank.</p>
           ) : discountPct > 0 && cost?.priced ? (
@@ -195,12 +251,21 @@ export function AiCosts() {
               <strong>You save {money(cost.discountAmount, currency)}/month</strong>
             </div>
           ) : (
-            <p id="ai-discount-note" className="muted small">Enter a negotiated rate only if it applies to all token charges. Leave blank for retail prices.</p>
+            <p id="ai-discount-note" className="muted small">Choose Retail price unless your agreement confirms a discount. Meridian applies it once after caching and Batch savings.</p>
           )}
         </div>
       </section>
 
-      {error ? <p className="warn">{error}</p> : null}
+      {invalid.map(key => <p key={key} id={"ai-limit-" + key} role="alert" className="warn">
+        {({ requestsPerDay: "Requests a day", inputTokens: "Prompt size", outputTokens: "Answer size", cachedPct: "Prompt cache",
+          batchPct: "Batch share", embeddingTokens: "Embedding tokens", daysPerMonth: "Days per month" })[key]} requires a whole number
+        from {number(aiBounds[key][0])} to {number(aiBounds[key][1])}.
+      </p>)}
+      {error ? <p role="alert" className="warn">{error} Use Retry Azure prices to keep your workload.</p> : null}
+      {refresh && cost?.priced && <p role="status" className="card pad">
+        {before?.priced ? <>Before {money(before.monthly, currency)} · Now {money(cost.monthly, currency)} · Change {money(cost.monthly - before.monthly, currency)} per month</>
+          : <>Azure prices refreshed for {model.label}.</>}
+      </p>}
       {!rates && !error ? <p className="muted">Loading Microsoft&apos;s token prices…</p> : null}
 
       {cost ? (
@@ -213,6 +278,7 @@ export function AiCosts() {
             <div><dt>Requests a month</dt><dd>{number(cost.monthlyRequests)}</dd></div>
             <div><dt>Saved by caching and Batch</dt><dd className="roi-pos">{money(cost.saved, currency)}</dd></div>
           </dl>
+          <CurrencyReview from={currency} rows={[["Monthly",cost.monthly],["Annual",cost.annual],["Per 1,000 requests",cost.perThousandRequests]]}/>
           <section className="card pad" aria-labelledby="ai-breakdown-title">
             <h3 id="ai-breakdown-title">Where the money goes on {model.label}</h3>
             <div className="ai-bars">
@@ -251,7 +317,7 @@ export function AiCosts() {
               </table>
             </div>
             <p className="muted small">
-              Microsoft {deployment(model, workload)} retail rates in {currency}{fetchedAt ? `, fetched ${date(fetchedAt)}` : ""}.{discountPct ? ` Totals include your ${discountPct}% MACC discount after caching and Batch.` : ""} Save the quote under <Link href="/estimates">Calculator estimates</Link>.
+              Microsoft {deployment(model, workload)} retail rates in {currency}{fetchedAt ? `, fetched ${dateTime(fetchedAt)}` : ""}.{discountPct ? ` Totals include your ${discountPct}% MACC discount after caching and Batch.` : ""} Save the quote under <Link href="/estimates">Calculator estimates</Link>.
             </p>
           </section>}
         </>

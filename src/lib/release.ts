@@ -2,7 +2,7 @@ import packageJson from "../../package.json";
 
 export const SOFTWARE_VERSION = packageJson.version;
 export const DATE_PUBLISHED = "2025-05-01";
-export const DATE_MODIFIED = "2026-12-20";
+export const DATE_MODIFIED = "2026-12-21";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 

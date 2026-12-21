@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { regionById, regionsByGeography } from "@/lib/azure/regions";
 import type { CostModel } from "@/lib/cost-models/types";
 import type { Placement } from "@/lib/cost-models/regions";
@@ -12,11 +13,18 @@ export function ModelRegions({model, disabled, change}: {
   model: CostModel; disabled?: boolean; change: (selection:Placement)=>void;
 }) {
   const {region, secondaryRegion} = model;
+  const hint = useId();
   const sites = [region, ...(secondaryRegion ? [secondaryRegion] : [])].map(regionById);
+  const destination = secondLabel[model.id] ?? "Secondary region";
+  const example = secondaryRegion
+    ? `Choose ${sites[0].name} for the main workload and ${sites[1].name} for “${destination}”.`
+    : model.id === "expressroute"
+      ? "A gateway in Canada Central with a Toronto handoff uses Canada Central here and Zone 1 below."
+      : `If your team works remotely but the app runs in ${sites[0].name}, choose ${sites[0].name}.`;
   function select(id:string, secondary:boolean) {
-    const label = secondary ? secondLabel[model.id] ?? "Secondary region" : "Azure region";
+    const label = secondary ? destination : "Azure region";
     return <label>{label}
-      <select aria-label={label} disabled={disabled} value={id} onChange={e=>{
+      <select aria-label={label} aria-describedby={hint} disabled={disabled} value={id} onChange={e=>{
         const next = e.target.value;
         change(secondary ? {region, secondaryRegion:next} : {region:next, secondaryRegion:next === secondaryRegion ? region : secondaryRegion});
       }}>
@@ -31,6 +39,7 @@ export function ModelRegions({model, disabled, change}: {
   return <div className={s.locations}>
     {select(region,false)}
     {secondaryRegion && select(secondaryRegion,true)}
-    <small>Changing region checks local Azure rates. Global meters stay global. Verify SKU and zone availability{sites.some(r=>r.access) ? " and subscription access" : ""} before deployment.</small>
+    <small id={hint}>Changing region checks local Azure rates. Global meters stay global. Verify SKU and zone availability{sites.some(r=>r.access) ? " and subscription access" : ""} before deployment.
+      <br/><b>Example</b> {example}</small>
   </div>;
 }

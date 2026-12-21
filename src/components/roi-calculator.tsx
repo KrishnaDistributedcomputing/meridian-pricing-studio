@@ -5,18 +5,13 @@ import { useDisplayFormat } from "@/lib/display-client";
 import { DEFAULT_ROI } from "@/lib/finops/plan";
 import { ROI_APPROACH, ROI_HOSTING, type RoiChoices, type UpfrontTerm } from "@/lib/pricing/types";
 import { APPROACH_COST, HOSTING_SPLIT, hostingHasRefresh, roiInputsFrom, roiProjection, typicalOneTimeCost, typicalRefreshCost } from "@/lib/roi";
-import { Field } from "./ui";
+import { CostField, CostHelpToggle } from "./cost-field";
+import { budgetAmounts, PlanNumber } from "./plan-number";
 
-const OVERLAP = [0, 1, 3, 6, 9, 12];
-const OPS_SAVING = [0, 10, 20, 30, 40];
-const BENEFIT = [
-  { value: 0, label: "Don't count any" },
-  { value: 5, label: "Small: 5% of today's cost" },
-  { value: 10, label: "Medium: 10% of today's cost" },
-  { value: 20, label: "Large: 20% of today's cost" },
-];
-const CONFIDENCE = [25, 50, 75, 100];
-const DISCOUNT = [0, 5, 8, 10, 12, 15];
+const percentChoices = (options: number[]) => options.map(value => ({ value, label: value + "%" }));
+const overlap = [0, 1, 3, 6, 9, 12, 18, 24].map(value => ({
+  value, label: value ? value + (value === 1 ? " month" : " months") : "No overlap",
+}));
 
 /** Return on investment of moving a workload to Azure, set out like a migration business case. */
 export function RoiCalculator({ azureMonthly, azureUpfront = 0, terms, fixedMonthly = 0, currency, growthPct = 0, choices, onChange, readOnly = false }: {
@@ -47,22 +42,17 @@ export function RoiCalculator({ azureMonthly, azureUpfront = 0, terms, fixedMont
   const refreshOffered = hostingHasRefresh(values.hosting);
   const five = result.years[2];
   const pct = (value: number) => `${Math.round(value * 100)}%`;
-  const select = <T extends string | number>(value: T, options: { value: T; label: string }[], onPick: (value: T) => void) => (
-    <select className="text-input" disabled={readOnly} value={String(value)} onChange={(event) => onPick(options.find((option) => String(option.value) === event.target.value)!.value)}>
-      {options.map((option) => <option key={String(option.value)} value={String(option.value)}>{option.label}</option>)}
-    </select>
-  );
-  const amount = (value: number | null, typical: number, onSet: (value: number | null) => void) => (
-    <span className="roi-amount">
-      <input className="text-input" type="number" min={0} disabled={readOnly} value={value ?? ""} placeholder={money(typical)} onChange={(event) => onSet(event.target.value === "" ? null : Math.max(0, Number(event.target.value)))} />
-      <span className="muted small">{value == null ? "Typical figure; type your own to replace it." : <button type="button" className="link-btn" disabled={readOnly} onClick={() => onSet(null)}>Use the typical figure</button>}</span>
-    </span>
-  );
-
+  const amounts = budgetAmounts.map(value => ({ value, label: money(value) }));
+  const optionalAmounts = (typical: number) => [
+    { value: "", label: typical ? "Use example · " + money(typical) : "Calculate from current costs" }, { value: 0, label: "No charge" }, ...amounts,
+  ];
   return (
-    <section className="card pad roi-calculator" aria-labelledby="roi-title">
+    <section className="card pad roi-calculator" data-cost-section aria-labelledby="roi-title">
       <div>
-        <h3 id="roi-title">Return on investment</h3>
+        <div className="growth-head">
+          <h3 id="roi-title">Return on investment</h3>
+          <CostHelpToggle />
+        </div>
         <p className="muted small">
           Is moving this workload to Azure worth it? Compares staying as you are with moving, over five years, against this estimate&apos;s {money(azureMonthly)} a month
           {azureUpfront > 0 ? ` and ${money(azureUpfront)} upfront` : ""}.
@@ -70,65 +60,79 @@ export function RoiCalculator({ azureMonthly, azureUpfront = 0, terms, fixedMont
           {azureUpfront > 0 && (terms?.length
             ? " Prepaid reservations renew at each term boundary. Monthly savings include their amortized cost."
             : " This estimate counts imported upfront costs once because renewal terms are unknown.")}
-          {" "}Enter today&apos;s workload costs and adjust the assumptions below.
+          {" "}Use costs in {currency}. Presets are planning examples. Replace them with your approved figures.
         </p>
       </div>
 
       <div className="roi-steps">
         <fieldset>
           <legend><span className="roi-step">1</span> Today</legend>
-          <Field label="Where it runs now">
-            {select(values.hosting, ROI_HOSTING.map((value) => ({ value, label: HOSTING_SPLIT[value].label })), (hosting) => set({ hosting }))}
-          </Field>
-          <Field label={`What it costs a month, all in (${currency})`} hint="Hardware or hosting, datacenter, licences and support, and the staff who run it. Your finance or IT team will have this.">
-            <input className="text-input" type="number" min={0} disabled={readOnly} value={values.currentMonthly || ""} placeholder="e.g. 10000" onChange={(event) => set({ currentMonthly: Math.max(0, Number(event.target.value) || 0) })} />
-          </Field>
-          {values.currentMonthly > 0 ? (
-            <p className="muted small roi-split">
-              Typical split for {split.label.toLowerCase()}: hardware {pct(split.infra)}{split.facilities ? `, datacenter ${pct(split.facilities)}` : ""}, licences {pct(split.licensing)}, staff {pct(split.ops)}.
-            </p>
-          ) : null}
-          {refreshOffered ? (
-            <Field label="Hardware refresh due" hint="A server or storage refresh that moving avoids. It counts as a saving in the year it would be paid.">
-              {select(values.refreshYear, [{ value: 0, label: "None in the next 3 years" }, { value: 1, label: "Within a year" }, { value: 2, label: "In year 2" }, { value: 3, label: "In year 3" }], (refreshYear) => set({ refreshYear }))}
-            </Field>
-          ) : null}
-          {refreshOffered && values.refreshYear > 0 ? (
-            <Field label="Refresh cost" hint="Typical figure: about three years of the hardware share of today's cost.">
-              {amount(values.refreshCost, typicalRefreshCost(values), (refreshCost) => set({ refreshCost }))}
-            </Field>
-          ) : null}
+          <CostField label="Where it runs now" help="This sets the estimated split between hardware, facilities, licences and staff."
+            example="Choose colocation if you own the servers but rent rack space.">
+            <select className="text-input" disabled={readOnly} value={values.hosting} onChange={event => set({ hosting: event.target.value as RoiChoices["hosting"] })}>
+              {ROI_HOSTING.map(key => <option key={key} value={key}>{HOSTING_SPLIT[key].label}</option>)}
+            </select>
+          </CostField>
+          <PlanNumber label={`What it costs a month, all in (${currency})`} disabled={readOnly}
+            value={values.currentMonthly} onSet={currentMonthly => set({ currentMonthly })}
+            presets={[{ value: 0, label: "Enter current costs" }, ...amounts]}
+            help="Combine recurring hosting, facilities, licences, support and staff costs."
+            example={`${money(7500)} for services plus ${money(2500)} for staff gives ${money(10000)} a month.`} />
+          {values.currentMonthly > 0 && <p className="muted small roi-split">
+            Typical split for {split.label.toLowerCase()} · hardware {pct(split.infra)}{split.facilities ? `, datacenter ${pct(split.facilities)}` : ""}, licences {pct(split.licensing)}, staff {pct(split.ops)}.
+          </p>}
+          {refreshOffered && <CostField label="Hardware refresh due" help="When would you replace equipment if you stayed? The model counts this avoided purchase halfway through that year."
+            example="Year 2 puts the replacement in month 18.">
+            <select className="text-input" value={values.refreshYear} disabled={readOnly} onChange={event => set({ refreshYear: Number(event.target.value) })}>
+              <option value={0}>None in the next 3 years</option>
+              <option value={1}>Within a year</option>
+              <option value={2}>In year 2</option>
+              <option value={3}>In year 3</option>
+            </select>
+          </CostField>}
+          {refreshOffered && values.refreshYear > 0 && <PlanNumber label="Refresh cost" disabled={readOnly}
+            value={values.refreshCost} onSet={refreshCost => set({ refreshCost })} onClear={() => set({ refreshCost: null })}
+            presets={optionalAmounts(typicalRefreshCost(values))}
+            help="Enter the one-time replacement quote or use 36 months of the estimated hardware cost."
+            example={`A hardware share of ${money(1000)} a month gives ${money(36000)}.`} />}
         </fieldset>
-
         <fieldset>
           <legend><span className="roi-step">2</span> The move</legend>
-          <Field label="How you will move it" hint={APPROACH_COST[values.approach].note}>
-            {select(values.approach, ROI_APPROACH.map((value) => ({ value, label: APPROACH_COST[value].label })), (approach) => set({ approach }))}
-          </Field>
-          <Field label="One-time move cost" hint={`Migration work, partner fees, training and testing. Typical figure: ${pct(APPROACH_COST[values.approach].share)} of a year of today's cost for this approach.`}>
-            {amount(values.oneTimeCost, typicalOneTimeCost(values), (oneTimeCost) => set({ oneTimeCost }))}
-          </Field>
-          <Field label="Running both side by side" hint="While you move, you pay for both. Azure ramps up evenly over these months.">
-            {select(values.overlapMonths, OVERLAP.map((value) => ({ value, label: value === 0 ? "No overlap" : `${value} month${value === 1 ? "" : "s"}` })), (overlapMonths) => set({ overlapMonths }))}
-          </Field>
-          <Field label="Staff time saved" hint="Share of today's operations staff cost no longer needed once in Azure. Most teams redeploy people rather than cut them; 10–20% is a cautious figure.">
-            {select(values.opsSavingPct, OPS_SAVING.map((value) => ({ value, label: value === 0 ? "None" : `${value}% of today's staff cost` })), (opsSavingPct) => set({ opsSavingPct }))}
-          </Field>
+          <CostField label="How you will move it" help={APPROACH_COST[values.approach].note}
+            example="Rehosting a server as a VM uses a smaller example budget than redesigning its apps.">
+            <select className="text-input" value={values.approach} disabled={readOnly} onChange={event => set({ approach: event.target.value as RoiChoices["approach"] })}>
+              {ROI_APPROACH.map(key => <option key={key} value={key}>{APPROACH_COST[key].label}</option>)}
+            </select>
+          </CostField>
+          <PlanNumber label="One-time move cost" disabled={readOnly}
+            value={values.oneTimeCost} onSet={oneTimeCost => set({ oneTimeCost })} onClear={() => set({ oneTimeCost: null })}
+            presets={optionalAmounts(typicalOneTimeCost(values))}
+            help={`Include migration, training and testing. The example uses ${pct(APPROACH_COST[values.approach].share)} of today's annual cost.`}
+            example={`Rehosting at 15% of ${money(120000)} costs ${money(18000)} once.`} />
+          <PlanNumber label="Running both side by side" disabled={readOnly} max={24} whole
+            value={values.overlapMonths} onSet={overlapMonths => set({ overlapMonths })} presets={overlap}
+            help="Months the current environment stays on while Azure usage rises."
+            example="With 3 months of overlap, variable Azure usage rises from one-third to two-thirds to full use." />
+          <PlanNumber label="Staff time saved" disabled={readOnly} max={100}
+            value={values.opsSavingPct} onSet={opsSavingPct => set({ opsSavingPct })} presets={percentChoices([0, 10, 20, 30, 40])}
+            help="Share of current operations staff costs the move frees up. Confirm this with the team."
+            example={`20% of ${money(2500)} frees up ${money(500)} per month.`} />
         </fieldset>
-
         <fieldset>
           <legend><span className="roi-step">3</span> Benefits and finance</legend>
-          <Field label="Other benefits" hint="Faster releases, less downtime, new revenue. These are not savings, so they are counted apart and only in part.">
-            {select(values.benefitPct, BENEFIT, (benefitPct) => set({ benefitPct }))}
-          </Field>
-          {values.benefitPct > 0 ? (
-            <Field label="Count them at" hint="How sure you are of them. 50% is a common, cautious choice.">
-              {select(values.benefitConfidencePct, CONFIDENCE.map((value) => ({ value, label: `${value}%` })), (benefitConfidencePct) => set({ benefitConfidencePct }))}
-            </Field>
-          ) : null}
-          <Field label="Cost of capital" hint="Yearly rate used to value future money today (net present value). Ask finance; 8–10% is common.">
-            {select(values.discountPct, DISCOUNT.map((value) => ({ value, label: value === 0 ? "None" : `${value}% a year` })), (discountPct) => set({ discountPct }))}
-          </Field>
+          <PlanNumber label="Other benefits" disabled={readOnly} max={100}
+            value={values.benefitPct} onSet={benefitPct => set({ benefitPct })} presets={percentChoices([0, 5, 10, 20])}
+            help="Value of benefits such as less downtime, as a share of current monthly costs. Exclude savings already counted."
+            example={`5% of ${money(10000)} gives ${money(500)} before the confidence adjustment.`} />
+          {values.benefitPct > 0 && <PlanNumber label="Count them at" disabled={readOnly} max={100}
+            value={values.benefitConfidencePct} onSet={benefitConfidencePct => set({ benefitConfidencePct })}
+            presets={percentChoices([0, 25, 50, 75, 100])}
+            help="Share of the benefits you expect to realize once migration is complete."
+            example={`50% confidence counts ${money(250)} of a projected ${money(500)} benefit.`} />}
+          <PlanNumber label="Cost of capital" disabled={readOnly} max={50}
+            value={values.discountPct} onSet={discountPct => set({ discountPct })} presets={percentChoices([0, 5, 8, 10, 12, 15])}
+            help="Annual rate finance uses to value future cash flows in today’s money."
+            example={`At 10%, ${money(110)} in one year is worth ${money(100)} today.`} />
         </fieldset>
       </div>
 

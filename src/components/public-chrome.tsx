@@ -89,6 +89,7 @@ export function PublicChrome({
                 {menu ? (
                   <div className="menu-pop" role="menu">
                     <Link href="/studio" onClick={() => setMenu(false)}>Open Pricing Studio</Link>
+                    <Link href="/settings#formats" onClick={() => setMenu(false)}>Currency and formats</Link>
                     <Link href="/settings#password" onClick={() => setMenu(false)}>Change password</Link>
                     <button type="button" onClick={toggleTheme}>{theme === "dark" ? "Light mode" : "Dark mode"}</button>
                     <button type="button" onClick={() => void signOut()}>Sign out</button>

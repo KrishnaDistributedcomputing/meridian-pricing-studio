@@ -1,0 +1,32 @@
+.field {
+  display: flex; flex-direction: column; gap: 6px; min-width: 0;
+  font-variant-numeric: tabular-nums; text-align: start; align-items: stretch;
+}
+.field .label { margin: 0; font-size: 13px; line-height: 1.4; font-weight: 620; color: var(--ink); }
+.field > :is(input:not([type="checkbox"]),select,textarea) {
+  max-width: 100%; min-width: 0; width: 100%; scroll-margin: 96px 0;
+}
+.field > :is(input:not([type="checkbox"]),select) { min-height: 38px; }
+.field .hint {
+  display: grid; gap: 3px; text-align: start; font-size: 12.5px; font-weight: 400;
+  line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; white-space: normal;
+}
+.hint .example { color: var(--ink); }
+.example b { color: var(--accent-text); font-weight: 650; margin-inline-end: 3px; }
+.field.compact { gap: 4px; }
+.compact .hint, .compact .label { font-size: 12px; }
+.compact > :is(input:not([type="checkbox"]),select) { min-height: 32px; font-size: 13px; }
+.field.check { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 6px 8px; }
+.check > input { grid-area: 1 / 1; }
+.check > .label { grid-area: 1 / 2; cursor: pointer; }
+.check .hint { grid-column: 1 / -1; }
+label.toggle {
+  cursor: pointer; display: inline-flex; align-items: center; gap: 8px;
+  font-size: 13px; font-weight: 520; line-height: 1.4; color: var(--ink);
+  min-height: 36px; margin: 0; max-width: 100%;
+}
+label.toggle input, .field.check input { width: 17px; height: 17px; min-height: 0; flex: none; margin: 0; accent-color: var(--accent); }
+:global([data-cost-section]):has(.toggle input:not(:checked)) .hint { display: none; }
+@media (max-width: 560px) {
+  .field > :is(input:not([type="checkbox"]),select,textarea) { font-size: 16px; min-height: 42px; }
+}

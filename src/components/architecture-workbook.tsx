@@ -113,7 +113,7 @@ export function ArchitectureWorkbook({ active, onApply }: {
             <label>Which currency did you select in Azure Pricing Calculator?
               <select value={currency} onChange={e => chooseCurrency(e.target.value)}>
                 <option value="">Choose currency</option>
-                {CURRENCIES.filter(code => !review.book.dollar || ["USD", "CAD", "AUD"].includes(code))
+                {CURRENCIES.filter(code => !review.book.dollar || ["USD", "CAD", "AUD", "SGD", "NZD", "BRL"].includes(code))
                   .map(code => <option key={code}>{code}</option>)}
               </select>
             </label>}

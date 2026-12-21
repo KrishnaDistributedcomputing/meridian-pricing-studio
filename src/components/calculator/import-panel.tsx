@@ -10,6 +10,7 @@ import { CURRENCIES } from "@/lib/pricing/types";
 import { api } from "../api";
 import { useConfirm } from "../confirm-dialog";
 import { Icon } from "./icons";
+import { CostField } from "../cost-field";
 import s from "./import-panel.module.css";
 
 type Props = {
@@ -142,7 +143,7 @@ export function ImportPanel({ books, onImport, onRemove }: Props) {
           <div className={s.actions}>
             <label className={`btn ${model === "payg" ? "primary" : ""} ${s.file}`}>
               <Icon name="sheet" size={17} /> {model === "payg" ? "Upload PAYG workbook" : "Upload .xlsx"}
-              <input type="file" aria-label={`Upload ${title(model)} workbook`} accept=".xlsx" disabled={disabled}
+              <input type="file" aria-describedby={model === "payg" ? "calc-import-payg" : "calc-import-term"} aria-label={`Upload ${title(model)} workbook`} accept=".xlsx" disabled={disabled}
                 onChange={(event) => {
                   const file = event.target.files?.[0];
                   event.target.value = "";
@@ -165,18 +166,18 @@ export function ImportPanel({ books, onImport, onRemove }: Props) {
       <section className={s.panel} aria-label="Azure Pricing Calculator workbooks">
         {!books.payg && <div>
           <h2>Start with your Azure estimate</h2>
-          <p>Give each service a unique name in <a href="https://azure.microsoft.com/en-us/pricing/calculator/" target="_blank" rel="noreferrer">Azure Pricing Calculator</a>. Export the PAYG estimate to Excel, then add it here. Uploads are read for this draft only.</p>
+          <p id="calc-import-payg">Give each service a unique name in <a href="https://azure.microsoft.com/en-us/pricing/calculator/" target="_blank" rel="noreferrer">Azure Pricing Calculator</a>. Export the PAYG estimate to Excel, then add the itemized .xlsx file here. For example, start with Orders-PAYG.xlsx. Uploads are read for this draft only.</p>
         </div>}
         {card("payg")}
         {books.payg && <>
           <div>
             <h3>Compare commitments · optional</h3>
-            <p>Keep names, quantities, regions, configuration and currency identical. Change only the purchase option and match the term to each slot.</p>
+            <p id="calc-import-term">Keep names, quantities, regions, configuration and currency identical. Change only the purchase option. For example, add a one-year reservation export to the one-year reservation slot.</p>
           </div>
           <div className={s.options}>{alternatives.map(card)}</div>
         </>}
         {chooser && <div className={s.prompt}>
-          {estimates.length ? <label>Saved estimate for {title(chooser)}
+          {estimates.length ? <CostField label={"Saved estimate for " + title(chooser)} help="Open the latest version of an active estimate you own." example="Orders · v2 · CAD opens version 2 in Canadian dollars.">
             <select className="text-input" aria-label="Saved estimate" value="" disabled={busy} onChange={(event) => {
               const item = estimates.find((row) => row.id === event.target.value);
               if (item) void run(async (signal) => {
@@ -187,16 +188,16 @@ export function ImportPanel({ books, onImport, onRemove }: Props) {
               <option value="">Choose an active estimate</option>
               {estimates.map((item) => <option key={item.id} value={item.id}>{item.name} · v{item.currentVersion} · {item.currency}</option>)}
             </select>
-          </label> : <span>You have no active saved estimates. Upload an itemized workbook instead.</span>}
+          </CostField> : <span>You have no active saved estimates. Upload an itemized workbook instead.</span>}
           <button className="btn" disabled={busy} onClick={() => { setChooser(null); setError(""); }}>Cancel</button>
         </div>}
         {pending && <div className={s.prompt}>
-          <label>Confirm the currency in {pending.book.fileName}. This does not convert prices.
+          <CostField label={"Confirm the currency in " + pending.book.fileName} help="Use the workbook’s currency. This choice does not convert prices." example="For amounts in Canadian dollars, choose CAD.">
             <select className="text-input" aria-label="Confirm workbook currency" value={currency} onChange={(e) => setCurrency(e.target.value)}>
               <option value="">Choose currency</option>
               {CURRENCIES.map((code) => <option key={code}>{code}</option>)}
             </select>
-          </label>
+          </CostField>
           <button className="btn primary" disabled={!currency} onClick={() => accept(pending.model, { ...pending.book, currency })}>Use workbook</button>
           <button className="btn" onClick={() => setPending(null)}>Cancel</button>
         </div>}

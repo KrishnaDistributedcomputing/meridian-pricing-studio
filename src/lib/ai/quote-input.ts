@@ -15,15 +15,29 @@ export type AiQuoteInput = {
 
 export const OPTIONS = {
   requestsPerDay: [100, 500, 1000, 5000, 10000, 50000, 100000, 500000, 1000000],
-  daysPerMonth: [22, 30],
+  // Keep the usual 22- and 30-day schedules while supporting pilots and exact months.
+  daysPerMonth: Array.from({ length: 31 }, (_, index) => index + 1),
   inputTokens: [250, 500, 600, 1000, 1500, 2000, 4000, 8000, 12000, 16000, 32000, 64000],
   outputTokens: [60, 100, 250, 400, 500, 600, 1000, 1500, 2000, 4000],
   cachedPct: [0, 10, 20, 30, 40, 50, 70],
   batchPct: [0, 25, 30, 50, 75, 100],
-  embeddingTokens: [0, 50],
+  embeddingTokens: [0, 25, 50, 100, 250, 500, 1000, 2000, 4000, 8000],
 };
 
-/** Whitelist inputs from both the browser and the original settings of a saved quote. */
+// Both custom quantities and presets use the same server-enforced limits.
+// Keep some uncached input for the standard token rate used in comparisons.
+export const aiBounds: Record<keyof AiWorkload, [number, number]> = {
+  requestsPerDay: [1, 1_000_000], daysPerMonth: [1, 31],
+  inputTokens: [1, 64_000], outputTokens: [1, 4_000],
+  cachedPct: [0, 99], batchPct: [0, 100], embeddingTokens: [0, 8_000],
+};
+
+export function validAiQuantity(key: keyof AiWorkload, n: number) {
+  const [min, max] = aiBounds[key];
+  return Number.isSafeInteger(n) && n >= min && n <= max;
+}
+
+/** Validate both new workload inputs and the original settings of a saved quote. */
 export function quoteInput(raw: unknown): AiQuoteInput | null {
   if (!raw || typeof raw !== "object") return null;
   const { presetId, modelId, embeddingId, region, currency = "USD", discountPct = 0, workload } = raw as AiQuoteInput;
@@ -32,10 +46,11 @@ export function quoteInput(raw: unknown): AiQuoteInput | null {
       || !AI_MODELS.some(item => item.kind === "embedding" && item.id === embeddingId)
       || !REGIONS.some(item => item.id !== "global" && item.id === region)
       || !CURRENCIES.includes(currency) || !Number.isFinite(discountPct) || parseAiDiscount(String(discountPct)) === null
-      || !workload || workload.embeddingTokens !== preset.workload.embeddingTokens) return null;
+      || !workload || typeof workload !== "object" || Array.isArray(workload)
+      || Object.keys(workload).some(key => !Object.hasOwn(OPTIONS, key))) return null;
   const clean = {} as AiWorkload;
   for (const key of Object.keys(OPTIONS) as (keyof AiWorkload)[]) {
-    if (!OPTIONS[key].includes(workload[key])) return null;
+    if (!validAiQuantity(key, workload[key])) return null;
     clean[key] = workload[key];
   }
   if (clean.inputTokens < MIN_CACHE_TOKENS && clean.cachedPct) return null;

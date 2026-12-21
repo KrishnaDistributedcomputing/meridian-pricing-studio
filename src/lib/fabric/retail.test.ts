@@ -183,6 +183,18 @@ describe("Microsoft Fabric prices and private sheets", () => {
     expect(sheets.createSheet).not.toHaveBeenCalled();
   });
 
+  it("rejects a partial seat budget before any live lookup and accepts zero when covered", async () => {
+    const input = { ...pilot, cu: 64, pro: 0 };
+    expect(() => fabricDocument(input, expected, "Partial")).toThrow("Power BI Pro seat price");
+    const response = await post({ ...save, input });
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toContain("Power BI Pro seat price");
+    expect(azure.queryPrices).not.toHaveBeenCalled();
+    expect(sheets.createSheet).not.toHaveBeenCalled();
+    expect((await post({ ...save, input: { ...input, coveredAuthors: 2 } })).status).toBe(201);
+    expect(sheets.createSheet).toHaveBeenCalledOnce();
+  });
+
   it("rechecks selected rates before saving and never publishes a link as a side effect", async () => {
     const changed = await post({ ...save, expected: { ...expected, payg: 0.12 } });
     expect(changed.status).toBe(409);

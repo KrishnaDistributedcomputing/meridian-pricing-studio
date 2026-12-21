@@ -11,6 +11,8 @@ import { checkContrast } from "./contrast.mjs";
 import { checkArchitecture } from "./architectures.mjs";
 import { checkReview } from "./review.mjs";
 import { checkImports } from "./imports.mjs";
+import { checkProductDemo } from "./product-demo.mjs";
+import { checkFabric } from "./fabric.mjs";
 import { checkAvd } from "./avd.mjs";
 import { checkCatalog } from "./catalog.mjs";
 
@@ -112,6 +114,8 @@ try {
       await checkImports(options);
       await checkCatalog(options);
     }, "version mapping and service pricing");
+    await exercise(origin, checkProductDemo, "public interactive product tour", {guest:true});
+    await exercise(origin, checkFabric, "Fabric guided costing", {guest:true});
     await exercise(origin, checkAvd, "AVD architecture and budget", {guest:true});
     await exercise(origin, checkArchitecture, "architecture data and security flows", {guest:true});
   }

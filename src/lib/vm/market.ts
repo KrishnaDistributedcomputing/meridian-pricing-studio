@@ -15,8 +15,16 @@ export function vmMarket(query: VmQuery = {}): VmMarket {
   };
 }
 
+// A missing currency must survive redirects until the signed-in profile loads.
+export function vmRouteMarket(query: VmQuery): VmMarket {
+  const market = vmMarket(query);
+  return query.currency == null ? { ...market, currency: "" } : market;
+}
+
 export function vmQuery({ region, currency }: VmMarket) {
-  return "?" + new URLSearchParams({ region, currency }).toString();
+  const params = new URLSearchParams({ region });
+  if (currency) params.set("currency", currency);
+  return "?" + params.toString();
 }
 
 export type VmRates = Pick<PriceBook, "payg" | "spot" | "low" | "sp1" | "sp3" | "ri1" | "ri3" | "commitmentLicenseHourly">;

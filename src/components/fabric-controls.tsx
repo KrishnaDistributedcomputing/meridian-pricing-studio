@@ -7,6 +7,7 @@ import { chargeLabel } from "@/lib/architecture/charge-label";
 import { compareOneLake, drillResult, fabricQueries, pilotGoals } from "@/lib/fabric/continuity";
 import { missingFabricRates, type calculateFabric, type FabricInput, type FabricRates } from "@/lib/fabric/engine";
 import { fabricRegionReview } from "@/lib/fabric/regions";
+import { CostField } from "./cost-field";
 import { PlatformArt } from "./fabric-diagram";
 import { FlowArrow, useFlowMotion } from "./flow-motion";
 import { QuoteFormula } from "./quote-display";
@@ -98,10 +99,7 @@ export function FabricControls({quote, region}: {quote?: ReturnType<typeof calcu
     </figure>
     <p className={s.costContext} aria-live="polite">
       {budget[view][2] ?? "Load current prices to see this path’s budget."}{" "}
-      <a href={budget[view][0]} onClick={()=>{
-        const target = document.getElementById("fabric-external");
-        if (view===1 && target instanceof HTMLDetailsElement) target.open = true;
-      }}>{budget[view][1]} →</a>
+      <a href={budget[view][0]}>{budget[view][1]} →</a>
     </p>
     <p className={s.links}><a href="https://learn.microsoft.com/en-us/fabric/security/security-overview">Fabric security</a>
       <a href="https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-security-integration">Direct Lake identity</a>
@@ -176,7 +174,9 @@ export function FabricRecovery({input, rates, busy, apply}: Props) {
           : `No Azure pair is listed for ${regionLabel(input.region)}.`} A retail rate cannot establish eligibility. Plan a separate recovery copy and rehearse replay.</>}
     </p>}
     {comparison ? <>
-      <p>Both monthly estimates use the same F{input.cu} capacity, Power BI access and external budget. Only the storage rates change for {n(comparison.gb)} GB of hot, cool and cold data. KQL cache stays at its regular rate.</p>
+      <p>{comparison.unpricedSeats
+        ? <>Both monthly subtotals exclude {n(comparison.unpricedSeats)} unpriced Power BI Pro {comparison.unpricedSeats === 1 ? "seat" : "seats"}. <a href="#fabric-access">Review license coverage</a>.</>
+        : <>Both monthly estimates use the same F{input.cu} capacity, Power BI access and external budget.</>} Only the storage rates change for {n(comparison.gb)} GB of hot, cool and cold data. KQL cache stays at its regular rate.</p>
       <dl className={s.costs} aria-live="polite">
         <div data-chosen={!input.bcdr}><dt>Without geo-replication</dt><dd>{usd(comparison.primary)}</dd></div>
         <div data-chosen={input.bcdr}><dt>With OneLake BCDR</dt><dd data-fabric-protected={comparison.paired}>{usd(comparison.paired)}</dd></div>
@@ -199,8 +199,14 @@ export function FabricRecovery({input, rates, busy, apply}: Props) {
     <h3>Check a recovery drill</h3>
     <p>Enter observed results from an exercise. Compare them against the pilot’s {pilotGoals.gap}-minute recovery point (RPO) and {pilotGoals.restore/60}-hour recovery time (RTO). These targets are planning assumptions.</p>
     <div className={s.fields}>
-      <label>Data loss after replay (min)<input type="number" min="0" step="1" value={gap} onChange={e=>setGap(e.target.value)}/></label>
-      <label>Outage to verified refresh (min)<input type="number" min="0" step="1" value={restore} onChange={e=>setRestore(e.target.value)}/></label>
+      <CostField label="Data loss after replay (min)" help="Measure the gap between the last recovered transaction and the outage."
+        example="If the last transaction was at 09:45 and the outage began at 10:00, enter 15.">
+        <input type="number" min="0" step="1" inputMode="numeric" value={gap} onChange={e=>setGap(e.target.value)}/>
+      </CostField>
+      <CostField label="Outage to verified refresh (min)" help="Measure the time from the outage until a refreshed report passes your checks."
+        example="From 10:00 until 12:30, the elapsed time is 150 minutes.">
+        <input type="number" min="0" step="1" inputMode="numeric" value={restore} onChange={e=>setRestore(e.target.value)}/>
+      </CostField>
     </div>
     <p role="status" className={s.result}>{result ? "RPO · "+outcome(result.gap)+" · RTO · "+outcome(result.restore) : "Enter both measurements in whole, nonnegative minutes. Drill results stay on this page."}</p>
     <p className={s.links}><a href="https://learn.microsoft.com/en-us/fabric/onelake/onelake-disaster-recovery">OneLake protection</a>

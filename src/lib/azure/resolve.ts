@@ -83,7 +83,7 @@ export async function quoteDrafts(drafts: WorkDraft[], currency: string, workers
   return { lines, warnings, unitsPerUsd: fx.unitsPerUsd, fxSource: fx.source };
 }
 
-export async function unitsPerUsd(currency: string): Promise<{ unitsPerUsd: number; source: FxSource }> {
+export async function unitsPerUsd(currency: string): Promise<{ unitsPerUsd: number; source: FxSource; fetchedAt?: string }> {
   if (!currency || currency === "USD") return { unitsPerUsd: 1, source: "identity" };
   try {
     const filter =
@@ -95,7 +95,10 @@ export async function unitsPerUsd(currency: string): Promise<{ unitsPerUsd: numb
     if (usd.source === "stale" || local.source === "stale") return { unitsPerUsd: 1, source: "unavailable" };
     const usdRate = linuxHourly(vmRetailRows(usd.items, "Standard_D2s_v5", "USD", "eastus"));
     const localRate = linuxHourly(vmRetailRows(local.items, "Standard_D2s_v5", currency, "eastus"));
-    if (usdRate && localRate) return { unitsPerUsd: localRate / usdRate, source: "live" };
+    if (usdRate && localRate) return {
+      unitsPerUsd: localRate / usdRate, source: "live",
+      fetchedAt: Date.parse(usd.fetchedAt) < Date.parse(local.fetchedAt) ? usd.fetchedAt : local.fetchedAt,
+    };
   } catch {
     return { unitsPerUsd: 1, source: "unavailable" };
   }

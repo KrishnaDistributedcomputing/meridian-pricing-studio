@@ -1,6 +1,15 @@
 # Cost engines
 
-Each engine answers one question. The in-app page is `/engines`.
+[Try the interactive product demo](/demo) or [choose a cost engine](/engines). The ten-step demo uses sample USD rates and a Canada Central support team. Change quantities, compare a reservation, test a zone outage and review the price change. Download a practice CSV or copy a link to reopen those choices. No account or workspace changes are required.
+
+## Choosing values and comparing currencies
+
+- Use a dropdown for a typical quantity or **Custom value** for your own usage. Read the example to check the unit and billing period. For instance, 8 hours on each of 22 workdays means 176 monthly hours.
+- Choose **Preferred currency** in [Settings → Formats](/settings#formats). Guests can set a browser default in the home page footer. New estimates start in USD by default. Explicit selections, customer agreements, imported and saved amounts keep their currencies.
+- Meridian requests Microsoft retail prices in the selected currency when supported. Use **Compare in** to view a second currency and download a comparison CSV alongside original amounts. This estimates a planning rate from East US D2s v5 Linux pay-as-you-go prices in the two currencies via USD. Prices may be cached for up to 24 hours. The comparison shows the oldest retrieval time and withholds the conversion if a rate is missing or stale. The original export remains unchanged.
+- AVD settings links include sizing and custom allowances. Share them only with people who should see these assumptions. Opening one requests current rates. For a point-in-time record use the exported CSV.
+- Fabric excludes unpriced Power BI Pro seats from partial estimates. Enter the seat price or confirm existing coverage before saving, sharing or exporting.
+- In the calculator, choose a purchase option and select **Guide & export** to download a quote. A saved design retains quantities and topology. Review the purchase option again when reopening it. In what-if sheets use **Save now** to confirm edits before leaving.
 
 | Engine | Answers | Starts from | Code |
 | --- | --- | --- | --- |

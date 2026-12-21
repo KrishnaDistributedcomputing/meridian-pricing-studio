@@ -45,6 +45,7 @@ async function checkAi(page, origin, step) {
     "text-embedding-3-small-glbl Tokens": 0.02,
   };
   const path = "**/api/ai/prices?*";
+  let refreshSource = "live";
   // Distinct retail fixtures catch stale results and currency-only relabeling.
   const factors = { "eastus/USD": 1, "canadacentral/CAD": 2, "canadacentral/USD": 1.1, "uksouth/GBP": 0.8 };
   await page.route(path, route => {
@@ -52,7 +53,7 @@ async function checkAi(page, origin, step) {
     const region = query.get("region"), currency = query.get("currency");
     const factor = factors[region + "/" + currency];
     const prices = Object.fromEntries(Object.entries(rates).map(([key, value]) => [key, value * factor]));
-    return route.fulfill({ json: { rates: prices, source: "live", region, currency } });
+    return route.fulfill({ json: { rates: prices, source: route.request().method() === "POST" ? refreshSource : "live", region, currency } });
   });
   await page.goto(origin + "/ai");
   const field = label => page.getByRole("combobox", { name: label, exact: true });
@@ -91,12 +92,49 @@ async function checkAi(page, origin, step) {
   }
   step("AI regional currency and repricing");
   const region = field("Region"), currency = field("Currency");
+  const negotiated = field("MACC discount (%) · optional");
   const discount = page.getByRole("textbox", { name: /MACC discount/ });
   const save = page.getByRole("button", { name: "Save quote", exact: true });
   await expect(region).toHaveValue("eastus");
   await expect(currency).toHaveValue("USD");
-  await expect(discount).toHaveValue("");
+  await expect(negotiated).toHaveValue("");
+  step("AI custom requests, embeddings, price failure and retry");
+  await field("Requests a day").selectOption("custom");
+  const requests = page.getByRole("spinbutton", { name: "Custom Requests a day" });
+  await requests.fill("1000001");
+  await expect(requests).toHaveAttribute("aria-invalid", "true");
+  await expect(save).toBeDisabled();
+  await requests.fill("2500");
+  await field("Embedding tokens per request").selectOption("custom");
+  await page.getByRole("spinbutton", { name: "Custom Embedding tokens per request" }).fill("150");
+  await expect(monthly).toHaveText("USD 80.76");
+  refreshSource = "stale";
+  await page.getByRole("button", { name: "Refresh Azure prices" }).click();
+  await expect(page.getByRole("button", { name: "Retry Azure prices" })).toBeVisible();
+  await expect(save).toBeDisabled();
+  await expect(monthly).toHaveCount(0);
+  rates["GPT 5 Mini outpt Glbl 1M Tokens"] = 3;
+  refreshSource = "live";
+  await page.getByRole("button", { name: "Retry Azure prices" }).click();
+  await expect(requests).toHaveValue("2500");
+  await expect(monthly).toHaveText("USD 110.76");
+  await expect(page.getByText(/Before USD 80.76/)).toContainText("Change USD 30.00");
+  rates["GPT 5 Mini outpt Glbl 1M Tokens"] = 2;
+  await page.getByRole("button", { name: "Refresh Azure prices" }).click();
+  await expect(monthly).toHaveText("USD 80.76");
+  await field("Requests a day").selectOption("5000");
   await field("What it does").selectOption("rag");
+  const guided = page.locator(".ai-form select");
+  await expect(guided).toHaveCount(13);
+  for (const control of await guided.all()) {
+    await expect(control).toHaveAccessibleName(/\S/);
+    await expect(control).toHaveAccessibleDescription(/Example/i);
+  }
+  const toggle = page.locator(".ai-form").getByRole("checkbox");
+  await toggle.uncheck();
+  await expect(page.getByText(/1,000 tickets × 5 calls/)).toBeHidden();
+  await toggle.check();
+  await expect(page.getByText(/1,000 tickets × 5 calls/)).toBeVisible();
   await field("Sent through Batch").selectOption("50");
   // 150,000 requests at 20% prompt caching and 50% Batch, plus embeddings.
   await expect(monthly).toHaveText("USD 204.90");
@@ -105,17 +143,26 @@ async function checkAi(page, origin, step) {
   await expect(monthly).toHaveText("CAD 409.80");
 
   step("AI negotiated discount and quote preview");
-  await discount.fill("35");
+  await field("Days a month").selectOption("31");
+  await expect(field("Days a month")).toHaveAccessibleDescription(/155,000 a month/);
+  await expect(field("Embedding model")).toHaveAccessibleDescription(/7,750,000 embedding tokens/);
+  await negotiated.selectOption("custom");
+  await discount.fill("12.5");
+  await expect(monthly).toHaveText("CAD 370.53");
+  await field("Days a month").selectOption("30");
+  await negotiated.selectOption("35");
   await expect(monthly).toHaveText("CAD 266.37");
   await expect(page.locator("#ai-discount-note")).toContainText("CAD 143.43");
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
   await expect(page.locator(".ai-compare .ai-current")).toContainText("CAD 266.37");
   await save.click();
   const dialog = page.getByRole("dialog", { name: "Save AI quote" });
+  await expect(dialog.getByRole("textbox", { name: "Quote name" })).toHaveAccessibleDescription(/Support pilot/);
   await expect(dialog).toContainText("35% MACC discount");
   await expect(dialog).toContainText("CAD 266.37");
   await expect(dialog).toContainText("CAD 3,196.44");
   await dialog.getByRole("button", { name: "Cancel" }).click();
+  await negotiated.selectOption("custom");
   await discount.fill("100.01");
   await expect(page.locator("#ai-discount-note")).toHaveAttribute("role", "alert");
   await expect(save).toBeDisabled();
@@ -129,6 +176,20 @@ async function checkAi(page, origin, step) {
   await region.selectOption("uksouth");
   await expect(currency).toHaveValue("GBP");
   await expect(monthly).toHaveText("GBP 163.92");
+
+  step("AI sign-in restores a custom workload and its chosen currency");
+  await page.evaluate(() => sessionStorage.setItem("meridian.ai-quote-return", JSON.stringify({
+    name: "Custom search pilot", at: Date.now(),
+    input: { region: "canadacentral", currency: "USD", presetId: "chat", modelId: "gpt-5-mini", embeddingId: "embed-3-small",
+      workload: { requestsPerDay: 2500, daysPerMonth: 30, inputTokens: 3200, outputTokens: 720, cachedPct: 20, batchPct: 50, embeddingTokens: 150 } },
+  })));
+  await page.reload();
+  await expect(dialog).toContainText("USD 129.94");
+  await expect(dialog.getByRole("textbox", { name: "Quote name" })).toHaveValue("Custom search pilot");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(currency).toHaveValue("USD");
+  await expect(region).toHaveValue("canadacentral");
+  await expect(requests).toHaveValue("2500");
 
   step("AI missing Batch prices and short prompts");
   delete rates["GPT 5 Mini Batch Inpt Glbl 1M Tokens"];

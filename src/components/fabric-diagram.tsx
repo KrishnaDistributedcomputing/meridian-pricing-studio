@@ -15,6 +15,7 @@ type FabricDiagramProps = {
   spark?: number | null;
   storage: number | null;
   licenses: number | null;
+  unpricedSeats?: number;
   dr: number | null;
   extra: number | null;
 };
@@ -175,7 +176,7 @@ function connectors(width: number, height: number) {
   return links;
 }
 
-export function FabricDiagram({ sku, region, monthly, capacity, spark, storage, licenses, dr, extra }: FabricDiagramProps) {
+export function FabricDiagram({ sku, region, monthly, capacity, spark, storage, licenses, unpricedSeats = 0, dr, extra }: FabricDiagramProps) {
   const { money: formatMoney } = useDisplayFormat();
   const money = (value: number | null, empty?: string) => value === null ? formatMoney(null, "USD") : chargeLabel(value, "USD", formatMoney, empty);
   const [playing, toggle] = useFlowMotion();
@@ -227,9 +228,10 @@ export function FabricDiagram({ sku, region, monthly, capacity, spark, storage, 
       billing: "SQL processing draws from Fabric capacity. Include any persisted warehouse tables in the OneLake volume.",
     },
     bi: {
-      label: "Power BI", color: "#ffdb70", cost: money(licenses, "No seat cost"),
+      label: "Power BI", color: "#ffdb70", cost: unpricedSeats ? "Needs price" : money(licenses, "No seat cost"),
       role: "Publish reports to a Power BI app, restrict each audience and test row-level access with a viewer account.",
-      billing: "This amount covers the modeled user licenses. Report queries draw on the same Fabric capacity.",
+      billing: unpricedSeats ? "The subtotal excludes new Power BI licenses. Enter a Pro seat price or review your existing coverage."
+        : "This amount covers the modeled user licenses. Report queries draw on the same Fabric capacity.",
     },
     model: {
       label: "Direct Lake", color: "#54d9ef", cost: "Shared CUs",
@@ -247,8 +249,9 @@ export function FabricDiagram({ sku, region, monthly, capacity, spark, storage, 
   return (
     <figure className={styles.figure}>
       <figcaption>
-        <div><strong>Microsoft Fabric</strong><span>{sku} · {region} · USD/month</span></div>
-        <strong className={styles.total} aria-label={monthly == null ? "Total unavailable" : money(monthly) + " per month"}>{money(monthly)}</strong>
+        <div><strong>Microsoft Fabric</strong><span>{sku} · {region} · USD/month</span>
+          {!!unpricedSeats && <span>Subtotal excludes {unpricedSeats} unpriced Pro {unpricedSeats === 1 ? "seat" : "seats"}</span>}</div>
+        <strong className={styles.total} aria-label={monthly == null ? "Total unavailable" : (unpricedSeats ? "Subtotal excluding Pro licenses, " : "") + money(monthly) + " per month"}>{money(monthly)}</strong>
       </figcaption>
       <div ref={board} className={styles.board} style={{ "--platform-center": platformCenter * 100 + "%" } as CSSProperties}
         role="group" aria-label="Data sources, ingestion, OneLake, transformation, warehouse, semantic model and reporting. Select a component for its design and cost.">

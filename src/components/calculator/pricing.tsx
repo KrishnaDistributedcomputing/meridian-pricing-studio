@@ -1,5 +1,5 @@
+import { CurrencyReview } from "../currency-review";
 import { useDisplayFormat } from "../../lib/display-client";
-import { useState } from "react";
 import type { CalculatorLine } from "@/lib/calculator-builder";
 import { PLAN_LABEL, PLAN_SHORT, type PlanOption } from "@/lib/commitment-plan";
 import { formatPercent } from "@/lib/format";
@@ -11,6 +11,8 @@ import s from "./builder.module.css";
 
 type Props = {
   data: Comparison;
+  active: PlanOption;
+  onSelect: (model: PlanOption) => void;
   currency: string;
   lines: CalculatorLine[];
   edit: (index: number) => void;
@@ -25,9 +27,8 @@ function difference(scenario: Scenario, baseline: number | null, currency: strin
   return `${formatMoney(Math.abs(saving), currency)} ${saving > 0 ? "less" : "more"}${pct}`;
 }
 
-export function Pricing({ data, currency, lines, edit, refresh }: Props) {
+export function Pricing({ data, currency, lines, edit, refresh, active, onSelect }: Props) {
   const { money: formatMoney, dateTime } = useDisplayFormat();
-  const [active, setActive] = useState<PlanOption>("payg");
   const { scenarios, terms, basis } = data;
   const baseline = scenarios[0].monthly;
   const current = scenarios.find((item) => item.model === active && item.monthly != null) ?? scenarios[0];
@@ -43,12 +44,14 @@ export function Pricing({ data, currency, lines, edit, refresh }: Props) {
         {basis ? <strong>Azure Calculator · as exported{basis.applyDiscount ? " + modeled discount" : ""}</strong> : <button className="btn" disabled={pending} onClick={refresh}>Refresh prices</button>}
       </div>
       {baseline != null ? <>
+        <CurrencyReview from={currency} rows={scenarios.flatMap(({model,monthly}) =>
+          monthly == null ? [] : [[PLAN_SHORT[model] + " / month", monthly] as [string,number]])}/>
         <div className={s.options}>
           {scenarios.map((scenario) => {
             const { model, monthly, saving, list } = scenario;
             const best = monthly != null && monthly === low && max > low;
             return <button key={model} aria-pressed={selected === model} disabled={monthly == null}
-              className={s.option} onClick={() => setActive(model)}>
+              className={s.option} onClick={() => onSelect(model)}>
               <span className={s.plan}>{PLAN_SHORT[model]}</span>
               <strong>{monthly == null ? "Unavailable" : amount(monthly)}</strong>
               <span className={s.track}><i style={{ width: `${monthly != null && max > 0 ? 100 * monthly / max : 0}%` }} /></span>
@@ -61,6 +64,9 @@ export function Pricing({ data, currency, lines, edit, refresh }: Props) {
         <div className={s.insight} role="status">
           <div>
             <h3>{PLAN_LABEL[selected]}</h3>
+            <p>{selected === "payg" ? "No term commitment. Use this baseline for comparison, such as a short pilot." :
+              selected.startsWith("ri") ? "A reservation covers matching resources. For example, compare the cost of keeping a production VM running all year." :
+              "A savings plan commits an hourly spend. For example, a steady fleet can use the benefit across different eligible VM sizes."}</p>
             <p>{basis ? `Source file · ${basis.files[selected]}` : selected === "payg" ? "Based on configured usage, quantity and licensing." :
               `Coverage · ${current.covered} of ${current.eligible} comparable charges. All other charges stay on PAYG.`}</p>
             <p>{basis ? "Before modeling" : "Retail"} {amount(current.list!)} · Agreement reduction {amount(current.list! - current.monthly!)}</p>

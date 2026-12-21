@@ -1,3 +1,4 @@
+import { CurrencyReview } from "../currency-review";
 import type { EstimateDocument, SheetCost } from "@/lib/pricing/types";
 import { isFabricAssumption } from "@/lib/pricing/engine";
 import { useDisplayFormat } from "@/lib/display-client";
@@ -29,6 +30,11 @@ export function SheetTotals({ doc, cost, finops, onOpen }: Props) {
             <div><span>3-year total</span><b className="num">{formatMoney(cost.tco3y, doc.currency)}</b></div>
             <div><span>Support</span><b className="num">{cost.supportUnavailable ? "—" : formatMoney(cost.supportMonthly, doc.currency)}</b></div>
           </div>
+          {!cost.unpricedCount && !cost.supportUnavailable && <CurrencyReview from={doc.currency} rows={[
+            ["Monthly",cost.monthly], ["Annual recurring",cost.annual], ["Upfront",cost.upfront], ["3-year total",cost.tco3y],
+            ["Support / month",cost.supportMonthly],
+            ...doc.items.flatMap((line,i): [string, number][] => [[line.role + " / month",cost.lines[i].monthly], [line.role + " upfront",cost.lines[i].upfront]]),
+          ]}/>}
           {cost.upfront > 0 && <p className="muted">Upfront payments are separate from recurring costs. The three-year total includes renewals.</p>}
           {doc.eaDiscountPct > 0 && <p className="muted">The {doc.eaDiscountPct}% discount applies to usage and commitments. {doc.items.some(isFabricAssumption) ? "Support and fixed Fabric budgets are excluded." : "Support is excluded."}</p>}
           {cost.supportUnavailable && <p className="warn">Support is excluded because the exchange rate is unavailable.</p>}

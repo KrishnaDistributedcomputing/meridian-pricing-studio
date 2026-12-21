@@ -1,12 +1,13 @@
 "use client";
 
-import { useDisplayFormat } from "../../lib/display-client";
+import { useDisplayFormat, useFormatProfile } from "../../lib/display-client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { calculatorLine, newDraft, type Draft } from "@/lib/calculator-builder";
 import { calculatorSection, calculatorViewPath } from "@/lib/calculator-links";
 import { designFor } from "@/lib/architecture/catalog";
+import { CostField } from "../cost-field";
 import { CalculatorLink } from "../calculator-link";
 import { ArchitectureCatalog } from "../architecture-catalog";
 import { ArchitectureDemo } from "../architecture-demo";
@@ -16,7 +17,7 @@ import { hubSettings, exampleCosts, hubCharges, type HubId } from "../../lib/cal
 import { projectOutcomes } from "../../lib/calculator/outcomes";
 import { OutcomeStudio, defaultOutcome, type OutcomeInputs } from "./outcome-studio";
 import { ChangeRegister } from "./change-register";
-import { PLAN_LABEL } from "../../lib/commitment-plan";
+import { PLAN_LABEL, PLAN_SHORT } from "../../lib/commitment-plan";
 import { Traffic } from "./traffic";
 import { zoneLabels, type Zone } from "@/lib/topology";
 import { sampleNodes, sampleEdges, origins, withSource, type Origin } from "@/lib/calculator/blueprint";
@@ -28,7 +29,7 @@ import { NetworkEditor } from "./network-editor";
 import { CanvasDialog, type SavedCanvas } from "./canvas-dialog";
 import type { PlanOption } from "@/lib/commitment-plan";
 import { importedLine, importedPrice, prepareBook, sourceIcon, sourceServices, type Books, type SourceBook } from "@/lib/calculator/imports";
-import { compare } from "@/lib/calculator/comparison";
+import { compare, scenarioLine, selectedScenario, quoteProblem } from "@/lib/calculator/comparison";
 import { Architecture, nextPosition } from "./architecture";
 import { Configuration } from "./configuration";
 import { defaults, EstimateSettings, pricingTerms, type Settings } from "./estimate-settings";
@@ -51,7 +52,9 @@ const modes: Mode[] = ["Model", "Architectures", "Outcomes", "Change requests", 
 const sampleAmount = hubCharges(exampleCosts).subtotal;
 
 export function CalculatorBuilder({ initialCustomer = "", startDemo = false, initialDesign = "" }: { initialCustomer?: string; startDemo?: boolean; initialDesign?: string }) {
-  const { money: formatMoney } = useDisplayFormat();
+  const { money: formatMoney, settings: display } = useDisplayFormat();
+  const profile = useFormatProfile();
+  const currencyChosen = useRef(!!initialCustomer);
   // On Back, Next can restore the original server props after a local design switch.
   const section = calculatorSection(usePathname());
   const firstDesign = section === null ? initialDesign : section === "demo" ? "" : section;
@@ -69,7 +72,7 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
   const [activeDesign, setActiveDesign] = useState(firstDesign);
   const [books, setBooks] = useState<Books>({});
   const [apply, setApply] = useState(false);
-  const [settings, setSettings] = useState(defaults);
+  const [settings, setSettings] = useState(() => initialCustomer ? defaults : { ...defaults, currency: display.currency });
   useEffect(() => {
     if (initialCustomer) return;
     try {
@@ -96,6 +99,14 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
   const [lastSave, setLastSave] = useState<"canvas" | "excel" | null>(null);
   const panel = useRef<HTMLElement>(null);
   const serial = useRef(0);
+  // A late profile response must never reprice a draft or an opened canvas.
+  useEffect(() => {
+    if (currencyChosen.current || profile?.status === "loading") return;
+    currencyChosen.current = true;
+    if (!initialCustomer && !selection && !network && !books.payg && !resources.length && !networks.length) {
+      setSettings(current => ({ ...current, currency: display.currency }));
+    }
+  }, [profile?.status, display.currency, initialCustomer, selection, network, books.payg, resources.length, networks.length]);
   const region = settings.region;
   const currency = books.payg?.currency ?? settings.currency;
   const services = books.payg ? sourceServices(books.payg) : undefined;
@@ -130,6 +141,10 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
   const boxCount = resources.length + networks.length;
   const count = resources.length;
   const monthly = comparison?.scenarios[0].monthly;
+  const selected = comparison && selectedScenario(comparison, choice);
+  const priceModel = selected?.model ?? choice;
+  const selectedMonthly = selected?.monthly;
+  const fallback = priceModel !== choice;
   const missing = comparison?.lines.filter((line) => line.state.error).length ?? states.filter((item) => item.error).length;
   const stale = states.some((item) => item.quote?.source === "stale");
   const warnOnLeave = (!lastSave && boxCount > 0) || !!selection || !!network;
@@ -151,6 +166,7 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
   }, [warnOnLeave]);
 
   const update = useCallback((patch: Partial<Settings>) => {
+    if (patch.currency !== undefined || patch.customerId !== undefined) currencyChosen.current = true;
     if (patch.customerId !== undefined) setApply(false);
     setSettings((old) => ({ ...old, ...patch }));
     setLastSave(null);
@@ -284,6 +300,7 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
     }
     serial.current = Math.max(0,...[...next,...data.networks].map(n=>Number(n.id)));
     setWorkbook(!!data.workbook);
+    currencyChosen.current = true;
     setSettings({...defaults, name:data.name, region:data.region, currency:data.currency});
     setApply(false);
     setChoice("payg");
@@ -300,21 +317,24 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
     setFile(undefined);
     return undefined;
   }
-  async function download() {
-    if (!count || !plan.name || selection || busy || !comparison) return;
+  async function download(quote = false) {
+    if (!count || !plan.name || selection || busy || !comparison || (quote && quoteProblem(comparison, choice))) return;
     setBusy(true);
     setError("");
     try {
-      const { buildCalculatorWorkbook } = await import("@/lib/calculator-workbook");
-      const bytes = await buildCalculatorWorkbook(plan, comparison, includeOutcomes && projection ? outcomeInputs : undefined);
+      const { buildCalculatorWorkbook, buildPlanningQuote } = await import("@/lib/calculator-workbook");
+      const bytes = quote ? await buildPlanningQuote(plan, comparison, choice)
+        : await buildCalculatorWorkbook(plan, comparison, includeOutcomes && projection ? outcomeInputs : undefined, choice);
       const url = URL.createObjectURL(new Blob([Uint8Array.from(bytes)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
       const link = document.createElement("a");
-      link.download = `${plan.name.replace(/[^\p{L}\p{N}_-]+/gu, "-").slice(0, 80)}-${currency}.xlsx`;
+      link.download = `${plan.name.replace(/[^\p{L}\p{N}_-]+/gu, "-").slice(0, 80)}-${currency}${quote ? "-quote-" + choice : ""}.xlsx`;
       link.href = url;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 30000);
-      setLastSave("excel");
-      setFileNotice("Excel workbook exported");
+      if (!quote) {
+        setLastSave("excel");
+        setFileNotice("Excel workbook exported");
+      }
     } catch {
       setError("Excel export failed. Your selections are still here. Try downloading again.");
     } finally {
@@ -322,8 +342,8 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
     }
   }
   const nodes = resources.map((r, index) => {
-    const price = comparison?.lines[index].scenarios[0].monthly;
-    const share = price != null && monthly != null && monthly > 0 ? price / monthly : undefined;
+    const price = comparison && scenarioLine(comparison, index, priceModel)?.monthly;
+    const share = price != null && selectedMonthly != null && selectedMonthly > 0 ? price / selectedMonthly : undefined;
     return { ...r, line: lines[index], share, price: price != null ? formatMoney(price, currency) + "/mo" :
       !terms ? "Check discount" : comparison?.lines[index].state.error ? "Unpriced" : "Pricing…" };
   });
@@ -335,14 +355,13 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
     sku:(box.kind==="vnet"?"VNet":"Subnet in "+networks.find(n=>n.id===box.parentId)?.name)+" · "+box.cidr,
   }))], edges);
   const ready = !workbook || !!books.payg;
-  const priceModel = comparison?.scenarios.find((option) => option.model === choice && option.monthly != null)?.model ?? "payg";
   const priceSource = workbook ? books[priceModel]?.fileName ?? "Calculator export" : "Retail sandbox";
   const pricedView = <HubExplorer currency={currency}
-    options={<label>Purchase option
+    options={<CostField label="Diagram purchase option" help="Choose the monthly costs shown on the diagram." example="Start with pay as you go, then select a one-year reservation to check the difference.">
       <select aria-label="Diagram purchase option" value={priceModel} onChange={(event) => setChoice(event.target.value as PlanOption)}>
         {comparison?.scenarios.map(({ model, monthly }) => <option value={model} disabled={monthly == null} key={model}>{PLAN_LABEL[model]}</option>)}
       </select>
-    </label>}
+    </CostField>}
     priceSource={priceSource + " · " + PLAN_LABEL[priceModel] + (priceModel === "payg" ? "" : " · monthly equivalent") + (stale ? " · verify stale rates" : "")}
     lines={resources.map(({ id, hubTarget }, i) => {
       const amounts = comparison?.lines[i].scenarios;
@@ -437,8 +456,10 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
               value={ready ? outcomeInputs : illustration}
               onChange={ready ? (value) => { setOutcomes(value); setLastSave(null); } : setIllustration} />
             {ready && count > 0 && <div className={s.terms}>
-              <label className={s.check}><input type="checkbox" checked={includeOutcomes} disabled={!projection && !includeOutcomes}
-                onChange={(e) => { include(e.target.checked); setLastSave(null); }} /> Include this outcome model in Excel and proposed changes</label>
+              <CostField label="Include this outcome model in Excel and proposed changes" help="Attach the current projection to the proposal and workbook." example="Include completed orders to show cost per successful order.">
+                <input type="checkbox" checked={includeOutcomes} disabled={!projection && !includeOutcomes}
+                  onChange={(e) => { include(e.target.checked); setLastSave(null); }} />
+              </CostField>
               {!projection && <span role="alert">Complete the pricing and outcome inputs before including the projection.</span>}
               <button type="button" className="btn" disabled={!projection} onClick={() => { include(true); setLastSave(null); switchMode("Change requests"); }}>Propose a change</button>
             </div>}
@@ -472,10 +493,11 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
               <Icon name="back" size={16} />{stage === "Compare" ? "Back to canvas" : "Back to comparison"}
             </button>}
             <div className={s.summary} role="status">
-              <span>PAYG · {currency} / month</span>
-              <strong>{!count ? "Add a service" : !terms ? "Check discount" : monthly != null ? formatMoney(monthly, currency) :
+              <span>{PLAN_SHORT[priceModel]} · {currency} / month</span>
+              <strong>{!count ? "Add a service" : !terms ? "Check discount" : selectedMonthly != null ? formatMoney(selectedMonthly, currency) :
                 missing ? `${missing} unpriced` : "Pricing…"}</strong>
               {stale && <span>Stale rates · verify</span>}
+              {fallback && <span>{PLAN_LABEL[choice]} unavailable. Showing PAYG. <button type="button" className="text-btn" onClick={() => setChoice("payg")}>Use PAYG</button></span>}
             </div>
             {stage !== "Guide & export" && <button className="btn primary" disabled={!count || !terms}
               onClick={() => show(stage === "Design" ? "Compare" : "Guide & export")}>
@@ -516,9 +538,9 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
               onEdges={(links) => change(resources, links)} />}
             {missing > 0 && <p className={s.error}>Open Compare costs to check the missing prices and retry.</p>}
           </>}
-          {stage === "Compare" && comparison && <Pricing data={comparison} currency={currency} lines={lines} edit={edit}
+          {stage === "Compare" && comparison && <Pricing active={priceModel} onSelect={setChoice} data={comparison} currency={currency} lines={lines} edit={edit}
             refresh={() => { refresh(); setLastSave(null); }} />}
-          {stage === "Guide & export" && comparison && <Guide plan={plan} data={comparison} edit={edit} download={() => void download()}
+          {stage === "Guide & export" && comparison && <Guide plan={plan} data={comparison} edit={edit} requested={choice} download={quote => void download(quote)}
             busy={busy} downloaded={lastSave==="excel"} error={error} />}
         </>}
       </section>

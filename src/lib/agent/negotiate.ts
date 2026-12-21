@@ -44,6 +44,13 @@ export function isMachinePath(pathname: string): boolean {
 export function markdownDocument(pathname: string): string | null {
   if (pathname === "/") return homeMarkdown();
   if (pathname === "/catalog" || pathname === CATALOG_ENTRY) return catalogMarkdown();
+  if (pathname === "/demo") return [
+    "# Meridian interactive product demo", "",
+    "Build a support centre budget using practice rates. No sign-in is required. Demo choices stay separate from saved estimates.",
+    "Trace an application request, size virtual machines, compare a reservation, estimate AI summaries and Fabric reporting, size virtual desktops, simulate a zone failure, estimate cost per resolution, preview rate changes, then export or share the practice scenario.",
+    "", mdLink("Start the interactive demo", "/demo"), mdLink("Open the architecture library", "/architectures"),
+    mdLink("Azure AI costs", "/ai"), ...costingLinks(), "",
+  ].join("\n");
   if (pathname === "/ai") return aiMarkdown();
   if (pathname === "/fabric") return fabricMarkdown();
   if (pathname === "/avd") return avdMarkdown();
@@ -306,6 +313,7 @@ export function llmsTxt(): string {
     mdLink("Customize and share a quote", "/docs/cost-modeling#customize-and-share-a-cost-model"),
     mdLink("Azure Pricing by Service", "/catalog"),
     mdLink("VM comparison", "/compare/" + POPULAR_COMPARE_PAIRS[0]),
+    mdLink("Interactive product demo", "/demo"),
     mdLink("Azure OpenAI token cost estimator", "/ai"),
     mdLink("Pricing guide", "/guide"),
     mdLink("How to review a price refresh", "/guide#refresh"),

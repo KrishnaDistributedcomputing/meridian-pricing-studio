@@ -3,6 +3,7 @@
 import { useDisplayFormat } from "../../lib/display-client";
 import { useState } from "react";
 import { projectOutcomes, type OutcomeProjection, type Runway } from "../../lib/calculator/outcomes";
+import { CostField, CostHelpToggle } from "../cost-field";
 import s from "./outcome-studio.module.css";
 
 export type OutcomeInputs = Omit<Runway, "monthly"> & { unit: string };
@@ -22,6 +23,43 @@ type Props = {
 
 const count = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+const assumptions = {
+  target: {
+    presets: [100, 500, 1000, 2000, 5000, 10000, 50000, 100000, 1000000],
+    help: "All attempts in a fully adopted month, including failures.",
+    example: "500 attempts a day for 20 days gives 10,000.",
+  },
+  successPct: {
+    presets: [0, 25, 50, 65, 75, 80, 85, 90, 95, 99, 100],
+    help: "Share of attempts that succeed.",
+    example: "90% of 10,000 attempts gives 9,000 successes.",
+  },
+  value: {
+    presets: [0, 0.01, 0.1, 0.35, 0.5, 1, 2.5, 5, 10, 15, 25, 50, 100],
+    help: "Contribution from one success before cloud costs.",
+    example: "100 orders at 2.50 each contribute 250.",
+  },
+  upfront: {
+    presets: [0, 250, 500, 1000, 5000, 10000, 25000, 50000],
+    help: "Setup paid once, outside the monthly price.",
+    example: "A 5,000 setup fee adds 5,000 to month 1.",
+  },
+  startPct: {
+    presets: [0, 5, 10, 20, 25, 50, 75, 100],
+    help: "Month 1 demand for a phased rollout.",
+    example: "20% of a 10,000 target starts at 2,000 attempts.",
+  },
+  rampMonths: {
+    presets: Array.from({ length: 12 }, (_, i) => i + 1),
+    help: "When adoption reaches 100%.",
+    example: "Month 6 scales up through June if you start in January.",
+  },
+  fixedPct: {
+    presets: [0, 10, 25, 50, 75, 85, 90, 100],
+    help: "Share of monthly costs you pay even without traffic.",
+    example: "85% of 1,000 keeps 850 fixed and 150 variable.",
+  },
+};
 const examples = [
   { name: "Commerce", unit: "completed order", target: 10000, successPct: 90, value: 2.5 },
   { name: "Support", unit: "case resolved", target: 2000, successPct: 75, value: 15 },
@@ -84,7 +122,7 @@ function CostChart({ plan, inputs, currency, money }: {
         <span>Full from day one<b>{money(full[index])}</b></span>
         <span>Month {month.month} demand<b>{pct(month.demand)} · {count.format(month.demand)} attempts</b></span>
       </div>
-      <p>Select a month to inspect it. The bars show monthly demand as a share of target. Both plans serve the same demand.</p>
+      <p>Select a bar to inspect a month. <b>Example</b> For month 3, Monthly shows that month alone. Cumulative adds months 1 through 3. Both plans serve the same demand.</p>
     </div>
   );
 }
@@ -149,10 +187,10 @@ export function OutcomeStudio({ monthly, currency, source, value, onChange }: Pr
     const whole = key === "target" || key === "rampMonths";
     const invalid = !Number.isFinite(n) || n < min || (max !== undefined && n > max) || (whole && !Number.isSafeInteger(n));
     return (
-      <label>{label}
-        <input type="number" required min={min} max={max} step={whole ? 1 : "any"} aria-invalid={invalid}
+      <CostField compact label={label} {...assumptions[key]} onPick={raw => update({ [key]: Number(raw) })}>
+        <input className="text-input" type="number" required min={min} max={max} step={whole ? 1 : "any"} aria-invalid={invalid}
           value={Number.isFinite(n) ? n : ""} onChange={(e) => update({ [key]: e.currentTarget.valueAsNumber })} />
-      </label>
+      </CostField>
     );
   }
   return (
@@ -166,16 +204,19 @@ export function OutcomeStudio({ monthly, currency, source, value, onChange }: Pr
         </div>
       </div>
       <div className={s.layout}>
-        <div className={s.inputs}>
+        <div className={s.inputs} data-cost-section>
           <span className={s.audience}>Product owner</span>
           <div className={s.row}><h3>Assumptions</h3><button type="button" onClick={() => update(defaultOutcome)}>Reset examples</button></div>
           <p>Choose an example or enter your own volumes and contribution before cloud costs.</p>
           <div className={s.examples}>{examples.map(({ name, ...fields }) =>
             <button key={name} type="button" onClick={() => update(fields)}>{name}</button>)}</div>
+          <CostHelpToggle />
           <div className={s.fields}>
-            <label className={s.wide}>One successful outcome
-              <input maxLength={60} placeholder="e.g. completed order" value={inputs.unit} onChange={(e) => update({ unit: e.target.value })} />
-            </label>
+            <CostField className={s.wide} compact label="One successful outcome" presets={examples.map(item => item.unit)}
+              help="Name the result you count. This changes the label only." example="For checkout, count a completed order after payment."
+              onPick={unit => update({ unit })}>
+              <input className="text-input" maxLength={60} placeholder="e.g. completed order" value={inputs.unit} onChange={(e) => update({ unit: e.target.value })} />
+            </CostField>
             {field("target", "Attempts / month at scale", 1)}
             {field("successPct", "Success rate (%)", 0, 100)}
             {field("value", `Value per success (${currency})`)}

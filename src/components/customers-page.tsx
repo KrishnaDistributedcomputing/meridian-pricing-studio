@@ -8,7 +8,7 @@ import { CURRENCIES, SUPPORT_LABEL, type SupportPlan } from "@/lib/pricing/types
 import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
-import { Field } from "./ui";
+import { CostField, CostHelpToggle } from "./cost-field";
 import { useOrgTerms } from "@/lib/session-client";
 
 type Draft = {
@@ -165,52 +165,78 @@ export function CustomersPage() {
       {notice ? <p className="good" role="status">{notice}</p> : null}
 
       {editing ? (
-        <form className="card pad customer-form" onSubmit={(event) => void save(event)}>
+        <form data-cost-section className="card pad customer-form" onSubmit={(event) => void save(event)}>
           <h2>{editing === "new" ? `New ${one}` : `Edit ${editingCustomer?.name ?? one}`}</h2>
+          <CostHelpToggle />
           {editingCustomer && editingCustomer.sheetCount > 0 ? (
             <p className="muted">Changes to the agreement, discount, support plan or Dev/Test eligibility apply to its {editingCustomer.sheetCount} linked {editingCustomer.sheetCount === 1 ? "sheet" : "sheets"} when you save.</p>
           ) : null}
           <fieldset>
             <legend>{terms.record}</legend>
             <div className="customer-grid">
-              <Field label="Name"><input className="text-input" required minLength={2} maxLength={140} value={draft.name} onChange={(event) => set("name", event.target.value)} /></Field>
-              <Field label="Legal entity" hint="The registered company name printed on quotes. Leave blank to use the name."><input className="text-input" maxLength={200} value={draft.legalName} onChange={(event) => set("legalName", event.target.value)} /></Field>
-              <Field label="Contact name"><input className="text-input" maxLength={140} value={draft.contactName} onChange={(event) => set("contactName", event.target.value)} /></Field>
-              <Field label="Contact email"><input className="text-input" type="email" maxLength={254} value={draft.contactEmail} onChange={(event) => set("contactEmail", event.target.value)} /></Field>
-              <Field label="Billing address"><textarea className="text-input" rows={3} maxLength={500} value={draft.billingAddress} onChange={(event) => set("billingAddress", event.target.value)} /></Field>
-              <Field label="Notes"><textarea className="text-input" rows={3} maxLength={2000} value={draft.notes} onChange={(event) => set("notes", event.target.value)} /></Field>
+              <CostField label="Name" help="Short name shown when linking an estimate."
+                example="Northwind">
+                <input className="text-input" required minLength={2} maxLength={140} value={draft.name} onChange={(event) => set("name", event.target.value)} />
+              </CostField>
+              <CostField label="Legal entity" help="Company name printed on quotes. Leave blank to use the short name."
+                example="Northwind Canada Ltd.">
+                <input className="text-input" maxLength={200} value={draft.legalName} onChange={(event) => set("legalName", event.target.value)} />
+              </CostField>
+              <CostField label="Contact name" help="Person who reviews estimates."
+                example="Jordan Lee">
+                <input className="text-input" maxLength={140} value={draft.contactName} onChange={(event) => set("contactName", event.target.value)} />
+              </CostField>
+              <CostField label="Contact email" help="Address for quote correspondence."
+                example="jordan@example.com">
+                <input className="text-input" type="email" maxLength={254} value={draft.contactEmail} onChange={(event) => set("contactEmail", event.target.value)} />
+              </CostField>
+              <CostField label="Billing address" help="Postal address to use on quotes."
+                example="100 Example St, Toronto, ON">
+                <textarea className="text-input" rows={3} maxLength={500} value={draft.billingAddress} onChange={(event) => set("billingAddress", event.target.value)} />
+              </CostField>
+              <CostField label="Notes" help="Record assumptions or dates for your team."
+                example="Confirm the discount at renewal in June.">
+                <textarea className="text-input" rows={3} maxLength={2000} value={draft.notes} onChange={(event) => set("notes", event.target.value)} />
+              </CostField>
             </div>
           </fieldset>
           <fieldset>
             <legend>Commercial terms</legend>
             <div className="customer-grid terms">
-              <Field label="Agreement">
+              <CostField label="Agreement" help="Select the purchasing agreement that applies to this estimate."
+                example="Choose Enterprise Agreement for an EA purchase.">
                 <select className="text-input" value={draft.agreement} onChange={(event) => set("agreement", event.target.value as Agreement)}>
                   {Object.entries(AGREEMENT_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
-              </Field>
-              <Field label="Agreement discount %" hint="Negotiated discount on Azure usage, reservations and savings plans. It does not apply to support. Pay as you go has no discount.">
+              </CostField>
+              <CostField label="Agreement discount %" help="Apply only a confirmed discount on eligible usage and commitments. Support is excluded. Pay as you go uses 0%."
+                example="10% reduces 1,000 in eligible charges to 900."
+                presets={[0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50].map(value => ({ value, label: value + "%" }))} onPick={value => set("discountPct", Number(value))}>
                 <input className="text-input" type="number" min={0} max={50} step={0.01} disabled={draft.agreement === "payg"} value={draft.agreement === "payg" ? 0 : draft.discountPct} onChange={(event) => set("discountPct", Number(event.target.value))} />
-              </Field>
-              <Field label="Support plan">
+              </CostField>
+              <CostField label="Support plan" help="Monthly support allowance on linked sheets."
+                example="Choose Basic if there is no separate support fee.">
                 <select className="text-input" value={draft.supportPlan} onChange={(event) => set("supportPlan", event.target.value as SupportPlan)}>
                   {Object.entries(SUPPORT_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
-              </Field>
-              <Field label="Default currency" hint="Used when a sheet is first linked to this customer. A sheet can still be priced in another currency.">
+              </CostField>
+              <CostField label="Default currency" help="Starting currency when a sheet is first linked. Individual sheets can override this."
+                example="CAD for a quote in Canadian dollars.">
                 <select className="text-input" value={draft.currency} onChange={(event) => set("currency", event.target.value)}>
                   {CURRENCIES.map((code) => <option key={code}>{code}</option>)}
                 </select>
-              </Field>
-              <Field label="Default region" hint="Used when a sheet is first linked to this customer.">
+              </CostField>
+              <CostField label="Default region" help="Starting Azure location for new estimates when this account is selected."
+                example="Canada Central for a deployment in that region.">
                 <select className="text-input" value={draft.region} onChange={(event) => set("region", event.target.value)}>
                   {REGIONS.map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}
                 </select>
-              </Field>
-              <label className="check-line customer-devtest">
+              </CostField>
+              <CostField className="customer-devtest" label="Eligible for Dev/Test pricing"
+                help="Enable only when the account qualifies. Each linked sheet still needs to opt in."
+                example="An eligible development subscription can use this option for its test environment.">
                 <input type="checkbox" checked={draft.devTestEligible} onChange={(event) => set("devTestEligible", event.target.checked)} />
-                <span>Eligible for Dev/Test pricing <span className="muted">(Visual Studio subscribers, Enterprise Dev/Test or Pay-As-You-Go Dev/Test offers)</span></span>
-              </label>
+              </CostField>
             </div>
           </fieldset>
           <div className="btn-row">

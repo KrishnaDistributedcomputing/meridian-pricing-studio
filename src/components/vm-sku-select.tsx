@@ -16,7 +16,9 @@ function groupOf(sku: string): string {
  * Drop-down of every Azure VM size Meridian knows (the published price list across all regions),
  * grouped by series, with a filter box to narrow a long list.
  */
-export function VmSkuSelect({ value, onChange, id }: { value: string; onChange: (sku: string) => void; id?: string }) {
+export function VmSkuSelect({ value, onChange, id, "aria-label": label, "aria-describedby": help }: {
+  value: string; onChange: (sku: string) => void; id?: string; "aria-label"?: string; "aria-describedby"?: string;
+}) {
   const { vmSkus } = useReference();
   const all = useMemo(() => everySku(vmSkus), [vmSkus]);
   const [filter, setFilter] = useState("");
@@ -34,8 +36,8 @@ export function VmSkuSelect({ value, onChange, id }: { value: string; onChange: 
   const shown = groups.reduce((sum, [, items]) => sum + items.length, 0);
   return (
     <div className="vm-sku-select">
-      <input className="text-input" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={`Filter ${all.length.toLocaleString()} VM sizes`} aria-label="Filter VM sizes" />
-      <select id={id} className="text-input" value={value} onChange={(event) => onChange(event.target.value)} aria-label="VM size">
+      <input className="text-input" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={`Filter ${all.length.toLocaleString()} VM sizes`} aria-label="Filter VM sizes" aria-describedby={help} />
+      <select id={id} className="text-input" value={value} onChange={(event) => onChange(event.target.value)} aria-label={label ?? "VM size"} aria-describedby={help}>
         {all.some((item) => item.sku === value) ? null : <option value={value}>{shortName(value)}</option>}
         {groups.map(([group, items]) => (
           <optgroup key={group} label={`${group}-series`}>

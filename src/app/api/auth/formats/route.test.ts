@@ -13,7 +13,7 @@ vi.mock("@/lib/db", () => ({
 
 let laptop: string, phone: string, colleague: string;
 const toronto = "America/Toronto";
-const profile = { notation: "symbol", precision: "4", locale: "de-DE", clock: "24", dateFormat: "iso", timeZone: toronto };
+const profile = { currency: "USD", notation: "symbol", precision: "4", locale: "de-DE", clock: "24", dateFormat: "iso", timeZone: toronto };
 
 beforeAll(async () => {
   db = new PGlite();
@@ -60,6 +60,13 @@ describe("profile display formats", () => {
     expect((await userFromToken(colleague))?.displayPreferences).toBeNull();
   });
 
+  it("saves a working currency without changing another user's account or older preferences", async () => {
+    expect((await patch(laptop, { currency: "CHF", clock: "24" })).status).toBe(200);
+    expect((await patch(phone, { locale: "fr-FR" })).status).toBe(200);
+    expect((await userFromToken(laptop))?.displayPreferences).toMatchObject({ currency: "CHF", clock: "24", locale: "fr-FR" });
+    expect((await userFromToken(colleague))?.displayPreferences).toBeNull();
+  });
+
   it("pins the first device zone and merges concurrent field changes from different devices", async () => {
     expect((await patch(laptop, { precision: "4" })).status).toBe(200);
     const results = await Promise.all([
@@ -91,7 +98,7 @@ describe("profile display formats", () => {
   it("rejects invalid fields, zones, types and oversized requests without changing saved preferences", async () => {
     expect((await patch(phone, profile)).status).toBe(200);
     for (const change of [
-      null, {}, [], { precision: 3 }, { precision: "7" }, { dateFormat: "constructor" },
+      null, {}, [], { currency: "XXX" }, { currency: 0 }, { precision: 3 }, { precision: "7" }, { dateFormat: "constructor" },
       { clock: "23" }, { locale: "unknown" }, { notation: "name" }, { timeZone: "Not/AZone" },
       { locale: "fr-FR", role: "owner" },
     ]) expect((await patch(laptop, change)).status).toBe(400);

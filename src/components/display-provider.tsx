@@ -2,12 +2,21 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { clearPreviousFormats, DisplayContext, FormatProfileContext, type FormatProfile } from "@/lib/display-client";
+import { CURRENCIES } from "@/lib/pricing/types";
 import { createDisplayFormat, defaultDisplay, parseDisplay, type DisplayPreferences } from "@/lib/display-format";
 import { invalidateSession, readSession, sessionEvent } from "@/lib/session-client";
 
 type Profile = Pick<FormatProfile, "username" | "hasPreferences" | "status"> & { settings: DisplayPreferences };
 type Edit = { change: Partial<DisplayPreferences>; importPrevious: boolean };
 const initial: Profile = { status: "loading", settings: defaultDisplay, hasPreferences: false };
+
+const guestKey = "meridian-guest-currency";
+function guestSettings() {
+  try {
+    const raw = window.localStorage.getItem(guestKey);
+    return { ...defaultDisplay, currency: CURRENCIES.find(code => code === raw) ?? "USD" };
+  } catch { return defaultDisplay; }
+}
 
 export function DisplayProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState(initial);
@@ -36,7 +45,7 @@ export function DisplayProvider({ children }: { children: ReactNode }) {
           username: user.username, hasPreferences: !!user.displayPreferences, status: "ready",
           settings: user.displayPreferences ? parseDisplay(JSON.stringify(user.displayPreferences))
             : { ...defaultDisplay, timeZone: deviceZone },
-        } : { ...initial, status: "signedOut" };
+        } : { ...initial, settings: guestSettings(), status: "signedOut" };
         setProfile(confirmed);
       } catch {
         if (request === generation) setProfile({ ...confirmed, status: "loadError" });
@@ -77,7 +86,7 @@ export function DisplayProvider({ children }: { children: ReactNode }) {
           if (!response.ok) throw new Error("Save failed.");
           const saved = await response.json();
           if (request !== generation) return;
-          confirmed = { ...confirmed, settings: saved.displayPreferences, hasPreferences: true, status: "saved" };
+          confirmed = { ...confirmed, settings: parseDisplay(JSON.stringify(saved.displayPreferences)), hasPreferences: true, status: "saved" };
           if (edit.importPrevious) clearPreviousFormats();
         }
         setProfile(confirmed);
@@ -101,7 +110,15 @@ export function DisplayProvider({ children }: { children: ReactNode }) {
     controls.current = {
       reload: () => void reload(),
       update(change, importPrevious = false) {
-        if (!confirmed.username) return;
+        if (!confirmed.username) {
+          if (confirmed.status === "signedOut" && change.currency && CURRENCIES.includes(change.currency)) {
+            try { localStorage.setItem(guestKey, change.currency); } catch { /* Session only. */ }
+            confirmed = { ...confirmed, settings: { ...defaultDisplay, currency: change.currency } };
+            setProfile(confirmed);
+            channel?.postMessage("formats");
+          }
+          return;
+        }
         queued = { change: { ...queued?.change, ...change }, importPrevious };
         setProfile(prev => ({ ...prev, settings: { ...prev.settings, ...change }, status: "saving" }));
         void flush();

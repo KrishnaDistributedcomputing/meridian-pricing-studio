@@ -21,6 +21,14 @@
 .region select { min-width: 0; font-weight: 450; }
 .numeric :is(input, select) { scroll-margin-top: 140px; }
 .rateHelp { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; font-size: 13px; line-height: 1.5; color: var(--muted); margin-bottom: 16px; }
+.share {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px 22px; align-items: center;
+  border: 1px solid var(--line-strong); border-radius: 12px; background: var(--soft);
+  padding: 14px 16px; margin-bottom: 16px; font-size: 14px;
+}
+.share p { margin: 3px 0 0; font-size: 13px; }
+.share > :is(p,input) { grid-column: 1 / -1; min-width: 0; }
+.share > p[role="status"] { color: var(--ink); }
 .controls select:global(.text-input) { width: auto; max-width: 100%; }
 .stats, .plans { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; }
 .stats { margin-bottom: 16px; }
@@ -116,7 +124,7 @@
 @media (max-width: 850px) {
   .jump { display: flex; flex-wrap: wrap; gap: 10px 18px; margin-top: 14px; font-size: 14px; }
   .stats, .plans { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .pools, .files, .rateHelp { grid-template-columns: minmax(0,1fr); }
+  .pools, .files, .rateHelp, .share { grid-template-columns: minmax(0,1fr); }
   .settings .fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
 @media (max-width: 560px) {

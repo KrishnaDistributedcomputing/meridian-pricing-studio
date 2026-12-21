@@ -1,20 +1,22 @@
 "use client";
 
+import { CurrencyReview } from "./currency-review";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { regionById, regionLabel, regionsByGeography, REGIONS } from "@/lib/azure/regions";
+import { regionById, regionLabel, regionsByGeography } from "@/lib/azure/regions";
 import { useDisplayFormat } from "@/lib/display-client";
 import { chargeLabel } from "@/lib/architecture/charge-label";
 import {
   allowances, avdCsv, defaults, displayAmount, externalAccess, extraKeys, GUIDE, GUIDE_REGION, ledger, MONTH, plans, priceAvd, services,
   type Configuration, type Estimate, type Plan, type Rates, type RetailCard, type Side,
 } from "@/lib/avd/model";
+import { isAvdRegion as isRegion } from "@/lib/avd/scenario";
+import { AvdSettings } from "./avd-settings";
 import { AvdField } from "./avd-field";
 import { AvdDiagram } from "./avd-diagram";
 import s from "./avd-costing.module.css";
 
 const groups = regionsByGeography().filter(group => group.geography !== "Global");
-const isRegion = (id: string) => REGIONS.some(region => region.id === id && id !== "global");
 
 // Sizing (host counts, hours and profile space) remains available during a lookup.
 // Never supply Canadian rates to another region or expose a synthetic zero quote.
@@ -302,6 +304,12 @@ export function AvdCosting({ children, initialRegion = GUIDE_REGION }: { childre
       <span id="avd-region-help">Choose the region where both pools will run. Selecting East US, for example, uses East US prices in CAD.</span>
       <span id="avd-source-help">Azure retail checks regional list prices. The dated guide lets you repeat the Canada Central example at its original rates.</span>
     </div>
+    <AvdSettings region={region} config={c} restore={(settings, recheck) => {
+      setResetId(id => id + 1);
+      setGuide(false);
+      change(settings);
+      if (recheck) void refresh(false);
+    }} />
     {!region && <p role="alert" className={s.caveat}>This link has no valid Azure region. Select one to price the workload.</p>}
     {access && <p role="status" className={s.caveat}>{name} {access === "restricted" ? "has restricted access" : "is in preview"}. Verify subscription access and service availability before planning a deployment.</p>}
     {error && <p role="alert" className={s.caveat}>{error} {guideShown ? "The dated guide is shown for Canada Central." : "The budget is withheld until prices are verified."}</p>}
@@ -316,6 +324,11 @@ export function AvdCosting({ children, initialRegion = GUIDE_REGION }: { childre
       <div><span>C · Support</span><b>{cad(sum("support"), "Not added")}</b></div>
       <div><span>Recurring / month</span><b>{cad(sum("recurring"))}</b></div>
     </div>}
+    {rates && <CurrencyReview from="CAD" rows={[
+      ["Monthly infrastructure",sum("infrastructure")], ["Monthly access",sum("access")], ["Monthly support",sum("support")],
+      ["Recurring per month",sum("recurring")], ["Monthly budget with reserve",sum("budget")], ["One-time setup",sum("setup")],
+      ["First year with setup",sum("budget") * 12 + sum("setup")],
+    ]}/>}
     <AvdDiagram internal={internal} external={external} monthly={rates ? sum("budget") : null} regionName={name} />
     <p className={s.subtext}>The budget includes a {c.reserve}% reserve on infrastructure. Service allowances, internal licences, support and setup use editable assumptions. Taxes are excluded.</p>
     <section id="avd-pools" className={s.section}>

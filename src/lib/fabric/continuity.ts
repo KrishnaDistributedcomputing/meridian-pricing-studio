@@ -12,7 +12,7 @@ export function compareOneLake(input: FabricInput, rates: FabricRates) {
     return gb && base !== null && geo !== null ? [{ tier, gb, base, geo, difference: gb * (geo - base) }] : [];
   });
   return {
-    primary: primary.monthly, paired: paired.monthly, tiers,
+    primary: primary.monthly, paired: paired.monthly, tiers, unpricedSeats: primary.unpricedSeats,
     gb: input.hot + input.cool + input.cold,
     difference: paired.dr,
   };

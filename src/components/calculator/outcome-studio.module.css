@@ -31,7 +31,7 @@
 .baseline { min-width: 0; max-width: 100%; font-size: 12px; color: var(--subtle); display: grid; justify-items: end; }
 .baseline strong { color: var(--tone); font-size: 21px; font-weight: 650; letter-spacing: -.02em; }
 .layout, .results, .fields, .readout, .stats, .guide ol { display: grid; min-width: 0; gap: 14px; }
-.layout { grid-template-columns: minmax(300px, 32%) minmax(0, 1fr); align-items: start; }
+.layout { grid-template-columns: minmax(380px, 38%) minmax(0, 1fr); align-items: start; }
 .inputs, .figure, .score, .guide, .empty {
   min-width: 0; padding: clamp(14px, 1.85cqw, 22px);
   background: var(--paper); border: 1px solid var(--edge); border-radius: 15px; box-shadow: var(--shadow, none);
@@ -42,11 +42,11 @@
 .examples { gap: 6px; margin: 12px 0 16px; }
 .examples button { background: var(--soft); border-radius: 7px; color: var(--tone); font-size: 12px; font-weight: 600; min-height: 32px; padding: 6px 10px; }
 .examples button:hover { box-shadow: inset 0 0 0 1px var(--tone); }
-.fields { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: end; gap: 13px 10px; }
+.fields { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; gap: 16px 12px; margin-top: 8px; }
 .wide { grid-column: 1 / -1; }
 .fields label, .floor { min-width: 0; font-size: 12px; font-weight: 570; }
-.fields input {
-  display: block; width: 100%; min-width: 0; margin-top: 5px; padding: 8px 10px;
+.fields :is(input, select) {
+  display: block; width: 100%; min-width: 0; margin: 0; padding: 8px 10px;
   border: 1px solid var(--line-strong, #c3d1df); background: var(--paper); border-radius: 8px;
   min-height: 38px; font-size: 14px; font-weight: 450;
 }
@@ -119,10 +119,12 @@
   .intro > div:first-child { flex-basis: auto; }
   .baseline { justify-items: start; }
   .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .fields input { font-size: 16px; }
+  .fields :is(input, select) { font-size: 16px; }
   .chart { padding-left: 42px; }
 }
 @container (max-width: 480px) {
+  .fields { grid-template-columns: minmax(0,1fr); }
+  .wide { grid-column: 1 / -1; }
   .readout, .stats { grid-template-columns: 1fr; gap: 7px; }
   .readout span, .stats span { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
   .readout b, .stats b { text-align: right; margin: 0; }

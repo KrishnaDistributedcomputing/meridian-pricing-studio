@@ -5,7 +5,9 @@ import { createPortal } from "react-dom";
 import { regionLabel, regionsByGeography } from "@/lib/azure/regions";
 import { networkError, networkWarning, suggestNetwork, type NetworkBox } from "@/lib/calculator/networks";
 import { useDisplayFormat } from "@/lib/display-client";
-import { Dialog, Field } from "../ui";
+import { Dialog } from "../ui";
+import { CostField } from "../cost-field";
+import { networkPresets } from "@/lib/calculator/field-networks";
 import { Icon } from "./icons";
 import s from "./network-editor.module.css";
 
@@ -34,6 +36,12 @@ export function NetworkEditor({ initial, boxes, save, close }: Props) {
     ...draft, name: draft.name.trim(), cidr: draft.cidr.trim(), region: parent?.region ?? draft.region,
   };
   const needsVnet = subnet && !vnets.length;
+  const presets = networkPresets(initial.parentId === draft.parentId
+    ? initial : { ...initial, id: "", parentId: draft.parentId, region: candidate.region }, boxes);
+  function setCidr(cidr: string) {
+    setCustomRange(true);
+    setDraft({ ...draft, cidr });
+  }
   const error = needsVnet ? "" : networkError(candidate, boxes);
   const warning = needsVnet || error ? "" : networkWarning(candidate, boxes);
   const size = error || needsVnet ? 0 : 2 ** (32 - Number(candidate.cidr.split("/")[1]));
@@ -65,32 +73,34 @@ export function NetworkEditor({ initial, boxes, save, close }: Props) {
         event.stopPropagation();
         if (!error) save(candidate);
       }}>
-        {subnet && <Field label="Parent VNet">
+        {subnet && <CostField label="Parent VNet" help="Choose the network that contains this subnet." example="Place snet-app in vnet-web.">
           <select className="text-input" required value={parent?.id ?? ""} onChange={event=>chooseParent(event.target.value)}>
             {!parent && <option value="" disabled>Choose a VNet</option>}
             {vnets.map(vnet => <option value={vnet.id} key={vnet.id}>{vnet.name} · {vnet.cidr} · {regionLabel(vnet.region)}</option>)}
           </select>
-        </Field>}
+        </CostField>}
         <div className={s.fields}>
-          <Field label={subnet ? "Subnet name" : "VNet name"}>
+          <CostField label={subnet ? "Subnet name" : "VNet name"} help="Give this boundary a unique, recognizable name." example={subnet ? "snet-app" : "vnet-web"}>
             <input className="text-input" value={draft.name} required autoComplete="off" spellCheck={false}
               aria-describedby={error ? feedback : undefined}
               onChange={event=>{ setCustomName(true); setDraft({...draft, name:event.target.value}); }} />
-          </Field>
-          {!subnet && <Field label="Azure region">
+          </CostField>
+          {!subnet && <CostField label="Azure region" help="Subnets inherit this location." example="Select Canada Central for a Toronto deployment.">
             <select className="text-input" required value={draft.region} onChange={event=>setDraft({...draft, region:event.target.value})}>
               {!groups.some(group=>group.regions.some(region=>region.id===draft.region)) && <option value={draft.region} disabled>Choose a region</option>}
               {groups.map(group=><optgroup key={group.geography} label={group.geography}>
                 {group.regions.map(region=><option key={region.id} value={region.id}>{region.name}{region.access && " · "+region.access}</option>)}
               </optgroup>)}
             </select>
-          </Field>}
+          </CostField>}
           <div className={subnet ? s.range : s.full}>
-            <Field label="IPv4 address range (CIDR)">
+            <CostField label="IPv4 address range (CIDR)" presets={presets} onPick={setCidr} alwaysInput
+              help="Choose a suggested block or enter your network address and prefix. A smaller prefix number gives more addresses."
+              example={subnet ? "A /24 has 251 assignable addresses." : "10.0.0.0/16 contains 65,536 addresses."}>
               <input className="text-input" value={draft.cidr} required autoComplete="off" spellCheck={false}
                 placeholder={subnet ? "10.0.1.0/24" : "10.0.0.0/16"} aria-describedby={details+" "+feedback}
-                onChange={event=>{ setCustomRange(true); setDraft({...draft, cidr:event.target.value}); }} />
-            </Field>
+                onChange={event => setCidr(event.target.value)} />
+            </CostField>
           </div>
         </div>
         <div className={s.hint} id={details}>
@@ -100,7 +110,7 @@ export function NetworkEditor({ initial, boxes, save, close }: Props) {
               setDraft({...draft,cidr:suggestion(parent).cidr});
               setCustomRange(false);
             }}>Suggest range</button>
-          </> : <span>{subnet ? "Choose a parent VNet to set the subnet region." : "Use an IPv4 network address and prefix, such as 10.0.0.0/16."}</span>}
+          </> : <span>{subnet ? "Choose a parent VNet to set the subnet region." : "Avoid overlap with networks you plan to connect."}</span>}
         </div>
         <div className={s.summary} data-error={!!error} aria-live="polite" aria-atomic="true" id={feedback}>
           <span className={s.symbol}><Icon name={initial.kind} size={24} /></span>

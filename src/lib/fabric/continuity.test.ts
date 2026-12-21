@@ -51,6 +51,14 @@ describe("Fabric recovery", () => {
     }
   });
 
+  it("labels both recovery options as subtotals when license pricing is missing", () => {
+    const input = { ...pilot, pro: 0 };
+    const html = renderToStaticMarkup(createElement(FabricRecovery, { input, rates, busy:false, apply:()=>{} }));
+    expect(html).toContain("Both monthly subtotals exclude 10 unpriced Power BI Pro seats");
+    expect(html).toContain("153.30");
+    expect(html).toContain("163.30");
+  });
+
   it("keeps a cache-only estimate unchanged and rejects a stale region", () => {
     expect(compareOneLake({...pilot,hot:0,cache:20},rates).difference).toBe(0);
     expect(()=>compareOneLake({...pilot,region:"eastus"},rates)).toThrow();

@@ -10,3 +10,5 @@
 .outlook input { accent-color: var(--accent); width: 100%; margin: 0; cursor: pointer; }
 .result strong { margin-left: 4px; font-size: 16px; color: var(--ink); overflow-wrap: anywhere; }
 .outlook p { font-size: 12px; }
+.period { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 13px; font-weight: 600; }
+.period select:global(.text-input) { width: auto; max-width: 100%; font-size: 14px; font-weight: 400; }

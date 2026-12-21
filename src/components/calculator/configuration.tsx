@@ -3,7 +3,8 @@ import type { CatalogRow } from "@/lib/azure/catalog-rows";
 import { REGIONS } from "@/lib/azure/regions";
 import { activeFields, validateDraft, type Draft } from "@/lib/calculator-builder";
 import { api } from "../api";
-import { Field } from "../ui";
+import { CostField, CostHelpToggle } from "../cost-field";
+import { calculatorGuidance } from "@/lib/calculator/field-guidance";
 import { VmSkuSelect } from "../vm-sku-select";
 import { Icon, ServiceIcon } from "./icons";
 import styles from "./builder.module.css";
@@ -40,22 +41,24 @@ function MeterSearch({ region, onSelect }: { region: string; onSelect: (row: Cat
   return (
     <div className={styles.lookup}>
       <div className={styles.searchRow}>
-        <input className="text-input" aria-label="Search retail meters" placeholder="e.g. Azure Database for PostgreSQL"
-          value={term} maxLength={140} onChange={(e) => {
-            controller.current?.abort();
-            setTerm(e.target.value);
-            setResults([]);
-            setStatus("");
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              if (term.trim().length >= 2) void search();
-            }
-          }} />
+        <CostField label="Search retail meters" help="Match a service in this region, then pick a result to fill the exact billing fields." example="Search Key Vault and look for the Operations meter.">
+          <input className="text-input" placeholder="e.g. Key Vault"
+            value={term} maxLength={140} onChange={(e) => {
+              controller.current?.abort();
+              setTerm(e.target.value);
+              setResults([]);
+              setStatus("");
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                if (term.trim().length >= 2) void search();
+              }
+            }} />
+        </CostField>
         <button type="button" className="btn" disabled={term.trim().length < 2} onClick={() => void search()}>Search meters</button>
       </div>
-      <p role="status">{status || "Find a SKU by product or meter name, or fill in the details manually."}</p>
+      <p role="status">{status}</p>
       {results.length > 0 && <div className={styles.results}>
         {results.map((item, index) => (
           <button key={index} type="button" onClick={() => {
@@ -92,7 +95,7 @@ export function Configuration({ initial, editing, onSave, onCancel }: Props) {
   }
   const custom = service.id === "catalog";
   return (
-    <form className={styles.form} onSubmit={(event) => {
+    <form data-cost-section className={styles.form} onSubmit={(event) => {
       event.preventDefault();
       const problem = validateDraft(draft);
       if (problem) return setError(problem);
@@ -101,14 +104,16 @@ export function Configuration({ initial, editing, onSave, onCancel }: Props) {
       <div className={styles.heading}>
         <ServiceIcon id={service.id} />
         <div><h2>{service.name}</h2><p>{editing ? "Edit this line" : "Configure a new line"}</p></div>
+        <CostHelpToggle />
       </div>
       <div className={styles.fields}>
-        <Field label="Workload name">
+        <CostField label="Workload name" help="Use a unique name to find this resource on the canvas and in the export." example="Orders · production">
           <input className="text-input" required maxLength={100} placeholder="e.g. Application tier" value={draft.role} onChange={(e) => patch({ role: e.target.value })} />
-        </Field>
-        <Field label="Region">
+        </CostField>
+        <CostField label="Region" help={service.id === "network" ? "Choose where the traffic starts. Rates depend on the route." : "Choose the location used to look up this service’s price."}
+          example={custom ? "Use Global only for a meter billed independently of region." : "Choose Canada Central for resources hosted in that region."}>
           <select className="text-input" value={draft.region} onChange={(e) => patch({ region: e.target.value })}><Regions global={custom} /></select>
-        </Field>
+        </CostField>
         {custom && <MeterSearch key={draft.region} region={draft.region} onSelect={(item) => patch({
           role: draft.role || item.serviceName,
           values: { ...values, service: item.serviceName, sku: item.armSkuName || item.skuName || item.meterName,
@@ -117,14 +122,14 @@ export function Configuration({ initial, editing, onSave, onCancel }: Props) {
         {activeFields(draft).map((field) => {
           const { key, label } = field;
           const value = values[key];
+          const guide = calculatorGuidance(draft, key);
           if (field.kind === "vm") return (
-            <div className={styles.full} key={key}>
-              <label className="field-label" htmlFor="calculator-vm">{service.id === "aks" ? "Node VM size" : label}</label>
-              <VmSkuSelect id="calculator-vm" value={value} onChange={(v) => change(key, v)} />
-            </div>
+            <CostField className={styles.full} key={key} label={service.id === "aks" ? "Node VM size" : label} {...guide}>
+              <VmSkuSelect id="calculator-vm" aria-label={service.id === "aks" ? "Node VM size" : label} value={value} onChange={(v) => change(key, v)} />
+            </CostField>
           );
           return (
-            <Field key={key} label={label}>
+            <CostField key={key} label={label} {...guide} onPick={raw => change(key, raw)}>
               {field.kind === "choice" ? (
                 <select className="text-input" value={value} onChange={(e) => change(key, e.target.value)}>
                   {field.options?.map((option) => <option key={option}>{option}</option>)}
@@ -132,16 +137,16 @@ export function Configuration({ initial, editing, onSave, onCancel }: Props) {
               ) : (
                 <input className="text-input" type={field.kind} min={field.min} max={field.max} step={field.step} maxLength={180} required value={value} onChange={(e) => change(key, e.target.value)} />
               )}
-            </Field>
+            </CostField>
           );
         })}
-        <Field label={`Quantity · ${service.units}`}>
+        <CostField label={`Quantity · ${service.units}`} {...calculatorGuidance(draft, "quantity")} onPick={quantity => patch({ quantity })}>
           <input className="text-input" type="number" required min={1} max={1000000} step={1} value={draft.quantity} onChange={(e) => patch({ quantity: e.target.value })} />
-        </Field>
+        </CostField>
         <div className={styles.full}>
-          <Field label="Notes (optional)">
+          <CostField label="Notes (optional)" help="Record assumptions for the person reviewing this line. Notes do not change the price." example="Usage based on the last 30 days. Review after the next rollout.">
             <textarea className="text-input" rows={2} maxLength={600} value={draft.notes} onChange={(e) => patch({ notes: e.target.value })} placeholder="Add sizing assumptions or other calculator settings" />
-          </Field>
+          </CostField>
         </div>
       </div>
       {error && <p role="alert" className={styles.error}>{error}</p>}

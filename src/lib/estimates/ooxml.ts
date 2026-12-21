@@ -215,7 +215,7 @@ function cellText(tag: string, type: string, shared: string[], format: string): 
 function currencyPrefix(format: string): string {
   // [$-409] is a locale tag. [$CAD-1009] identifies Canadian dollars.
   const code = format.toUpperCase().replace(/\[\$-[^\]]+\]/g, "");
-  const currency = code.match(/\b(USD|CAD|EUR|GBP|AUD|JPY|INR)\b/);
+  const currency = code.match(/\b(USD|CAD|EUR|GBP|AUD|JPY|INR|CHF|BRL|SGD|SEK|NOK|NZD)\b/);
   if (currency) return currency[1] + " ";
   if (code.includes("CA$") || code.includes("C$")) return "CA$";
   if (code.includes("A$")) return "A$";

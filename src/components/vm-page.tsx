@@ -173,7 +173,7 @@ export function VmPage({ sku, initialMarket, offered = null, offeredAsOf = null 
           <h2>Regional prices</h2>
           <span className="muted">{busy ? "Refreshing…" : `${rows.length} regions`}</span>
         </div>
-        <div className="btn-row" style={{ marginBottom: 12 }}>
+        <div role="group" aria-label="Regional price settings" aria-describedby="vm-price-settings" className="btn-row" style={{ marginBottom: 12 }}>
           <Field label="Period"><Segmented value={period} onChange={setPeriod} label="Period" options={[{ value: "hour", label: "Hour" }, { value: "month", label: "Month" }, { value: "year", label: "Year" }]} /></Field>
           <Field label="OS"><Segmented value={os} onChange={setOs} label="Operating system" options={[{ value: "linux", label: "Linux" }, { value: "windows", label: "Windows" }]} /></Field>
           <Field label="Tier"><Segmented value={tier} onChange={setTier} label="Tier" options={[{ value: "standard", label: "Standard" }, { value: "spot", label: "Spot" }, { value: "low", label: "Low priority" }]} /></Field>
@@ -194,6 +194,10 @@ export function VmPage({ sku, initialMarket, offered = null, offeredAsOf = null 
           </Field>
           <Segmented value={viewMode} onChange={setViewMode} label="View" options={[{ value: "chart", label: "Chart" }, { value: "table", label: "Table" }]} />
         </div>
+        <p id="vm-price-settings" className="muted small">
+          Compare the same operating system, tier and payment plan across regions. For example, a Standard Linux VM at 0.20 per hour costs 146 for a 730-hour month.
+          {tier === "standard" ? " Choose a reservation to compare its full price spread across its term." : " Interruptible tiers suit jobs that can restart if a VM is reclaimed."}
+        </p>
         {busy && <p>Retrieving pay-as-you-go, reservation and savings plan rates from Azure.</p>}
         {min != null && max != null && median != null ? (
           <p className="muted num">Cheapest {formatPrice(extend(min, period))} · median {formatPrice(extend(median, period))} · highest {formatPrice(extend(max, period))} · spread {min > 0 ? formatPercent((max - min) / min) : "—"}</p>

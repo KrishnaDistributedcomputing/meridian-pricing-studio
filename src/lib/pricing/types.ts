@@ -2,7 +2,7 @@ export const HOURS_PER_MONTH = 730;
 export const HOURS_PER_YEAR = 8760;
 export const HOURS_PER_THREE_YEARS = 26280;
 
-export const CURRENCIES = ["USD", "CAD", "EUR", "GBP", "AUD", "JPY", "INR"] as const;
+export const CURRENCIES = ["USD", "CAD", "EUR", "GBP", "AUD", "JPY", "INR", "CHF", "BRL", "SGD", "SEK", "NOK", "NZD"] as const;
 export type CurrencyCode = (typeof CURRENCIES)[number];
 
 export type PricingModel = "payg" | "ri-1m" | "ri-1" | "ri-3" | "sp-1" | "sp-3" | "spot" | "low";

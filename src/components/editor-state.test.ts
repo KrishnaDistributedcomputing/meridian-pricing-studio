@@ -70,6 +70,29 @@ describe("stored what-if quantities", () => {
 });
 
 describe("serialized saves and output", () => {
+  it("guards unsaved navigation until the last write succeeds or a draft is explicitly discarded", async () => {
+    vi.useFakeTimers();
+    const response = deferred<void>();
+    const write = vi.fn(() => response.promise);
+    const status = vi.fn();
+    const saves = new SheetSaves(write, status);
+    expect(saves.hasChanges).toBe(false);
+    saves.stage(sheet(4));
+    expect(status).toHaveBeenLastCalledWith("Unsaved changes");
+    expect(saves.hasChanges).toBe(true);
+    const save = saves.flush();
+    expect(status).toHaveBeenLastCalledWith("Saving…");
+    expect(saves.hasChanges).toBe(true);
+    response.resolve();
+    expect(await save).toBe(true);
+    expect(saves.hasChanges).toBe(false);
+    saves.stage(sheet(6));
+    saves.discard();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(write).toHaveBeenCalledOnce();
+    expect(saves.hasChanges).toBe(false);
+  });
+
   it("flushes before the debounce and waits for success without a duplicate write", async () => {
     vi.useFakeTimers();
     const response = deferred<void>();
@@ -118,12 +141,15 @@ describe("serialized saves and output", () => {
     const saves = new SheetSaves(write, status);
     saves.stage(sheet(4), false);
     expect(await saves.flush()).toBe(false);
+    expect(saves.hasChanges).toBe(true);
     await vi.advanceTimersByTimeAsync(1000);
     expect(write).not.toHaveBeenCalled();
     saves.stage(sheet(8));
     expect(await saves.flush()).toBe(false);
     expect(status).toHaveBeenLastCalledWith("Not saved", "Offline");
+    expect(saves.hasChanges).toBe(true);
     expect(await saves.flush()).toBe(true);
+    expect(saves.hasChanges).toBe(false);
     expect(write.mock.calls[1][0]).toBe(write.mock.calls[0][0]);
   });
 });

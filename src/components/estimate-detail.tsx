@@ -1,5 +1,6 @@
 "use client";
 
+import { CurrencyReview } from "./currency-review";
 import { useDisplayFormat } from "@/lib/display-client";
 import { GrowthProjection } from "./growth-projection";
 import { RoiCalculator } from "./roi-calculator";
@@ -14,6 +15,7 @@ import { EstimateLineTable } from "./estimate-lines";
 import { EstimateRefresh } from "./estimate-refresh";
 import { EstimateComments } from "./estimate-comments";
 import { Field } from "./ui";
+import { CostField, CostHelpToggle } from "./cost-field";
 import { columnMapPayload, LineMapper, type LineMapping } from "./line-mapper";
 import { TagFields, type TagValues } from "./tag-fields";
 import { useOrgTerms } from "@/lib/session-client";
@@ -428,6 +430,10 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
         <div><dt>Version</dt><dd>v{estimate.version.versionNumber} of {estimate.currentVersion}</dd></div>
         <div><dt>Pricing date</dt><dd>{pricingDate}</dd></div>
       </dl>
+      {!estimate.pricingHidden && monthlyValue != null && <CurrencyReview from={currency} rows={[
+        ["Monthly",monthlyValue], ["Annual",annualValue], ["Upfront",upfrontValue],
+        ...serviceLines.flatMap((line): [string,string | null][] => [[line.service + " / month",line.monthlyCost],[line.service + " upfront",line.upfrontCost]]),
+      ]}/>}
       {!estimate.pricingHidden && monthlyValue != null ? <GrowthProjection monthly={Number(monthlyValue)} upfront={Number(upfrontValue) || 0} currency={currency} /> : null}
       {!estimate.pricingHidden && monthlyValue != null ? <RoiCalculator azureMonthly={Number(monthlyValue)} azureUpfront={Number(upfrontValue) || 0} currency={currency} /> : null}
       <div className="estimate-tabs" role="tablist" aria-label="Estimate sections">
@@ -463,8 +469,9 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
             {estimate.urlState === "present" ? <input id="costing-url-text" className="text-input" readOnly value={estimate.costingUrl ?? ""} aria-label="Azure costing URL" /> : null}
             {canEdit ? (
               <form className="btn-row" onSubmit={(event) => void saveUrl(event)}>
-                <input className="text-input" aria-label={estimate.urlState === "missing" ? "Add URL" : "Costing URL for this version"} placeholder="Azure Pricing Calculator share link" value={urlDraft} onChange={(event) => setUrlDraft(event.target.value)} />
+                <input aria-describedby="version-url-hint" className="text-input" aria-label={estimate.urlState === "missing" ? "Add URL" : "Costing URL for this version"} placeholder="Azure Pricing Calculator share link" value={urlDraft} onChange={(event) => setUrlDraft(event.target.value)} />
                 <button className="btn primary" type="submit">{urlDraft.trim() ? "Save URL" : "Clear URL"}</button>
+                <span id="version-url-hint" className="muted small">Paste the link from Share for this exact estimate, such as a link starting with https://azure.com/e/</span>
               </form>
             ) : null}
           </div>
@@ -482,23 +489,32 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
           {estimate.version.uploadedAt ? <p className="muted">Uploaded {display.dateTime(estimate.version.uploadedAt)}</p> : null}
           {estimate.version.changeNote ? <p>Change note: {estimate.version.changeNote}</p> : null}
           <h2>Compare versions</h2>
+          <p className="muted small" id="version-comparison-help">Select a baseline first, then the revision. For example, compare v1 with v2 to see what changed after adding storage.</p>
           <form className="btn-row" onSubmit={(event) => void compare(event)}>
-            <select className="text-input" value={left} onChange={(event) => setLeft(event.target.value)} aria-label="Earlier version">{estimate.versions.map((item) => <option key={item} value={item}>v{item}</option>)}</select>
-            <select className="text-input" value={right} onChange={(event) => setRight(event.target.value)} aria-label="Later version">{estimate.versions.map((item) => <option key={item} value={item}>v{item}</option>)}</select>
+            <select className="text-input" value={left} onChange={(event) => setLeft(event.target.value)} aria-label="Earlier version" aria-describedby="version-comparison-help">{estimate.versions.map((item) => <option key={item} value={item}>v{item}</option>)}</select>
+            <select className="text-input" value={right} onChange={(event) => setRight(event.target.value)} aria-label="Later version" aria-describedby="version-comparison-help">{estimate.versions.map((item) => <option key={item} value={item}>v{item}</option>)}</select>
             <button className="btn" type="submit">Compare</button>
           </form>
           {comparisonText ? <pre className="estimate-diff">{comparisonText}</pre> : null}
           {canEdit ? (
             <>
               <h2>Upload a new version</h2>
-              <form className="stack" onSubmit={(event) => void uploadVersion(event, false)}>
-                <input key={fileKey} className="text-input" aria-label="Revised workbook" type="file" accept=".xlsx" disabled={uploading}
-                  onChange={(event) => selectVersionFile(event.target.files?.[0])} />
+              <form data-cost-section className="stack" onSubmit={(event) => void uploadVersion(event, false)}>
+                <CostHelpToggle />
+                <CostField label="Revised workbook" help="Use the updated Azure Pricing Calculator export for this estimate."
+                  example="checkout-v2.xlsx">
+                  <input key={fileKey} className="text-input" type="file" accept=".xlsx" disabled={uploading}
+                    onChange={(event) => selectVersionFile(event.target.files?.[0])} />
+                </CostField>
                 {mapping && upload?.estimateId === id && <LineMapper mapping={mapping} value={columnMap} onChange={setColumnMap} />}
-                <Field label="Costing URL for the new version" hint="A new version does not keep the previous link.">
+                <CostField label="Costing URL for the new version" help="Each version needs its own link. Use Share in Azure Pricing Calculator."
+                  example="A shared link can start with https://azure.com/e/">
                   <input className="text-input" value={versionUrl} onChange={(event) => setVersionUrl(event.target.value)} />
-                </Field>
-                <Field label="Change note"><input className="text-input" value={changeNote} onChange={(event) => setChangeNote(event.target.value)} /></Field>
+                </CostField>
+                <CostField label="Change note" help="Explain why the estimate changed."
+                  example="Added two VMs for the production rollout.">
+                  <input className="text-input" value={changeNote} onChange={(event) => setChangeNote(event.target.value)} />
+                </CostField>
                 <div className="btn-row">
                   <button className="btn primary" type="submit" disabled={uploading || upload?.estimateId !== id}>Save version</button>
                   <button className="btn" type="button" disabled={uploading || upload?.estimateId !== id} onClick={(event) => void uploadVersion(event, true)}>Save as private copy</button>

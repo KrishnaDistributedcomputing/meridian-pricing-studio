@@ -56,7 +56,9 @@ describe("display preferences", () => {
       notation: "wrong", precision: "99", timeZone: "not/real", locale: "toString", dateFormat: "__proto__", clock: "24",
     }))).toEqual({ ...defaultDisplay, clock: "24" });
     const valid = { notation: "symbol", precision: "0", locale: "fr-FR", dateFormat: "iso", clock: "24", timeZone: "America/Toronto" };
-    expect(parseDisplay(JSON.stringify(valid))).toEqual(valid);
+    expect(parseDisplay(JSON.stringify(valid))).toEqual({ ...valid, currency: "USD" });
+    expect(parseDisplay('{"currency":"CAD"}').currency).toBe("CAD");
+    expect(parseDisplay('{"currency":"USDX"}').currency).toBe("USD");
   });
 
   it("converts instants with the selected zone and preserves date-only values", () => {

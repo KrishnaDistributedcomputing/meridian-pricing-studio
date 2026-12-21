@@ -4,8 +4,8 @@ import { NEW_ESTIMATE, accountNav, appNav, appNavGroups, isNavActive } from "./n
 describe("app navigation", () => {
   it("groups workspace pages by task and pins Admin and Settings to the bottom", () => {
     expect(appNavGroups("member").map((group) => group.label)).toEqual([null, "Estimates", "Capacity", "AI & cost engines", "Reference"]);
-    const hrefs = ["/overview", "/architectures", "/calculator", "/estimates", "/sheets", "/studio/changes", "/capacity", "/ai", "/fabric", "/avd", "/engines", "/catalog", "/guide", "/docs"];
-    expect(appNav("member").map((item) => item.label)).toEqual(["Overview", "Architecture library", "Cost modeling", "Calculator estimates", "What-if sheets", "Change requests", "Capacity requests", "AI costs", "Microsoft Fabric", "AVD costing", "Cost engines", "Azure Pricing by Service", "Pricing guide", "Documentation"]);
+    const hrefs = ["/overview", "/architectures", "/calculator", "/estimates", "/sheets", "/studio/changes", "/capacity", "/ai", "/fabric", "/avd", "/engines", "/demo", "/catalog", "/compare", "/guide", "/docs"];
+    expect(appNav("member").map((item) => item.label)).toEqual(["Overview", "Architecture library", "Cost modeling", "Calculator estimates", "What-if sheets", "Change requests", "Capacity requests", "AI costs", "Microsoft Fabric", "AVD costing", "Cost engines", "Product demo", "Azure Pricing by Service", "Compare VM sizes", "Pricing guide", "Documentation"]);
     expect(appNav(null).map((item) => item.href)).toEqual(hrefs);
     expect(appNav("admin").map((item) => item.href)).toEqual(hrefs);
     expect(appNav("admin").every((item) => item.hint)).toBe(true);
@@ -38,6 +38,7 @@ describe("app navigation", () => {
     expect(isNavActive("/customers", "/customers")).toBe(true);
     expect(isNavActive("/teams", "/admin")).toBe(false);
     expect(isNavActive("/vm/Standard_D4s_v5", "/catalog")).toBe(true);
-    expect(isNavActive("/compare/Standard_D4s_v5-vs-Standard_D8s_v5", "/catalog")).toBe(true);
+    expect(isNavActive("/compare/Standard_D4s_v5-vs-Standard_D8s_v5", "/catalog")).toBe(false);
+    expect(isNavActive("/compare/Standard_D4s_v5-vs-Standard_D8s_v5", "/compare")).toBe(true);
   });
 });

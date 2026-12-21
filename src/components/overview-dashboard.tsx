@@ -1,5 +1,6 @@
 "use client";
 
+import { CurrencyReview } from "./currency-review";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -260,6 +261,10 @@ function CustomerView({
           <h2>What-if sheets</h2>
           <Link href="/sheets">All sheets</Link>
         </div>
+        {[...totals.entries()].map(([code, amount]) => <CurrencyReview key={code} from={code} rows={[
+          [code + " monthly",amount.monthly], ["Annual",amount.annual], ["Upfront",amount.upfront], ["3-year total",amount.tco3y],
+          ...sheets.filter(sheet=>sheet.currency===code).map(sheet=>[sheet.name + " / month",sheet.monthly] as [string,number]),
+        ]}/>)}
         {ranked.length ? (
           <div className="table-scroll">
             <table className="data overview-sheets">

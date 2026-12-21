@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { validateCostingUrl } from "@/lib/estimates/url-validator";
 import { columnMapPayload, LineMapper, type LineMapping } from "./line-mapper";
-import { Dialog, Field } from "./ui";
+import { Dialog } from "./ui";
+import { CostField, CostHelpToggle } from "./cost-field";
 import { NO_TAGS, TagFields, type TagValues } from "./tag-fields";
 import { useOrgTerms } from "@/lib/session-client";
 
@@ -167,10 +168,12 @@ export function UploadCostingButton({
               <button className="btn quiet" type="button" onClick={close}>Close</button>
             </div>
           ) : (
-            <div className="stack">
-              <Field label="Title / name">
+            <div className="stack" data-cost-section>
+              <CostHelpToggle />
+              <CostField label="Title / name" help="Name used to find this estimate. Leave blank to use the file name."
+                example="Checkout upgrade, production">
                 <input className="text-input" value={name} onChange={(event) => { setNameEdited(true); setName(event.target.value); }} placeholder="Uses the file name when blank" />
-              </Field>
+              </CostField>
               <div
                 className={`drop-zone${hot ? " is-hot" : ""}`}
                 onDragOver={(event) => { event.preventDefault(); setHot(true); }}
@@ -184,18 +187,25 @@ export function UploadCostingButton({
                 </label>
                 <p className="muted">.xlsx, .csv, or .json. The original bytes are stored with a SHA-256 checksum. Save older .xls files as .xlsx first.</p>
               </div>
-              <Field label="Azure Pricing Calculator URL" hint="In the calculator, choose Share and paste that link. A home-page link is not enough.">
+              <CostField label="Azure Pricing Calculator URL" help="Copy the link from Share in Azure Pricing Calculator. It must open this estimate."
+                example="A shared estimate link can start with https://azure.com/e/">
                 <input className="text-input" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://azure.microsoft.com/en-us/pricing/calculator/..." inputMode="url" aria-invalid={Boolean(urlCheck && !urlCheck.ok)} />
-              </Field>
-              {urlCheck && !urlCheck.ok ? <p className="warn">{urlCheck.error}</p> : <p className="muted">Links look like https://azure.microsoft.com/.../pricing/calculator/... or https://azure.com/e/...</p>}
+              </CostField>
+              {urlCheck && !urlCheck.ok && <p className="warn">{urlCheck.error}</p>}
               <TagFields terms={terms} value={tags} onChange={setTags} />
-              <Field label="Environment, optional">
+              <CostField label="Environment, optional" help="Describe where the estimated resources will run."
+                example="Choose Production or enter a custom label such as QA Canada."
+                presets={[{value:"", label:"Unspecified"}, "Production", "Development", "Test", "Staging", "Disaster recovery"]} onPick={setEnvironment}>
                 <input className="text-input" value={environment} onChange={(event) => setEnvironment(event.target.value)} placeholder="Production, Canada Central" />
-              </Field>
-              <Field label="Notes, optional">
+              </CostField>
+              <CostField label="Notes, optional" help="Capture the assumptions behind these costs."
+                example="Includes two production VMs running 730 hours a month.">
                 <textarea className="text-input" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="What this export is for" />
-              </Field>
-              <label className="check-line"><input type="checkbox" checked={negotiated} onChange={(event) => setNegotiated(event.target.checked)} /> Negotiated pricing</label>
+              </CostField>
+              <CostField label="Negotiated pricing" help="Mark files containing contract rates so access to those prices can be restricted."
+                example="Select this for an export that already includes a private discount.">
+                <input type="checkbox" checked={negotiated} onChange={(event) => setNegotiated(event.target.checked)} />
+              </CostField>
               {lineMap ? <LineMapper mapping={lineMap} value={columnMap} onChange={setColumnMap} /> : null}
               {error ? <p className="warn">{error}</p> : null}
               <div className="btn-row">

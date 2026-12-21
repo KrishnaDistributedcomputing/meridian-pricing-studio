@@ -1,9 +1,9 @@
 import ExcelJS from "exceljs";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { CalculatorPlan } from "./calculator-builder";
-import { compare } from "./calculator/comparison";
+import { compare, selectedScenario } from "./calculator/comparison";
 import type { Comparison, QuoteState } from "./calculator/types";
-import { buildCalculatorWorkbook } from "./calculator-workbook";
+import { buildCalculatorWorkbook, buildPlanningQuote } from "./calculator-workbook";
 
 const plan: CalculatorPlan = {
   name: "Québec migration", currency: "CAD",
@@ -206,6 +206,19 @@ describe("architecture workbook", () => {
     };
   }
 
+  it("quotes complete workbook scenarios without exposing source names", async () => {
+    const result = workbookModel(true);
+    await expect(buildPlanningQuote(plan, result, "sp-3")).rejects.toThrow();
+    const bytes = await buildPlanningQuote(plan, result, "ri-1");
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(Uint8Array.from(bytes).buffer);
+    const [quote] = book.worksheets;
+    expect(quote.getCell("H7").value).toBe(81);
+    expect(quote.getCell("F4").text).toBe("Copies");
+    expect(quote.getCell("A3").text).toContain("Imported Azure Pricing Calculator");
+    quote.eachRow(row => row.eachCell(cell => expect(cell.text).not.toMatch(/\.xlsx|10%/)));
+  });
+
   it("attributes imported rates by scenario and preserves the calculator prices by default", async () => {
     const [guide, summary, details, costs, configuration] = await open(workbookModel());
     expect(guide.getCell("A3").text).toContain("imported Azure Pricing Calculator");
@@ -260,5 +273,51 @@ describe("architecture workbook", () => {
   it("rejects comparisons for the wrong currency or number of lines", async () => {
     await expect(buildCalculatorWorkbook({ ...plan, currency: "USD" }, comparison)).rejects.toThrow(/refresh pricing/i);
     await expect(buildCalculatorWorkbook({ ...plan, lines: [plan.lines[0]] }, comparison)).rejects.toThrow(/refresh pricing/i);
+  });
+});
+
+
+describe("selected calculator quote", () => {
+  const terms = { customer: "Field Services", agreement: "Private agreement", discountPct: 10, discountCommitments: false };
+  const machine: QuoteState = {quote:{currency:"CAD",source:"live", fetchedAt:"2026-12-01", parts:[
+    {label:"VM",payg:100,flexible:true,ri1:70},
+    {label:"OS",payg:10},
+  ]}};
+  const disk: QuoteState = {quote:{currency:"CAD",source:"cache",fetchedAt:"2026-12-02",parts:[{label:"Disk",payg:20}]}};
+  const data = compare([machine,disk], terms, "CAD");
+
+  it("keeps the term while pending and requires confirmation when only PAYG remains", async () => {
+    expect(selectedScenario(compare([{},disk],terms,"CAD"),"ri-1").model).toBe("ri-1");
+    expect(selectedScenario(data,"ri-1").monthly).toBe(97);
+    expect(selectedScenario(data,"ri-3").model).toBe("payg");
+    await expect(buildPlanningQuote(plan,data,"ri-3")).rejects.toThrow();
+    await expect(buildPlanningQuote(plan,compare([{},disk],terms,"CAD"),"payg")).rejects.toThrow();
+    await expect(buildPlanningQuote({...plan, currency:"USD"},data,"payg")).rejects.toThrow();
+    await expect(buildPlanningQuote(plan,compare([machine,{quote:{...disk.quote!, source:"stale"}}],terms,"CAD"),"payg")).rejects.toThrow(/stale/);
+    const book = new ExcelJS.Workbook();
+    const bytes = await buildCalculatorWorkbook(plan,data,undefined,"ri-1");
+    await book.xlsx.load(Uint8Array.from(bytes).buffer);
+    expect(book.getWorksheet("Comparison")!.getCell("A3").text).toContain("1-year reservation");
+  });
+
+  it("exports only the selected net amounts, including mixed term coverage, without private inputs", async () => {
+    const book = new ExcelJS.Workbook();
+    const bytes = await buildPlanningQuote(plan,data,"ri-1");
+    await book.xlsx.load(Uint8Array.from(bytes).buffer);
+    expect(book.worksheets).toHaveLength(1);
+    const [tab] = book.worksheets;
+    expect(tab.getCell("A1").text).toContain("CAD");
+    expect(tab.getCell("A3").text).toContain(terms.customer);
+    expect(tab.getCell("G5").text).toContain("1-year reservation + PAYG");
+    expect(tab.getCell("G6").text).toContain("Pay as you go");
+    expect(tab.getCell("H5").value).toBe(79);
+    expect(tab.getCell("H6").value).toBe(18);
+    expect(tab.getCell("H7").value).toBe(97);
+    expect(tab.getCell("A8").text).toContain("planning estimate");
+    expect(tab.getCell("A10").text).toContain("2026-12-01 to 2026-12-02");
+    tab.eachRow(row => row.eachCell(cell => {
+      expect(cell.formula).toBeUndefined();
+      expect(cell.text).not.toMatch(/Private agreement|10%|=1[+]1/);
+    }));
   });
 });

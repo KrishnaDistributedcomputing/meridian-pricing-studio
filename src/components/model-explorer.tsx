@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { CurrencyReview } from "./currency-review";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { validInputs, withControls, modelReturnKey as returnKey } from "@/lib/cost-models/controls";
 import { GuidedQuantity } from "./guided-quantity";
 import { ModelRegions } from "./model-regions";
@@ -240,6 +241,7 @@ function ModelDetails({ model: reference, draft, profile, baseline: initial, upd
   const [refresh, setRefresh] = useState(false);
   const [priceError, setPriceError] = useState(selection ? "" : "Invalid Azure region. Select a region or reset the quote.");
   const [name, setName] = useState(draft?.name ?? model.title);
+  const nameHint = useId();
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState(draft ? "Your settings are restored. Review the quote before saving." : "");
   const [error, setError] = useState("");
@@ -389,6 +391,10 @@ function ModelDetails({ model: reference, draft, profile, baseline: initial, upd
           <span>Upfront<b data-upfront={quote.upfront}>{chargeLabel(quote.upfront, "USD", money, "None")}</b></span>
         </> : <strong>{!valid ? "Check the quantities below." : priceError || (refresh ? "Refreshing Azure prices…" : "Checking Azure prices…")}</strong>}
       </div>
+      {quote && <CurrencyReview from="USD" rows={[
+        ["Monthly", quote.monthly], ["Annual", quote.annual], ["Upfront", quote.upfront],
+        ...quote.lines.map(line => [line.role + " / month", line.monthly] as [string, number]),
+      ]}/>}
       {delta !== null && <p className={s.delta}>Monthly change from starting estimate <b>{delta > 0 ? "+" : ""}{money(delta, "USD")}</b></p>}
       <div className={s.content}>
         <div>
@@ -453,10 +459,13 @@ function ModelDetails({ model: reference, draft, profile, baseline: initial, upd
           <button type="button" className={s.secondary} disabled={!!busy} onClick={revoke}>Revoke link</button>
         </div>
       </> : <>
-        {share ? <p>Anyone with this read-only link can see your saved sheet and future edits for 90 days. You can revoke the link at any time.</p>
-          : !saved && <p>Saving creates a what-if sheet and checks Azure prices again. Sign-in required.</p>}
+        {(share || !saved) && <p>
+          {!saved && <span id={nameHint}>Name the sheet by project and stage, e.g. Payroll · Pilot. </span>}
+          {share ? "Anyone with this read-only link can see your saved sheet and future edits for 90 days. You can revoke the link at any time."
+            : "Saving creates a what-if sheet and checks Azure prices again. Sign-in required."}
+        </p>}
         <div className={s.actions}>
-          {!saved && <label>Quote name<input aria-label="Quote name" value={name} maxLength={140} required disabled={!!busy} onChange={event => setName(event.target.value)} /></label>}
+          {!saved && <label>Quote name<input aria-label="Quote name" aria-describedby={nameHint} value={name} maxLength={140} required disabled={!!busy} onChange={event => setName(event.target.value)} /></label>}
           {share ? <>
             <button type="button" className={s.primary} disabled={!canSave} onClick={() => save(true)}>{saved ? "Create read-only link" : "Save & create link"}</button>
             <button type="button" className={s.secondary} disabled={!!busy} onClick={() => { setShare(false); setError(""); }}>Cancel</button>

@@ -40,7 +40,7 @@ const arrows: Record<string, Point> = {
 
 export function Architecture({ services, nodes:resources, networks, onNetwork, onFile, edges, onAdd, onEdit, onDuplicate, onRemove, onMove, onEdges }: Props) {
   const nodes:Item[] = resources.map(({id,x,y,draft,line,price,share,origin,zone})=>{
-    const subtitle = share != null ? (100 * share).toFixed(1)+"% of PAYG" : line.role === line.service ? draft.service.description : line.service;
+    const subtitle = share != null ? (100 * share).toFixed(1)+"% of total" : line.role === line.service ? draft.service.description : line.service;
     return {id,x,y,name:line.role,price,share,icon:sourceIcon(draft.service),sku:line.quantity+" × "+line.sku,region:line.region,
       detail:[origin && origins[origin] + " →", zone && zone !== "unassigned" && zoneLabels[zone], subtitle].filter(Boolean).join(" · ")};
   });

@@ -4,13 +4,13 @@ Use [AI costs](/ai) to compare Azure OpenAI models in Foundry and save an itemiz
 
 ## Currency and discounts
 
-Choosing a region sets the quote currency. Canada uses CAD, the UK uses GBP, the euro area uses EUR, Australia uses AUD, India uses INR and Japan uses JPY. Other regions default to USD. You can override the currency until you choose another region. Meridian requests rates for that region and currency from Azure. Missing rates leave the estimate incomplete.
+New quotes start in your preferred currency. Choosing another region sets the quote currency. Canada uses CAD, the UK uses GBP, the euro area uses EUR, Australia uses AUD, India uses INR and Japan uses JPY. Other regions default to USD. You can override the currency until you choose another region. Meridian requests rates for that region and currency from Azure. Missing rates leave the estimate incomplete.
 
 Leave **MACC discount (%)** blank for retail pricing. If your agreement covers all modeled token charges, enter the negotiated percentage from 0 to 100 with up to two decimal places. For example, entering **35** reduces CAD 100 to CAD 65. The estimate applies the discount once after caching and Batch, including to embeddings. The page shows agreement savings separately from caching and Batch savings.
 
 ## How do I save an AI quote?
 
-1. Select a workload, model and region. Set daily requests, days per month, prompt and answer sizes, cache percentage and Batch share. For document search, choose the embedding model too.
+1. Select a workload, model and region. Set daily requests, days per month, prompt and answer sizes, cache percentage and Batch share. For document search, choose the embedding model and tokens per request. Choose **Custom value** for volumes such as 2,500 calls a day or 150 embedding tokens per request. Use **Refresh Azure prices** to review a change without losing your inputs.
 2. Choose **Save quote** and enter a name. If you need to sign in, return in the same tab to review your selections.
 3. Check the workspace, monthly cost and annual cost. Confirm **Save quote**. Meridian checks the required regional meters again. A rate change requires another review. Missing rates prevent a save.
 4. Choose **Open saved quote** or **Download Excel**. The workbook includes a cost breakdown, token rates and workload assumptions.

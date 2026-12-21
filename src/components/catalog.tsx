@@ -89,7 +89,7 @@ function CatalogBrowser() {
   const [family, setFamily] = useState("All");
   const [preferred, setPreferred] = useState<string | null>(null);
   const { id: region, invalid: invalidRegion } = catalogRegion(params.get("region"), preferred);
-  const requestedCurrency = params.get("currency")?.toUpperCase() ?? "USD";
+  const requestedCurrency = params.get("currency")?.toUpperCase() ?? settings.currency;
   const currency = CURRENCIES.find(code => code === requestedCurrency) ?? "";
   const browsing = region === ALL_REGIONS;
   const [selected, setSelected] = useState(() => catalogLinkTarget(params.get("service"), region, [])?.serviceName ?? "");
@@ -357,7 +357,7 @@ function CatalogBrowser() {
       <div className="catalog-market">
         <label className="catalog-select">
           <span>Region</span>
-          <select className="text-input" ref={regionRef} value={region} onChange={(event) => chooseRegion(event.target.value)}>
+          <select className="text-input" aria-describedby="catalog-market-help" ref={regionRef} value={region} onChange={(event) => chooseRegion(event.target.value)}>
             <option value={ALL_REGIONS}>All Azure regions</option>
             {regionsByGeography().map((group) => (
               <optgroup key={group.geography} label={group.geography}>
@@ -368,12 +368,13 @@ function CatalogBrowser() {
         </label>
         <label className="catalog-select narrow">
           <span>Currency</span>
-          <select className="text-input" value={currency} onChange={(event) => changeMarket(region, event.target.value)}>
+          <select className="text-input" aria-describedby="catalog-market-help" value={currency} onChange={(event) => changeMarket(region, event.target.value)}>
             {!currency && <option value="" disabled>Choose currency</option>}
             {CURRENCIES.map((code) => <option key={code}>{code}</option>)}
           </select>
         </label>
       </div>
+      <p id="catalog-market-help" className="muted small">Choose a specific region and a price currency. For example, Canada Central and CAD show Canadian dollar rates for that region. Global covers region-independent meters.</p>
       {invalidRegion && <p className="warn" role="alert">This link specifies an unknown Azure region. Choose a listed location to view prices.</p>}
       {location?.access && <p className="muted" role="note">{regionName} has {location.access} access. Check your subscription and service availability before you plan a deployment.</p>}
       {!currency && <p className="warn" role="alert">Choose a supported currency to view prices.</p>}
@@ -484,7 +485,7 @@ function CatalogBrowser() {
               <h2>Choose a service</h2>
               {market}
               <p className="muted">{browsing
-                ? "Browse services across Azure. Choose a specific region for local list prices or Global for meters billed worldwide."
+                ? "Choose a service, then narrow the region to see available rates."
                 : "See Microsoft’s list prices in " + regionName + " and compare available purchase options."}</p>
               <div className="catalog-quick">
                 {["Virtual Machines", "SQL Database", "Azure Kubernetes Service", "Foundry Models", "Storage", "Azure Firewall"].map((name) => {
@@ -507,7 +508,7 @@ function CatalogBrowser() {
                 </div>
                 <div className="btn-row">
                   {capacityService && !browsing && region !== "global" ? <Link className="btn primary" href={`/capacity?new=1&region=${encodeURIComponent(region)}`}>Request capacity</Link> : null}
-                  <Link className={`btn${capacityService && !browsing && region !== "global" ? "" : " primary"}`} href="/studio">Estimate in Studio</Link>
+                  <Link className={`btn${capacityService && !browsing && region !== "global" ? "" : " primary"}`} href={"/studio?" + new URLSearchParams({ ...(browsing || region === "global" ? {} : { region }), currency })}>Estimate in Studio</Link>
                   {overview ? <a className="btn quiet" href={overview.docsUrl} target="_blank" rel="noopener noreferrer">Microsoft pricing<span className="sr-only"> (opens in a new tab)</span></a> : null}
                 </div>
               </header>
