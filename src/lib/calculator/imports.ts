@@ -48,6 +48,11 @@ function validAmount(amount: string | null) {
   return amount != null && /^\d+(?:\.\d+)?$/.test(amount) && Number(amount) <= Number.MAX_SAFE_INTEGER;
 }
 
+function explicitlyPayg(row: ParsedLine) {
+  const text = row.term + " " + description(row);
+  return !!text.match(paygText) && !text.match(commitmentText);
+}
+
 /** Align against the baseline by identity, never by position or price. Keep ambiguous rows out of comparisons. */
 export function prepareBook(model: PlanOption, input: SourceBook, base?: SourceBook): SourceBook | string {
   if (!input.lines.length) return "Choose an itemized calculator export.";
@@ -65,16 +70,20 @@ export function prepareBook(model: PlanOption, input: SourceBook, base?: SourceB
   if (input.lines.some((row) => conflictsWithTerm(row, model))) {
     return `A purchase option in this workbook conflicts with ${PLAN_SHORT[model]}. Check the commitment type and term.`;
   }
-  if (Number(input.upfrontTotal) > 0 && !input.lines.some((row) => Number(row.upfrontCost) > 0)) {
-    return "The workbook includes upfront charges without itemized amounts. Export the upfront cost for each service.";
+  const upfront = input.lines.reduce((total, row) => total + Number(row.upfrontCost), 0);
+  if (input.upfrontTotal != null && Math.abs(Number(input.upfrontTotal) - upfront) > (input.lines.length + 1) * 0.005) {
+    return "The upfront total differs from the itemized charges. Export the upfront cost for each service.";
   }
   if (model === "payg") {
     if (input.lines.some((line) => Number(line.upfrontCost) > 0)) return "Use a PAYG baseline without upfront charges. Add prepaid commitments under their own term.";
     return input;
   }
   if (!base) return "Add the PAYG export first.";
-  if (input.lines.every((row) => (row.term + " " + description(row)).match(paygText))) {
+  if (input.lines.every(explicitlyPayg)) {
     return "All services are labeled PAYG. Export a workbook with the selected commitment.";
+  }
+  if (input.lines.some((row) => explicitlyPayg(row) && Number(row.upfrontCost) > 0)) {
+    return "A PAYG line includes an upfront charge. Check the purchase option in the source workbook.";
   }
   if (base.currency !== input.currency) return "Use the same currency as the PAYG export.";
   if (base.lines.length !== input.lines.length) return "The number of services differs from PAYG. Export the same workload for each option.";
@@ -124,7 +133,9 @@ export function importedPrice(books: Books, draft: Draft): QuoteState {
   for (const model of MODELS) {
     if (model === "payg") continue;
     const alt = books[model]?.lines[index];
-    if (alt) part[fields[model]] = (Number(alt.monthlyCost) + Number(alt.upfrontCost) / (model.endsWith("-3") ? 36 : 12)) * copies;
+    if (!alt) continue;
+    part[fields[model]] = (Number(alt.monthlyCost) + Number(alt.upfrontCost) / (model.endsWith("-3") ? 36 : 12)) * copies;
+    if (explicitlyPayg(alt)) (part.exportedPayg ??= []).push(model);
   }
   return { quote: { currency: base.currency!, source: "workbook", fetchedAt: base.createdUtc || "", parts: [part] } };
 }

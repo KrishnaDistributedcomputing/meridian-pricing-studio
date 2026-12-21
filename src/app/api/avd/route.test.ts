@@ -116,11 +116,18 @@ describe("AVD regional CAD retail prices", () => {
     expect(internal.sum("budget")).toBeGreaterThan(0);
   });
 
-  it("omits incomplete optional plans instead of supplying zero rates", async () => {
+  it("keeps each verified access tier and omits incomplete storage plans", async () => {
     const rows = fixture("eastus");
     const rates = pickAvdRates(rows.filter(r => r !== rows[4] && r !== rows[7]), "eastus");
     expect(rates).not.toHaveProperty("v2");
-    expect(rates).not.toHaveProperty("desktop");
+    expect(rates).not.toHaveProperty("apps");
+    expect(rates.desktop).toBe(14);
+    expect(priceAvd(defaults, rates).external.access).toBe(1400);
+    expect(() => priceAvd({ ...defaults, desktops: 99 }, rates)).toThrow(/access/);
+    const onlyApps = pickAvdRates(rows.filter(r => r !== rows[5]), "eastus");
+    expect(onlyApps).not.toHaveProperty("desktop");
+    expect(priceAvd({ ...defaults, desktops: 0 }, onlyApps).external.access).toBe(800);
+    expect(() => priceAvd(defaults, onlyApps)).toThrow(/access/);
     mockQueries({ unavailable: "Azure Files Provisioned v2" });
     const card = await (await GET(new Request(url))).json();
     expect(card.rates).toMatchObject({ files: 0.24, apps: 8 });

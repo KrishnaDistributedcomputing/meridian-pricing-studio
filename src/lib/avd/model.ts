@@ -55,11 +55,24 @@ export const defaults = {
 export type Configuration = typeof defaults;
 export type Side = "internal" | "external";
 
+// Registered customers retain their profiles, but only distinct active users
+// incur an access fee. Full desktop access already covers RemoteApp.
+export function externalAccess(c: Configuration, rates: Rates) {
+  const active = Math.min(c.active, c.external.users);
+  const desktops = Math.min(c.desktops, active);
+  const appsOnly = active - desktops;
+  const desktopCost = desktops === 0 ? 0 : rates.desktop === undefined ? undefined : desktops * rates.desktop;
+  const appCost = appsOnly === 0 ? 0 : rates.apps === undefined ? undefined : appsOnly * rates.apps;
+  const charge = desktopCost === undefined || appCost === undefined ? undefined : desktopCost + appCost;
+  return { active, desktops, charge };
+}
+
 function pricePool(c: Configuration, side: Side, rates: Rates) {
   const input = c[side];
   const { users, density, business } = input;
-  const active = side === "external" ? Math.min(c.active, users) : users;
-  const desktops = side === "external" ? Math.min(c.desktops, active) : 0;
+  const external = side === "external" ? externalAccess(c, rates) : undefined;
+  const active = external?.active ?? users;
+  const desktops = external?.desktops ?? 0;
   const peak = Math.min(active, input.peak);
   const spare = users ? input.spare : 0;
   const demand = Math.ceil(peak / density);
@@ -89,11 +102,8 @@ function pricePool(c: Configuration, side: Side, rates: Rates) {
   const throughputCost = v2 ? Math.max(0, throughput - 100) * v2.throughput * MONTH : 0;
   const storage = disks + capacityCost + iopsCost + throughputCost;
   const newLicences = side === "internal" ? Math.max(0, users - c.licensed) : 0;
-  let access = newLicences * c.licence;
-  if (side === "external" && users) {
-    if (rates.apps === undefined || rates.desktop === undefined) throw new Error("Missing external user access prices.");
-    access = desktops * rates.desktop + (active - desktops) * rates.apps;
-  }
+  if (external && external.charge === undefined) throw new Error("Missing external user access prices.");
+  const access = external?.charge ?? newLicences * c.licence;
   const amounts = {} as Record<keyof typeof allowances | keyof typeof additions, number>;
   for (const key of services) amounts[key] = users ? c[key] : 0;
   const serviceTotal = services.reduce((n, key) => n + amounts[key], 0);

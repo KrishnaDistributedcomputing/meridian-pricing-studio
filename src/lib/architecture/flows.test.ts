@@ -81,6 +81,7 @@ describe("direction of architecture flows", () => {
       return returns.length ? [[model.id, returns]] : [];
     }));
     expect(via).toEqual({
+      "serverless-api": ["Azure Functions"],
       ai: ["Chat application"], "ai-copilot": ["App Service"],
       "ai-docs": ["Azure Functions", "Azure Functions"], "ai-content": ["Publishing API"],
       "file-services": ["Domain-joined workstation"], "data-platform": ["Scheduled export job"],

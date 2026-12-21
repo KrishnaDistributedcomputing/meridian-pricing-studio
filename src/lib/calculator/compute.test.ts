@@ -77,8 +77,8 @@ describe("compute meter matching", () => {
   it.each([["Free", 0], ["Standard", 20], ["Premium", 120]] as const)("counts AKS nodes and %s control planes separately", async (tier, price) => {
     const aks = draft("aks", { tier, nodes: "3", hours: "100", osDisk: "P10 · Premium SSD · 128 GiB" });
     const parts = await computeRates(aks, lookup(row(), row(ri1), disk,
-      row({ serviceName: "Azure Kubernetes Service", meterName: "Standard Uptime SLA", retailPrice: 0.1 }),
-      row({ serviceName: "Azure Kubernetes Service", meterName: "Standard Long Term Support", retailPrice: 0.6 })));
+      row({ serviceName: "Azure Kubernetes Service", productName: "Azure Kubernetes Service", meterName: "Standard Uptime SLA", retailPrice: 0.1 }),
+      row({ serviceName: "Azure Kubernetes Service", productName: "Azure Kubernetes Service", meterName: "Standard Long Term Support", retailPrice: 0.6 })));
     expect(parts.map((p) => p.payg)).toEqual([1200, price, 60]);
     expect(parts[0].ri1).toBe(600);
   });
@@ -100,6 +100,23 @@ describe("compute meter matching", () => {
     expect(attached.ri1).toBeUndefined();
   });
 
+  it("uses the current regional disk transaction meter and applies the hourly SSD cap per disk", async () => {
+    const line = draft("disk", { sku: "E10 · Standard SSD · 128 GiB", replicas: "ZRS", operations: "1000000000" });
+    const zrs = row({ ...disk, productName: "Standard SSD Managed Disks", skuName: "E10 ZRS", meterName: "E10 ZRS Disk" });
+    const recent = row({ ...zrs, skuName: "Disk Transactions ZRS", meterName: "Disk Transactions ZRS Disk Operations",
+      unitOfMeasure: "10K", retailPrice: 0.0036 });
+    const legacy = row({ ...zrs, meterName: "E10 ZRS Disk Operations", unitOfMeasure: "10K", retailPrice: 0.002 });
+    const parts = await computeRates(line, lookup(zrs, legacy, recent));
+    expect(parts[1].payg).toBeCloseTo(428000 * 730 * 2 / 10000 * 0.0036);
+    expect(parts[1].label).toContain("cap");
+    await expect(computeRates(line, lookup(zrs, row({ ...recent, unitOfMeasure: "1 Hour" })))).rejects.toThrow(/operations/);
+  });
+
+  it("ignores reservation totals in an unrelated unit", async () => {
+    const [base] = await computeRates(draft("vm"), lookup(row(), row({ ...ri1, unitOfMeasure: "10K" })));
+    expect(base.ri1).toBeUndefined();
+  });
+
   it("matches the App Service OS, size and tier before evaluating commitments", async () => {
     const linux = row({ serviceName: "Azure App Service", productName: "Azure App Service Premium v3 Plan - Linux",
       skuName: "P1 v3", meterName: "P1 v3 App", savingsPlan });
@@ -118,6 +135,21 @@ describe("SQL Database General Purpose Gen5", () => {
   const space = row({ ...sql, productName: prefix + "Storage", meterName: "General Purpose Data Stored", unitOfMeasure: "1 GB/Month", retailPrice: 0.25 });
   const reserved = row({ ...sql, ...ri1, skuName: "vCore" });
   const line = draft("sql", { sku: "GP_Gen5_4", storage: "256", hours: "100" });
+
+  it("uses single-core compute and scales savings-plan charges for every core and license", async () => {
+    const perCore = row({ ...sql, skuName: "1 vCore", retailPrice: 0.18266,
+      savingsPlan: [{ term: "1 Year", retailPrice: 0.146128, unitPrice: 0.146128 }] });
+    const software = row({ ...license, retailPrice: 0.099966,
+      savingsPlan: [{ term: "1 Year", retailPrice: 0.0799728, unitPrice: 0.0799728 }] });
+    const parts = await computeRates(line, lookup(perCore, sql, sql, software, space, reserved));
+    expect(parts[0].payg).toBeCloseTo(0.18266 * 4 * 100 * 2);
+    expect(parts[0].sp1).toBeCloseTo(0.146128 * 4 * 730 * 2);
+    expect(parts[0].ri1).toBe(800);
+    expect(parts[2].sp1).toBeCloseTo(0.0799728 * 4 * 730 * 2);
+    expect(parts[2].ri1).toBeUndefined();
+    const [sized] = await computeRates(line, lookup(row({ ...sql, savingsPlan }), software, space));
+    expect(sized).toMatchObject({ payg: 400, sp1: 730 * 4 * 2, sp3: 730 * 4 });
+  });
 
   it("sizes consumption once, reservations and global licensing per vCore, and storage per GB", async () => {
     const parts = await computeRates(line, lookup(sql, license, space, reserved));

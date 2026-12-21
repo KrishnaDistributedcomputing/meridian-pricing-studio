@@ -85,14 +85,19 @@ export async function queryPrices(query: PriceQuery): Promise<RetailResult> {
     refresh.pending.set(key, live);
     return live;
   }
+  // An effective end date can pass during the cache lifetime.
+  const cached = (entry: Pick<CacheEntry, "items" | "fetchedAt">, source: "cache" | "stale"): RetailResult => ({
+    items: selectCurrent(entry.items.filter(item => item.currencyCode === currency), now),
+    source, fetchedAt: entry.fetchedAt,
+  });
   const hit = memory.get(key);
   // A catalogue search may have cached this filter longer than the quote permits.
-  if (hit && hit.expires > now && Date.parse(hit.fetchedAt) + ttlMs > now) return { items: hit.items, source: "cache", fetchedAt: hit.fetchedAt };
+  if (hit && hit.expires > now && Date.parse(hit.fetchedAt) + ttlMs > now) return cached(hit, "cache");
 
   const dbHit = await readDbCache(key);
   if (dbHit && Date.parse(dbHit.freshUntil) > now && Date.parse(dbHit.fetchedAt) + ttlMs > now) {
     remember(key, dbHit.items, dbHit.fetchedAt, Math.min(ttlMs, Date.parse(dbHit.freshUntil) - now));
-    return { items: dbHit.items, source: "cache", fetchedAt: dbHit.fetchedAt };
+    return cached(dbHit, "cache");
   }
 
   try {
@@ -102,8 +107,8 @@ export async function queryPrices(query: PriceQuery): Promise<RetailResult> {
     await writeDbCache(key, picked, ttlMs);
     return { items: picked, source: "live", fetchedAt };
   } catch (error) {
-    if (hit && hit.staleUntil > now) return { items: hit.items, source: "stale", fetchedAt: hit.fetchedAt };
-    if (dbHit && Date.parse(dbHit.fetchedAt) + 7 * 24 * 60 * 60 * 1000 > now) return { items: dbHit.items, source: "stale", fetchedAt: dbHit.fetchedAt };
+    if (hit && hit.staleUntil > now) return cached(hit, "stale");
+    if (dbHit && Date.parse(dbHit.fetchedAt) + 7 * 24 * 60 * 60 * 1000 > now) return cached(dbHit, "stale");
     if (error instanceof RetailError) throw error;
     throw new RetailError(error instanceof Error ? error.message : "Price request failed", "upstream");
   }
@@ -120,7 +125,7 @@ async function fetchLive(filter: string | undefined, currency: string, maxPages:
     pages += 1;
     if (!page.next) break;
   }
-  return selectCurrent(items);
+  return selectCurrent(items.filter(item => item.currencyCode === currency));
 }
 
 export async function fetchPage(url: string): Promise<{ items: RetailItem[]; next: string | null }> {
@@ -196,12 +201,15 @@ export function selectCurrent(items: RetailItem[], now = Date.now()): RetailItem
   const current = items.filter((item) => {
     const start = item.effectiveStartDate ? Date.parse(item.effectiveStartDate) : 0;
     const end = item.effectiveEndDate ? Date.parse(item.effectiveEndDate) : Number.POSITIVE_INFINITY;
-    return (Number.isNaN(start) || start <= now) && (Number.isNaN(end) || end >= now);
+    return start <= now && end >= now;
   });
 
   const best = new Map<string, RetailItem>();
   for (const item of current) {
-    const key = [item.meterId, item.skuId, item.type, item.reservationTerm ?? "", item.tierMinimumUnits, item.meterName].join("|");
+    // Azure can reuse a billing meter across multiple ARM locations and sizes.
+    const key = [item.currencyCode, item.armRegionName, item.serviceName, item.productName, item.armSkuName,
+      item.skuName, item.meterId, item.skuId, item.type, item.reservationTerm, item.tierMinimumUnits,
+      item.meterName, item.unitOfMeasure].join("|");
     const previous = best.get(key);
     const started = Date.parse(item.effectiveStartDate ?? "") || 0;
     const previousStarted = previous ? Date.parse(previous.effectiveStartDate ?? "") || 0 : -1;

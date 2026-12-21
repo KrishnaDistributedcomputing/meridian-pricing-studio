@@ -14,9 +14,9 @@ export type GrowthYear = {
 };
 
 /** Monthly cost growing by `growthPct` a year, compounded monthly, over 1, 3 and 5 years. */
-export function growthProjection(monthly: number, growthPct: number, upfront = 0, terms?: readonly UpfrontTerm[]): GrowthYear[] {
+export function growthProjection(monthly: number, growthPct: number, upfront = 0, terms?: readonly UpfrontTerm[], fixedMonthly = 0): GrowthYear[] {
   const rate = Math.max(-0.99, growthPct / 100);
-  const monthAt = (index: number) => monthly * Math.pow(1 + rate, index / 12);
+  const monthAt = (index: number) => fixedMonthly + (monthly - fixedMonthly) * Math.pow(1 + rate, index / 12);
   // For imports with no term information, keep the one-off amount in the
   // cumulative figure. For sheets, include each purchase in its own year.
   const firstPurchase = terms?.reduce((sum, term) => sum + term.amount, 0) ?? 0;

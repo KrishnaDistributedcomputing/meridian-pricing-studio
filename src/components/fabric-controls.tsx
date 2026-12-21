@@ -7,6 +7,7 @@ import { compareOneLake, drillResult, fabricQueries, pilotGoals } from "@/lib/fa
 import { missingFabricRates, type calculateFabric, type FabricInput, type FabricRates } from "@/lib/fabric/engine";
 import { PlatformArt } from "./fabric-diagram";
 import { FlowArrow, useFlowMotion } from "./flow-motion";
+import { QuoteFormula } from "./quote-display";
 import s from "./fabric-controls.module.css";
 
 type Stop = [icon: ComponentProps<typeof PlatformArt>["icon"], boundary: string, title: string, task: string, proof: string];
@@ -146,7 +147,7 @@ function Audit() {
 
 type Props = {input: FabricInput; rates?: FabricRates; busy: boolean; apply: (value: boolean) => void};
 export function FabricRecovery({input, rates, busy, apply}: Props) {
-  const { money, rate, settings } = useDisplayFormat();
+  const { money, settings } = useDisplayFormat();
   const usd = (cost:number) => money(cost,"USD");
   const n = (value:number) => value.toLocaleString(settings.locale);
   const unavailable = rates && missingFabricRates(rates,{...input,bcdr:true});
@@ -167,7 +168,7 @@ export function FabricRecovery({input, rates, busy, apply}: Props) {
         <div><dt>Monthly difference</dt><dd data-fabric-increment={comparison.difference}>{usd(comparison.difference)}</dd></div>
       </dl>
       {comparison.tiers.map(t=><p key={t.tier} className={s.meter}>
-        <b>{n(t.gb)} GB {t.tier}</b> · {rate(t.base,"USD",4)} → {rate(t.geo,"USD",4)} per GB-month · Change {usd(t.difference)}
+        <b>{n(t.gb)} GB {t.tier}</b> · <QuoteFormula parts={[{ rate: t.base }, " → ", { rate: t.geo }]} currency="USD" /> per GB-month · Change {usd(t.difference)}
       </p>)}
       <div className={s.apply}>
         <button type="button" className="btn quiet" disabled={busy||(!input.bcdr && !comparison.gb)} onClick={()=>apply(!input.bcdr)}>

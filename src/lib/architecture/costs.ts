@@ -101,11 +101,16 @@ export function costCsv(rows: Row[], id: string, design: Design, currency: strin
 // A partial batch response must never produce a hybrid of snapshot and current
 // charges. Qualify the entire starting quote before using any of its meters.
 export function referenceQuote(design: ReturnType<typeof designBudget>, quote?: ModelQuote) {
-  if (quote?.id !== design.id || quote.lines.length !== design.lines.length ||
+  if (quote?.id !== design.id || !Array.isArray(quote.lines) || quote.lines.length !== design.lines.length ||
+      !["cache", "live"].includes(quote.source) || !Number.isFinite(quote.upfront) || quote.upfront < 0 ||
+      !Number.isFinite(quote.annual) || Math.abs(quote.annual - quote.monthly * 12) > .0001 ||
       !Number.isFinite(Date.parse(quote.pricedAt)) || !Number.isFinite(quote.monthly)) return;
-  const roles = new Set(quote.lines.map(item => item.architectureRole));
-  if (!design.lines.every(line => roles.has(line.role)) ||
-      quote.lines.some(line => !Number.isFinite(line.monthly) || line.monthly < 0)) return;
+  const normalize = (region: string) => region.replace(/\s/g, "").toLowerCase();
+  const sites = new Map(design.lines.map(line => [line.role, normalize(line.region)]));
+  for (const line of quote.lines) {
+    if (!line || typeof line.region !== "string" || !Number.isFinite(line.monthly) || line.monthly < 0 ||
+        sites.get(line.architectureRole) !== normalize(line.region) || !sites.delete(line.architectureRole)) return;
+  }
   const total = quote.lines.reduce((sum, line) => sum + line.monthly, 0);
   if (Math.abs(total - quote.monthly) > .000001) return;
   return quote;

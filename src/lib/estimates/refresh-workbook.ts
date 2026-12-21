@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import { addTokenRates, isAiQuote } from "../ai/saved-quote";
 import type { ParsedEstimate } from "./parser";
 import type { RefreshReview } from "./refresh";
 
@@ -70,5 +71,6 @@ export async function refreshWorkbook(estimate: ParsedEstimate, review: RefreshR
     settings.getColumn(2).alignment = { wrapText: true };
     for (const entry of Object.entries(estimate.assumptions)) settings.addRow(entry);
   }
+  if (isAiQuote(estimate.lines)) addTokenRates(book, estimate);
   return new Uint8Array(await book.xlsx.writeBuffer());
 }

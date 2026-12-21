@@ -11,6 +11,7 @@ import { QuoteFormula } from "@/components/quote-display";
 import { useDisplayFormat } from "@/lib/display-client";
 import { forgetSession, loadSession } from "@/lib/session-client";
 import { api, CHANGED_EVENT } from "./api";
+import { matchesQuote } from "@/lib/architecture/comparison";
 import { useStartingQuotes } from "./starting-quotes";
 import s from "./model-explorer.module.css";
 
@@ -197,7 +198,7 @@ function ModelDetails({ model: reference, draft, profile, baseline: initial, upd
         const data: ModelResult = await response.json();
         const next = data.quote;
         if (controller.signal.aborted) return;
-        if (!response.ok || !next || next.id !== model.id || !same(next.values, values)) {
+        if (!response.ok || !matchesQuote(next, model, values)) {
           return setPriceError(data.error || "Could not confirm current Azure prices.");
         }
         setQuote(next);
@@ -256,7 +257,7 @@ function ModelDetails({ model: reference, draft, profile, baseline: initial, upd
         });
         if (response.status === 401) { forgetSession(); return signIn(); }
         const data = await response.json();
-        if (response.status === 409 && data.quote?.id === model.id && same(data.quote.values, quote.values)) {
+        if (response.status === 409 && matchesQuote(data.quote, model, quote.values)) {
           setQuote(data.quote);
           if (!model.withControls && !query && same(quote.values, defaults(model))) update(data.quote);
         }

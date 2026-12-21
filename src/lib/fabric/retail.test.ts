@@ -199,6 +199,17 @@ describe("Microsoft Fabric prices and private sheets", () => {
     expect(sheets.createShareLink).not.toHaveBeenCalled();
   });
 
+  it("applies the sheet discount only to Azure usage and preserves fixed seat and external budgets", () => {
+    const document = fabricDocument({ ...pilot, extra: 50 }, expected, "Mixed billing");
+    const cost = costSheet({ ...document, eaDiscountPct: 35 });
+    const usage = 4 * 176 * 0.20 + 500 * 0.025;
+    expect(cost.lines.slice(-2).map(line => line.monthly)).toEqual([140, 50]);
+    expect(cost.listMonthly).toBeCloseTo(usage + 190);
+    expect(cost.eaSavingsMonthly).toBeCloseTo(usage * 0.35);
+    expect(cost.monthly).toBeCloseTo(usage * 0.65 + 190);
+    expect(cost.annual).toBeCloseTo((usage * 0.65 + 190) * 12);
+  });
+
   it("preserves all line amounts and reprice inputs for large storage, zero paid seats and reservations", async () => {
     const rates = await fabricRates(region);
     for (const plan of ["payg", "ri-1", "ri-3"] as const) {
@@ -249,7 +260,11 @@ describe("Fabric assumptions in sheet copies", () => {
     });
     vi.spyOn(azure, "queryPrices").mockImplementation(async ({ filter, currency }) => {
       if (filter?.includes("Virtual Machines")) {
-        return { ...live, items: [meter("Linux", currency === "USD" ? 1 : 1.37)] };
+        return { ...live, items: [{
+          ...meter("D2s v5", currency === "USD" ? 1 : 1.37),
+          serviceName: "Virtual Machines", productName: "Virtual Machines Dsv5 Series", currencyCode: currency,
+          armRegionName: "eastus", armSkuName: "Standard_D2s_v5",
+        }] };
       }
       return { ...live, items: items.map(row => ({ ...row, currencyCode: currency })) };
     });

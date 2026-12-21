@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { QuoteFormula, QuoteTime } from "./quote-display";
 import { billingBasisParts } from "@/lib/pricing/basis";
-import { costSheet } from "@/lib/pricing/engine";
+import { costSheet, isFabricAssumption } from "@/lib/pricing/engine";
 import { MODEL_SHORT, SUPPORT_LABEL, type EstimateDocument } from "@/lib/pricing/types";
 import { formatPercent } from "@/lib/format";
 import { Money } from "./ui";
@@ -61,22 +61,26 @@ export function QuoteView({
       {shareNote ? <p className="muted">{shareNote}</p> : null}
       <div className="stat-grid" style={{ margin: "18px 0" }}>
         <div><span>Upfront</span><b className="num"><Money value={cost.upfront} currency={document.currency} /></b></div>
-        <div><span>Annual</span><b className="num"><Money value={cost.annual} currency={document.currency} /></b></div>
+        <div><span>Annual recurring</span><b className="num"><Money value={cost.annual} currency={document.currency} /></b></div>
         <div><span>3-year total</span><b className="num"><Money value={cost.tco3y} currency={document.currency} /></b></div>
         <div><span>{customer && customer.agreement !== "payg" ? `${customer.agreement.toUpperCase()} discount` : "Enterprise discount"}</span><b className="num">{document.eaDiscountPct}%</b></div>
       </div>
       <p className="muted">
-        {document.currency}
-        {document.fxSource === "live" ? " (converted from USD retail)" : document.currency === "USD" ? " retail" : " — exchange rate unavailable, support shown in USD"}
+        {document.currency} retail
         {" · "}
         {regionLabel(document.defaultRegion)}
         {" · "}
-        Support {SUPPORT_LABEL[document.supportPlan]} <Money value={cost.supportMonthly} currency={document.currency} /> / month
+        Support {SUPPORT_LABEL[document.supportPlan]} {cost.supportUnavailable ? <span className="warn">excluded because the exchange rate is unavailable</span> : <><Money value={cost.supportMonthly} currency={document.currency} /> / month</>}
         {document.devTest ? " · Dev/Test license removal" : ""}
         {document.hybridBenefit ? " · Hybrid Benefit default" : ""}
       </p>
-      {cost.byFamily.length ? <Donut slices={cost.byFamily.map((family) => ({ label: family.family, value: family.monthly + family.upfront / 12 }))} /> : null}
+      {cost.byFamily.length > 0 && <>
+        <p className="muted">Monthly by service family, excluding support. Upfront costs are spread over each term.</p>
+        <Donut slices={cost.byFamily.map((family) => ({ label: family.family, value: family.amortizedMonthly }))} />
+      </>}
       <p className="muted">Calculations show unit rates before any agreement discount. Totals use unrounded amounts.</p>
+      {document.eaDiscountPct > 0 && <p className="muted">The agreement discount applies to usage and commitments. {document.items.some(isFabricAssumption) ? "Support and fixed Fabric budgets are excluded." : "Support is excluded."}</p>}
+      {cost.upfront > 0 && <p className="muted">Monthly and annual figures exclude upfront payments. The three-year total includes renewals.</p>}
       <div style={{ overflowX: "auto" }}>
       <table className="data" style={{ marginTop: 12 }}>
         <thead>
@@ -113,7 +117,7 @@ export function QuoteView({
         </tbody>
       </table>
       </div>
-      {cost.savingsVsPaygPct != null ? <p>Commitment savings versus pay as you go, before support: <b className="num">{formatPercent(cost.savingsVsPaygPct)}</b>.</p> : null}
+      {cost.savingsVsPaygPct != null && <p>Before support, the selected rates cost <b className="num">{formatPercent(Math.abs(cost.savingsVsPaygPct))}</b> {cost.savingsVsPaygPct < 0 ? "more" : "less"} than pay as you go.</p>}
       {document.notes ? <p style={{ whiteSpace: "pre-line" }}>{document.notes}</p> : null}
       <p className="faint">Rates are Microsoft retail prices. A reservation’s retail price is the full term commitment. USD is authoritative. Other currencies are estimates.</p>
       <p className="no-print"><Link href="/guide">How these numbers are built</Link></p>

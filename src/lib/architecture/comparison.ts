@@ -1,5 +1,5 @@
 import { controlInputs } from "../cost-models/controls";
-import type { CostModel, ModelQuote } from "../cost-models/types";
+import type { CostModel, ModelQuote, StartingModel } from "../cost-models/types";
 import { toCsv } from "../format";
 
 // Each optional control needs a concrete source. The first index is the
@@ -22,16 +22,17 @@ const controlSources: Record<string, [workload: number, recovery: number]> = {
   "ai-content": [0, 0], "ai-search": [1, 3],
 };
 
-export function extraComponents(values: number[], model: CostModel, roles: string[]) {
+export function extraComponents(values: number[], model: StartingModel, roles: string[]) {
   const logsIncluded = roles.some(role => role === "Log Analytics" || role.startsWith("Log Analytics ingestion"));
   const [workload, recovery] = controlSources[model.id];
+  const start = model.inputs.length - (model.withControls ? controlInputs.length : 0);
   return controlInputs
-    .filter((_, index) => values[model.inputs.length + index] > 0 && (index !== 2 || !logsIncluded))
+    .filter((_, index) => values[start + index] > 0 && (index !== 2 || !logsIncluded))
     .map(item => ({ ...item, parent: item.component === "Recovery copy" ? recovery : workload }));
 }
 
 /** Check the complete bill before changing any displayed component, including a zero-rate one. */
-export function matchesQuote(quote: ModelQuote | undefined, model: CostModel, values: number[], roles: string[]): quote is ModelQuote {
+export function matchesQuote(quote: ModelQuote | undefined, model: StartingModel, values: number[], roles: string[] = Object.keys(model.meterSites)): quote is ModelQuote {
   if (!quote || quote.id !== model.id || !Array.isArray(quote.values) || !Array.isArray(quote.lines) ||
       !["cache","live"].includes(quote.source) || !Number.isFinite(Date.parse(quote.pricedAt)) ||
       quote.values.length !== values.length || values.some((value,i) => value !== quote.values[i]) ||
@@ -40,6 +41,10 @@ export function matchesQuote(quote: ModelQuote | undefined, model: CostModel, va
   let total = 0;
   for (const line of quote.lines) {
     if (!line || !expected.delete(line.architectureRole) || !Number.isFinite(line.monthly) || line.monthly < 0) return false;
+    const site = model.meterSites[line.architectureRole];
+    const region = site === "global" || line.architectureRole === controlInputs[0].role ? "global"
+      : site === "secondary" ? model.secondaryRegion : model.region;
+    if (!region || typeof line.region !== "string" || line.region.toLowerCase() !== region) return false;
     total += line.monthly;
   }
   return !expected.size && Math.abs(total - quote.monthly) < .00001 && Math.abs(quote.annual - 12 * quote.monthly) < .0001;

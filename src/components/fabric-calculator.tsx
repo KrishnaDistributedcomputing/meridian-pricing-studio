@@ -5,7 +5,7 @@ import { regionLabel } from "@/lib/azure/regions";
 import { calculateFabric, fabricGroups, fabricRegionFromUrl, incompleteFabricMessage, isFabricRegion, limits, missingFabricRates, pilot, planKeys, PLANS, scenarios, SKUS, validFabricInput, type FabricInput, type FabricLine, type FabricRates } from "@/lib/fabric/engine";
 import { useDisplayFormat } from "@/lib/display-client";
 import { RETAIL_LIMITS } from "@/lib/retail-limit";
-import { toCsv } from "@/lib/format";
+import { fabricCsv, proSource } from "@/lib/fabric/csv";
 import type { BillingPart } from "@/lib/pricing/basis";
 import { QuoteFormula } from "./quote-display";
 import { api } from "./api";
@@ -13,25 +13,12 @@ import { FabricControls, FabricRecovery } from "./fabric-controls";
 import { FabricDiagram } from "./fabric-diagram";
 import s from "./fabric.module.css";
 
-type Budget = ReturnType<typeof calculateFabric>;
 type Numeric = keyof typeof limits;
 const returnKey = "meridian.fabric.quote";
 const hoursLabel = (hours: number) => hours === 730 ? "Always on · 730 h average" : hours === 176 ? "22 days × 8 hours" : hours === 0 ? "Paused all month" : hours + " active hours";
-const source = "https://azure.microsoft.com/en-us/pricing/details/microsoft-fabric/";
-const proSource = "https://www.microsoft.com/en-us/microsoft-fabric/features/power-bi/pricing";
-const exportTime = (stamp: string) => new Date(stamp).toISOString().slice(0, 16).replace("T", " ") + " UTC";
 
-function exportBudget(input: FabricInput, rates: FabricRates, q: Budget) {
-  const data = toCsv([
-    ["Microsoft Fabric",regionLabel(input.region),"F" + input.cu,PLANS[input.plan],"USD",exportTime(rates.pricedAt)],
-    ["Component","Calculation","Quantity","Rate (USD)","Monthly (USD)","Annual run rate (USD)","Source"],
-    ...q.lines.map(l => [l.label,l.formula,l.quantity,l.rate,l.monthly.toFixed(6),(l.monthly*12).toFixed(6),
-      l.key === "extra" ? "Budget assumption" : l.key === "pro" ? "Seat assumption · " + proSource : "Azure retail · " + source]),
-    ["Total","","","",q.monthly.toFixed(2),q.annual.toFixed(2)],
-    ["Reservation term commitment (already amortized)",q.commitment.toFixed(2)],
-    [],["Inputs","Value"],...Object.entries(input).map(([k,v])=>[k,String(v)]),
-    ["Exclusions","Overage, pause settlement and services beyond the external budget. Validate licensing and recovery with your tenant."],
-  ]);
+function exportBudget(input: FabricInput, rates: FabricRates) {
+  const data = fabricCsv(input, rates);
   const href = URL.createObjectURL(new Blob(["\ufeff",data], {type:"text/csv;charset=utf-8"}));
   const link = document.createElement("a");
   link.href = href;
@@ -219,7 +206,7 @@ export function FabricCalculator() {
         {!!missing.length && <p role="alert" className={s.error}>This estimate needs verified rates for {missing.join(", ")}. Change the workload or choose another region to see a total.</p>}
       </section>
       <fieldset disabled={busy} className={s.inputs}>
-        <div className={s.row}><h2>Size the workload</h2><button className="text-btn" onClick={()=>patch(pilot)}>Reset</button></div>
+        <div className={s.row}><h2>Size the workload</h2><button className="text-btn" onClick={()=>patch({...pilot,region})}>Reset</button></div>
         <div className={s.fields}>
           <label>Azure region<select value={region} onChange={e=>patch({region:e.target.value})}>
             {!region && <option value="" disabled>Choose a region</option>}
@@ -294,7 +281,7 @@ export function FabricCalculator() {
           <label>Quote name<input maxLength={140} value={name} disabled={busy} onChange={e=>{clear();setName(e.target.value);}}/></label>
           {saved ? <a className="btn primary" href={"/s/"+encodeURIComponent(saved)}>Open saved quote</a> :
             <button className="btn primary" disabled={busy||!name.trim()} onClick={()=>void save()}>{busy ? "Checking rates…" : "Save quote"}</button>}
-          <button className="btn quiet" onClick={()=>exportBudget(input,active,q)}>Download CSV</button>
+          <button className="btn quiet" onClick={()=>exportBudget(input,active)}>Download CSV</button>
         </div>
         {!saved && <p>Sign in to save to a private what-if sheet. Saving rechecks Azure prices. You can create a read-only link after saving.</p>}
         {notice && <p role="status" className={s.change}>{notice}</p>}

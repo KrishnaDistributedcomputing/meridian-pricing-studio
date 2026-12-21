@@ -1,5 +1,6 @@
 import type { RetailItem } from "../azure/client";
 import type { PlanOption } from "../commitment-plan";
+import type { PriceTier } from "../pricing/types";
 
 export type MeterFilters = Partial<Record<"productName" | "armSkuName" | "skuName" | "meterName", string>>;
 export type Lookup = (serviceName: string, filters?: MeterFilters, scope?: "global" | "Intercontinental") => Promise<RetailItem[]>;
@@ -14,6 +15,10 @@ export type RatePart = {
   sp3?: number;
   flexible?: boolean;
   spot?: number;
+  /** For charges with a shared monthly allowance within this estimate. */
+  pool?: { meter: string; units: number; tiers: PriceTier[] };
+  /** An alternative export can still label an individual service as PAYG. */
+  exportedPayg?: PlanOption[];
 };
 
 export type Quote = {

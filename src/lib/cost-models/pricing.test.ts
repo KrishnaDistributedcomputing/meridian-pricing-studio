@@ -63,6 +63,6 @@ describe("public quote reconciliation", () => {
     expect(basis({ unit: "usage", tiers: [{ minimum: 0, price: 0 }, { minimum: 5, price: 2.3 }], usage: 50 }))
       .toBe("5 × $0 + 45 × $2.3");
     expect(basis({ unit: "hour", ri3: 4800 }, "ri-3", 4)).toBe("4 × $4,800 ÷ 36 months");
-    expect(basis({ unit: "hour", payg: 6, sp1: 4 }, "sp-1", 2)).toBe("2 × 730 h × $4/h");
+    expect(basis({ unit: "hour", payg: 6, sp1: 4 }, "sp-1", 2)).toBe("2 × 730 committed h × $4/h");
   });
 });

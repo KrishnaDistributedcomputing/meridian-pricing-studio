@@ -32,6 +32,7 @@ describe("retail charges on the interactive architecture map", () => {
     const quote = example(design.id);
     for (const patch of [
       { id: "ai" }, { monthly: quote.monthly + 1 }, { pricedAt: "?" }, { lines: quote.lines.slice(1) },
+      { annual: quote.annual + 1 }, { upfront: -1 }, { lines: quote.lines.map(line => ({ ...line, region: "wrong-site" })) },
       { lines: quote.lines.map((item, i) => i ? item : { ...item, architectureRole: quote.lines[1].architectureRole }) },
       { lines: quote.lines.map((item, i) => i ? item : { ...item, monthly: NaN }) },
     ]) {

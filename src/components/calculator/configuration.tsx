@@ -145,6 +145,9 @@ export function Configuration({ initial, editing, onSave, onCancel }: Props) {
         </div>
       </div>
       {error && <p role="alert" className={styles.error}>{error}</p>}
+      {service.id === "disk" && values.sku.startsWith("E") && <p className={styles.note}>Count one transaction per 256 KiB of I/O, rounded up per operation. Hourly caps assume even use over 730 hours.</p>}
+      {service.id === "disk" && values.sku.startsWith("S") && <p className={styles.note}>Enter billable transactions after any regional I/O sizing and hourly caps.</p>}
+      {service.id === "disk" && values.sku.startsWith("P") && <p className={styles.note}>Premium SSD includes standard operations. On-demand bursting and shared disk mounts are excluded.</p>}
       {values.plan && <p className={styles.note}>Your purchase option goes into the calculator guide. The comparison models all five options separately.</p>}
       <div className={styles.formActions}>
         <button type="button" className="btn" onClick={onCancel}>Cancel</button>

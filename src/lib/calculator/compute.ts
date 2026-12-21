@@ -1,6 +1,6 @@
 import type { RetailItem } from "../azure/client";
 import type { Draft } from "../calculator-builder";
-import { DISK_PRODUCT } from "../disks";
+import { billableDiskOperations, DISK_PRODUCT, diskOperationsMeter } from "../disks";
 import { HOURS_PER_MONTH } from "../pricing/types";
 import { RateError, type Lookup, type RatePart } from "./types";
 
@@ -28,10 +28,11 @@ function optional(rows: { retailPrice: number }[]): number | undefined {
 function commitments(item: RetailItem, reservations: RetailItem[], quantity: number, cores = 1): Partial<RatePart> {
   const terms: Partial<RatePart> = {};
   for (const [term, months, ri, sp] of [["1 Year", 12, "ri1", "sp1"], ["3 Years", 36, "ri3", "sp3"]] as const) {
-    const total = optional(reservations.filter((r) => r.type === "Reservation" && r.reservationTerm === term && r.tierMinimumUnits === 0));
+    const total = optional(reservations.filter((r) => r.type === "Reservation" && r.reservationTerm === term &&
+      r.tierMinimumUnits === 0 && r.unitOfMeasure === item.unitOfMeasure));
     if (total !== undefined) terms[ri] = total * quantity * cores / months;
     const hourly = optional((item.savingsPlan ?? []).filter((p) => p.term === term));
-    if (hourly !== undefined && HOUR.test(item.unitOfMeasure)) terms[sp] = hourly * HOURS_PER_MONTH * quantity;
+    if (hourly !== undefined && HOUR.test(item.unitOfMeasure)) terms[sp] = hourly * HOURS_PER_MONTH * quantity * cores;
   }
   return terms;
 }
@@ -94,9 +95,10 @@ async function diskParts(draft: Draft, count: number, lookup: Lookup): Promise<R
   const parts = [part];
   const operations = Number(values.operations);
   if (!attached && operations > 0 && !size.startsWith("P")) {
-    const ops = required(rows.filter((r) => r.meterName === `${sku} Disk Operations` ||
-      (r.skuName === sku && r.meterName === `${size} Disk Operations`)), `${sku} operations`, /^(10K|10,?000)( Operations)?$/i);
-    parts.push({ label: `${sku} operations`, payg: ops.retailPrice * operations * count / 10000 });
+    const ops = diskOperationsMeter(rows, size, values.replicas);
+    if (!ops) throw new RateError(`No exact retail rate for ${sku} operations.`);
+    const billed = billableDiskOperations(size, values.replicas, operations);
+    parts.push({ label: `${sku} operations${billed < operations ? " · hourly cap applied" : ""}`, payg: ops.retailPrice * billed * count / 10000 });
   }
   return parts;
 }
@@ -106,7 +108,7 @@ async function controlPlane(draft: Draft, count: number, lookup: Lookup): Promis
   const label = `AKS ${tier} control plane`;
   if (tier === "Free") return { label, payg: 0 };
   const meterName = tier === "Premium" ? "Standard Long Term Support" : "Standard Uptime SLA";
-  const meter = required(await lookup("Azure Kubernetes Service", { meterName }), label);
+  const meter = required(await lookup("Azure Kubernetes Service", { productName: "Azure Kubernetes Service", meterName }), label);
   return { label, payg: meter.retailPrice * count * Number(hours) };
 }
 
@@ -130,14 +132,18 @@ async function sqlDatabase({ values }: Draft, count: number, lookup: Lookup): Pr
   const product = "SQL Database Single/Elastic Pool General Purpose - ";
   const rows = await lookup("SQL Database", { productName: product + "Compute Gen5" });
   const parts: RatePart[] = [];
-  // Consumption is already sized to the database. Reservations and licenses are per vCore.
+  // Use the per-vCore listing first. Azure also publishes size-specific PAYG
+  // prices, whose embedded savings-plan rate is still per vCore.
   for (const zonal of zone ? [false, true] : [false]) {
     const label = zonal ? "SQL zone redundancy" : `SQL compute · ${cores} vCores`;
     const meter = zonal ? "Zone Redundancy vCore" : "vCore";
     const sku = zonal ? "vCore ZR Zone Redundancy" : "vCore";
-    const sample = required(rows.filter((r) => r.skuName === `${cores} vCore${zonal ? " Zone Redundancy" : ""}` && r.meterName === meter), label);
+    const coreSku = (n: number) => `${n} vCore${zonal ? " Zone Redundancy" : ""}`;
+    const consumption = rows.filter((r) => r.type === "Consumption" && r.meterName === meter && HOUR.test(r.unitOfMeasure));
+    const perCore = [coreSku(1), sku].find((name) => consumption.some((r) => r.skuName === name));
+    const sample = required(consumption.filter((r) => r.skuName === (perCore ?? coreSku(cores))), label);
     const reservations = rows.filter((r) => r.skuName === sku && r.meterName === meter);
-    parts.push({ label, flexible: true, payg: sample.retailPrice * hours, ...commitments(sample, reservations, count, cores) });
+    parts.push({ label, flexible: true, payg: sample.retailPrice * hours * (perCore ? cores : 1), ...commitments(sample, reservations, count, cores) });
   }
   if (zone) {
     for (const term of ["ri1", "ri3", "sp1", "sp3"] as const) {
@@ -149,7 +155,9 @@ async function sqlDatabase({ values }: Draft, count: number, lookup: Lookup): Pr
   parts.push({ label: "SQL data storage", payg: storage.retailPrice * Number(values.storage) * count });
   if (values.license !== "Azure Hybrid Benefit") {
     const license = required(await lookup("SQL Database", { productName: product + "SQL License", meterName: "vCore" }, "global"), "SQL license");
-    parts.push({ label: "SQL license", payg: license.retailPrice * cores * hours });
+    const terms = commitments(license, [], count, cores);
+    parts.push({ label: "SQL license", payg: license.retailPrice * cores * hours, ...terms,
+      ...(terms.sp1 || terms.sp3 ? { flexible: true } : {}) });
   }
   return parts;
 }

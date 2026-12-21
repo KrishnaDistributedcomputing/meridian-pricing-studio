@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { CalculatorLine } from "@/lib/calculator-builder";
 import { PLAN_LABEL, PLAN_SHORT, type PlanOption } from "@/lib/commitment-plan";
 import { formatPercent } from "@/lib/format";
-import { discountFactor } from "@/lib/pricing/engine";
+import { comparisonCharge } from "@/lib/calculator/comparison";
 import type { Comparison, Scenario } from "@/lib/calculator/types";
 import { CostMix } from "./cost-mix";
 import { Outlook } from "./outlook";
@@ -99,10 +99,8 @@ export function Pricing({ data, currency, lines, edit, refresh }: Props) {
               </p>
               <details><summary>View charges</summary>
                 {quote.parts.map((part, j) => {
-                  const key = { "ri-1": "ri1", "ri-3": "ri3", "sp-1": "sp1", "sp-3": "sp3" } as const;
-                  const price = selected !== "payg" && part.flexible ? part[key[selected]] : undefined;
-                  const factor = price != null && !terms.discountCommitments ? 1 : discountFactor(terms.discountPct);
-                  return <p key={j}>{part.label} · {price == null ? "PAYG" : PLAN_SHORT[selected]} · {amount((price ?? part.payg) * factor)}</p>;
+                  const charge = comparisonCharge(part, selected, terms);
+                  return <p key={j}>{part.label} · {charge.committed ? PLAN_SHORT[selected] : "PAYG"} · {amount(charge.monthly)}</p>;
                 })}
               </details>
             </> : <p role="status" className={state.error ? s.error : undefined}>{state.error || "Pricing…"}</p>}
@@ -113,10 +111,12 @@ export function Pricing({ data, currency, lines, edit, refresh }: Props) {
         <summary>How Meridian compares prices</summary>
         {basis ? <>
           <p>Each copy repeats an entire exported service line. Amounts include only the itemized services on this canvas. The source workbook can include additional support or summary charges.</p>
-          <p>Commitment costs equal the exported monthly charge plus the upfront amount divided by 12 or 36 months. Missing exports stay unavailable. Extra discounts are modeled only when enabled. Check that the source prices exclude any extra discount you apply.</p>
+          <p>Commitment costs equal the exported monthly charge plus the upfront amount divided by 12 or 36 months. Missing exports stay unavailable. An enabled PAYG discount also applies to rows labeled PAYG in a commitment export. Check that source prices exclude any extra discount you apply.</p>
         </> : <>
         <p>Azure Retail Prices are estimates. Non-USD values are indicative. Check your agreement, availability and quota with Microsoft. The discount here models your assumption and never changes the saved customer.</p>
         <p>PAYG uses the configured hours. Reservations spread the published total over 12 or 36 months. Savings plans assume a fixed hourly spend for 730 hours each month. Lower usage can make a commitment more expensive. Totals assume the same monthly workload throughout the term.</p>
+        <p>Bandwidth and Log Analytics lines with the same meter and region share one set of monthly tiers. Each line receives a share of the charge in proportion to usage. Check allowances used outside this estimate. Blob storage tiers apply per account.</p>
+        <p>Standard SSD transactions are spread evenly across 730 hours and capped hourly per disk. Bursty workloads can cost less. For Standard HDD, enter billable transactions after any regional adjustments.</p>
         <p>Unavailable terms are never treated as zero. A mixed scenario keeps uncovered meters on PAYG. Connections are visual only. Model bandwidth separately. Check tier allowances across services, support charges, taxes, retrieval and any unlisted meters before quoting.</p>
         </>}
       </details>

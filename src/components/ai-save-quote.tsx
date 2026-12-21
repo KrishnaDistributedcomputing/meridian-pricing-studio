@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { AI_MODELS, type AiCost, type TokenRates } from "@/lib/ai/cost";
+import { AI_MODELS, deployment, type AiCost, type TokenRates } from "@/lib/ai/cost";
 import { quoteAmounts, quoteInput, type AiQuoteInput } from "@/lib/ai/quote-input";
 import { regionLabel } from "@/lib/azure/regions";
 import { useDisplayFormat } from "@/lib/display-client";
@@ -108,7 +108,7 @@ export function AiSaveQuote({ input, cost, initialName, close, updateRates }: {
             {money(cost.retailMonthly, currency)} before discount · {discountPct}% MACC discount · {money(cost.discountAmount, currency)} saved per month
           </p>}
           <p><b>{money(cost.monthly, currency)}</b> / month · <b>{money(cost.monthly * 12, currency)}</b> / year</p>
-          <span className="muted small">{currency} · Global Standard · Token charges only</span>
+          <span className="muted small">{currency} · {deployment(model, w)} · Token charges only</span>
         </div>
         {saved ? <div className="btn-row">
           <Link className="btn primary" href={`/estimates/${saved}?v=1`}>Open saved quote</Link>

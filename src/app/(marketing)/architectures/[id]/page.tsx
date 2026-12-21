@@ -4,6 +4,7 @@ import { JsonLd } from "@/components/json-ld";
 import { pageMeta, SITE_URL } from "@/lib/agent/site";
 import { catalog } from "@/lib/architecture/catalog";
 import { publicDesign } from "@/lib/architecture/public-design";
+import { flowProfiles } from "@/lib/architecture/flow-profile";
 import { runbook } from "@/lib/architecture/runbooks";
 import { OperatingGuide } from "@/components/operating-guide";
 import { componentCosts } from "@/lib/architecture/costs";
@@ -57,7 +58,7 @@ export default async function ArchitecturePage({ params }: Props) {
       <span aria-current="page">{design.title}</span>
     </nav>
     {id === "avd" && <Link className="btn primary" style={{ marginBottom: 18 }} href="/avd">Explore 3D AVD costing for two host pools →</Link>}
-    <Model key={id} nodes={components} lines={design.lines} model={model} route={route} book={book} batch={Math.floor(index / BATCH_SIZE)} url={url} />
+    <Model key={id} profileData={flowProfiles[id]} nodes={components} lines={design.lines} model={model} route={route} book={book} batch={Math.floor(index / BATCH_SIZE)} url={url} />
     <OperatingGuide review={review} book={book} owner={design.owner} center={design.costCenter} environment={design.environment} />
     {id === "serverless-api" && <ServerlessGuide />}
     <section className={s.review}>

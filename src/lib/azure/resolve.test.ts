@@ -18,7 +18,7 @@ vi.mock("./client", async (importOriginal) => ({
   },
 }));
 
-const { quoteDrafts, unitsPerUsd } = await import("./resolve");
+const { quoteDrafts, unitsPerUsd, vmRetailRows, searchMetersWithAge } = await import("./resolve");
 
 function item(overrides: Partial<RetailItem>): RetailItem {
   return {
@@ -59,6 +59,11 @@ const D4S_V5: RetailItem[] = [
   item({ retailPrice: 0.08, productName: "Virtual Machines Dsv5 Series Windows", skuName: "D4s v5 Spot", meterName: "D4s v5 Spot" }),
 ];
 
+function p20(retailPrice: number, armRegionName = "eastus") {
+  return item({ retailPrice, armRegionName, serviceName: "Storage", productName: "Premium SSD Managed Disks",
+    skuName: "P20 LRS", meterName: "P20 LRS Disk", unitOfMeasure: "1/Month" });
+}
+
 function answer(items: RetailItem[]): Answer {
   return { items, source: "live", fetchedAt: new Date().toISOString() };
 }
@@ -96,8 +101,40 @@ describe("quoteDrafts for a VM", () => {
     expect(lines[1].hybridBenefit).toBe(true);
   });
 
+  it("bills only scheduled Windows licence hours on top of committed compute", async () => {
+    const dev = item({ type: "DevTestConsumption", retailPrice: 0.192, productName: "Virtual Machines Dsv5 Series Windows" });
+    respond = async () => answer([...D4S_V5, dev]);
+    const draft = { kind: "vm", region: "eastus", os: "windows", hoursPerMonth: 100 };
+    const { lines } = await quoteDrafts([
+      { ...draft, model: "ri-1" }, { ...draft, model: "sp-1" },
+      { ...draft, model: "ri-1", os: "windows-ahb" }, draft,
+    ], "USD");
+    const terms = { eaDiscountPct: 0, hybridBenefit: false, devTest: false };
+    expect(lines[0].prices.standard.commitmentLicenseHourly).toBeCloseTo(0.184);
+    expect(costLine(lines[0], terms).monthly).toBeCloseTo(1000 / 12 + 18.4);
+    expect(costLine(lines[1], terms).monthly).toBeCloseTo(0.13 * 730 + 18.4);
+    expect(costLine(lines[2], terms).monthly).toBeCloseTo(1000 / 12);
+    expect(costLine(lines[3], terms).monthly).toBeCloseTo(37.6);
+    expect(costLine(lines[3], { ...terms, devTest: true }).monthly).toBeCloseTo(19.2);
+    respond = async () => answer(D4S_V5.slice(1));
+    const incomplete = await quoteDrafts([{ ...draft, model: "ri-1" }], "USD");
+    expect(costLine(incomplete.lines[0], terms).unpriced).toBe(true);
+  });
+
+  it("isolates VM regions, SKU, currency, tier and rate type, and rejects conflicting prices", () => {
+    const shared = item({ retailPrice: 0.192, isPrimaryMeterRegion: false });
+    const candidates = [shared, item({ retailPrice: 1, armSkuName: "Standard_D8s_v5" }),
+      item({ retailPrice: 1, armRegionName: "westus" }), item({ retailPrice: 1, currencyCode: "CAD" }),
+      item({ retailPrice: 1, skuName: "Spot Plus" }), item({ retailPrice: 1, meterName: "D4s v5 Promo" }),
+      item({ retailPrice: 1, tierMinimumUnits: 1 }), item({ retailPrice: 1, unitOfMeasure: "1/Month" }),
+      item({ retailPrice: 0 }), item({ retailPrice: Number.NaN })];
+    const select = (rows: RetailItem[]) => vmRetailRows(rows, "Standard_D4s_v5", "USD", "eastus");
+    expect(select(candidates)).toEqual([shared]);
+    expect(select([...candidates, item({ retailPrice: 3 })])).toEqual([]);
+  });
+
   it("retains a valid three-year rate without assuming a PAYG baseline from reference prices", async () => {
-    respond = async () => answer([item({ retailPrice: 1800, type: "Reservation", reservationTerm: "3 Years" })]);
+    respond = async () => answer([item({ armRegionName: "canadacentral", retailPrice: 1800, type: "Reservation", reservationTerm: "3 Years" })]);
     const { lines } = await quoteDrafts([
       { kind: "vm", sku: "Standard_D4s_v5", region: "canadacentral", model: "ri-3" },
     ], "USD");
@@ -124,6 +161,15 @@ describe("quoteDrafts for a VM", () => {
     expect(lines[0].priceSource).toBe("reference");
     expect(lines[0].prices.standard.payg).toBe(0.214);
     expect(warnings.some((warning) => warning.includes("stored reference rate"))).toBe(true);
+  });
+
+  it("keeps the Linux reference out of the standard Windows and SQL books when benefit eligibility changes", async () => {
+    const draft = { kind: "vm", sku: "Standard_D4s_v5", region: "canadacentral", os: "windows-ahb" };
+    const { lines } = await quoteDrafts([draft, { ...draft, hybridBenefit: false }, { ...draft, os: "sql" }], "USD");
+    expect(lines[0].prices.ahb?.payg).toBe(0.214);
+    expect(lines[0].prices.standard.payg).toBeUndefined();
+    expect(lines[1].priceSource).toBe("unpriced");
+    expect(lines[2].priceSource).toBe("unpriced");
   });
 
   it("marks a size with no live or reference price as unpriced", async () => {
@@ -155,9 +201,9 @@ describe("unitsPerUsd", () => {
   it("divides the local Linux pay-as-you-go rate by the USD one, ignoring Windows and Spot", async () => {
     respond = async ({ currency }) =>
       answer(
-        currency === "USD"
+        (currency === "USD"
           ? [item({ retailPrice: 1, productName: "Virtual Machines Windows" }), item({ retailPrice: 0.1, skuName: "D2s v5 Spot" }), item({ retailPrice: 0.1 })]
-          : [item({ retailPrice: 0.137, currencyCode: "CAD" })],
+          : [item({ retailPrice: 0.137, currencyCode: "CAD" })]).map(x => ({ ...x, armSkuName: "Standard_D2s_v5" })),
       );
     const fx = await unitsPerUsd("CAD");
     expect(fx.source).toBe("live");
@@ -189,7 +235,7 @@ describe("architecture pricing", () => {
 
   it("uses the base compute plus the zone surcharge only for a bundled SQL database", async () => {
     const draft = role("three-tier", "SQL Database HA");
-    const service = { serviceName: "SQL Database", productName: "General Purpose - Compute Gen5" };
+    const service = { armRegionName: String(draft.region), serviceName: "SQL Database", productName: "General Purpose - Compute Gen5" };
     const zone = item({ ...service, skuName: "4 vCore Zone Redundancy", meterName: "Zone Redundancy vCore", retailPrice: 0.438384 });
     const base = item({ ...service, skuName: "4 vCore", meterName: "vCore", retailPrice: 0.73064 });
     respond = async ({ filter }) => answer(filter?.includes("priceType eq 'Reservation'") ? [] : [filter?.includes("skuName eq '4 vCore'") ? base : zone]);
@@ -202,8 +248,38 @@ describe("architecture pricing", () => {
     expect(partial.warnings.join(" ")).toContain("incomplete");
   });
 
+  it("uses SQL GP Gen5 savings plan rates per vCore, distinguishing the raw ZR add-on from the bundle", async () => {
+    const draft = { ...role("three-tier", "SQL Database HA"), region: "eastus", model: "sp-1" };
+    const service = { serviceName: "SQL Database", productName: "SQL Database Single/Elastic Pool General Purpose - Compute Gen5" };
+    const plan = (price: number) => [{ unitPrice: price, retailPrice: price, term: "1 Year" }];
+    const zone = item({ ...service, skuName: "4 vCore Zone Redundancy", meterName: "Zone Redundancy vCore", retailPrice: 0.36532, savingsPlan: plan(0.073064) });
+    const base = item({ ...service, skuName: "4 vCore", meterName: "vCore", retailPrice: 0.608868, savingsPlan: plan(0.1217736) });
+    const reservations = [item({ ...service, type: "Reservation", reservationTerm: "1 Year", skuName: "vCore", meterName: "vCore", retailPrice: 867 }),
+      item({ ...service, type: "Reservation", reservationTerm: "1 Year", skuName: "vCore ZR Zone Redundancy", meterName: "Zone Redundancy vCore", retailPrice: 520 })];
+    respond = async ({ filter }) => answer(filter?.includes("priceType eq 'Reservation'") ? reservations : [filter?.includes("skuName eq '4 vCore'") ? base : zone]);
+    const { lines } = await quoteDrafts([draft, { ...draft, includeBaseCompute: false }], "USD");
+    expect(costLine(lines[0], terms).monthly).toBeCloseTo((0.1217736 + 0.073064) * 4 * 730);
+    expect(costLine(lines[1], terms).monthly).toBeCloseTo(0.073064 * 4 * 730);
+    expect(lines[0].prices.standard.ri1).toBe((867 + 520) * 4);
+    expect(lines[1].prices.standard.ri1).toBe(520 * 4);
+  });
+
+  it("charges Automatic vCPUs for each pool and carries the explicit AKS Hybrid Benefit", async () => {
+    const fee = (meterName: string, retailPrice: number) => item({ serviceName: "Azure Kubernetes Service", meterName, retailPrice });
+    respond = async ({ filter }) => answer(filter?.includes("Storage") ? [p20(10)] :
+      filter?.includes("Kubernetes") ? [fee("Automatic General Purpose", 0.007841), fee("Automatic Hosted Control Plane", 0.16)] : D4S_V5);
+    const draft = { kind: "aks", tier: "automatic", nodes: 3, region: "eastus", hoursPerMonth: 100 };
+    const { lines } = await quoteDrafts([draft, { ...draft, includeClusterFee: false },
+      { ...draft, os: "windows-ahb", tier: "free" }], "USD");
+    const pool = 3 * (0.192 * 100 + 10);
+    expect(costLine(lines[0], terms).monthly).toBeCloseTo(pool + 3 * 4 * 100 * 0.007841 + 730 * 0.16);
+    expect(costLine(lines[1], terms).monthly).toBeCloseTo(pool + 3 * 4 * 100 * 0.007841);
+    expect(lines[2].hybridBenefit).toBe(true);
+    expect(costLine(lines[2], terms).monthly).toBeCloseTo(pool);
+  });
+
   it("does not price the Free AKS control plane from the paid FreeTierInfrastructureCost meter", async () => {
-    const disk = item({ meterName: "P20 LRS Disk", retailPrice: 10 });
+    const disk = p20(10);
     respond = async ({ filter }) => answer(filter?.includes("Storage") ? [disk] : D4S_V5);
     const { lines } = await quoteDrafts([role("dev-test", "AKS: Test cluster")], "USD");
     expect(lines[0].components.map(c => c.label)).not.toContain("AKS cluster");
@@ -213,8 +289,8 @@ describe("architecture pricing", () => {
   it("covers the vision CPU pool with PAYG when there is no reservation in the region", async () => {
     const draft = role("ai-vision", "AKS: Pre-processing");
     respond = async ({ filter }) => answer([filter?.includes("Storage")
-      ? item({ meterName: "P20 LRS Disk", retailPrice: 73.22 })
-      : item({ retailPrice: 0.677 })]);
+      ? p20(73.22, String(draft.region))
+      : item({ retailPrice: 0.677, armRegionName: String(draft.region), armSkuName: String(draft.sku) })]);
     const { lines, warnings } = await quoteDrafts([draft, { ...draft, model: "ri-3" }], "USD");
     expect(costLine(lines[0], terms).monthly).toBeCloseTo(2269.72);
     expect(costLine(lines[1], terms).unpriced).toBe(true);
@@ -240,7 +316,7 @@ describe("architecture pricing", () => {
   });
 
   it("keeps Dev/Test rates out of the standard book even when they appear first", async () => {
-    respond = async () => answer([item({ type: "DevTestConsumption", retailPrice: 1 }), item({ retailPrice: 3 })]);
+    respond = async () => answer([item({ serviceName: "Example", type: "DevTestConsumption", retailPrice: 1 }), item({ serviceName: "Example", retailPrice: 3 })]);
     const { lines } = await quoteDrafts([{ kind: "meter", serviceName: "Example" }], "USD");
     expect(lines[0].prices.standard.payg).toBe(3);
     expect(lines[0].prices.devtest?.payg).toBe(1);
@@ -248,7 +324,7 @@ describe("architecture pricing", () => {
 
   it("does not substitute Linux for a missing Windows license", async () => {
     respond = async () => answer([item({ retailPrice: 0.20 })]);
-    const { lines } = await quoteDrafts([{ kind: "vm", os: "windows" }, { kind: "vm", os: "windows-ahb" }], "USD");
+    const { lines } = await quoteDrafts([{ kind: "vm", os: "windows", region: "eastus" }, { kind: "vm", os: "windows-ahb", region: "eastus" }], "USD");
     expect(costLine(lines[0], terms).unpriced).toBe(true);
     expect(costLine(lines[1], terms).monthly).toBeCloseTo(146);
   });
@@ -256,8 +332,8 @@ describe("architecture pricing", () => {
   it("keeps the original fetch date on cached or stale rates, including multi-meter lines", async () => {
     const old = "2026-03-01T00:00:00.000Z";
     respond = async ({ filter }) => filter?.includes("Storage")
-      ? { items: [item({ meterName: "P20 LRS Disk", retailPrice: 10 })], source: "stale", fetchedAt: old }
-      : { items: D4S_V5, source: "cache", fetchedAt: "2026-03-02T00:00:00.000Z" };
+      ? { items: [p20(10, "canadacentral")], source: "stale", fetchedAt: old }
+      : { items: D4S_V5.map(row => ({ ...row, armRegionName: "canadacentral", armSkuName: filter?.match(/armSkuName eq '([^']+)'/)?.[1] })), source: "cache", fetchedAt: "2026-03-02T00:00:00.000Z" };
     const { lines, warnings } = await quoteDrafts([role("three-tier", "Web tier"), role("three-tier", "Application tier")], "USD");
     expect(lines[0].priceSource).toBe("cache");
     expect(lines[1]).toMatchObject({ priceSource: "stale", pricedAt: old });
@@ -288,4 +364,64 @@ it("keeps the original workload order when two retail lookups finish out of sequ
   expect(finished[0]).toBe("Second");
   expect(lines.map(line => line.role)).toEqual(roles);
   expect(lines.map(line => line.prices.standard.payg)).toEqual([1, 2, 2]);
+});
+
+describe("meter matching and disk pricing", () => {
+  const terms = { eaDiscountPct: 0, hybridBenefit: false, devTest: false };
+
+  it("uses only global meters on Global and groups complete catalogs before limiting rows", async () => {
+    const global = item({ armRegionName: "Global", serviceName: "Storage", retailPrice: 2 });
+    respond = async () => answer([item({ serviceName: "Storage", retailPrice: 4 }), ...Array(90).fill(global)]);
+    const result = await searchMetersWithAge({ region: "global", currency: "USD", serviceName: "Storage" });
+    expect(result.items).toHaveLength(90);
+    const { lines } = await quoteDrafts([{ kind: "meter", serviceName: "Storage", region: "global" }], "USD");
+    expect(lines[0].prices.standard.payg).toBe(2);
+    expect(calls.every(q => q.filter?.includes("armRegionName eq 'Global'"))).toBe(true);
+  });
+
+  it("rejects conflicting and incomplete tier ladders, and respects Dev/Test thresholds", async () => {
+    const draft = { kind: "meter", region: "eastus", serviceName: "Storage", usage: 12 };
+    const row = (retailPrice: number, tierMinimumUnits = 0) => item({ serviceName: "Storage", unitOfMeasure: "1 GB", retailPrice, tierMinimumUnits });
+    for (const rows of [[row(1), row(2)], [row(1, 5)], [row(1), row(-1, 10)]]) {
+      respond = async () => answer(rows);
+      const result = await quoteDrafts([draft], "USD");
+      expect(costLine(result.lines[0], terms).unpriced).toBe(true);
+    }
+    respond = async () => answer([row(2), ...[row(0), row(1, 5)].map(r => ({ ...r, type: "DevTestConsumption" }))]);
+    const result = await quoteDrafts([draft], "USD");
+    expect(costLine(result.lines[0], { ...terms, devTest: true }).monthly).toBe(7);
+  });
+
+  it("uses regional operations, caps SSD charges per disk, and requires requested extras", async () => {
+    const disk = { kind: "disk", region: "eastus", series: "standard-ssd", size: "E10", redundancy: "ZRS", count: 2 };
+    const row = (meterName: string, retailPrice: number, unitOfMeasure: string) => item({
+      serviceName: "Storage", productName: "Standard SSD Managed Disks", meterName, retailPrice, unitOfMeasure });
+    const main = row("E10 ZRS Disk", 14.4, "1/Month");
+    respond = async () => answer([main, row("E10 ZRS Disk Operations", 0.002, "10K"),
+      row("Disk Transactions ZRS Disk Operations", 0.003, "10K")]);
+    const { lines } = await quoteDrafts([{ ...disk, operations: 1e9 }], "USD");
+    expect(costLine(lines[0], terms).monthly).toBeCloseTo(2 * (14.4 + 428_000 * 730 / 10_000 * 0.003));
+    respond = async () => answer([main]);
+    const incomplete = await quoteDrafts([{ ...disk, operations: 500 }, { ...disk, snapshotGb: 100 }], "USD");
+    for (const line of incomplete.lines) expect(costLine(line, terms).unpriced).toBe(true);
+  });
+
+  it("prices provisioned capacity, IOPS and throughput per disk and rejects invalid sizes", async () => {
+    const disk = { kind: "disk", region: "eastus", series: "premium-v2", size: "128", count: 2 };
+    const rate = (name: string, retailPrice: number, tierMinimumUnits = 0, ultra = false) => {
+      const skuName = ultra ? "Ultra LRS" : "Premium LRS";
+      return item({ serviceName: "Storage", productName: ultra ? "Ultra Disks" : "Azure Premium SSD v2",
+        skuName, meterName: `${skuName} Provisioned ${name}`, retailPrice, tierMinimumUnits,
+        unitOfMeasure: name === "Capacity" ? "1 GiB/Hour" : "1/Hour" });
+    };
+    respond = async () => answer([rate("Capacity", 0.00011), rate("IOPS", 0), rate("IOPS", 0.000007, 3000),
+      rate("Throughput (MBps)", 0), rate("Throughput (MBps)", 0.000055, 125), rate("Capacity", 0.000164, 0, true),
+      rate("IOPS", 0.000068, 0, true), rate("Throughput (MBps)", 0.000479, 0, true)]);
+    const { lines } = await quoteDrafts([disk, { ...disk, iops: 5000, throughputMbps: 500 }, { ...disk, series: "ultra" },
+      { ...disk, size: "P20" }, { ...disk, iops: 90000 }], "USD");
+    expect(costLine(lines[0], terms).monthly).toBeCloseTo(2 * 730 * 128 * 0.00011);
+    expect(costLine(lines[1], terms).monthly).toBeCloseTo(2 * 730 * (128 * 0.00011 + 2000 * 0.000007 + 375 * 0.000055));
+    expect(costLine(lines[2], terms).monthly).toBeCloseTo(2 * 730 * (128 * 0.000164 + 100 * 0.000068 + 0.000479));
+    for (const line of lines.slice(3)) expect(costLine(line, terms).unpriced).toBe(true);
+  });
 });

@@ -9,11 +9,10 @@ import { HOURS_PER_MONTH, MODEL_LABEL } from "@/lib/pricing/types";
 import { computeDetail, getVmSpec } from "@/lib/vm/specs";
 import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { DiffBar, HBars } from "./charts";
-import { vmQuery, type VmMarket } from "@/lib/vm/market";
+import { medianRate, vmHourlyRate, vmQuery, type VmMarket, type VmRates as Rates } from "@/lib/vm/market";
 import { VmControls, VmSheetButton, useVmMarket, useVmRates } from "./vm-controls";
 import { Field, Segmented } from "./ui";
 
-type Rates = { payg?: number; spot?: number; low?: number; sp1?: number; sp3?: number; ri1?: number; ri3?: number };
 type RegionRow = { region: string; name: string; geography: string; linux: Rates; windows: Rates };
 type View = VmMarket & {
   spec: {
@@ -94,18 +93,18 @@ export function VmPage({ sku, initialMarket, offered = null, offeredAsOf = null 
     if (!view) return [];
     return view.regions
       .filter((row) => geo === "all" || row.geography === geo)
-      .map((row) => ({ ...row, price: priceOf(os === "linux" ? row.linux : row.windows, tier, model) }))
+      .map((row) => ({ ...row, price: vmHourlyRate(os === "linux" ? row.linux : row.windows, tier, model) }))
       .filter((row) => row.price != null)
       .sort((a, b) => (a.region === region ? -1 : b.region === region ? 1 : 0)) as (RegionRow & { price: number })[];
   }, [view, geo, os, tier, model, region]);
 
   const spec = view?.spec ?? localSpec(sku);
   const focus = view?.regions.find(row => row.region === region);
-  const selectedRate = focus ? priceOf(focus[os], tier, model) : null;
+  const selectedRate = focus ? vmHourlyRate(focus[os], tier, model) : null;
   const prices = rows.map(row => row.price).sort((a, b) => a - b);
   const min = prices[0];
   const max = prices.at(-1);
-  const median = prices[Math.floor((prices.length - 1) / 2)];
+  const median = medianRate(prices);
   const priceCurrency = view?.currency ?? currency;
   const hourly = (value: number) => rate(value, priceCurrency, value >= 1 ? 3 : 4);
   const formatPrice = (value: number) => period === "hour" ? hourly(value) : money(value, priceCurrency);
@@ -178,7 +177,7 @@ export function VmPage({ sku, initialMarket, offered = null, offeredAsOf = null 
           <Field label="Period"><Segmented value={period} onChange={setPeriod} label="Period" options={[{ value: "hour", label: "Hour" }, { value: "month", label: "Month" }, { value: "year", label: "Year" }]} /></Field>
           <Field label="OS"><Segmented value={os} onChange={setOs} label="Operating system" options={[{ value: "linux", label: "Linux" }, { value: "windows", label: "Windows" }]} /></Field>
           <Field label="Tier"><Segmented value={tier} onChange={setTier} label="Tier" options={[{ value: "standard", label: "Standard" }, { value: "spot", label: "Spot" }, { value: "low", label: "Low priority" }]} /></Field>
-          <Field label="Payment" hint="Reserved prices are the full term commitment, shown here as an hourly or monthly equivalent.">
+          {tier === "standard" && <Field label="Payment" hint="Reservations use the full term price spread across all hours in the term.">
             <select className="text-input" value={model} onChange={(event) => setModel(event.target.value as typeof model)}>
               <option value="payg">Pay as you go</option>
               <option value="sp-1">1 year savings plan</option>
@@ -186,7 +185,7 @@ export function VmPage({ sku, initialMarket, offered = null, offeredAsOf = null 
               <option value="ri-1">1 year reserved</option>
               <option value="ri-3">3 year reserved</option>
             </select>
-          </Field>
+          </Field>}
           <Field label="Chart and table geography">
             <select className="text-input" value={geo} onChange={(event) => setGeo(event.target.value)}>
               <option value="all">All</option>
@@ -196,7 +195,7 @@ export function VmPage({ sku, initialMarket, offered = null, offeredAsOf = null 
           <Segmented value={viewMode} onChange={setViewMode} label="View" options={[{ value: "chart", label: "Chart" }, { value: "table", label: "Table" }]} />
         </div>
         {busy && <p>Retrieving pay-as-you-go, reservation and savings plan rates from Azure.</p>}
-        {min != null && max != null ? (
+        {min != null && max != null && median != null ? (
           <p className="muted num">Cheapest {formatPrice(extend(min, period))} · median {formatPrice(extend(median, period))} · highest {formatPrice(extend(max, period))} · spread {min > 0 ? formatPercent((max - min) / min) : "—"}</p>
         ) : view ? <p className="warn">No published rate for this combination.</p> : null}
         {viewMode === "chart" ? (
@@ -219,10 +218,11 @@ export function VmPage({ sku, initialMarket, offered = null, offeredAsOf = null 
 
       {focus ? (
         <section className="card pad" style={{ marginTop: 16 }}>
-          <h2>Ways to pay · {focus.name}</h2>
+          <h2>Ways to pay · {focus.name} · per {period}</h2>
+          {os === "windows" && <p className="muted">Windows commitments include the license at full runtime. Azure Hybrid Benefit is excluded.</p>}
           <HBars
-            rows={modelRows(os === "linux" ? focus.linux : focus.windows).map((row) => ({ label: row.label, value: extend(row.hourly, "month"), tone: row.tone }))}
-            format={(value) => money(value, priceCurrency)}
+            rows={modelRows(os === "linux" ? focus.linux : focus.windows).map((row) => ({ label: row.label, value: extend(row.hourly, period), tone: row.tone }))}
+            format={formatPrice}
           />
         </section>
       ) : null}
@@ -237,9 +237,9 @@ export function VmPage({ sku, initialMarket, offered = null, offeredAsOf = null 
                 <SortTh table={altTable} sortKey="why">Why</SortTh>
                 <SortTh table={altTable} sortKey="vcpus" numeric>vCPU</SortTh>
                 <SortTh table={altTable} sortKey="memory" numeric>Memory</SortTh>
-                <SortTh table={altTable} sortKey="linux" numeric className="right">Linux</SortTh>
-                <SortTh table={altTable} sortKey="windows" numeric className="right">Windows</SortTh>
-                <SortTh table={altTable} sortKey="diff" numeric>Versus this size</SortTh>
+                <SortTh table={altTable} sortKey="linux" numeric className="right">Linux / hour</SortTh>
+                <SortTh table={altTable} sortKey="windows" numeric className="right">Windows / hour</SortTh>
+                <SortTh table={altTable} sortKey="diff" numeric>vs Linux PAYG</SortTh>
               </tr>
             </thead>
             <tbody>
@@ -274,14 +274,10 @@ function keyFacts(view: View, month: (hourly: number) => string): Fact[] {
     value: `${month(baseline)}/mo`,
     note: home.name,
   }];
-  const commitments = [
-    { name: "3 year reserved", hourly: home.linux.ri3 != null ? home.linux.ri3 / 26280 : null },
-    { name: "3 year savings plan", hourly: home.linux.sp3 ?? null },
-    { name: "1 year reserved", hourly: home.linux.ri1 != null ? home.linux.ri1 / 8760 : null },
-  ].filter((item): item is { name: string; hourly: number } => item.hourly != null && item.hourly < baseline);
+  const commitments = modelRows(home.linux).filter((row) => row.tone === "good" && row.hourly < baseline);
   if (commitments.length) {
     const best = commitments.reduce((a, b) => (b.hourly < a.hourly ? b : a));
-    facts.push({ label: "Best commitment", value: `${month(best.hourly)}/mo`, note: `${best.name} · saves ${formatPercent(1 - best.hourly / baseline)}`, tone: "good" });
+    facts.push({ label: "Best commitment", value: `${month(best.hourly)}/mo`, note: `${best.label} · saves ${formatPercent(1 - best.hourly / baseline)}`, tone: "good" });
   }
   if (home.windows.payg != null) {
     const extra = home.windows.payg - baseline;
@@ -365,16 +361,6 @@ function Gauge({ label, value, unit, width, note }: { label: string; value: stri
   );
 }
 
-function priceOf(rates: Rates, tier: string, model: string): number | null {
-  if (tier === "spot") return rates.spot ?? null;
-  if (tier === "low") return rates.low ?? null;
-  if (model === "sp-1") return rates.sp1 ?? null;
-  if (model === "sp-3") return rates.sp3 ?? null;
-  if (model === "ri-1") return rates.ri1 != null ? rates.ri1 / 8760 : null;
-  if (model === "ri-3") return rates.ri3 != null ? rates.ri3 / 26280 : null;
-  return rates.payg ?? null;
-}
-
 function extend(hourly: number, period: "hour" | "month" | "year"): number {
   if (period === "month") return hourly * HOURS_PER_MONTH;
   if (period === "year") return hourly * 8760;
@@ -384,10 +370,13 @@ function extend(hourly: number, period: "hour" | "month" | "year"): number {
 function modelRows(rates: Rates): { label: string; hourly: number; tone?: "good" | "warn" }[] {
   const rows: { label: string; hourly: number; tone?: "good" | "warn" }[] = [];
   if (rates.payg != null) rows.push({ label: "Pay as you go", hourly: rates.payg });
-  if (rates.sp1 != null) rows.push({ label: "1 year savings plan", hourly: rates.sp1, tone: "good" });
-  if (rates.sp3 != null) rows.push({ label: "3 year savings plan", hourly: rates.sp3, tone: "good" });
-  if (rates.ri1 != null) rows.push({ label: "1 year reserved", hourly: rates.ri1 / 8760, tone: "good" });
-  if (rates.ri3 != null) rows.push({ label: "3 year reserved", hourly: rates.ri3 / 26280, tone: "good" });
+  for (const [model, label] of [
+    ["sp-1", "1 year savings plan"], ["sp-3", "3 year savings plan"],
+    ["ri-1", "1 year reserved"], ["ri-3", "3 year reserved"],
+  ]) {
+    const hourly = vmHourlyRate(rates, "standard", model);
+    if (hourly != null) rows.push({ label, hourly, tone: "good" });
+  }
   if (rates.spot != null) rows.push({ label: "Spot", hourly: rates.spot, tone: "warn" });
   if (rates.low != null) rows.push({ label: "Low priority", hourly: rates.low, tone: "warn" });
   return rows;

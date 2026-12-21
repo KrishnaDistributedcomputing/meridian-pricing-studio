@@ -8,6 +8,7 @@ import { chromium, expect } from "@playwright/test";
 import { checkCanvas } from "./canvas.mjs";
 import { checkEditor } from "./editor.mjs";
 import { checkContrast } from "./contrast.mjs";
+import { checkArchitecture } from "./architectures.mjs";
 import { checkReview } from "./review.mjs";
 import { checkImports } from "./imports.mjs";
 import { checkAvd } from "./avd.mjs";
@@ -106,6 +107,7 @@ try {
     await exercise(origin, checkReview, "email and platform usage");
     await exercise(origin, checkImports, "version upload and mapping");
     await exercise(origin, checkAvd, "AVD architecture and budget", {guest:true});
+    await exercise(origin, checkArchitecture, "architecture data and security flows", {guest:true});
   }
 } catch (error) {
   // A fixed test stage and viewport are sufficient to reproduce a failure.

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { regionById, regionLabel, regionsByGeography, REGIONS } from "@/lib/azure/regions";
 import { useDisplayFormat } from "@/lib/display-client";
 import {
-  additions, allowances, avdCsv, defaults, displayAmount, extraKeys, GUIDE, GUIDE_REGION, ledger, MONTH, plans, priceAvd, services,
+  additions, allowances, avdCsv, defaults, displayAmount, externalAccess, extraKeys, GUIDE, GUIDE_REGION, ledger, MONTH, plans, priceAvd, services,
   type Configuration, type Estimate, type Plan, type Rates, type RetailCard, type Side,
 } from "@/lib/avd/model";
 import { AvdDiagram } from "./avd-diagram";
@@ -27,7 +27,8 @@ function validCard(card: RetailCard, region: string) {
   const positive = (value?: number) => value !== undefined && Number.isFinite(value) && value > 0;
   return [payg, reserved, savings, disk].every(positive)
     && (files === undefined ? !!v2 : positive(files))
-    && (card.externalAvailable === false || (card.externalAvailable === true && [apps, desktop].every(positive)))
+    && [apps, desktop].every(value => value === undefined || positive(value))
+    && card.externalAvailable === (apps !== undefined && desktop !== undefined)
     && (!v2 || [v2.storage, v2.iops, v2.throughput].every(positive));
 }
 
@@ -109,7 +110,7 @@ export function AvdCosting({ children, initialRegion = GUIDE_REGION }: { childre
   const retail = !guide && card?.region === region ? card : undefined;
   const guideShown = home && !retail && !c.v2;
   const regional = guideShown ? GUIDE : retail?.rates;
-  const needsAccess = retail?.externalAvailable === false && c.external.users > 0;
+  const needsAccess = !!retail && externalAccess(c, retail.rates).charge === undefined;
   const needsV1 = !!regional && !c.v2 && !regional.files;
   const needsV2 = !!regional && c.v2 && !regional.v2;
   const rates = needsAccess || needsV1 || needsV2 ? undefined : regional;
@@ -142,7 +143,7 @@ export function AvdCosting({ children, initialRegion = GUIDE_REGION }: { childre
         return;
       }
       if (force && initialRevision === revision.current) {
-        if (rates && (c.v2 ? next.rates.v2 : next.rates.files) && (!c.external.users || next.externalAvailable)) {
+        if (rates && (c.v2 ? next.rates.v2 : next.rates.files) && externalAccess(c, next.rates).charge !== undefined) {
           const amount = priceAvd(c, next.rates).sum("budget");
           setComparison({ before: sum("budget"), after: amount });
         }
@@ -238,8 +239,12 @@ export function AvdCosting({ children, initialRegion = GUIDE_REGION }: { childre
       <p className={s.subtext}>{isInternal
         ? data.newLicences + " new × " + cad(c.licence) + " = " + cad(data.access) + ". Enter your contracted price. " + cad(40) + " is an example."
         : !data.users ? "The external pool is off. No external access fees are included."
-        : !rates?.desktop || !rates.apps ? "The external access subtotal requires local desktop and RemoteApp prices."
-        : data.desktops + " desktops × " + unit(rates.desktop) + " + " + appsOnly + " RemoteApp only × " + unit(rates.apps) + " = " + cad(data.access) + ". Each person counts once."}</p>
+        : !data.active ? "No active customers this month. Profile storage and configured pool costs still apply."
+        : !rates ? "The access subtotal requires local prices for the active user types."
+        : [
+            data.desktops && rates.desktop ? data.desktops + " desktops × " + unit(rates.desktop) : "",
+            appsOnly && rates.apps ? appsOnly + " RemoteApp only × " + unit(rates.apps) : "",
+          ].filter(Boolean).join(" + ") + " = " + cad(data.access) + ". Each person counts once."}</p>
       {!isInternal && <div className={s.inline}>
         <button type="button" aria-pressed={data.desktops === 0} disabled={!data.active} onClick={() => change({ desktops: 0 })}>RemoteApp only</button>
         <button type="button" aria-pressed={data.desktops === data.active && data.active > 0} disabled={!data.active} onClick={() => change({ desktops: data.active })}>All desktops</button>
@@ -299,8 +304,8 @@ export function AvdCosting({ children, initialRegion = GUIDE_REGION }: { childre
     {!region && <p role="alert" className={s.caveat}>This link has no valid Azure region. Select one to price the workload.</p>}
     {access && <p role="status" className={s.caveat}>{name} {access === "restricted" ? "has restricted access" : "is in preview"}. Verify subscription access and service availability before planning a deployment.</p>}
     {error && <p role="alert" className={s.caveat}>{error} {guideShown ? "The dated guide is shown for Canada Central." : "The budget is withheld until prices are verified."}</p>}
-    {retail?.externalAvailable === false && !needsAccess && <p role="status" className={s.caveat}>Internal pool only. Microsoft does not list both external access prices for {name}.</p>}
-    {needsAccess && <p role="alert" className={s.caveat}>External user access rates are missing for {name}. Set <a href="#avd-external-users">Registered customers</a> to zero to price just the internal pool, or select another region.</p>}
+    {retail?.externalAvailable === false && !needsAccess && <p role="status" className={s.caveat}>Some external access rates are unavailable in {name}. The current user mix does not use those rates.</p>}
+    {needsAccess && <p role="alert" className={s.caveat}>External user access rates are missing for the active user mix in {name}. Review the <a href="#avd-external-users">external pool</a> or select another region.</p>}
     {needsV1 && <p role="alert" className={s.caveat}>Azure Files Premium LRS v1 rates are unavailable for {name}. Choose <a href="#avd-storage">provisioned v2</a> or another region.</p>}
     {needsV2 && <p role="alert" className={s.caveat}>Azure Files SSD LRS v2 rates are unavailable for {name}. Choose <a href="#avd-storage">provisioned v1</a> or another region.</p>}
     {rates && comparison && <p role="status" className={s.notice}>Monthly budget before refresh was {cad(comparison.before)}. Refreshed budget is {cad(comparison.after)} with the same quantities.</p>}

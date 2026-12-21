@@ -1,6 +1,7 @@
 import { REGIONS } from "../azure/regions";
+import { decimalAdd } from "../estimates/money";
 import { CURRENCIES, type CurrencyCode } from "../pricing/types";
-import { AI_MODELS, WORKLOAD_PRESETS, parseAiDiscount, type AiCost, type AiWorkload } from "./cost";
+import { AI_MODELS, MIN_CACHE_TOKENS, WORKLOAD_PRESETS, parseAiDiscount, type AiCost, type AiWorkload } from "./cost";
 
 export type AiQuoteInput = {
   presetId: string;
@@ -38,6 +39,7 @@ export function quoteInput(raw: unknown): AiQuoteInput | null {
     if (!OPTIONS[key].includes(workload[key])) return null;
     clean[key] = workload[key];
   }
+  if (clean.inputTokens < MIN_CACHE_TOKENS && clean.cachedPct) return null;
   return { presetId, modelId, embeddingId, region, currency, discountPct, workload: clean };
 }
 
@@ -45,9 +47,10 @@ export function quoteInput(raw: unknown): AiQuoteInput | null {
 export const amount = (n: number) => n.toFixed(10);
 export function quoteAmounts(cost: AiCost) {
   if (!cost.priced) throw new Error("Cannot save a quote with missing token rates.");
+  const parts = { input: amount(cost.input), cached: amount(cost.cached), output: amount(cost.output), embedding: amount(cost.embedding) };
+  const monthly = decimalAdd(Object.values(parts));
   return {
-    input: amount(cost.input), cached: amount(cost.cached), output: amount(cost.output),
-    embedding: amount(cost.embedding), monthly: amount(cost.monthly), annual: amount(cost.monthly * 12),
+    ...parts, monthly, annual: decimalAdd(Array<string>(12).fill(monthly)),
     saved: amount(cost.saved),
     // Include the retail amount in the reviewed totals even when a full discount makes net zero.
     ...(cost.discountPct > 0 ? { retailMonthly: amount(cost.retailMonthly), discountAmount: amount(cost.discountAmount) } : {}),

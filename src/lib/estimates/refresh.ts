@@ -117,16 +117,22 @@ export async function refreshEstimate(
   if (review.blocked) return { ok: false as const, code: "invalid", error: review.blocked };
 
   const changeNote = `Azure retail refresh from v${expectedVersion}. ${review.changed} changed, ${review.matched} verified, ${review.rows.length - review.matched} retained without a new rate.`;
+  const first = rates[0];
+  const ai = first?.matched && "batchBasis" in first && typeof first.batchBasis === "string"
+    && "deployment" in first && typeof first.deployment === "string"
+    ? { Deployment: first.deployment, "Batch assumption": first.batchBasis } : null;
   const updated: ParsedEstimate = {
     ...estimate, createdUtc: checkedAt, monthlyTotal: review.monthly.after,
     annualTotal: review.annual.after, upfrontTotal: review.upfront.after,
-    assumptions: { ...estimate.assumptions, refresh: changeNote },
+    scenario: ai ? estimate.scenario.replace(/Global (Standard( \+ Global Batch)?|Batch)$/, ai.Deployment) : estimate.scenario,
+    assumptions: { ...estimate.assumptions, ...ai, refresh: changeNote },
     lines: estimate.lines.map((line, i) => {
       const row = review.rows[i];
       const quote = rates[i];
       const source = quote.matched && "rates" in quote ? quote.rates as ParsedLine["rates"] : line.rates;
       return {
         ...line, monthlyCost: row.monthly.after, upfrontCost: row.upfront.after,
+        licensing: quote.matched && "licensing" in quote && typeof quote.licensing === "string" ? quote.licensing : line.licensing,
         rates: { ...source, retailReview: { checkedAt, matched: row.matched, reason: row.reason } },
       };
     }),

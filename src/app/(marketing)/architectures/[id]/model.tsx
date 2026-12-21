@@ -8,6 +8,7 @@ import { OperationsMap } from "@/components/operations-map";
 import { ArchitectureScenario } from "@/components/architecture-scenario";
 import { extraComponents, matchesQuote } from "@/lib/architecture/comparison";
 import { controlInputs, modelReturnKey } from "@/lib/cost-models/controls";
+import type { FlowProfile } from "@/lib/architecture/flow-profile";
 import type { Runbook } from "@/lib/architecture/runbooks/types";
 import type { TrafficRoute } from "@/lib/architecture/routes";
 import g from "@/components/operating-guide.module.css";
@@ -37,6 +38,7 @@ export function Share({ url }: { url: string }) {
 }
 
 type ModelProps = {
+  profileData: FlowProfile;
   nodes: ReturnType<typeof componentCosts>;
   lines: ReturnType<typeof designBudget>["lines"];
   route: TrafficRoute;
@@ -46,7 +48,7 @@ type ModelProps = {
   url: string;
 };
 
-export function Model({ nodes, lines, model: reference, batch, url, book, route }: ModelProps) {
+export function Model({ profileData, nodes, lines, model: reference, batch, url, book, route }: ModelProps) {
   const [location, setLocation] = useState<CostModel>();
   const model = location ?? reference;
   const regional = moved(reference, model);
@@ -145,8 +147,18 @@ export function Model({ nodes, lines, model: reference, batch, url, book, route 
     return { ...line, label, priced, monthly: priced?.monthly ?? line.monthly };
   });
   const display = !!quote || (!regional && !custom && !error);
+  function componentTitle(name: string) {
+    if (model.id === "ai-ptu" && name === "50 provisioned units") return values[0] + " provisioned units";
+    if (model.id === "windows-migration" && name.startsWith("Defender for ")) return "Defender for " + (values[0] + values[1] + 3) + " VMs";
+    if (model.id === "canada-dr" && regional) return name.replace(/^Central /, "Primary ").replace(/^East /, "Standby ");
+    return name;
+  }
   const liveNodes = [...nodes,...extra.map(item=>({label:item.component,icon:item.icon,parent:item.parent,monthly:null}))].map((node,i)=>({
-    ...node, label: model.id==="ai-ptu" && node.label==="50 provisioned units" ? values[0]+" provisioned units" : node.label,
+    ...node, label: componentTitle(node.label),
+    meters: display ? rows.filter(line => line.node === i).map(line => ({
+      role: line.priced?.role ?? line.label, region: line.priced ? regionLabel(line.priced.region) : line.region,
+      usage: line.priced?.usage ?? line.basis, detail: line.priced?.detail, monthly: line.monthly,
+    })) : [],
     monthly:display ? rows.reduce((sum,line)=>line.node===i ? sum+line.monthly:sum,0) : null,
   }));
   const shown = selected === null ? rows : rows.filter(line => line.node === selected);
@@ -186,7 +198,7 @@ export function Model({ nodes, lines, model: reference, batch, url, book, route 
       <a href="#security">Security</a><a href="#audit">Auditing</a><a href="#governance">Governance</a><a href="#recovery">HA and DR</a>
     </nav>
     <section id="operations" className={g.anchor} aria-label="Architecture and trust boundaries">
-      <OperationsMap model={model} book={book} route={route} nodes={liveNodes} onSelect={select} priceLabel={label}/>
+      <OperationsMap profile={profileData} model={model} book={book} route={route} nodes={liveNodes} onSelect={select} priceLabel={label}/>
     </section>
     <section className={s.inputs+" "+g.anchor} id="assumptions">
       <div className={s.subhead}>
@@ -226,7 +238,7 @@ export function Model({ nodes, lines, model: reference, batch, url, book, route 
               <small className={s.formula}><QuoteFormula parts={line.priced.usageParts} currency="USD" fallback={line.priced.usage} /></small>
             </>}
           </th>
-          <td>{line.component}</td>
+          <td>{liveNodes[line.node].label}</td>
           <td>{line.pillar} / {line.area}</td>
           <td data-charge={line.priced?.monthly}>{usd(line.monthly)}</td>
         </tr>)}</tbody>

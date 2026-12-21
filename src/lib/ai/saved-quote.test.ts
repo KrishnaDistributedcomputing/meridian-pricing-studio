@@ -10,6 +10,7 @@ import { runInOrg } from "../tenant";
 import { AI_MODELS, aiCost, WORKLOAD_PRESETS } from "./cost";
 import { quoteAmounts, quoteInput } from "./quote-input";
 import { isAiQuote, matchAiQuote, priceAiQuote } from "./saved-quote";
+import { tokenPrices } from "./token-prices";
 
 const stubs = vi.hoisted(() => ({
   assertSameOrigin: vi.fn(), userFromRequest: vi.fn(), rateLimit: vi.fn(),
@@ -27,7 +28,10 @@ const input = {
   presetId: "rag", modelId: model.id, embeddingId: embedding.id, region: "eastus",
   workload: { requestsPerDay: 5000, daysPerMonth: 30, ...WORKLOAD_PRESETS.find(p => p.id === "rag")!.workload, batchPct: 50 },
 };
-const rates = { [model.meters.input]: 0.25, [model.meters.cached!]: 0.025, [model.meters.output!]: 2, [embedding.meters.input]: 0.02 };
+const rates = {
+  [model.meters.input]: 0.25, [model.meters.cached!]: 0.025, [model.meters.output!]: 2, [embedding.meters.input]: 0.02,
+  [model.batch!.input]: 0.125, [model.batch!.cached!]: 0.0125, [model.batch!.output]: 1,
+};
 const expected = quoteAmounts(aiCost(model, input.workload, rates, embedding));
 const body = { name: "RAG pilot", input, expected };
 const request = (data: unknown = body) => POST(new Request("https://example.org/api/ai/quotes", {
@@ -58,12 +62,27 @@ beforeEach(() => {
 });
 
 describe("AI quotes", () => {
+  it("retrieves comparison meters together and saves against the exact seven requested meters", async () => {
+    const data = prices();
+    data.items.push({ ...data.items[0], meterName: "Unrelated Global model" });
+    stubs.queryPrices.mockResolvedValueOnce(data);
+    const comparison = await tokenPrices("eastus", "USD");
+    expect(stubs.queryPrices).toHaveBeenCalledTimes(1);
+    expect(stubs.queryPrices.mock.calls[0][0].filter).toContain("productName eq 'Azure OpenAI GPT5'");
+    expect(comparison.rates).toEqual(rates);
+    const quote = await priceAiQuote(input, "Saved");
+    expect(quote?.amounts).toEqual(expected);
+    expect(stubs.queryPrices).toHaveBeenCalledTimes(2);
+    for (const meter of Object.keys(rates)) expect(stubs.queryPrices.mock.calls[1][0].filter).toContain(`meterName eq '${meter}'`);
+  });
+
   it("accepts every preset and rejects quantities and models outside the form", () => {
     for (const preset of WORKLOAD_PRESETS) {
       expect(quoteInput({ ...input, presetId: preset.id, workload: { ...input.workload, ...preset.workload } })).toBeTruthy();
     }
     expect(quoteInput({ ...input, modelId: embedding.id })).toBeNull();
     expect(quoteInput({ ...input, workload: { ...input.workload, inputTokens: -1 } })).toBeNull();
+    expect(quoteInput({ ...input, workload: { ...input.workload, inputTokens: 600, cachedPct: 40 } })).toBeNull();
     expect(quoteInput({ ...input, region: "unknown" })).toBeNull();
   });
 
@@ -122,13 +141,30 @@ describe("AI quotes", () => {
     const free = prices();
     for (const row of free.items) row.retailPrice = 0;
     const ambiguous = { ...free, items: [...free.items, prices().items[3]] };
-    const missing = { ...free, items: [...free.items.slice(0, 3), { ...free.items[3], retailPrice: null }] };
+    const missing = { ...free, items: free.items.map((row, i) => i === 3 ? { ...row, retailPrice: null } : row) };
     stubs.queryPrices.mockResolvedValueOnce(free).mockResolvedValueOnce(ambiguous).mockResolvedValueOnce(missing);
     const quote = await priceAiQuote(input, "Zero rates");
     expect(quote?.amounts.monthly).toBe("0.0000000000");
     expect(quote?.estimate.lines).toHaveLength(4);
     expect(await priceAiQuote(input, "Conflicting rates")).toBeNull();
     expect(await priceAiQuote(input, "Missing rates")).toBeNull();
+  });
+
+  it("retains the entire saved quote if the region has no Batch meters or legacy settings are invalid", async () => {
+    const quote = await priceAiQuote(input, "Saved");
+    if (!quote) throw new Error("Expected a quote");
+    const { lines } = quote.estimate;
+    const region = prices();
+    region.items = region.items.filter(row => !row.meterName.includes("Batch"));
+    stubs.queryPrices.mockResolvedValueOnce(region);
+    const previous = structuredClone(lines);
+    const retained = await matchAiQuote(lines, "USD");
+    expect(retained.every(row => !row.matched && row.reason.includes("Batch"))).toBe(true);
+    expect(retained.map(row => row.monthlyCost)).toEqual(previous.map(row => row.monthlyCost));
+    expect(lines).toEqual(previous);
+    const incompatible = { ...input, workload: { ...input.workload, inputTokens: 600 } };
+    for (const line of lines) line.originalSettings.meridianAiQuote = JSON.stringify(incompatible);
+    expect((await matchAiQuote(lines, "USD")).every(row => !row.matched)).toBe(true);
   });
 
   it("rejects missing token rates, mixed regions, stale rates and unreviewed changes", async () => {
@@ -187,6 +223,7 @@ describe("AI quotes", () => {
       expect(isAiQuote(lines)).toBe(true);
       const updated = prices(region, currency);
       updated.items[0].retailPrice *= 2;
+      updated.items.find(item => item.meterName === model.batch!.input)!.retailPrice *= 2;
       stubs.queryPrices.mockResolvedValueOnce(updated);
       const checked = await matchAiQuote(lines, currency);
       expect(checked.every(line => line.matched)).toBe(true);
@@ -200,6 +237,20 @@ describe("AI quotes", () => {
         const save = await runInOrg("org-default", () => refreshEstimate(db, "owner", id, 1, preview.review));
         expect(save).toMatchObject({ ok: false, code: "invalid", error: preview.review.blocked });
         expect(await runInOrg("org-default", () => openEstimate(db, "owner", id))).toMatchObject({ versions: [1] });
+      } else {
+        stubs.queryPrices.mockResolvedValue(updated);
+        const preview = await runInOrg("org-default", () => refreshEstimate(db, "owner", id, 1));
+        if (!preview.ok || !("review" in preview)) throw new Error("Expected a comparison");
+        const save = await runInOrg("org-default", () => refreshEstimate(db, "owner", id, 1, preview.review));
+        if (!save.ok) throw new Error(save.error);
+        const refreshed = await runInOrg("org-default", () => downloadVersion(db, "owner", id, 2));
+        if (!refreshed.ok) throw new Error(refreshed.error);
+        const repriced = new ExcelJS.Workbook();
+        await repriced.xlsx.load(Uint8Array.from(refreshed.bytes).buffer);
+        expect(repriced.getWorksheet("Estimate")!.getCell("B3").value).toBeCloseTo(monthly + charges[0]);
+        expect(repriced.getWorksheet("Token rates")!.getCell("G2").value).toBe(0.375);
+        expect(repriced.getWorksheet("Token rates")!.getCell("E2").value).toBe(0.25);
+        expect(repriced.getWorksheet("Assumptions")!.getSheetValues().flat()).toContain("Global Standard + Global Batch");
       }
       expect(stubs.queryPrices).toHaveBeenLastCalledWith(expect.objectContaining({ currency }));
       const file = await runInOrg("org-default", () => downloadVersion(db, "owner", id, 1));
@@ -215,6 +266,14 @@ describe("AI quotes", () => {
         expect(values).toContain("35%");
       }
       expect(book.getWorksheet("Workload")?.getCell("B11").value).toBe("50%");
+      expect(book.getWorksheet("Workload")?.getCell("B12").text).toContain("Batch uses separate regional rates");
+      expect(sheet.getCell("C3").text).toBe("Global Standard + Global Batch");
+      const rateSheet = book.getWorksheet("Token rates")!;
+      expect(rateSheet.getCell("B2").text).toBe(model.meters.input);
+      expect(rateSheet.getCell("D2").text).toBe(model.batch!.input);
+      expect(rateSheet.getCell("F2").value).toBe(0.5);
+      expect(rateSheet.getCell("G2").value).toBe(negotiated ? 0.375 : 0.1875);
+      expect(rateSheet.getCell("F5").value).toBe(0);
       expect((await runInOrg("org-another", () => openEstimate(db, "owner", id))).ok).toBe(false);
       expect((await runInOrg("org-default", () => downloadVersion(db, "other", id, 1))).ok).toBe(false);
     } finally { await raw.close(); }

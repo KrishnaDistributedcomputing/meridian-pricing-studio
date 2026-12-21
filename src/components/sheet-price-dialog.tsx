@@ -125,10 +125,12 @@ function Comparison({ saved, preview }: { saved: EstimateDocument; preview: Pric
           {row("annual", "Annual", before.annual, after.annual)}
           {row("upfront", "Upfront", before.upfront, after.upfront)}
           {row("3y", "3-year total", before.tco3y, after.tco3y)}
-          {(before.supportMonthly > 0 || after.supportMonthly > 0) && row("support", "Support / mo (included)", before.supportMonthly, after.supportMonthly)}
+          {(before.supportMonthly > 0 || after.supportMonthly > 0 || before.supportUnavailable || after.supportUnavailable) &&
+            row("support", "Support / mo", before.supportUnavailable ? null : before.supportMonthly, after.supportUnavailable ? null : after.supportMonthly)}
         </tbody>
       </table>
-      <p className="muted">Totals include support and the saved {saved.eaDiscountPct}% discount on eligible charges. Annual costs exclude upfront payments.</p>
+      <p className="muted">Totals include priced support and the saved {saved.eaDiscountPct}% discount on eligible charges. Annual costs exclude upfront payments.</p>
+      {(before.supportUnavailable || after.supportUnavailable) && <p className="warn">Support is excluded wherever the exchange rate is unavailable.</p>}
       {(before.unpricedCount > 0 || after.unpricedCount > 0) && (
         <p className="warn">Totals exclude unpriced lines ({before.unpricedCount} before, {after.unpricedCount} after). A dash means a value is unavailable.</p>
       )}

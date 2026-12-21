@@ -53,7 +53,7 @@ describe("scheduled price refresh", () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       const parsed = new URL(String(url));
       calls.push(`${parsed.searchParams.get("currencyCode")} ${parsed.searchParams.get("$filter")}`);
-      return new Response(JSON.stringify({ Items: [item(0.214)], NextPageLink: null }), { status: 200, headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify({ Items: [{ ...item(0.214), currencyCode: parsed.searchParams.get("currencyCode") }], NextPageLink: null }), { status: 200, headers: { "content-type": "application/json" } });
     }));
     const run = await refreshPriceCache({ budgetMs: 10_000, trigger: "test" });
     expect(run).toMatchObject({ trigger: "test", refreshed: 2, changed: 2, failed: 0, pruned: 1, remaining: 0 });
@@ -81,6 +81,13 @@ describe("scheduled price refresh", () => {
 });
 
 describe("effective retail dates", () => {
+  it("keeps shared meter IDs separate across regions, currencies and sizes", async () => {
+    const { selectCurrent } = await import("./client");
+    const rows = [item(0.192), { ...item(0.214), armRegionName: "canadacentral" },
+      { ...item(0.26), currencyCode: "CAD" }, { ...item(0.096), armSkuName: "Standard_D2s_v5" }];
+    expect(selectCurrent([...rows, { ...item(9), effectiveStartDate: "invalid" }], Date.parse("2026-09-01"))).toEqual(rows);
+  });
+
   it("does not substitute an expired or future rate when there is no current rate", async () => {
     const { selectCurrent } = await import("./client");
     const rows = [

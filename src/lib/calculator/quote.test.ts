@@ -6,6 +6,7 @@ import { orgId } from "../tenant";
 import type { PriceQuery, RetailItem } from "../azure/client";
 import { newDraft, SERVICES } from "../calculator-builder";
 import { quoteBatch, readBatch } from "./quote";
+import { compare } from "./comparison";
 import { RateError } from "./types";
 
 function input(id: string, overrides: Record<string, string> = {}, region = "canadacentral") {
@@ -54,6 +55,52 @@ describe("calculator price request", () => {
 });
 
 describe("calculator retail lookups", () => {
+  it("uses exact regional aliases for AKS and storage, preferring a primary rate when present", async () => {
+    const plane = { ...compute, serviceName: "Azure Kubernetes Service", productName: "Azure Kubernetes Service",
+      meterName: "Standard Uptime SLA", isPrimaryMeterRegion: false, retailPrice: 0.1 };
+    const lrs = { ...premium, productName: "General Block Blob v2", skuName: "Hot LRS", unitOfMeasure: "1 GB/Month",
+      meterName: "Hot LRS Data Stored", isPrimaryMeterRegion: false, retailPrice: 0.02 };
+    const batch = readBatch({ currency: "CAD", drafts: [input("aks"), input("blob"), disk] });
+    const states = await quoteBatch(batch, async () => answer([compute, plane, lrs, premium,
+      { ...premium, isPrimaryMeterRegion: false, retailPrice: 10 }, { ...lrs, armRegionName: "eastus" },
+      { ...plane, currencyCode: "USD" }]));
+    expect(states.map((s) => s.quote?.parts.map((p) => p.payg))).toEqual([[547.5, 73], [20], [25]]);
+  });
+
+  it("applies monthly allowances once across identical meters and multiple requests, prorated by usage", async () => {
+    const rate = { ...compute, serviceName: "Bandwidth", productName: "Rtn Preference: MGN", skuName: "Standard",
+      meterName: "Standard Data Transfer Out", isPrimaryMeterRegion: false, retailPrice: 0, unitOfMeasure: "1 GB" };
+    const traffic = async (gb: number, region = "canadacentral", price = 0.087) => {
+      const batch = readBatch({ currency: "CAD", drafts: [input("network", { traffic: String(gb) }, region)] });
+      const initial = { ...rate, armRegionName: region };
+      return (await quoteBatch(batch, async () => answer([initial, { ...initial, retailPrice: price, tierMinimumUnits: 100 }])))[0];
+    };
+    const terms = { customer: "", agreement: "EA", discountPct: 10, discountCommitments: false };
+    const a = await traffic(80);
+    const b = await traffic(40);
+    const result = compare([a, b, await traffic(80, "eastus")], terms, "CAD");
+    expect(result.scenarios[0].list).toBeCloseTo(1.74);
+    expect(result.scenarios[0].monthly).toBeCloseTo(1.566);
+    expect(result.lines[0].scenarios[0].list).toBeCloseTo(1.16);
+    expect(result.lines[1].state.quote?.parts[0].payg).toBeCloseTo(0.58);
+    expect(result.lines[2].scenarios[0].list).toBe(0);
+    expect(a.quote?.parts[0].payg).toBe(0);
+    expect(compare([a, await traffic(40, "canadacentral", 0.1)], terms, "CAD").scenarios[0].monthly).toBeNull();
+  });
+
+  it("resolves Canadian dollar rates for Windows Web Apps and Analytics Logs shared by East US", async () => {
+    const web = { ...compute, serviceName: "Azure App Service", productName: "Azure App Service Basic Plan",
+      meterName: "B1 App", skuName: "B1", isPrimaryMeterRegion: false, armRegionName: "eastus", retailPrice: 0.107362 };
+    const logs = { ...web, serviceName: "Log Analytics", productName: "Log Analytics", meterName: "Analytics Logs Data Ingestion",
+      skuName: "Analytics Logs", unitOfMeasure: "1 GB", retailPrice: 0 };
+    const batch = readBatch({ currency: "CAD", drafts: [
+      input("app", { os: "Windows", sku: "B1" }, "eastus"), input("monitor", {}, "eastus"),
+    ] });
+    const [app, monitor] = await quoteBatch(batch, async () => answer([web, logs, { ...logs, retailPrice: 3.29245, tierMinimumUnits: 5 }]));
+    expect(app.quote?.parts[0].payg).toBeCloseTo(0.107362 * 730);
+    expect(monitor.quote?.parts[0].payg).toBeCloseTo(3.29245 * 145);
+  });
+
   it("shares retail requests while pricing each quantity separately and preserving the oldest source", async () => {
     const calls: PriceQuery[] = [];
     const attached = input("vm", { osDisk: disk.values.sku });
@@ -167,6 +214,15 @@ describe("calculator quote endpoint", () => {
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(scopes).toEqual(["active-org"]);
     expect(await response.json()).toMatchObject({ results: [{ quote: { currency: "CAD" } }] });
+  });
+
+  it("bypasses cached retail prices only for an explicit manual refresh", async () => {
+    const force = vi.spyOn(azure, "withLivePrices");
+    expect((await POST(request(payload))).status).toBe(200);
+    expect(force).not.toHaveBeenCalled();
+    const refreshed = JSON.stringify({ drafts: [vm], currency: "CAD", refresh: true });
+    expect((await POST(request(refreshed))).status).toBe(200);
+    expect(force).toHaveBeenCalledOnce();
   });
 
   it("stops reading at the byte limit with missing or incorrect content length", async () => {

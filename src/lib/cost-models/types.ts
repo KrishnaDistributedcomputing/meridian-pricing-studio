@@ -4,6 +4,10 @@ export const BATCH_SIZE = 4;
 
 export type ModelInput = { label: string; initial: number; min: number; max: number; step: number };
 export type CostModel = {
+  /** Keys are the original, stable billing roles even after quantities are edited. */
+  meterSites: Record<string, "primary" | "secondary" | "global">;
+  diskScope?: string;
+  sqlScope?: string;
   withControls?: boolean;
   secondaryRegion?: string;
   id: string;
@@ -15,6 +19,13 @@ export type CostModel = {
   region: string;
   inputs: ModelInput[];
 };
+
+export type StartingModel = Pick<CostModel, "id" | "region" | "secondaryRegion" | "meterSites" | "withControls"> & {
+  inputs: { initial: number }[];
+};
+export function startingModel({ id, region, secondaryRegion, meterSites, inputs }: CostModel): StartingModel {
+  return { id, region, secondaryRegion, meterSites, inputs: inputs.map(({initial}) => ({initial})) };
+}
 
 export type QuoteLine = {
   architectureRole: string;

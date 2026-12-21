@@ -102,7 +102,8 @@ export class SheetQuotes {
         if (!additions.length) return;
         update({
           ...doc, items: [...doc.items, ...additions.map(describeCurrentLine)],
-          unitsPerUsd: quote.unitsPerUsd || doc.unitsPerUsd, fxSource: quote.fxSource || doc.fxSource,
+          ...(quote.fxSource === "unavailable" && doc.fxSource === "live"
+            ? {} : { unitsPerUsd: quote.unitsPerUsd || doc.unitsPerUsd, fxSource: quote.fxSource || doc.fxSource }),
         });
       }
       if (quote.warnings?.[0]) warn(quote.warnings[0]);

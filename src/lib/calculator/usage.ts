@@ -23,8 +23,14 @@ function usagePart(items: RetailItem[], label: string, units: number, quantity =
     prices.set(minimum, price);
   }
   if (!prices.has(0)) throw new RateError(`Missing initial retail tier for ${label}.`);
-  const tiers = Array.from(prices, ([minimum, price]) => ({ minimum, price }));
-  return { label, payg: tieredCost(units, tiers) * quantity };
+  const tiers = Array.from(prices, ([minimum, price]) => ({ minimum, price })).sort((a, b) => a.minimum - b.minimum);
+  const part: RatePart = { label, payg: tieredCost(units, tiers) * quantity };
+  if (tiers.length > 1 && (first.serviceName === "Bandwidth" || first.serviceName === "Log Analytics")) {
+    const meter = JSON.stringify([first.currencyCode, first.armRegionName, first.serviceName, first.productName,
+      first.meterId, first.meterName, first.unitOfMeasure]);
+    part.pool = { meter, units: units * quantity, tiers };
+  }
+  return part;
 }
 
 const GB = /^1 GB$/i;
@@ -41,11 +47,15 @@ async function blob({ values, quantity }: Draft, lookup: Lookup): Promise<RatePa
   for (const [key, action] of [["reads", "Read"], ["writes", "Write"]]) {
     const count = Number(values[key]);
     if (!count) continue;
-    // Some read meters are shared across redundancy choices, e.g. "Hot Read Operations".
+    // Several redundancy SKUs share one read meter. RA-GRS can also use the
+    // GRS write meter. Match the SKU within that meter before counting packs.
     const name = `${sku} ${action} Operations`;
-    const matches = items.filter((item) => item.type === "Consumption" && item.meterName === name);
-    const rows = matches.length || action === "Write" ? matches
-      : items.filter((item) => item.type === "Consumption" && item.meterName === `${tier} Read Operations`);
+    const shared = action === "Read" ? `${tier} Read Operations` : redundancy === "RA-GRS" ? `${tier} GRS Write Operations` : undefined;
+    const operation = (meter: string) => items.filter((item) => item.type === "Consumption" && item.meterName === meter);
+    const matches = operation(name);
+    const candidates = matches.length || !shared ? matches : operation(shared);
+    const exact = candidates.filter((item) => item.skuName === sku);
+    const rows = exact.length ? exact : candidates.filter((item) => item.skuName === "Standard");
     if (!rows.length) throw new RateError(`No matching PAYG meter for ${name}.`);
     const unit = rows[0].unitOfMeasure;
     const pack = /^(\d+)(K)?(?: Operations| Transactions)?$/i.exec(unit);

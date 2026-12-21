@@ -20,7 +20,7 @@ const expected: Record<string, string[]> = {
   "enterprise-bom": ["API and egress", "Messaging", "Data and cache"],
   "three-tier": ["Gateway + web firewall", "Web VMs", "Application VMs", "Azure SQL HA"],
   aks: ["Load balancer", "Application workers", "Elasticsearch pool"],
-  "serverless-api": ["API Management", "Azure Functions", "Event Hubs"],
+  "serverless-api": ["API Management", "Azure Functions", "Cosmos DB", "Event Hubs"],
   "iot-streaming": ["IoT Hub", "Event Hubs", "Stream Analytics", "Device state"],
   ecommerce: ["Gateway + egress", "AKS storefront", "SQL orders"],
   "web-postgres": ["Load balancer", "App VMs + disks", "PostgreSQL"],

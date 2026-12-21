@@ -57,6 +57,8 @@ export type PriceBook = {
   low?: number;
   sp1?: number;
   sp3?: number;
+  /** Windows Server fee for actual runtime. PAYG already includes it. */
+  commitmentLicenseHourly?: number;
   /** One-month reservation (Foundry provisioned throughput), as a full-term commitment. */
   rim?: number;
   ri1?: number;
@@ -246,6 +248,8 @@ export type UpfrontTerm = { months: 1 | 12 | 36; amount: number };
 
 export type LineCost = {
   upfrontTerms?: UpfrontTerm[];
+  /** Recurring commitment payments, excluding runtime licences and usage. */
+  fixedMonthly?: number;
   missingPayg?: boolean;
   missingCompute?: boolean;
   upfront: number;
@@ -264,6 +268,7 @@ export type LineCost = {
 export type FamilyRollup = {
   family: string;
   monthly: number;
+  amortizedMonthly: number;
   annual: number;
   upfront: number;
 };
@@ -279,6 +284,8 @@ export type SheetCost = {
   eaSavingsMonthly: number;
   eaSavingsUpfront: number;
   supportMonthly: number;
+  /** An unconverted paid support plan is excluded and counted as an unpriced charge. */
+  supportUnavailable?: boolean;
   paygMonthly: number;
   savingsVsPaygPct: number | null;
   unpricedCount: number;

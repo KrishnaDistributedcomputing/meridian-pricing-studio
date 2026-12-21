@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { AI_MODELS, aiCost, parseAiDiscount, WORKLOAD_PRESETS, type AiWorkload, type TokenRates } from "@/lib/ai/cost";
+import { AI_MODELS, aiCost, batchBasis, deployment, MIN_CACHE_TOKENS, parseAiDiscount, WORKLOAD_PRESETS, type AiWorkload, type TokenRates } from "@/lib/ai/cost";
 import { regionsByGeography } from "@/lib/azure/regions";
 import { currencyForRegion } from "@/lib/azure/region-currency";
 import { CURRENCIES, type CurrencyCode } from "@/lib/pricing/types";
@@ -21,7 +21,7 @@ const PRACTICES: { title: string; body: string; link?: (typeof LEARN)[keyof type
   { title: "Pick the smallest model that does the job", body: "Mini and nano models cost a tenth or less of the flagship. Test quality on your own prompts, and route only the hard requests to a large model.", link: LEARN.aiCosts },
   { title: "Keep prompts short and answers capped", body: "Input is paid on every call: trim system prompts, history and retrieved passages. Set max output tokens; output usually costs 4 to 8 times input." },
   { title: "Put the fixed part of the prompt first", body: "Prompt caching bills a repeated prefix at the cached rate, often a tenth of input. Keep instructions and tools at the start and the changing text at the end.", link: LEARN.aiCaching },
-  { title: "Batch anything that can wait", body: "The Batch API takes work due within 24 hours at half the standard price: document processing, evaluations, nightly enrichment.", link: LEARN.aiBatch },
+  { title: "Batch anything that can wait", body: "The Batch API targets a 24-hour turnaround for tasks like document processing or nightly evaluations. Compare the published prices for your model and region.", link: LEARN.aiBatch },
   { title: "Cap what each app can use", body: "Give each app its own deployment with a tokens-per-minute quota, so a runaway loop cannot run up the bill.", link: LEARN.aiQuota },
   { title: "Watch tokens, not only money", body: "Track input, cached and output tokens per deployment in Azure Monitor, and tag deployments by app and team so the cost can be shown back.", link: LEARN.aiMonitor },
   { title: "Reserve capacity only for steady volume", body: "Provisioned throughput (PTU) suits high, predictable traffic that needs steady latency. Below that, pay per token. Price PTU in the Azure calculator.", link: LEARN.aiProvisioned },
@@ -62,7 +62,7 @@ export function AiCosts() {
     const controller = new AbortController();
     setPrices(null);
     setError("");
-    fetch(`/api/ai/prices?region=${region}&currency=${currency}`, { signal: controller.signal })
+    fetch(`/api/ai/prices?region=${region}&currency=${currency}&batch=1`, { signal: controller.signal })
       .then(async (response) => {
         const body = await response.json();
         if (!response.ok) throw new Error(body.error || "Prices could not be loaded.");
@@ -97,8 +97,9 @@ export function AiCosts() {
   }, [rates, workload, embeddingModel, discountPct]);
   const cheapest = comparison[0]?.cost.monthly ?? 0;
   const preset = WORKLOAD_PRESETS.find((item) => item.id === presetId)!;
-  const select = (value: number, options: number[], format: (value: number) => string, onPick: (value: number) => void) => (
-    <select className="text-input" value={value} onChange={(event) => onPick(Number(event.target.value))}>
+  const shortPrompt = workload.inputTokens < MIN_CACHE_TOKENS;
+  const select = (value: number, options: number[], format: (value: number) => string, onPick: (value: number) => void, disabled = false) => (
+    <select className="text-input" disabled={disabled} value={value} onChange={(event) => onPick(Number(event.target.value))}>
       {options.map((option) => <option key={option} value={option}>{format(option)}</option>)}
     </select>
   );
@@ -141,15 +142,15 @@ export function AiCosts() {
             </select>
           </Field>
           <Field label="Prompt size" hint="Tokens sent with each request: instructions, history, retrieved text and the question. About 750 words is 1,000 tokens.">
-            {select(workload.inputTokens, PROMPT, (value) => `${number(value)} tokens`, (inputTokens) => set({ inputTokens }))}
+            {select(workload.inputTokens, PROMPT, (value) => `${number(value)} tokens`, (inputTokens) => set({ inputTokens, ...(inputTokens < MIN_CACHE_TOKENS ? { cachedPct: 0 } : {}) }))}
           </Field>
           <Field label="Answer size" hint="Tokens returned per request. Reasoning models also bill their hidden reasoning tokens as output, so allow more.">
             {select(workload.outputTokens, ANSWER, (value) => `${number(value)} tokens`, (outputTokens) => set({ outputTokens }))}
           </Field>
-          <Field label="Prompt served from cache" hint="Share of each prompt that repeats exactly from the start, such as fixed instructions. It bills at the cached rate.">
-            {select(workload.cachedPct, CACHED, (value) => (value ? `${value}%` : "None"), (cachedPct) => set({ cachedPct }))}
+          <Field label="Prompt served from cache" hint="Use the average share of input tokens served from cache across requests. A cache hit requires an identical prefix of at least 1,024 tokens.">
+            {select(workload.cachedPct, CACHED, (value) => (value ? `${value}%` : "None"), (cachedPct) => set({ cachedPct }), shortPrompt)}
           </Field>
-          <Field label="Sent through Batch" hint="Share of requests that can wait up to 24 hours. Batch bills at half price.">
+          <Field label="Sent through Batch" hint="Share of requests sent asynchronously. This estimate uses published Global Batch rates for the selected region.">
             {select(workload.batchPct, BATCH, (value) => (value ? `${value}%` : "None"), (batchPct) => set({ batchPct }))}
           </Field>
           {workload.embeddingTokens > 0 ? (
@@ -160,6 +161,8 @@ export function AiCosts() {
             </Field>
           ) : null}
         </div>
+        {shortPrompt && <p className="muted small">Caching is off for prompts under 1,024 tokens.</p>}
+        {workload.batchPct > 0 && <p className="muted small">{batchBasis(model, workload)}</p>}
         <div className="ai-fields ai-pricing">
           <Field label="Region" hint="Choose a region to load Foundry token prices. Meter availability varies by model and region.">
             <select className="text-input" value={region} onChange={(event) => {
@@ -202,7 +205,7 @@ export function AiCosts() {
 
       {cost ? (
         <>
-          {!cost.priced ? <p className="warn" role="alert">Missing {currency} rates for {cost.missing.join(", ")}. Choose another model, currency or region to see a complete estimate.</p> : <>
+          {!cost.priced ? <p className="warn" role="alert">Missing {currency} rates for {cost.missing.join(", ")}. {cost.missing.some(rate => rate.includes("Batch")) ? "Set Sent through Batch to None or choose another model or region." : "Choose another model, currency or region to see a complete estimate."}</p> : <>
           <dl className="roi-kpis ai-kpis">
             <div><dt>A month</dt><dd>{money(cost.monthly, currency)}</dd></div>
             <div><dt>A year</dt><dd>{money(cost.monthly * 12, currency)}</dd></div>
@@ -248,7 +251,7 @@ export function AiCosts() {
               </table>
             </div>
             <p className="muted small">
-              Microsoft Global Standard retail rates in {currency}{fetchedAt ? `, fetched ${date(fetchedAt)}` : ""}.{discountPct ? ` Totals include your ${discountPct}% MACC discount after caching and Batch.` : ""} Save the quote under <Link href="/estimates">Calculator estimates</Link>.
+              Microsoft {deployment(model, workload)} retail rates in {currency}{fetchedAt ? `, fetched ${date(fetchedAt)}` : ""}.{discountPct ? ` Totals include your ${discountPct}% MACC discount after caching and Batch.` : ""} Save the quote under <Link href="/estimates">Calculator estimates</Link>.
             </p>
           </section>}
         </>

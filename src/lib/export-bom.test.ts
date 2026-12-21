@@ -14,6 +14,24 @@ function line(overrides: Partial<BomLine> = {}): BomLine {
 }
 
 describe("BOM CSV", () => {
+  it("reports support-only sheets and never labels a missing conversion as zero", () => {
+    const doc = blankDocument({ currency: "CAD", supportPlan: "standard", fxSource: "unavailable" });
+    const missing = sheetToCsv(doc);
+    expect(missing).toContain("Support / month,Exchange rate unavailable. Excluded from totals.");
+    expect(missing).toContain("Unpriced lines excluded from totals,1");
+    const priced = sheetToCsv({ ...doc, fxSource: "live", unitsPerUsd: 1.35 });
+    expect(priced).toContain("Support / month,135");
+    expect(priced).toContain("Annual recurring excluding upfront,1620");
+    expect(priced).toContain("3-year total including renewals,4860");
+  });
+
+  it("identifies savings plan commitment hours separately from runtime hours", () => {
+    const csv = sheetToCsv(blankDocument({ currency: "CAD", items: [
+      line({ model: "sp-1", hoursPerMonth: 260, prices: { standard: { unit: "hour", payg: 0.4, sp1: 0.3 } } }),
+    ] }));
+    expect(csv).toContain(",2,260,0,438,5256,");
+    expect(csv).toContain("Savings plan billed for 730 hours per month.");
+  });
   it("exports numeric list and net totals with one discount and converted support", () => {
     const document = blankDocument({
       currency: "CAD", unitsPerUsd: 1.35, supportPlan: "standard", eaDiscountPct: 35,

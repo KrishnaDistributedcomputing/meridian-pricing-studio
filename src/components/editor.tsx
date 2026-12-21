@@ -4,14 +4,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { forgetSheet, rememberSheet } from "@/lib/recent";
-import { costSheet, lineSupportsModel } from "@/lib/pricing/engine";
+import { costSheet, isFabricAssumption, lineSupportsModel } from "@/lib/pricing/engine";
 import { CURRENCIES, ENVIRONMENTS, ENVIRONMENT_LABEL, MODEL_SHORT, type BomLine, type Environment, type EstimateDocument, type PricingModel } from "@/lib/pricing/types";
 import { formatPercent } from "@/lib/format";
 import { useDisplayFormat } from "@/lib/display-client";
 import { regionLabel, REGIONS } from "@/lib/azure/regions";
 import { describeCurrentLine } from "@/lib/describe";
 import { fieldRules, type NumberField } from "@/lib/pricing/line-input";
-import { logicalQuantity, withLogicalQuantity } from "@/lib/pricing/workload";
+import { logicalQuantity, withLogicalQuantity, withRuntimeHours } from "@/lib/pricing/workload";
 import { SheetQuotes, SheetSaves } from "./editor-state";
 import type { QuoteResult, WorkDraft } from "@/lib/azure/resolve";
 import { PAGE_SIZES, pageCount, sortRows, type SortState, type Sorters } from "./data-table";
@@ -26,7 +26,7 @@ import { AddPanel } from "./configurators";
 import { Donut } from "./charts";
 import { Dialog, Field, Money, Percent, Tip } from "./ui";
 import { CAPACITY_GUIDE_URL, capacityTips, costSteps } from "@/lib/vm-capacity";
-import { environmentOf } from "@/lib/finops/plan";
+import { environmentOf, isHourly } from "@/lib/finops/plan";
 import { FinopsSummary, FinopsTabs, ForecastPanel, OptimizePanel, ReadinessPanel, ShowbackPanel, useFinops, type FinopsView } from "./finops-panels";
 
 /** Reservation terms a pay-as-you-go line could move to, for the "Reservation available" hint. */
@@ -195,7 +195,9 @@ function SheetEditor({ id }: { id: string }) {
     if (Object.keys(errors).length) invalid.current.set(line.id, errors);
     else invalid.current.delete(line.id);
     if (!valid) return patchLine(line.id, {});
-    if (field === "quantity" && (line.kind === "redis" || line.kind === "cassandra")) {
+    if (field === "hoursPerMonth") {
+      patchLine(line.id, withRuntimeHours(line, number));
+    } else if (["redis", "cassandra", "disk", "aks", "bandwidth"].includes(line.kind)) {
       patchLine(line.id, withLogicalQuantity(line, number));
     } else patchLine(line.id, { [field]: number });
   }
@@ -388,24 +390,29 @@ function SheetEditor({ id }: { id: string }) {
         <div className="card pad">
           <div className="muted">{cost.unpricedCount ? "Incomplete monthly subtotal" : "Monthly, after discount and support"}</div>
           <div className="total num">{formatMoney(cost.monthly, doc.currency)}</div>
-          {cost.savingsVsPaygPct != null ? <div className="good">Saves {formatPercent(cost.savingsVsPaygPct)} versus pay as you go</div> : null}
+          {cost.savingsVsPaygPct != null && <div className={cost.savingsVsPaygPct < 0 ? "warn" : "good"}>
+            {formatPercent(Math.abs(cost.savingsVsPaygPct))} {cost.savingsVsPaygPct < 0 ? "above" : "savings versus"} pay as you go before support
+          </div>}
           <div className="stat-grid" style={{ marginTop: 12 }}>
             <div><span>Upfront</span><b className="num">{formatMoney(cost.upfront, doc.currency)}</b></div>
-            <div><span>Annual</span><b className="num">{formatMoney(cost.annual, doc.currency)}</b></div>
+            <div><span>Annual recurring</span><b className="num">{formatMoney(cost.annual, doc.currency)}</b></div>
             <div><span>3-year total</span><b className="num">{formatMoney(cost.tco3y, doc.currency)}</b></div>
-            <div><span>Support</span><b className="num">{formatMoney(cost.supportMonthly, doc.currency)}</b></div>
+            <div><span>Support</span><b className="num">{cost.supportUnavailable ? "—" : formatMoney(cost.supportMonthly, doc.currency)}</b></div>
           </div>
-          {doc.fxSource === "unavailable" && doc.currency !== "USD" ? <p className="warn">Currency conversion is unavailable, so support is shown as if it were USD.</p> : null}
+          {cost.upfront > 0 && <p className="muted">Upfront payments are separate from recurring costs. The three-year total includes renewals.</p>}
+          {doc.eaDiscountPct > 0 && <p className="muted">The {doc.eaDiscountPct}% discount applies to usage and commitments. {doc.items.some(isFabricAssumption) ? "Support and fixed Fabric budgets are excluded." : "Support is excluded."}</p>}
+          {cost.supportUnavailable && <p className="warn">Support is excluded because the exchange rate is unavailable.</p>}
           {cost.unpricedCount ? <p className="warn">Incomplete total · {cost.unpricedCount} {cost.unpricedCount === 1 ? "line is" : "lines are"} unpriced and excluded.</p> : null}
         </div>
         <FinopsSummary doc={doc} finops={finops} onOpen={setView} />
         {cost.byFamily.length ? (
           <div className="card pad">
-            <Donut slices={cost.byFamily.map((family) => ({ label: family.family, value: family.monthly + family.upfront / 12 }))} />
+            <p className="muted">Monthly by service family, excluding support. Upfront costs are spread over each term.</p>
+            <Donut slices={cost.byFamily.map((family) => ({ label: family.family, value: family.amortizedMonthly }))} />
             {cost.byFamily.slice(0, 6).map((family) => (
               <div className="family-row" key={family.family}>
                 <span>{family.family}</span>
-                <b className="num">{formatMoney(family.monthly, doc.currency)}</b>
+                <b className="num">{formatMoney(family.amortizedMonthly, doc.currency)}</b>
               </div>
             ))}
           </div>
@@ -536,13 +543,19 @@ function BomRow({
         </div>
         {expanded ? (
           <div className="expand">
-            {numberInput("hoursPerMonth")}
+            {(isHourly(line) || line.prices.standard?.unit === "day") && numberInput("hoursPerMonth")}
             {numberInput("quantity")}
             <Field label="Commitment">
               <select className="text-input" disabled={readOnly} value={line.model} onChange={(event) => onChange({ model: event.target.value as PricingModel })}>
                 {MODELS.filter((model) => model === "payg" || model === line.model || lineSupportsModel(line, model, sheetTerms.hybridBenefit)).map((model) => <option key={model} value={model}>{MODEL_SHORT[model]}</option>)}
               </select>
             </Field>
+            {line.model.startsWith("ri-") && <Field label="Reservation billing">
+              <select className="text-input" disabled={readOnly} value={line.riBilling} onChange={event => onChange({ riBilling: event.target.value === "upfront" ? "upfront" : "monthly" })}>
+                <option value="monthly">Monthly</option>
+                <option value="upfront">Upfront</option>
+              </select>
+            </Field>}
             {line.kind === "vm" ? <SiteRecoveryFields line={line} readOnly={readOnly} onRequote={onRequote} /> : null}
             {line.kind === "vm" ? <VmGuide line={line} sheetTerms={sheetTerms} currency={currency} /> : null}
             <Field label="Group tag" hint="The workload this line belongs to. Budget & forecast plans migration waves by this tag."><input className="text-input" disabled={readOnly} value={line.group} onChange={(event) => onChange({ group: event.target.value })} /></Field>
@@ -555,7 +568,7 @@ function BomRow({
             <Field label="Cost centre" hint="Use the value of your Azure costCenter tag so showback matches the invoice."><input className="text-input" disabled={readOnly} value={line.costCenter ?? ""} maxLength={80} onChange={(event) => onChange({ costCenter: event.target.value })} /></Field>
             <Field label="Owner" hint="The team or person accountable for this spend."><input className="text-input" disabled={readOnly} value={line.owner ?? ""} maxLength={120} onChange={(event) => onChange({ owner: event.target.value })} /></Field>
             {line.kind === "aks" ? <TeamSplitField line={line} readOnly={readOnly} onChange={(teamSplit) => onChange({ teamSplit })} /> : null}
-            {line.prices?.ahb ? (
+            {line.prices?.ahb || line.components.some(part => part.followParent && part.prices.ahb) ? (
               <Field label="Hybrid Benefit" hint="Bring your own Windows Server or SQL Server licences with Software Assurance.">
                 <select className="text-input" disabled={readOnly} value={line.hybridBenefit == null ? "" : line.hybridBenefit ? "on" : "off"} onChange={(event) => onChange({ hybridBenefit: event.target.value === "" ? null : event.target.value === "on" })}>
                   <option value="">Sheet default</option>
@@ -591,6 +604,7 @@ function Figure({ label, value, currency, extra }: { label: string; value: numbe
       <span>{label}</span>
       <b>{value == null ? "—" : <Money value={value} currency={currency} />}</b>
       {extra != null && extra > 0.004 ? <span className="good"><Percent value={extra} /></span> : null}
+      {extra != null && extra < -0.004 ? <span className="warn"><Percent value={-extra} /> above PAYG</span> : null}
     </div>
   );
 }

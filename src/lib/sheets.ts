@@ -7,7 +7,7 @@ import { withLivePrices } from "./azure/client";
 import { sql } from "./db";
 import { designFor } from "./architecture/catalog";
 import { quoteDrafts, type WorkDraft } from "./azure/resolve";
-import { costLine, costSheet, pickBook, sheetWithModel, wantsHybridBenefit } from "./pricing/engine";
+import { costLine, costSheet, isFabricAssumption, pickBook, sheetWithModel, wantsHybridBenefit } from "./pricing/engine";
 import {
   CURRENCIES,
   blankDocument,
@@ -68,7 +68,7 @@ export function sanitizeDocument(input: unknown, fallback?: EstimateDocument): E
   const source = input && typeof input === "object" ? (input as Partial<EstimateDocument>) : {};
   const base = fallback ?? blankDocument();
   const currency = CURRENCIES.includes(source.currency as CurrencyCode) ? (source.currency as CurrencyCode) : base.currency;
-  const items = Array.isArray(source.items) ? source.items.slice(0, 8000).map((item) => sanitizeLine(item)).filter((item): item is BomLine => item != null) : base.items;
+  const items = Array.isArray(source.items) ? source.items.slice(0, 8000).map((item) => sanitizeLine(item, currency)).filter((item): item is BomLine => item != null) : base.items;
   const support = SUPPORT.has(source.supportPlan as SupportPlan) ? (source.supportPlan as SupportPlan) : base.supportPlan;
   const architectureId = clip(source.architectureId ?? base.architectureId, 80);
   return {
@@ -303,7 +303,7 @@ function hasPricingInputs({ kind, draft }: BomLine): boolean {
     case "vm":
     case "redis":
     case "cassandra": return Boolean(draft.sku);
-    case "aks": return Boolean(draft.sku && draft.nodes);
+    case "aks": return Boolean(draft.sku && draft.nodes != null);
     case "disk": return Boolean(draft.series && draft.size);
     case "storage": return Boolean(draft.access && draft.redundancy && draft.gb != null);
     case "bandwidth": return (draft.gb ?? draft.usage) != null;
@@ -312,8 +312,9 @@ function hasPricingInputs({ kind, draft }: BomLine): boolean {
 }
 
 function selectedRate(line: BomLine, saved: EstimateDocument) {
-  const book = pickBook(line.prices, wantsHybridBenefit(saved.hybridBenefit, line.hybridBenefit), saved.devTest, line.model);
-  return book === line.prices.ahb ? "Hybrid Benefit" : book === line.prices.devtest ? "Dev/Test" : "standard";
+  const prices = line.kind === "aks" ? line.components.find(part => part.followParent)?.prices ?? line.prices : line.prices;
+  const book = pickBook(prices, wantsHybridBenefit(saved.hybridBenefit, line.hybridBenefit), saved.devTest, line.model);
+  return book === prices.ahb ? "Hybrid Benefit" : book === prices.devtest ? "Dev/Test" : "standard";
 }
 
 /** A preview is read-only. For incomplete quotes, retain the entire saved line and explain why. */
@@ -359,10 +360,6 @@ export async function checkSheetPrices(id: string, userId: string): Promise<Pric
     revision: current.revision, checkedAt: new Date().toISOString(), document,
     changes: priceChanges(saved, items), kept, warnings: [...warnings],
   };
-}
-
-function isFabricAssumption(line: BomLine) {
-  return line.kind === "snapshot" && (line.draft.fabricAssumption === "pro" || line.draft.fabricAssumption === "extra");
 }
 
 async function reprice(document: EstimateDocument, region?: string, cloning = false): Promise<{ document: EstimateDocument; warnings: string[] }> {
@@ -411,7 +408,7 @@ async function reprice(document: EstimateDocument, region?: string, cloning = fa
       };
     }
     return {
-      ...line, ...finopsTags(saved), id: saved.id,
+      ...line, ...finopsTags(saved), id: saved.id, hybridBenefit: saved.hybridBenefit,
       role: saved.role || line.role, group: saved.group || line.group, notes: saved.notes || line.notes,
     };
   });
@@ -528,7 +525,7 @@ function parseDocument(value: string): EstimateDocument {
   }
 }
 
-function sanitizeLine(input: unknown): BomLine | null {
+function sanitizeLine(input: unknown, sheetCurrency: CurrencyCode): BomLine | null {
   if (!input || typeof input !== "object") return null;
   const line = input as Partial<BomLine>;
   if (typeof line.serviceName !== "string") return null;
@@ -551,7 +548,7 @@ function sanitizeLine(input: unknown): BomLine | null {
     sku: line.sku ? clip(line.sku, 80) : null,
     prices: line.prices && typeof line.prices === "object" ? line.prices : { standard: { unit: "hour" } },
     components: Array.isArray(line.components) ? line.components.slice(0, 40) : [],
-    pricedCurrency: clip(line.pricedCurrency, 8) || "USD",
+    pricedCurrency: clip(line.pricedCurrency, 8) || sheetCurrency,
     priceSource: line.priceSource === "live" || line.priceSource === "cache" || line.priceSource === "stale" || line.priceSource === "reference" || line.priceSource === "snapshot" || line.priceSource === "unpriced" ? line.priceSource : "snapshot",
     pricedAt: typeof line.pricedAt === "string" ? line.pricedAt.slice(0, 40) : null,
     draft: line.draft && typeof line.draft === "object" ? (line.draft as BomLine["draft"]) : {},

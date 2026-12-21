@@ -3,6 +3,7 @@ import type { RetailItem } from "../azure/client";
 import { newDraft, SERVICES } from "../calculator-builder";
 import { RateError, type Lookup } from "./types";
 import { usageRates } from "./usage";
+import { poolUsage } from "./comparison";
 
 function line(id: string, values: Record<string, string> = {}, quantity = 1) {
   const draft = newDraft(SERVICES.find((s) => s.id === id)!, "canadacentral");
@@ -20,6 +21,26 @@ function meter(meterName: string, retailPrice: number, unitOfMeasure = "1 GB", t
 }
 
 describe("calculator usage rates", () => {
+  it("matches the requested SKU on shared Azure blob operation meters", async () => {
+    const read = meter("Hot Read Operations", 0.0044, "10K");
+    const write = meter("Hot GRS Write Operations", 0.11, "10K");
+    const parts = await usageRates(line("blob", { sku: "Standard_RAGRS", reads: "20000", writes: "10000" }), async () => [
+      meter("Hot RA-GRS Data Stored", 0.05, "1 GB/Month"),
+      { ...read, skuName: "Hot LRS", retailPrice: 1 }, { ...read, skuName: "Hot RA-GRS" },
+      { ...write, skuName: "Hot GRS" }, { ...write, skuName: "Hot RA-GRS" },
+    ]);
+    expect(parts.map((part) => part.payg)).toEqual([50, 0.0088, 0.11]);
+  });
+
+  it("shares the Log Analytics ingestion allowance across lines without changing retention", async () => {
+    const rows = [meter("Analytics Logs Data Ingestion", 0), meter("Analytics Logs Data Ingestion", 2, "1 GB", 5),
+      meter("Analytics Logs Data Retention", 0.1, "1 GB/Month")];
+    const parts = await usageRates(line("monitor", { daily: "1", days: "4", retention: "61" }),
+      async () => rows.map((r) => ({ ...r, serviceName: "Log Analytics" })));
+    const state = { quote: { parts, currency: "USD", fetchedAt: "", source: "live" as const } };
+    expect(poolUsage([state, state]).map((s) => s.quote?.parts.map((p) => p.payg))).toEqual([[3, 0.4], [3, 0.4]]);
+  });
+
   it("uses the requested blob redundancy, per-account capacity tiers and published operation packs", async () => {
     const lookup: Lookup = async (service, filters) => {
       expect([service, filters]).toEqual(["Storage", { productName: "General Block Blob v2" }]);

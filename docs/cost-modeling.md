@@ -10,7 +10,7 @@ Build a quote from an Azure workload, link an estimate to an animated design or 
 4. Name the quote and select **Save quote**. Sign in if prompted. Meridian checks the rates again. If a cost changes, review the new amount before saving. Find the result under [What-if sheets](/sheets). Your organization’s sheet access rules apply. Saving alone creates no public link.
 5. To give someone access, select **Share quote**, confirm **Create read-only link** and choose **Copy link**. Anyone with the link can view the sheet’s current amounts and download the line items, including later edits. The link expires after 90 days. Revoke it sooner from the sheet’s sharing controls.
 
-The homepage diagram and [architecture library](/architectures) start with a Dec 20, 2026 snapshot of Azure retail prices in USD covering 261 lines across 34 designs. The interactive pages request current rates. If a price lookup fails, check the source label and retry before relying on the estimate. Markdown retains the dated snapshot.
+The homepage diagram and [architecture library](/architectures) start with a Dec 20, 2026 snapshot of Azure retail prices in USD covering 286 lines across 40 designs. The interactive pages request current rates. If a price lookup fails, check the source label and retry before relying on the estimate. Markdown retains the dated snapshot.
 
 ### Which serverless profile should I use?
 
@@ -64,6 +64,22 @@ No. In [What-if sheets](/sheets), **Refresh Azure pricing** previews the changes
 Open [the calculator](/calculator) and select **Copy calculator link**. To share an example, choose **Architectures** and select **Copy design link**, or use **Copy demo link** in the guided demo. After signing in, the recipient opens the example in their own workspace. The link omits customer identifiers, private sheets, rates and workbook edits. To send actual sheet values, use the sheet’s separate sharing controls.
 
 ## Link an architecture to its costs
+
+Open a design and start with **Full architecture**. The numbered blue path follows a request. A response can return to a caller before it makes another request. That repeat visit adds no second charge. Dashed lines identify supporting components. Green arrows show who requests access, which control applies and where it is enforced.
+
+- Select **Data flow** to follow the handoffs and identify where the workload keeps durable records. In the serverless design, Azure Functions writes the record and pending event to Cosmos DB before publishing to Event Hubs.
+- Select **Security flow** and open an access check for a test that should deny unauthorized access. Use **Audit trail** to identify the records needed to investigate it. **Governance** identifies owners and **HA and DR** covers the failure exercise, recovery order and extra costs.
+- Select a priced component for its region, quantity, rate and monthly charge. A missing price needs a fresh lookup. A zero charge can reflect a free allowance at the modeled volume. The diagram describes a proposed design. It cannot confirm deployed security or availability settings.
+
+### How do I check the estimate against an invoice?
+
+Review **Scope and exclusions** before quoting. Confirm OS disk coverage for each VM and check SQL licensing, storage and backup charges. Price additional controls and recovery resources separately if absent from the bill. Use your actual benefit eligibility and contract terms.
+
+Meridian models a full month as 730 hours. A savings plan commits an hourly amount throughout that month. Scheduling a VM for fewer hours reduces metered runtime charges such as Windows software. A one-year reservation paid upfront renews twice in a three-year projection at the modeled price. A three-year reservation is paid once.
+
+Shared allowances use the matching meters in the estimate. Standard SSD transaction caps assume even use across the month. Hourly demand, other resources consuming allowances, tax and negotiated rates can change the invoice. Saved quotes keep their previous prices until you review and save a refresh.
+
+### How do I work with the template library?
 
 [Open the architecture library](/architectures) from the main navigation. Search by service, region or design. **Component dependencies** shows everything in the budget, including monitoring and management. **Traffic flow** follows a representative transaction from its source through the relevant services. Each step identifies the boundary and the work performed there. Select a service to inspect its charges. The monthly total still includes the whole design. Use **Pause flow** to stop the animation. Reduced motion is respected.
 

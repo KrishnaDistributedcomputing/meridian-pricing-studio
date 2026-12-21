@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Draft } from "@/lib/calculator-builder";
 import type { QuoteState } from "@/lib/calculator/types";
 import { api } from "../api";
@@ -7,6 +7,7 @@ import { api } from "../api";
 export function usePrices(drafts: Draft[], currency: string) {
   const [results, setResults] = useState<Record<string, QuoteState>>({});
   const [refreshId, setRefreshId] = useState(0);
+  const refreshKeys = useRef(new Set<string>());
   const keys = drafts.map(({ service, quantity, values, region }) =>
     JSON.stringify({ currency, service: service.id, quantity, values, region }));
   const missing = JSON.stringify([...new Set(keys.filter((k) => !results[k]))].sort());
@@ -21,7 +22,8 @@ export function usePrices(drafts: Draft[], currency: string) {
       let response: QuoteState[];
       const timeout = window.setTimeout(() => controller.abort("timeout"), 55000);
       try {
-        const body = JSON.stringify({ currency, drafts: batch.map((key) => JSON.parse(key)) });
+        const refresh = batch.some((key) => refreshKeys.current.has(key));
+        const body = JSON.stringify({ currency, refresh, drafts: batch.map((key) => JSON.parse(key)) });
         const data = await api<{ results: QuoteState[] }>("/api/calculator/quote", {
           method: "POST", body, signal: controller.signal,
         });
@@ -35,6 +37,7 @@ export function usePrices(drafts: Draft[], currency: string) {
         window.clearTimeout(timeout);
       }
       if (controller.signal.aborted && controller.signal.reason !== "timeout") return;
+      batch.forEach((key) => refreshKeys.current.delete(key));
       setResults((previous) => ({ ...previous, ...Object.fromEntries(batch.map((key, i) => [key, response[i]])) }));
     }, 250);
     return () => { window.clearTimeout(timer); controller.abort(); };
@@ -42,6 +45,10 @@ export function usePrices(drafts: Draft[], currency: string) {
 
   return {
     states: keys.map((k) => results[k] ?? {}),
-    refresh: () => { setResults({}); setRefreshId((id) => id + 1); },
+    refresh: () => {
+      refreshKeys.current = new Set(keys);
+      setResults({});
+      setRefreshId((id) => id + 1);
+    },
   };
 }
