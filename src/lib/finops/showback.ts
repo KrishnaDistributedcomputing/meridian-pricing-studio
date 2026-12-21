@@ -1,3 +1,4 @@
+import { stableTotal } from "../money-precision";
 import { costSheet } from "../pricing/engine";
 import { ENVIRONMENT_LABEL, type EstimateDocument, type SheetCost } from "../pricing/types";
 import { effectiveMonthly, environmentOf } from "./plan";
@@ -104,8 +105,11 @@ export function showbackCsv(doc: EstimateDocument, data: Showback, dimension: Sh
   return lines.map((cells) => cells.map(csvCell).join(",")).join("\r\n");
 }
 
+const decimal = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false,
+});
 function fixed(value: number): string {
-  return value.toFixed(2);
+  return decimal.format(stableTotal(value));
 }
 
 function csvCell(value: string): string {

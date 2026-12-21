@@ -58,7 +58,8 @@ export function bookHas(book: PriceBook | undefined, model: PricingModel): boole
       if (!finite(tier?.minimum) || !finite(tier.price) || seen.has(tier.minimum)) return false;
       seen.add(tier.minimum);
     }
-    return true;
+    // A free allowance must have an explicit zero-price opening tier.
+    return seen.has(0);
   }
   return finite(book.payg);
 }
@@ -256,6 +257,19 @@ export function componentModel(line: BomLine, component: BomComponent): { model:
   return { model: line.model, riBilling: line.riBilling };
 }
 
+/** Site Recovery quotes a changed-data volume per VM. Apply the transfer
+ * meter's tiers once to the combined volume, while billing each VM's fee. */
+export function componentUsage(line: BomLine, component: BomComponent) {
+  const quantity = component.quantity * (component.perUnit ? line.quantity : 1);
+  const { prices } = component;
+  const book = prices.standard;
+  if (component.perUnit && !component.followParent && component.model === "payg" &&
+      component.serviceName === "Bandwidth" && book?.tiers?.length && finite(book.usage) && finite(quantity)) {
+    return { quantity: 1, prices: { ...prices, standard: { ...book, usage: book.usage * quantity } } };
+  }
+  return { quantity, prices };
+}
+
 // These resolvers put the entire bill in components. A VM always needs its own
 // compute rate, even if the disks and network charges were quoted successfully.
 export function componentOnly(line: BomLine): boolean {
@@ -277,12 +291,13 @@ export function costLine(line: BomLine, doc: Pick<EstimateDocument, "eaDiscountP
   const missingCompute = line.kind === "vm" && total.unpriced;
   for (const component of line.components) {
     const choice = componentModel(line, component);
+    const { prices, quantity } = componentUsage(line, component);
     const part = costOne(
-      component.prices,
+      prices,
       choice.model,
       choice.riBilling,
       component.hoursPerMonth,
-      component.perUnit ? component.quantity * (Number.isFinite(line.quantity) ? line.quantity : 0) : component.quantity,
+      quantity,
       component.followParent && hybrid,
       component.followParent && doc.devTest,
       factor,

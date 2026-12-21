@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { Runbook, Control } from "@/lib/architecture/runbooks/types";
 import { assessDrill, queries } from "@/lib/architecture/drill";
 import s from "./operating-guide.module.css";
@@ -36,22 +36,50 @@ function AuditQueries() {
   </section>;
 }
 
+const recoveryFields = [
+  ["Downtime target (RTO)", "Maximum time the owner allows to restore service."],
+  ["Data loss target (RPO)", "Maximum amount of recent data the owner can afford to lose, in minutes."],
+  ["Measured downtime", "Count minutes from the interruption to the first successful business transaction."],
+  ["Measured data loss", "Count minutes from the last recovered write to the interruption. Enter 0 only if you verified no loss."],
+];
+const targets = [0, 5, 15, 30, 60, 120, 240, 480, 720, 1440];
+
 export function RecoveryTest() {
+  const id = useId();
+  const [custom, setCustom] = useState([false,false]);
   const [minutes,setMinutes] = useState(["","","",""]);
   const result = assessDrill(minutes);
   const describe = (value:number) => value > 0 ? value+" min over target" : value === 0 ? "at target" : -value+" min within target";
   return <div className={s.exercise}>
     <h3>Did the recovery drill meet its targets?</h3>
-    <p>Enter the service owner’s approved limits and the measured results in whole minutes. Time the outage until the first verified business transaction. Measure data loss from the last recovered write to the interruption. These values stay on this page.</p>
-    <div className={s.grid}>{["Downtime target (RTO)","Data loss target (RPO)","Measured downtime","Measured data loss"].map((label,i) =>
-      <label key={label}>{label}<input type="number" min="0" max="9999999" step="1" inputMode="numeric" placeholder="Minutes" className="text-input" value={minutes[i]}
-        aria-invalid={!!minutes[i] && !/^\d{1,7}$/.test(minutes[i])}
-        onChange={event => setMinutes(minutes.map((n,j) => i === j ? event.target.value : n))} /></label>)}</div>
+    <p>Select your approved recovery targets, then enter your actual test results in whole minutes. These values stay on this page.</p>
+    <div className={s.grid}>{recoveryFields.map(([label,help],i) => {
+      const field = id + "-" + i;
+      const update = (value: string) => setMinutes(previous => previous.map((n,j) => i === j ? value : n));
+      const invalid = !!minutes[i] && !/^\d{1,7}$/.test(minutes[i]);
+      return <div className={s.recovery} key={label}>
+        <label htmlFor={field}>{label}</label>
+        {i < 2 && <select className="text-input" id={field} aria-describedby={field+"-help"}
+          value={custom[i] ? "custom" : minutes[i]} onChange={event => {
+            const next = event.target.value;
+            setCustom(previous => previous.map((flag,j) => i === j ? next === "custom" : flag));
+            update(next === "custom" ? "" : next);
+          }}>
+          <option value="">Choose target</option>
+          {targets.map(n => <option key={n} value={n}>{n < 60 ? n + " minutes" : n === 60 ? "1 hour" : n/60 + " hours"}</option>)}
+          <option value="custom">Custom minutes…</option>
+        </select>}
+        {(i >= 2 || custom[i]) && <input id={i >= 2 ? field : field+"-custom"} aria-label={i >= 2 ? label : "Custom " + label}
+          type="number" min="0" max="9999999" step="1" inputMode="numeric" placeholder="Minutes" className="text-input" value={minutes[i]}
+          aria-invalid={invalid} aria-describedby={field+"-help"} onChange={event => update(event.target.value)}/>}
+        <small id={field+"-help"}>{invalid ? "Enter whole minutes from 0 to 9,999,999." : help}</small>
+      </div>;
+    })}</div>
     <div aria-live="polite" data-drill-result={result?.passed ? "pass" : result ? "fail" : "pending"}>
       {result ? <><b>{result.passed ? "Both targets met." : "Recovery target missed."}</b> Downtime {describe(result.downtime)} · Data loss {describe(result.dataLoss)}</> :
         "Complete all four fields with nonnegative whole minutes to compare the results."}
     </div>
-    <button type="button" className={s.reset} onClick={()=>setMinutes(["","","",""])}>Clear drill</button>
+    <button type="button" className={s.reset} onClick={()=>{ setMinutes(["","","",""]); setCustom([false,false]); }}>Clear drill</button>
   </div>;
 }
 

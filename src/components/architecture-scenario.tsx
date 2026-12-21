@@ -10,6 +10,7 @@ import type { CostModel, ModelQuote, ModelResult } from "@/lib/cost-models/types
 import { useDisplayFormat } from "@/lib/display-client";
 import { placement } from "@/lib/cost-models/regions";
 import { regionLabel } from "@/lib/azure/regions";
+import { GuidedQuantity } from "./guided-quantity";
 import s from "./operating-guide.module.css";
 
 function download(model:CostModel, quote:ModelQuote) {
@@ -22,13 +23,13 @@ function download(model:CostModel, quote:ModelQuote) {
 }
 
 type Props = {
-  model: CostModel; update?: ReferenceUpdate; current?: ModelQuote; roles:string[]; scenario:Runbook["scenario"];
+  model: CostModel; applied: number[]; update?: ReferenceUpdate; current?: ModelQuote; roles:string[]; scenario:Runbook["scenario"];
   apply:(quote:ModelQuote)=>void; save: (quote:ModelQuote)=>void;
 };
-export function ArchitectureScenario({ model, current, roles, scenario, apply, save, update }: Props) {
+export function ArchitectureScenario({ model, applied, current, roles, scenario, apply, save, update }: Props) {
   const full=withControls(model);
   const start=model.inputs.length;
-  const [fields,setFields]=useState(()=>full.inputs.map((input,i)=>String(current?.values[i] ?? input.initial)));
+  const [fields,setFields]=useState(()=>full.inputs.map((input,i)=>String(applied[i] ?? input.initial)));
   const [preview,setPreview]=useState<ModelQuote>();
   const [pending,setPending]=useState(false);
   const [error,setError]=useState("");
@@ -85,21 +86,10 @@ export function ArchitectureScenario({ model, current, roles, scenario, apply, s
     }
   }
   function field(i:number) {
-    const {label,min,max,step}=full.inputs[i];
-    const n=numbers[i];
-    const invalid=!fields[i]||!Number.isSafeInteger(n)||n<min||n>max||(n-min)%step!==0;
-    if (model.id === "expressroute" && i === 5) return <label key={label}>{label}
-      <select className="text-input" value={fields[i]} onChange={e=>edit(fields.map((raw,j)=>j===i ? e.target.value : raw))}>
-        {[1,2,3,4].map(zone=><option key={zone} value={zone}>Zone {zone}</option>)}
-      </select>
-      <small>Use the billing zone of the provider’s peering location. This is separate from the gateway region and its availability zones.</small>
-    </label>;
-    return <label key={label}>{label}
-      <input type="number" className="text-input" inputMode="numeric" value={fields[i]} min={min} max={max} step={step}
-        aria-invalid={invalid} aria-label={label} onChange={e=>edit(fields.map((raw,j)=>j===i ? e.target.value : raw))} />
-      {invalid && <small role="alert">Enter {min} to {max} in steps of {step}.</small>}
-      {i>=start && <small>{controlInputs[i-start].detail}</small>}
-    </label>;
+    const input = full.inputs[i];
+    return <GuidedQuantity key={input.label} input={input} value={fields[i]}
+      id={model.id === "expressroute" && i === 5 ? "expressroute-billing-zone" : undefined}
+      change={value => edit(fields.map((raw, j) => j === i ? value : raw))} />;
   }
   // Absolute targets for the optional rows. Retain custom usage and any
   // larger allowance already in the applied design on every comparison.
@@ -132,16 +122,22 @@ export function ArchitectureScenario({ model, current, roles, scenario, apply, s
         onClick={()=>void compare(full.inputs.map((input,i)=>String(i===scenario.index?scenario.value:input.initial)))}>Price suggested scenario</button>
       <p>This example starts from the default design. Existing optional charges are excluded from the suggestion.</p>
     </div>
+    <h3 className={s.quantityTitle}>Workload quantities</h3>
+    <p>Start with the example values or choose Custom value to match your usage. Compare prices before applying any changes.</p>
+    {model.id === "expressroute" && <p>Each circuit is Standard 1 Gbps with metered data. <a href="#provider-costs">Find your peering city and billing zone</a> in the provider list.</p>}
     <div className={s.grid}>{model.inputs.map((_,i)=>field(i))}</div>
     <section className={s.extras} id="control-costs">
       <h3>Optional controls and recovery costs</h3>
       <p>Enter additional monthly quantities for {regionLabel(model.region)}. Zero leaves the service out. Check regional support, data residency and costs already covered by your platform team.</p>
       <div className={s.grid}>{controlInputs.map((_,i)=>field(start+i))}</div>
+      <details><summary>What do these charges include?</summary>
+        <ul>{controlInputs.map(item => <li key={item.label}><b>{item.component}</b> · {item.detail}</li>)}</ul>
+      </details>
       <p>One estimate uses the meter’s published ingestion allowance once. Shared subscription usage can reduce the allowance available to you. A recovery copy alone cannot restore a running service.</p>
     </section>
     <div className={s.buttons}>
       <button className="btn primary" type="button" disabled={!current || !valid || pending || !dirty} onClick={()=>void compare(fields)}>{pending ? "Checking Azure prices…" : "Compare prices"}</button>
-      <button className="btn" type="button" onClick={()=>edit(full.inputs.map((_,i)=>String(current?.values[i] ?? full.inputs[i].initial)))}>Discard changes</button>
+      <button className="btn" type="button" onClick={()=>edit(full.inputs.map((_,i)=>String(applied[i] ?? full.inputs[i].initial)))}>Discard changes</button>
       {current && <button type="button" className="btn" onClick={()=>download(model,current)}>Download current CSV</button>}
     </div>
     <div ref={comparison} className={s.comparison} tabIndex={-1}>

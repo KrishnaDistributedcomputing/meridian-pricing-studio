@@ -278,6 +278,16 @@ describe("architecture pricing", () => {
     expect(costLine(lines[2], terms).monthly).toBeCloseTo(pool);
   });
 
+  it("uses the LTS meter for AKS Premium without adding the Standard fee", async () => {
+    const fee = (meterName: string, retailPrice: number) => item({ serviceName: "Azure Kubernetes Service", meterName, retailPrice });
+    respond = async () => answer([p20(10), ...D4S_V5, fee("Standard Uptime SLA", 0.1), fee("Standard Long Term Support", 0.6)]);
+    const draft = { kind: "aks", tier: "Premium", nodes: 1, region: "eastus", hoursPerMonth: 100 };
+    const { lines } = await quoteDrafts([draft, { ...draft, tier: "standard" }], "USD");
+    expect(costLine(lines[0], terms).monthly).toBeCloseTo(10 + 100 * 0.192 + 730 * 0.6);
+    expect(lines[0].spec).toContain("Premium");
+    expect(costLine(lines[1], terms).monthly).toBeCloseTo(10 + 100 * 0.192 + 730 * 0.1);
+  });
+
   it("does not price the Free AKS control plane from the paid FreeTierInfrastructureCost meter", async () => {
     const disk = p20(10);
     respond = async ({ filter }) => answer(filter?.includes("Storage") ? [disk] : D4S_V5);
@@ -299,10 +309,12 @@ describe("architecture pricing", () => {
 
   it("distinguishes the Microsoft network, public routing and intercontinental brackets", async () => {
     const transfer = { serviceName: "Bandwidth", meterName: "Standard Data Transfer Out", unitOfMeasure: "1 GB" };
-    const mgn = { ...transfer, productName: "Rtn Preference: MGN" };
-    const inter = { ...transfer, productName: "Bandwidth Inter-Region", meterName: "Inter Continent Data Transfer Out - NAM or EU To Any" };
+    const mgn = { ...transfer, armRegionName: "canadacentral", productName: "Rtn Preference: MGN" };
+    const inter = { ...transfer, armRegionName: "Intercontinental", productName: "Bandwidth Inter-Region", meterName: "Inter Continent Data Transfer Out - NAM or EU To Any" };
     respond = async () => answer([
       item({ ...transfer, productName: "Bandwidth - Routing Preference: Internet", retailPrice: 0.08 }),
+      item({ ...mgn, armRegionName: "eastus", retailPrice: 0.09 }),
+      item({ ...inter, armRegionName: "canadacentral", retailPrice: 0.03 }),
       item(mgn), item({ ...mgn, retailPrice: 0.087, tierMinimumUnits: 100 }),
       item(inter), item({ ...inter, retailPrice: 0.05, tierMinimumUnits: 5 }),
     ]);
@@ -313,6 +325,47 @@ describe("architecture pricing", () => {
     expect(costLine(lines[0], terms).monthly).toBeCloseTo(34.8);
     expect(costLine(lines[1], terms).monthly).toBeCloseTo(0.5);
     expect(calls[1].filter).toContain("Intercontinental");
+  });
+
+  it("prices only regional monthly Blob capacity and keeps the correct tier boundary", async () => {
+    const hot = item({ serviceName: "Storage", productName: "General Block Blob v2", skuName: "Hot ZRS",
+      meterName: "Hot ZRS Data Stored", unitOfMeasure: "1 GB/Month", retailPrice: 0.026 });
+    const noise = [{ ...hot, armRegionName: "westus", retailPrice: 0.03 }, { ...hot, unitOfMeasure: "1 Hour" },
+      { ...hot, productName: "Other storage", retailPrice: 0.04 }];
+    respond = async () => answer([...noise, hot, { ...hot, tierMinimumUnits: 51200, retailPrice: 0.02496 }]);
+    const draft = { kind: "storage", region: "eastus", redundancy: "ZRS", gb: 51300 };
+    const { lines } = await quoteDrafts([draft], "USD");
+    expect(costLine(lines[0], terms).monthly).toBeCloseTo(51200 * 0.026 + 100 * 0.02496);
+    respond = async () => answer(noise);
+    expect(costLine((await quoteDrafts([draft], "USD")).lines[0], terms).unpriced).toBe(true);
+  });
+
+  it("requires an unambiguous monthly Site Recovery rate in the source region", async () => {
+    const fee = item({ serviceName: "Azure Site Recovery", productName: "Azure Site Recovery", skuName: "Azure",
+      meterName: "VM Replicated to Azure", unitOfMeasure: "1/Month", retailPrice: 25 });
+    const draft = { kind: "vm", region: "eastus", quantity: 2, siteRecovery: { targetRegion: "westus", changeGb: 0 } };
+    const noisy = [{ ...fee, armRegionName: "westus", retailPrice: 30 }, { ...fee, unitOfMeasure: "1 Hour", retailPrice: 0.01 }];
+    respond = async () => answer([...noisy, fee, ...D4S_V5]);
+    const result = await quoteDrafts([draft], "USD");
+    expect(costLine(result.lines[0], terms).monthly).toBeCloseTo(2 * (730 * 0.192 + 25));
+    respond = async () => answer([fee, { ...fee, retailPrice: 30 }, ...D4S_V5]);
+    expect(costLine((await quoteDrafts([draft], "USD")).lines[0], terms).unpriced).toBe(true);
+  });
+
+  it("matches Redis PAYG and reservations to the requested region, SKU and HA configuration", async () => {
+    const base = item({ serviceName: "Redis Cache", productName: "Azure Managed Redis - Balanced", skuName: "B10",
+      meterName: "B10 Cache Instance", retailPrice: 0.315 });
+    const commitment = { ...base, type: "Reservation", reservationTerm: "1 Year", retailPrice: 1794 };
+    const noise = [{ ...base, armRegionName: "westus", retailPrice: 1 },
+      { ...base, skuName: "B100", meterName: "B100 High Availability", retailPrice: 5 },
+      { ...commitment, armRegionName: "westus", retailPrice: 2130 }];
+    respond = async () => answer([...noise, base, commitment]);
+    const draft = { kind: "redis", region: "eastus", sku: "B10", ha: true };
+    const { lines } = await quoteDrafts([draft, { ...draft, model: "ri-1" }], "USD");
+    expect(costLine(lines[0], terms).monthly).toBeCloseTo(2 * 730 * 0.315);
+    expect(costLine(lines[1], terms).monthly).toBeCloseTo(2 * 1794 / 12);
+    respond = async () => answer([base, commitment, { ...commitment, retailPrice: 1795 }]);
+    expect(costLine((await quoteDrafts([{ ...draft, model: "ri-1" }], "USD")).lines[0], terms).unpriced).toBe(true);
   });
 
   it("keeps Dev/Test rates out of the standard book even when they appear first", async () => {

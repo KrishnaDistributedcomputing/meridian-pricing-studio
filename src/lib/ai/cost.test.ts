@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AI_MODELS, aiCost, aiMeterNames, parseAiDiscount, perMillion, WORKLOAD_PRESETS } from "./cost";
+import { createDisplayFormat } from "../display-format";
 import { OPTIONS, quoteAmounts } from "./quote-input";
 
 const model = AI_MODELS.find((item) => item.id === "gpt-5-mini")!;
@@ -20,6 +21,32 @@ describe("aiCost", () => {
     expect(cost.monthly).toBeCloseTo(195, 6);
     expect(cost.perThousandRequests).toBeCloseTo(0.65, 6);
     expect(cost.saved).toBe(0);
+  });
+
+  it("matches saved Canadian token charges on half-cent monthly and annual boundaries", () => {
+    const { money } = createDisplayFormat();
+    const chat = AI_MODELS.find(item => item.id === "gpt-4o")!;
+    const batched = aiCost(chat, {
+      ...base, requestsPerDay: 5000, inputTokens: 1500, outputTokens: 400, cachedPct: 30, batchPct: 100,
+    }, {
+      [chat.meters.input]: 3.579, [chat.meters.output!]: 14.315,
+      [chat.batch!.input]: 1.789, [chat.batch!.output]: 7.157,
+    });
+    // 225M Batch input at CAD 1.789, including the repeated prefix, and 60M output at CAD 7.157.
+    expect(batched.monthly).toBe(831.945);
+    expect(money(batched.monthly, "CAD")).toBe("CAD 831.95");
+    expect(money(quoteAmounts(batched).monthly, "CAD")).toBe(money(batched.monthly, "CAD"));
+    expect(batched.annual).toBe(9983.34);
+
+    const classifier = AI_MODELS.find(item => item.id === "gpt-5.1")!;
+    const standard = aiCost(classifier, {
+      ...base, requestsPerDay: 5000, inputTokens: 600, outputTokens: 60,
+    }, { [classifier.meters.input]: 1.789375, [classifier.meters.output!]: 14.315 });
+    // Keep every fraction of the monthly CAD 289.87875 until the annual total is computed.
+    expect(standard.monthly).toBe(289.87875);
+    expect(standard.annual).toBe(3478.545);
+    expect(money(standard.annual, "CAD")).toBe("CAD 3,478.55");
+    expect(money(quoteAmounts(standard).annual, "CAD")).toBe(money(standard.annual, "CAD"));
   });
 
   it("uses cached and Batch meter prices", () => {

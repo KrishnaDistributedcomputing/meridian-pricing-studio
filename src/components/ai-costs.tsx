@@ -208,7 +208,7 @@ export function AiCosts() {
           {!cost.priced ? <p className="warn" role="alert">Missing {currency} rates for {cost.missing.join(", ")}. {cost.missing.some(rate => rate.includes("Batch")) ? "Set Sent through Batch to None or choose another model or region." : "Choose another model, currency or region to see a complete estimate."}</p> : <>
           <dl className="roi-kpis ai-kpis">
             <div><dt>A month</dt><dd>{money(cost.monthly, currency)}</dd></div>
-            <div><dt>A year</dt><dd>{money(cost.monthly * 12, currency)}</dd></div>
+            <div><dt>A year</dt><dd>{money(cost.annual, currency)}</dd></div>
             <div><dt>Per 1,000 requests</dt><dd>{rate(cost.perThousandRequests, currency, 2)}</dd></div>
             <div><dt>Requests a month</dt><dd>{number(cost.monthlyRequests)}</dd></div>
             <div><dt>Saved by caching and Batch</dt><dd className="roi-pos">{money(cost.saved, currency)}</dd></div>

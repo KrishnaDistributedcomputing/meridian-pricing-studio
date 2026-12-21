@@ -89,7 +89,7 @@ export async function quoteBatch({ drafts, currency }: Batch, query: Query = que
           (!row.effectiveEndDate || Date.parse(row.effectiveEndDate) >= now) &&
           Object.entries(filters).every(([key, value]) => row[key as keyof typeof row] === value);
       });
-      const shared = ["Bandwidth", "Storage", "SQL Database", "Azure Kubernetes Service", "Azure App Service", "Log Analytics"];
+      const shared = ["Bandwidth", "Storage", "SQL Database", "Azure Kubernetes Service", "Azure App Service", "Log Analytics", "Key Vault"];
       return regionalMeters(matches, shared.includes(serviceName));
     };
     const resolve = ["vm", "disk", "sql", "app", "aks"].includes(draft.service.id) ? computeRates : usageRates;

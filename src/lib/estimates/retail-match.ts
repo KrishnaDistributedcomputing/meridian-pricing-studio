@@ -2,6 +2,7 @@ import "server-only";
 import { queryPrices } from "../azure/client";
 import { resolveRegionQuery } from "../azure/service-match";
 import { newDraft, SERVICES, validateDraft, type Draft } from "../calculator-builder";
+import { poolUsage } from "../calculator/comparison";
 import { quoteBatch } from "../calculator/quote";
 import { RateError, type QuoteState } from "../calculator/types";
 import { CURRENCIES, type CurrencyCode } from "../pricing/types";
@@ -219,17 +220,25 @@ export async function matchRetailLines(lines: ParsedLine[], currency: string, pr
     pending.set(filter, response);
     return response;
   };
+  const states: QuoteState[] = [];
   for (let i = 0; i < candidates.length; i += 10) {
     const batch = candidates.slice(i, i + 10);
-    await Promise.all(batch.map(async ({ index, data }) => {
+    const priced = await Promise.all(batch.map(async ({ data }) => {
       const [state] = await quoteBatch({ drafts: [data.draft], currency: currency as CurrencyCode }, async ({ filter }) => {
         if (!filter) throw new RateError("A precise retail filter is required.");
         if (!data.meterId) return lookup(filter);
         const result = await lookup(`meterId eq '${data.meterId}'`);
         return { ...result, items: result.items.filter((row) => row.meterId?.toLowerCase() === data.meterId) };
       });
-      results[index] = apply(lines[index], data, state);
+      return state;
     }));
+    states.push(...priced);
   }
+  // Match the calculator's per-meter allowances across the entire estimate,
+  // including lines separated by a batch boundary or an unsupported row.
+  poolUsage(states).forEach((state, i) => {
+    const { index, data } = candidates[i];
+    results[index] = apply(lines[index], data, state);
+  });
   return results;
 }

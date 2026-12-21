@@ -157,12 +157,18 @@ export async function checkEditor({page, origin, id, step}) {
   await page.reload();
   await verify(0);
   await button(row, "Edit").click();
-  await page.route(api, route => route.fulfill({status: 503, json: {error: "Synthetic write failure"}}), {times: 1});
+  // Keep the outage active through Print. On a busy runner the 700 ms
+  // autosave may fire first, and Print will then issue its own save.
+  const failSave = route => route.request().method() === "PATCH"
+    ? route.fulfill({status: 503, json: {error: "Synthetic write failure"}})
+    : route.continue();
+  await page.route(api, failSave);
   await quantity.fill("2");
   await more("Print quote");
   await expect(saved).toHaveText("Not saved");
   await expect(quantity).toHaveValue("2");
   await expect(page).toHaveURL(origin + path);
+  await page.unroute(api, failSave);
   await button(page, "Retry save").click();
   await expect(saved).toHaveText("Saved");
 

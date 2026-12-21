@@ -240,6 +240,14 @@ describe("Microsoft Fabric prices and private sheets", () => {
     }
   });
 
+  it("saves the unrounded rates for a quote that lands on a half cent", () => {
+    const input = { ...pilot, cu: 2, hours: 324, hot: 3, coveredAuthors: 2, coveredViewers: 8 };
+    const result = costSheet(fabricDocument(input, expected, "Half-cent quote"));
+    expect(result.monthly).toBeCloseTo(129.675, 10);
+    expect(result.annual).toBeCloseTo(1556.10, 10);
+    expect(result.lines[1].monthly).toBeCloseTo(.075, 10);
+  });
+
   it("requires the same-region hourly pool for a refreshed Fabric reservation", async () => {
     const draft = fabricDocument({ ...pilot, plan: "ri-1" }, expected, "RI").items[0].draft;
     vi.mocked(azure.queryPrices).mockResolvedValueOnce(live).mockResolvedValueOnce({

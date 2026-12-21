@@ -57,6 +57,9 @@ describe("tiered meters", () => {
     const free = { minimum: 0, price: 0 };
     const book = { unit: "usage" as const, payg: 0, usage: 100, tiers: [free, { minimum: 100, price: 0.09 }] };
     expect(costBook(book, "payg", 730, 1, "monthly")).toMatchObject({ listMonthly: 0, unpriced: false });
+    // An imported, truncated schedule is not evidence of a free opening bracket.
+    expect(costBook({ ...book, tiers: [{ minimum: 100, price: 0.09 }] }, "payg", 730, 1, "monthly").unpriced).toBe(true);
+    expect(costBook({ ...book, tiers: [...book.tiers].reverse() }, "payg", 730, 1, "monthly").unpriced).toBe(false);
     for (const bad of [{ minimum: 0, price: 1 }, { minimum: 50, price: -1 }, { minimum: 50, price: NaN }]) {
       expect(costBook({ ...book, tiers: [free, bad] }, "payg", 730, 1, "monthly").unpriced).toBe(true);
     }
@@ -182,6 +185,25 @@ describe("component pricing and incomplete quotes", () => {
     expect(logicalQuantity(updated)).toBe(300);
     expect(updated.draft.gb).toBe(300);
     expect(costLine(updated, blankDocument()).monthly).toBeCloseTo(20);
+  });
+
+  it("applies one bandwidth allowance to all protected VMs and charges the protection fee per VM", () => {
+    const transfer: BomComponent = { ...disk, id: "asr-transfer", label: "Site Recovery replication",
+      serviceName: "Bandwidth", quantity: 1, perUnit: true, prices: { standard: {
+        unit: "usage", usage: 15, tiers: [{ minimum: 0, price: 0 }, { minimum: 5, price: 0.05 }],
+      } } };
+    const fee: BomComponent = { ...disk, id: "asr-fee", label: "Protected instance", serviceName: "Azure Site Recovery",
+      quantity: 1, perUnit: true, prices: { standard: { unit: "month", payg: 25 } } };
+    const vm = vmLine({ components: [fee, transfer], prices: { standard: { unit: "hour", payg: 0.1 } } });
+    const doc = blankDocument();
+    for (const quantity of [0, 1, 2, 10]) {
+      const line = withLogicalQuantity(vm, quantity);
+      const expected = quantity * (73 + 25) + Math.max(0, quantity * 15 - 5) * 0.05;
+      expect(costLine(line, doc).monthly).toBeCloseTo(expected);
+      expect(costLine(line, doc).paygMonthly).toBeCloseTo(expected);
+    }
+    expect(billingBasis(vm, doc)).toContain("Site Recovery replication · 5 × $0 + 25 × $0.05");
+    expect(transfer.prices.standard.usage).toBe(15);
   });
 
   it("updates the per-disk operation cap and keeps snapshots independent of disk count", () => {

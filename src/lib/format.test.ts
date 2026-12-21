@@ -15,10 +15,12 @@ describe("formatMoney", () => {
     expect(formatMoney(10, "CAD")).toBe("CA$10.00");
   });
 
-  it("falls back to USD for an unknown currency and 0 for non-finite amounts", () => {
-    expect(formatMoney(5, "XYZ")).toBe("$5.00");
-    expect(formatMoney(Number.NaN, "USD")).toBe("$0.00");
-    expect(formatMoney(Number.POSITIVE_INFINITY, "USD")).toBe("$0.00");
+  it("preserves foreign currencies and marks missing prices as unavailable", () => {
+    expect(formatMoney(5, "NZD")).toBe("NZ$5.00");
+    expect(formatMoney(5, "XYZ")).toContain("XYZ");
+    expect(formatMoney(129.67499999999998, "USD")).toBe("$129.68");
+    expect(formatMoney(Number.NaN, "USD")).toBe("—");
+    expect(formatMoney(Number.POSITIVE_INFINITY, "USD")).toBe("—");
   });
 
   it("honours explicit digits", () => {

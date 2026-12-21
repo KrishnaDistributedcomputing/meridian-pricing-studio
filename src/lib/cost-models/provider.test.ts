@@ -20,3 +20,24 @@ describe("ExpressRoute provider quote", () => {
     expect(providerBudget(0, included)).toBeUndefined();
   });
 });
+
+describe("guided carrier fees", () => {
+  it("counts each per-link charge twice and each circuit-wide charge once", () => {
+    const result = providerBudget(1036.16, [
+      { recurring:"120.25", install:"300", basis:{recurring:"link", install:"circuit"} },
+      { recurring:"89.99", install:"50.25", basis:{recurring:"circuit", install:"link"} },
+    ])!;
+    expect(result.recurring).toBe(330.49);
+    expect(result.setup).toBe(400.5);
+    expect(result.combined).toBeCloseTo(1366.65);
+    expect(result.firstYear).toBeCloseTo(16800.30);
+  });
+
+  it("never substitutes an included rate for an unknown amount", () => {
+    const row = { recurring:"100", install:"" };
+    expect(providerBudget(100, [row])).toBeUndefined();
+    expect(providerBudget(100, [{ ...row, install:"5", basis:{install:"pending"} }])).toBeUndefined();
+    expect(providerBudget(100, [{ ...row, basis:{install:"included"} }])?.firstYear).toBe(2400);
+    expect(providerBudget(100, [{ ...row, basis:{install:"link"} }])).toBeUndefined();
+  });
+});

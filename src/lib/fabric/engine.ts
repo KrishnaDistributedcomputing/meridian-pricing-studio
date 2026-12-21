@@ -1,3 +1,4 @@
+import { stableTotal } from "../money-precision";
 import { REGIONS, regionLabel, regionsByGeography } from "../azure/regions";
 import { fabricRegionReview } from "./regions";
 
@@ -150,9 +151,9 @@ export function calculateFabric(i: FabricInput, r: FabricRates) {
   const seats = publishers + viewers;
   const licenses = add("pro", "Power BI Pro", seats, i.pro, n(seats) + " new seats × $" + n(i.pro) + "/month");
   if (i.extra) add("extra", "External services", 1, i.extra, "Monthly budget · $" + n(i.extra));
-  const monthly = lines.reduce((sum, line) => sum + line.monthly, 0);
+  const monthly = stableTotal(lines.reduce((sum, line) => sum + line.monthly, 0));
   return {
-    lines, monthly, annual: monthly * 12, capacity: pool + spark, storage, dr, licenses, publishers, viewers, seats,
+    lines, monthly, annual: stableTotal(monthly * 12), capacity: pool + spark, storage, dr, licenses, publishers, viewers, seats,
     alternatives, commitment: term ? i.cu * capacityRate : 0, term, pool, spark,
   };
 }
