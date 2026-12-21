@@ -129,6 +129,14 @@ describe("serialized saves and output", () => {
 });
 
 describe("delayed pricing", () => {
+  it("retains the previous valid exchange rate during a temporary lookup failure", async () => {
+    const prices = new SheetQuotes();
+    let doc = blankDocument({ ...sheet(), supportPlan: "standard", fxSource: "live", unitsPerUsd: 1.35 });
+    const response: QuoteResult = { ...quote({ ...line, id: "vm-2" }), fxSource: "unavailable", unitsPerUsd: 1 };
+    await prices.resolve(doc, undefined, Promise.resolve(response), () => doc, next => { doc = next; }, vi.fn());
+    expect(doc.fxSource).toBe("live");
+    expect(costSheet(doc).supportMonthly).toBeCloseTo(135);
+  });
   it("applies an added line once to the renamed and already autosaved draft", async () => {
     vi.useFakeTimers();
     const prices = new SheetQuotes();

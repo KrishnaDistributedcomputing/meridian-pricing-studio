@@ -2,6 +2,8 @@
 
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { trafficRoutes, type TrafficRoute } from "@/lib/architecture/routes";
+import type { FlowProfile } from "@/lib/architecture/flow-profile";
+import { regionLabel } from "@/lib/azure/regions";
 import type { Runbook } from "@/lib/architecture/runbooks/types";
 import type { CostModel } from "@/lib/cost-models/types";
 import { useDisplayFormat } from "@/lib/display-client";
@@ -10,14 +12,16 @@ import { Dialog } from "./ui";
 import s from "./operations-map.module.css";
 
 const views = {
-  workload: "Workload", security: "Security", audit: "Audit trail",
+  workload: "Data flow", security: "Security flow", audit: "Audit trail",
   governance: "Governance", recovery: "HA and DR",
 };
 type View = keyof typeof views;
+type Meter = { role: string; region: string; usage: string; detail?: string; monthly: number };
 type Props = {
+  profile?: FlowProfile;
   model: CostModel;
   book: Runbook;
-  nodes: { label: string; icon: string; parent: number; monthly: number | null }[];
+  nodes: { label: string; icon: string; parent: number; monthly: number | null; meters?: Meter[]; reverse?: boolean }[];
   onSelect: (index: number) => void;
   route?: TrafficRoute;
   priceLabel?: string;
@@ -227,20 +231,51 @@ function measure(root: HTMLElement, edges: Edge[]): Wire[] {
   });
 }
 
+type Mode = View | "full";
+
+function scopeText(props: Props, index: number) {
+  const node = props.nodes[index];
+  return props.profile?.payloads[index] ?? ({
+    "Private Link": "Private endpoint access", "Key Vault": "Secret operations",
+    "Audit logs": "Additional diagnostics", "Recovery copy": "Additional recovery data",
+  } as Record<string,string>)[node.label] ?? "";
+}
+
+function RouteArrow({ playing, id, tone }: { playing: boolean; id: number; tone: string }) {
+  return <svg aria-hidden="true" width="34" height="18" viewBox="0 0 34 18" className={s.miniArrow}>
+    <FlowArrow d="M1 9H32" index={id} playing={playing} color={tone} dotColor="#fff" radius={2.5} duration={1.6}/>
+  </svg>;
+}
+
 export function OperationsMap(props: Props) {
   const { onSelect, priceLabel = "Component costs" } = props;
-  const [view, choose] = useState<View>("workload");
+  const { model, profile, book, nodes } = props;
+  const [mode, choose] = useState<Mode>(profile ? "full" : "workload");
+  const full = mode === "full";
+  const view = full ? "workload" : mode;
+  const security = mode === "security" && !!profile;
   const [selected, inspect] = useState<string>();
   const [playing, toggle] = useFlowMotion();
   const { money } = useDisplayFormat();
   const chart = operationsDiagram(view, props, n => money(n, "USD"));
-  const detail = [...chart.first, ...chart.second].find(p => p.id === selected);
+  const controls = profile ? operationsDiagram("security", props, String).first : [];
+  const support: Point[] = [
+    {id:"storage", label:"Storage and retention", zone:"Data protection", icon:"blob", tone:green, body:book.data, detail:["Budget separately", book.extra]},
+    {id:"evidence", label:"Audit evidence", zone:"Monitoring", icon:"audit", tone:sky, body:"Correlate records from these sources. Collection, retention and alerting may require their own meters."},
+    {id:"resilience", label:"Availability and recovery", zone:"HA and DR", icon:"health", tone:gold, body:book.availability[0], detail:["Failover exercise", book.availability[1]]},
+  ];
+  const detail = [...chart.first, ...chart.second, ...controls, ...support].find(p => p.id === selected);
+  const gate = profile?.gates[controls.findIndex(p => p.id === selected)];
+  const service = detail?.component === undefined ? undefined : nodes[detail.component];
+  const total = nodes.every(node => node.monthly !== null) ? nodes.reduce((sum,n) => sum + n.monthly!, 0) : null;
+  const moving = playing && !detail;
   const canvas = useRef<HTMLDivElement>(null);
   const [wires, setWires] = useState<Wire[]>([]);
   const id = useId();
   const connections = JSON.stringify(chart.edges);
   useLayoutEffect(() => {
-    const el = canvas.current!;
+    const el = canvas.current;
+    if (!el) return;
     const links = JSON.parse(connections) as Edge[];
     const update = () => setWires(measure(el, links));
     const observer = new ResizeObserver(update);
@@ -248,20 +283,45 @@ export function OperationsMap(props: Props) {
     el.querySelectorAll("button").forEach(item => observer.observe(item));
     update();
     return () => observer.disconnect();
-  }, [connections, view]);
-  const tile = (p: Point) => <button type="button" key={p.id} className={s.node} data-ops-node={p.id}
+  }, [connections, mode]);
+  const tile = (p: Point, index: number) => {
+    const node = p.component === undefined ? undefined : nodes[p.component];
+    const regions = [...new Set(node?.meters?.map(line => line.region))];
+    const isStep = view === "workload" && !chart.second.includes(p);
+    return <button type="button" key={p.id} className={s.node} data-ops-node={p.id}
     style={{ "--tone": p.tone } as CSSProperties} aria-haspopup="dialog" onClick={() => inspect(p.id)}>
-    <span className={s.zone}><span>{p.zone}</span></span>
+    <span className={s.zone}><span>{profile && isStep && <span className={s.ordinal}>{index + 1} · </span>}{p.zone}</span></span>
     <Block icon={p.icon} />
     <span className={s.title}>{p.label}</span>
+    {profile && p.component !== undefined && <span className={s.payload}>{p.id.startsWith("return-") ? "Return to caller" : scopeText(props, p.component)}</span>}
     {p.value && <strong>{p.value}</strong>}
+    {profile && p.value && regions.length > 0 && <span className={s.location}>{regions.join(" · ")}</span>}
   </button>;
+  };
   const anchor = view === "workload" ? "costs" : view;
   const jump = view === "workload" ? "View cost breakdown" : view === "recovery" ? "Review HA and DR" : "Review " + views[view].toLowerCase();
+  const detailsAnchor = detail?.id === "evidence" ? "audit" : detail?.id === "resilience" ? "recovery"
+    : detail?.id === "storage" || gate ? "security" : anchor;
+  const show = (next:Mode) => { inspect(undefined); choose(next); };
+  const securityLanes = profile && <div className={s.lanes} data-expanded={security}>
+    {profile.gates.map(([principal,target,rule], i) => {
+      const control=controls[i];
+      return <button type="button" className={s.gate} key={control.id} data-ops-node={control.id} data-protects={target}
+        aria-haspopup="dialog" onClick={()=>inspect(control.id)}>
+        <span className={s.actor}>{security && <small>Requester</small>}{principal}</span>
+        <RouteArrow id={i} tone={teal} playing={moving}/>
+        <span className={s.policy}><span>{control.label}</span><b>{rule}</b></span>
+        <RouteArrow id={i+1} tone={teal} playing={moving}/>
+        <span className={s.resource}>{security && <small>Enforce on</small>}{nodes[target].label}</span>
+        {security && <span className={s.verification}><b>Access check</b> {control.body}</span>}
+      </button>;
+    })}
+  </div>;
   return <>
     <figure className={s.figure}>
       <figcaption>
-        <strong>Trust boundaries and operations</strong>
+        <strong>{profile ? "Architecture and trust boundaries" : "Trust boundaries and operations"}</strong>
+        {profile && <span className={s.region}>{regionLabel(model.region)}{model.secondaryRegion && " + " + regionLabel(model.secondaryRegion)}</span>}
         <button type="button" onClick={toggle} aria-label={playing ? "Pause operations flow" : "Play operations flow"}>
           <svg viewBox="0 0 12 12" width="12" height="12" fill="currentColor" aria-hidden="true">
             <path d={playing ? "M2 1h3v10H2zM7 1h3v10H7z" : "M2 1l9 5-9 5z"}/>
@@ -270,12 +330,16 @@ export function OperationsMap(props: Props) {
         </button>
       </figcaption>
       <div role="group" aria-label="Operations view" className={s.views}>
+        {profile && <button type="button" aria-controls={id} data-ops-view="full" aria-pressed={full} onClick={() => show("full")}>Full architecture</button>}
         {(Object.keys(views) as View[]).map(tab =>
-          <button key={tab} type="button" aria-controls={id} data-ops-view={tab} aria-pressed={view === tab}
-            onClick={() => choose(tab)}>{views[tab]}</button>)}
+          <button key={tab} type="button" aria-controls={id} data-ops-view={tab} aria-pressed={mode === tab}
+            onClick={() => show(tab)}>{views[tab]}</button>)}
       </div>
       <div id={id}>
-        <div className={s.note} aria-live="polite">{chart.text}</div>
+        <div className={s.note} aria-live="polite">{full
+          ? "Blue arrows trace the transaction. Dashed links group supporting costs. Select a component for its region, meters and access checks."
+          : security ? "Follow each request through its access check to the protected resource. Select a path to see how to test denial." : chart.text}</div>
+        {security ? securityLanes : <>
         <div ref={canvas} className={s.canvas} role="group" aria-label={views[view] + " · " + props.model.title}>
           <svg aria-hidden="true" className={s.routes}>
             {wires.map(({ from, to, d, dependency }, i) =>
@@ -290,9 +354,38 @@ export function OperationsMap(props: Props) {
           <div className={s.band}>{chart.first.map(tile)}</div>
           {!!chart.second.length && <div className={s.band} data-destination={chart.second[0].id}>{chart.second.map(tile)}</div>}
         </div>
+        </>}
+        {full && <>
+          <div className={s.sectionHead}><b>Security flow</b><span>Requester → Access check → Protected resource</span></div>
+          {securityLanes}
+          {model.diskScope && <div className={s.caution}><b>OS disk coverage</b> {model.diskScope}</div>}
+          {model.sqlScope && <div className={s.caution}><b>SQL coverage</b> {model.sqlScope}</div>}
+          <div className={s.support}>{support.map(p => <button key={p.id} type="button" aria-haspopup="dialog" onClick={()=>inspect(p.id)}>
+            <span>{p.label}</span><small>{p.id==="storage" ? "Data lifecycle and copies" : p.id==="evidence" ? book.audit.map(a=>a[0]).join(" · ") : "Failure test and recovery order"}</small>
+          </button>)}</div>
+        </>}
+        {mode === "workload" && profile && <ol className={s.sequence}>
+          {chart.first.map(p => <li key={p.id}><b>{p.label}</b> {p.body}</li>)}
+          <li><b>Durable data</b> {book.data}</li>
+        </ol>}
+        {mode === "workload" && profile && chart.second.length > 0 && <div className={s.caution}>
+          <b>Supporting connections</b>
+          {nodes.map((node,i) => {
+            const parent = nodes[node.parent];
+            if (!parent || !chart.edges.some(e => e.dependency && e.to === componentId(i))) return null;
+            const [from, to] = node.reverse ? [node, parent] : [parent, node];
+            return <p key={i}><b>{from.label} → {to.label}</b> {scopeText(props, i)}</p>;
+          })}
+        </div>}
+        {security && <div className={s.caution}>
+          <b>Audit and response</b>
+          {book.audit.map(([source,collect],i)=><p key={i}><b>{source}</b> {collect}</p>)}
+          <a href="#audit">Review audit queries →</a>
+        </div>}
       </div>
       <div className={s.foot}>
-        <span>{view === "workload" ? priceLabel + " · USD per month. Select a service to inspect its charges." :
+        {full && <strong>{total === null ? "Awaiting complete rates" : money(total,"USD") + " / month"}</strong>}
+        <span>{full ? priceLabel + " · Only the listed meters are included." : view === "workload" ? priceLabel + " · USD per month. Select a service to inspect its charges." :
           "Only items listed in the cost breakdown are priced. Check additional services separately."}</span>
         <a href={"#" + anchor}>{jump} →</a>
       </div>
@@ -302,10 +395,24 @@ export function OperationsMap(props: Props) {
         <strong>{detail.zone}{detail.value && " · " + detail.value + " / month"}</strong>
         <p>{detail.body}</p>
         {detail.detail && <><h3>{detail.detail[0]}</h3><p>{detail.detail[1]}</p></>}
-        <a className="btn primary" href={"#" + anchor} onClick={() => {
+        {gate && <><h3>Enforcement point</h3><p>{gate[0]} · {gate[2]} · {nodes[gate[1]].label}</p></>}
+        {detail.id === "evidence" && book.audit.map(([title,text])=><div key={title}><h3>{title}</h3><p>{text}</p></div>)}
+        {detail.id === "resilience" && <><h3>Recovery sequence</h3><ol>{book.recovery.map(item=><li key={item}>{item}</li>)}</ol><p>{book.extra}</p></>}
+        {service && <>
+          {profile && detail.component !== undefined && <><h3>Data or operation</h3><p>{scopeText(props, detail.component)}</p></>}
+          {profile?.gates.map(([actor,target,rule],i)=>target===detail.component && <div key={i}>
+             <h3>{actor} · {rule}</h3><p>{book.security[i][1]}</p>
+          </div>)}
+          {service.meters?.map(line=><div key={line.role} className={s.meter}>
+            <b>{line.role} · {money(line.monthly,"USD")}/mo</b>
+            <span>{line.region}{line.detail && " · " + line.detail}</span>
+            <span>{line.usage}</span>
+          </div>)}
+        </>}
+        <a className="btn primary" href={"#" + detailsAnchor} onClick={() => {
           if (detail.component !== undefined) onSelect(detail.component);
           inspect(undefined);
-        }}>{detail.component !== undefined ? "View component costs" : jump}</a>
+        }}>{detail.component !== undefined ? "View component costs" : detailsAnchor === anchor ? jump : "Review " + (detailsAnchor === "recovery" ? "HA and DR" : detailsAnchor)}</a>
       </div>
     </Dialog>}
   </>;

@@ -1,6 +1,7 @@
 import { Money } from "./ui";
 import Link from "next/link";
 import { designBudget } from "@/lib/architecture/catalog";
+import { startingModel } from "@/lib/cost-models/types";
 import { costModels } from "@/lib/cost-models/catalog";
 import { LANDING_FAQ } from "@/lib/landing-faq";
 import { AvdPreview } from "./avd-diagram";
@@ -72,7 +73,7 @@ export function Landing() {
             </div>
             <p className={s.credit}>List prices from <a href="https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices">Microsoft’s Azure Retail Prices API</a></p>
           </div>
-          <LandingDiagram order={costModels.map(({ id }) => ({ id }))} title={sample.title} nodes={sample.nodes} />
+          <LandingDiagram order={costModels.map(startingModel)} title={sample.title} nodes={sample.nodes} />
         </section>
       </div>
 

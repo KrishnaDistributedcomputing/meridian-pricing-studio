@@ -3,6 +3,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { useDisplayFormat } from "@/lib/display-client";
+import type { StartingModel } from "@/lib/cost-models/types";
 import { useStartingQuotes } from "./starting-quotes";
 import type { Component } from "@/lib/architecture/types";
 import { FlowArrow, useFlowMotion } from "./flow-motion";
@@ -68,13 +69,13 @@ function Platform({ index }: { index: number }) {
   );
 }
 
-export function LandingDiagram({ title, nodes, order }: { title: string; nodes: Component[]; order: { id: string }[] }) {
+export function LandingDiagram({ title, nodes, order }: { title: string; nodes: Component[]; order: StartingModel[] }) {
   const { money, date } = useDisplayFormat();
   const { results } = useStartingQuotes(order);
   const result = results["serverless-api"];
   const quote = result?.quote;
   const prices = new Map(quote?.lines.map(line => [line.architectureRole, line.monthly]));
-  const charges = nodes.map(node => node[3].map((role, i) => prices.get(role) ?? node[4][i]));
+  const charges = nodes.map(node => node[3].map((role, i) => quote ? prices.get(role)! : node[4][i]));
   const [playing, toggle] = useFlowMotion();
   const diagram = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(defaultSize);

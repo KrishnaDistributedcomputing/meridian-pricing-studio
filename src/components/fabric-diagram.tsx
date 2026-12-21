@@ -195,7 +195,7 @@ export function FabricDiagram({ sku, region, monthly, capacity, spark, storage, 
       billing: "Fabric pipeline activity consumes the shared capacity. Source charges and network traffic can cost extra.",
     },
     spark: {
-      label: "Spark", color: "#ffad80", cost: spark ? money(spark) : "Shared CUs",
+      label: "Spark", color: "#ffad80", cost: spark === null ? money(null) : spark ? money(spark) : "Shared CUs",
       role: "Read bronze data, validate the schema and remove duplicates. Write clean silver Delta tables back to OneLake for the warehouse load.",
       billing: spark
         ? "This amount only covers Spark autoscale CU-hours. Jobs on the shared pool use the capacity budget."

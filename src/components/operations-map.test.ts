@@ -5,6 +5,7 @@ import { catalog } from "@/lib/architecture/catalog";
 import { runbook } from "@/lib/architecture/runbooks";
 import { costModels } from "@/lib/cost-models/catalog";
 import { publicDesign } from "@/lib/architecture/public-design";
+import { flowProfiles } from "@/lib/architecture/flow-profile";
 import { OperationsMap, operationsDiagram } from "./operations-map";
 
 describe("operations diagram", () => {
@@ -71,5 +72,32 @@ describe("operating guide flow direction", () => {
     expect(recovery.edges).toEqual([
       { from: "dr-0", to: "dr-1" }, { from: "dr-1", to: "dr-2" }, { from: "dr-2", to: "dr-3" },
     ]);
+  });
+});
+
+describe("complete architectures", () => {
+  it("provides a payload for every component and three directed access checks per workload", () => {
+    expect(Object.keys(flowProfiles).sort()).toEqual(costModels.map(m => m.id).sort());
+    for (const model of costModels) {
+      const { design, route } = publicDesign(model);
+      const nodes = design.nodes.map(([label, icon, parent]) => ({ label, icon, parent, monthly: 1 }));
+      const book = runbook(model.id);
+      const profile = flowProfiles[model.id];
+      expect(profile.payloads, model.id).toHaveLength(nodes.length);
+      expect(profile.payloads.every(payload => payload.trim().length > 0)).toBe(true);
+      expect(profile.gates).toHaveLength(book.security.length);
+      for (const [actor, target, check] of profile.gates) {
+        expect(nodes[target], model.id).toBeDefined();
+        expect(actor.trim() && check.trim()).toBeTruthy();
+      }
+      const html = renderToStaticMarkup(createElement(OperationsMap, { model, nodes, book, profile, route, onSelect: () => {} }));
+      expect(html).toContain('data-ops-view="full" aria-pressed="true"');
+      expect(html.match(/data-ops-view=/g)).toHaveLength(6);
+      expect(html.match(/data-protects=/g)).toHaveLength(3);
+      expect(html.match(/data-ops-node="cost-/g)).toHaveLength(nodes.length);
+      expect(html.match(/data-ops-node="return-/g) ?? []).toHaveLength(route.steps.filter(step => step.via !== undefined).length);
+      expect(html).toContain("USD " + nodes.length + ".00 / month");
+      expect(html.includes("OS disk coverage")).toBe(!!model.diskScope);
+    }
   });
 });

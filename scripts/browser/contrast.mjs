@@ -39,6 +39,9 @@ async function checkAi(page, origin, step) {
     "GPT 5 Mini Inpt Glbl 1M Tokens": 0.25,
     "GPT 5 Mini cchd Inpt Glbl 1M Tokens": 0.025,
     "GPT 5 Mini outpt Glbl 1M Tokens": 2,
+    "GPT 5 Mini Batch Inpt Glbl 1M Tokens": 0.125,
+    "GPT 5 Mini Batch Inpt cchd Glbl 1M Tokens": 0.0125,
+    "GPT 5 Mini Batch outpt Glbl 1M Tokens": 1,
     "text-embedding-3-small-glbl Tokens": 0.02,
   };
   const path = "**/api/ai/prices?*";
@@ -66,7 +69,7 @@ async function checkAi(page, origin, step) {
     ["rag", 4000, 500, 20, 0, 50],
     ["summarise", 8000, 600, 10, 50, 0],
     ["agent", 12000, 1500, 50, 0, 0],
-    ["classify", 600, 60, 40, 30, 0],
+    ["classify", 600, 60, 0, 30, 0],
     ["chat", 1500, 400, 30, 0, 0],
   ]) {
     await field("What it does").selectOption(preset);
@@ -75,12 +78,16 @@ async function checkAi(page, origin, step) {
     await expect(field("Prompt size")).toHaveValue(String(input));
     await expect(field("Answer size")).toHaveValue(String(output));
     await expect(field("Prompt served from cache")).toHaveValue(String(cached));
+    if (input < 1024) await expect(field("Prompt served from cache")).toBeDisabled();
+    else await expect(field("Prompt served from cache")).toBeEnabled();
     await expect(field("Sent through Batch")).toHaveValue(String(batch));
     if (embed) await expect(field("Embedding model")).toHaveValue("embed-3-small");
     else await expect(field("Embedding model")).toHaveCount(0);
     const chat = input * (0.25 * (1 - cached / 100) + 0.025 * cached / 100) + output * 2;
     const total = (chat * (1 - batch / 200) + embed * 0.02) * 5000 * 30 / 1_000_000;
-    await expect(monthly).toContainText(total.toFixed(2));
+    // A half-cent such as 34.425 must round to 34.43 in the displayed currency.
+    const display = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    await expect(monthly).toContainText(display.format(total));
   }
   step("AI regional currency and repricing");
   const region = field("Region"), currency = field("Currency");
@@ -122,6 +129,20 @@ async function checkAi(page, origin, step) {
   await region.selectOption("uksouth");
   await expect(currency).toHaveValue("GBP");
   await expect(monthly).toHaveText("GBP 163.92");
+
+  step("AI missing Batch prices and short prompts");
+  delete rates["GPT 5 Mini Batch Inpt Glbl 1M Tokens"];
+  await page.reload();
+  await expect(monthly).toBeVisible();
+  await field("Prompt size").selectOption("600");
+  await expect(field("Prompt served from cache")).toHaveValue("0");
+  await expect(field("Prompt served from cache")).toBeDisabled();
+  await field("What it does").selectOption("classify");
+  await expect(page.locator(".ai-costs [role=alert]")).toContainText("GPT-5 mini Batch input");
+  await expect(save).toBeDisabled();
+  await field("Sent through Batch").selectOption("0");
+  await expect(monthly).toHaveText("USD 40.50");
+  await expect(save).toBeEnabled();
 
   step("AI missing embedding prices");
   delete rates["text-embedding-3-small-glbl Tokens"];

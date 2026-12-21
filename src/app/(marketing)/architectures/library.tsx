@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import type { StartingModel } from "@/lib/cost-models/types";
 import { useStartingQuotes } from "@/components/starting-quotes";
 import { ArchitectureCatalog } from "@/components/architecture-catalog";
 import { ArchitectureExamples } from "@/components/architecture-examples";
@@ -16,7 +17,7 @@ type Entry = {
   icons: string[]; search: string; monthly: number;
 };
 
-export function Library({ entries, order }: { entries: Entry[]; order: { id: string }[] }) {
+export function Library({ entries, order }: { entries: Entry[]; order: StartingModel[] }) {
   const { money, date } = useDisplayFormat();
   const { results } = useStartingQuotes(order, "private-app");
   const [current, setCurrent] = useState("private-app");

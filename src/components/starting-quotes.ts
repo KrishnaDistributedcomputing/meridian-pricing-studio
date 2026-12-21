@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { BATCH_SIZE, type ModelQuote, type ModelResult } from "@/lib/cost-models/types";
+import { matchesQuote } from "@/lib/architecture/comparison";
+import { BATCH_SIZE, type StartingModel, type ModelQuote, type ModelResult } from "@/lib/cost-models/types";
 
 // Keep concurrent consumers on one public request per batch. Customized
 // quotes and authenticated actions never go through this queue.
@@ -21,7 +22,7 @@ export function fetchBatch(index: number): Promise<ModelResult[]> {
 }
 
 /** Pass the public models in catalog order so each ID maps to its API batch. */
-export function useStartingQuotes(models: readonly { id: string }[], initial = "serverless-api") {
+export function useStartingQuotes(models: readonly StartingModel[], initial = "serverless-api") {
   const key = models.map(model => model.id).join(",");
   const [results, setResults] = useState<Record<string, ModelResult>>({});
   useEffect(() => {
@@ -58,5 +59,25 @@ export function useStartingQuotes(models: readonly { id: string }[], initial = "
     return () => { stopped = true; listeners.delete(refresh); };
   }, [key, initial]);
   const update = useCallback((quote: ModelQuote) => listeners.forEach(listener => listener(quote)), []);
-  return { results, update };
+  // All consumers, including the landing diagram and architecture tiles, must
+  // see a complete default bill or fall back to the entire dated example.
+  const verified: Record<string, ModelResult> = {};
+  let nextExpiry = Infinity;
+  for (const model of models) {
+    const { id } = model;
+    const result = results[id];
+    if (!result) continue;
+    const quote = result.quote;
+    const expiry = quote ? Date.parse(quote.pricedAt) + 6 * 3600000 : 0;
+    if (expiry > Date.now() && matchesQuote(quote, model, model.inputs.map(i => i.initial))) {
+      verified[id] = result;
+      nextExpiry = Math.min(nextExpiry, expiry);
+    } else verified[id] = { id, error: result.error || "Check prices" };
+  }
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return;
+    const timer = setTimeout(() => setResults(current => ({...current})), Math.max(1, nextExpiry - Date.now() + 1));
+    return () => clearTimeout(timer);
+  }, [nextExpiry]);
+  return { results: verified, update };
 }

@@ -37,6 +37,22 @@ describe("Azure Calculator modeling", () => {
     expect(compare([state], terms, "CAD").scenarios.map((s) => s.monthly)).toEqual([0, null, null, null, null]);
   });
 
+  it("discounts explicitly PAYG rows within a mixed export using the price in that export", () => {
+    const mixed = book({ ...line("Front", "10", "1200"), term: "1 Year reservation" },
+      { ...line("Back", "45"), term: "Pay as you go" });
+    const matched = prepareBook("ri-1", mixed, original);
+    if (typeof matched === "string") throw Error(matched);
+    const books = { payg: original, "ri-1": matched };
+    const states = sourceServices(original).map((s) => importedPrice(books, newDraft(s, "")));
+    const data = compare(states, { ...terms, discountPct: 10 }, "CAD");
+    expect(data.scenarios[1]).toMatchObject({ list: 155, monthly: 150.5, covered: 2 });
+    expect(data.lines[1].scenarios[1].monthly).toBe(40.5);
+    const partial = [states[0], importedPrice({ payg: original }, newDraft(sourceServices(original)[1], ""))];
+    expect(compare(partial, terms, "CAD").scenarios[1].monthly).toBeNull();
+    expect(prepareBook("ri-1", { ...mixed, upfrontTotal: "1250" }, original)).toMatch(/upfront/);
+    expect(prepareBook("ri-1", book(mixed.lines[0], { ...mixed.lines[1], upfrontCost: "40" }), original)).toMatch(/PAYG/);
+  });
+
   it("refuses currencies, quantities and configurations that do not match", () => {
     for (const mismatch of [{ sku: "D8s" }, { region: "Canada East" }, { quantity: "2" }, { usage: "365 hours" }]) {
       expect(prepareBook("sp-1", book({ ...original.lines[0], ...mismatch }, original.lines[1]), original)).toMatch(/No exact/);

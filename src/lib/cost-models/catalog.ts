@@ -526,10 +526,29 @@ export const costModels: CostModel[] = scenarios.map(scenario => {
   const design = designFor(templateId);
   const template = templateDrafts(templateId, "");
   if (!design || !template) throw new Error("Missing architecture for " + scenario.id);
+  const included = template.drafts.filter(draft => !scenario.roles || scenario.roles.includes(String(draft.role)));
+  const meterSites: CostModel["meterSites"] = {};
+  const noOsDisk: string[] = [];
+  for (const draft of included) {
+    const role = String(draft.role);
+    meterSites[role] = String(draft.region).toLowerCase() === "global" ? "global"
+      : draft.region === secondSites[scenario.id] ? "secondary" : "primary";
+    // Premium SSD v2 is data-only. Detached disks elsewhere in a BOM need an
+    // explicit mapping before they can be counted as OS coverage for a VM.
+    if (draft.kind === "vm" && (!Array.isArray(draft.disks) || !draft.disks.some(d => d.series !== "premium-v2"))) {
+      noOsDisk.push(role.replace(/\s*\(\d+ h\)$/, ""));
+    }
+  }
+  const sqlScope = included.some(draft => draft.serviceName === "SQL Database" && draft.productIncludes === "General Purpose - Compute Gen5")
+    ? "The Azure SQL compute price excludes licensing, data storage and backup storage. Confirm Azure Hybrid Benefit eligibility or add the license charge."
+    : undefined;
+  const diskScope = noOsDisk.length ? "The VM charges for " + new Intl.ListFormat("en", {type:"conjunction"}).format(noOsDisk) +
+    " exclude OS disks. Check separately listed disks and budget one OS disk per VM unless you use an eligible ephemeral OS disk." : undefined;
   return {
+    meterSites, diskScope, sqlScope,
     id: scenario.id, templateId, region: template.info.region, secondaryRegion: secondSites[scenario.id], category: scenario.category,
     title: scenario.title ?? design.title, purpose: scenario.purpose ?? design.purpose,
-    inputs: scenario.inputs, assumptions: [scenario.assumption, scenario.exclusions ?? design.exclusions],
+    inputs: scenario.inputs, assumptions: [scenario.assumption, [scenario.exclusions ?? design.exclusions, diskScope, sqlScope].filter(Boolean).join(" ")],
   };
 });
 

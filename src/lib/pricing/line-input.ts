@@ -7,9 +7,10 @@ export type NumberField = "hoursPerMonth" | "quantity";
 // Zero deliberately removes the compute charge. Independently billed disks can remain.
 export function fieldRules(line: BomLine, field: NumberField) {
   const quantity = field === "quantity";
-  const max = quantity ? 100_000 / quantityMultiplier(line) : line.kind === "vm" ? 744 : 8760;
-  const integer = quantity && ["vm", "redis", "cassandra"].includes(line.kind);
+  const max = quantity ? (line.kind === "bandwidth" ? Number.MAX_SAFE_INTEGER : 100_000 / quantityMultiplier(line)) : line.kind === "vm" ? 744 : 8760;
+  const integer = quantity && ["vm", "redis", "cassandra", "disk", "aks"].includes(line.kind);
   const label = !quantity ? "Hours / month" : line.kind === "cassandra" ? "Cassandra nodes" :
+    line.kind === "disk" ? "Managed disks" : line.kind === "aks" ? "AKS nodes" : line.kind === "bandwidth" ? "Outbound GB / month" :
     line.kind === "redis" ? "Redis instances" : "Quantity";
   const error = `${label} must be ${integer ? "a whole number " : ""}between 0 and ${max.toLocaleString("en-US")}.`;
   const valid = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) &&

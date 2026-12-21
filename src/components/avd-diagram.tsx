@@ -223,13 +223,17 @@ const routes = [
   ["external-hosts","external-files","M823 412H876", "M358 745H341Q325 745 325 761V1048Q325 1060 337 1060H349"],
 ] as const;
 
-function Connections({ phone, playing, active }: { phone?: boolean; playing: boolean; active: boolean[] }) {
+type PoolActivity = { running: boolean; sessions: boolean };
+function Connections({ phone, playing, active }: { phone?: boolean; playing: boolean; active: Record<Group, PoolActivity> }) {
   return <svg viewBox={phone ? "0 0 600 1240" : "0 0 1120 558"} className={phone ? s.phone : s.desktop} aria-hidden="true">
     {routes.map(([from,to,wide,narrow], i) => {
       const d = phone ? narrow : wide;
       const external = from.startsWith("external");
       const color = external ? tones.external : tones.internal;
-      const live = active[external ? 1 : 0];
+      const pool = active[external ? "external" : "internal"];
+      // Idle session hosts maintain the broker connection. User sign-ins and
+      // FSLogix mounts require sessions as well as a running host.
+      const live = to === "service" && from.endsWith("-hosts") ? pool.running : pool.sessions;
       return <g key={from+to} data-flow-from={from} data-flow-to={to} opacity={live ? 1 : .18}>
         <path d={d} stroke={color} fill="none" strokeWidth="11" opacity=".11" />
         <FlowArrow color={color} d={d} strokeWidth={2.5} arrowSize={phone ? 16 : 18} showDot={live}
@@ -253,7 +257,12 @@ function Scene({ scenario, selected, inspect, angle, afterHours, playing, detail
 }) {
   const n = useCount();
   const running = (pool: Pool) => afterHours ? (pool.business === MONTH ? 0 : pool.baseline) : (pool.business ? pool.hosts : 0);
-  const active = scenario ? [running(scenario.internal) > 0, running(scenario.external) > 0] : [true, true];
+  function activity(pool?: Pool): PoolActivity {
+    if (!pool) return { running: true, sessions: true };
+    const online = running(pool) > 0;
+    return { running: online, sessions: online && pool.peak > 0 };
+  }
+  const active = { internal: activity(scenario?.internal), external: activity(scenario?.external) };
   return <div className={`${s.stage} ${!scenario ? s.teaser : ""}`}>
     <Connections playing={playing} active={active} />
     {scenario ? <Connections playing={playing} active={active} phone /> : null}

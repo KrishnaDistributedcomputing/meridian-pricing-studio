@@ -130,7 +130,7 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
   const boxCount = resources.length + networks.length;
   const count = resources.length;
   const monthly = comparison?.scenarios[0].monthly;
-  const missing = states.filter((item) => item.error).length;
+  const missing = comparison?.lines.filter((line) => line.state.error).length ?? states.filter((item) => item.error).length;
   const stale = states.some((item) => item.quote?.source === "stale");
   const warnOnLeave = (!lastSave && boxCount > 0) || !!selection || !!network;
   useEffect(() => {
@@ -325,7 +325,7 @@ export function CalculatorBuilder({ initialCustomer = "", startDemo = false, ini
     const price = comparison?.lines[index].scenarios[0].monthly;
     const share = price != null && monthly != null && monthly > 0 ? price / monthly : undefined;
     return { ...r, line: lines[index], share, price: price != null ? formatMoney(price, currency) + "/mo" :
-      !terms ? "Check discount" : states[index].error ? "Unpriced" : "Pricing…" };
+      !terms ? "Check discount" : comparison?.lines[index].state.error ? "Unpriced" : "Pricing…" };
   });
 
   const scene = withSource([...nodes.map(({ id, draft, x, y, line, price, origin, zone }) => ({

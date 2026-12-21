@@ -1,8 +1,8 @@
 import { componentFor } from "./architecture/catalog";
-import { clampEa, costSheet } from "./pricing/engine";
+import { clampEa, costSheet, isFabricAssumption } from "./pricing/engine";
 import type { EstimateDocument } from "./pricing/types";
 import { toCsv } from "./format";
-import { MODEL_LABEL } from "./pricing/types";
+import { HOURS_PER_MONTH, MODEL_LABEL } from "./pricing/types";
 import { regionLabel } from "./azure/regions";
 
 export function sheetToCsv(doc: EstimateDocument): string {
@@ -26,7 +26,12 @@ export function sheetToCsv(doc: EstimateDocument): string {
       row.unpriced ? "" : round(row.annual),
       MODEL_LABEL[line.model],
       line.spec,
-      row.unpriced ? [line.notes, "Price unavailable. Excluded from totals."].filter(Boolean).join(" ") : line.notes,
+      [
+        line.notes,
+        row.unpriced && "Price unavailable. Excluded from totals.",
+        !row.unpriced && line.model.startsWith("sp-") && `Savings plan billed for ${HOURS_PER_MONTH} hours per month. Hours column shows runtime.`,
+        !row.unpriced && isFabricAssumption(line) && "Customer budget. No agreement discount.",
+      ].filter(Boolean).join(" "),
       ...(doc.architectureId ? [
         doc.architectureId, component ? component.component : "Outside design", line.owner || "", line.costCenter || "", line.environment || "",
         component ? component.pillar : "", component ? component.area : "", row.unpriced ? "unpriced" : line.priceSource,
@@ -34,13 +39,13 @@ export function sheetToCsv(doc: EstimateDocument): string {
     ];
   });
   const rows: (string | number)[][] = [header, ...body, []];
-  if (body.length) {
+  if (body.length || cost.supportMonthly > 0 || cost.supportUnavailable) {
     // Detail amounts already include the discount. Export the engine's totals
     // directly so spreadsheets and plain CSV readers see the same figures.
     rows.push(["List monthly", round(cost.listMonthly)]);
     rows.push(["List upfront", round(cost.listUpfront)]);
     rows.push(["Enterprise discount %", clampEa(doc.eaDiscountPct)]);
-    rows.push(["Support / month", round(cost.supportMonthly)]);
+    rows.push(["Support / month", cost.supportUnavailable ? "Exchange rate unavailable. Excluded from totals." : round(cost.supportMonthly)]);
     rows.push(["Net monthly", round(cost.monthly)]);
     rows.push(["Net upfront", round(cost.upfront)]);
     if (cost.unpricedCount) rows.push(["Unpriced lines excluded from totals", cost.unpricedCount]);
@@ -50,6 +55,9 @@ export function sheetToCsv(doc: EstimateDocument): string {
   rows.push(["Client", doc.clientName]);
   rows.push(["Project", doc.projectName]);
   rows.push(["Source", "Microsoft Azure Retail Prices API 2023-01-01-preview"]);
+  rows.push(["Annual recurring excluding upfront", round(cost.annual)]);
+  rows.push(["3-year total including renewals", round(cost.tco3y)]);
+  if (doc.eaDiscountPct > 0) rows.push(["Discount basis", "Usage and commitments before support and fixed customer budgets."]);
   return toCsv(rows);
 }
 

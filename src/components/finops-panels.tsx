@@ -5,7 +5,7 @@ import { GrowthProjection } from "./growth-projection";
 import { RoiCalculator } from "./roi-calculator";
 import { useMemo, useState } from "react";
 import { forecast, workloadGroups, type Forecast } from "@/lib/finops/forecast";
-import { applyRecommendation, commitmentCoverage, PHASES, phaseOf, recommendations, totalSavings, type Recommendation } from "@/lib/finops/optimize";
+import { applyRecommendation, combinedSavings, commitmentCoverage, PHASES, phaseOf, recommendations, type Recommendation } from "@/lib/finops/optimize";
 import { governanceBicep } from "@/lib/finops/governance-kit";
 import { HORIZONS, planOf } from "@/lib/finops/plan";
 import { LIFECYCLE, readiness, type CheckStatus } from "@/lib/finops/readiness";
@@ -48,7 +48,7 @@ export function useFinops(doc: EstimateDocument, cost: SheetCost) {
     const recs = recommendations(doc, cost.lines);
     return {
       recs,
-      savings: totalSavings(recs),
+      ...combinedSavings(doc, recs, cost.lines),
       forecast: forecast(doc, cost),
       readiness: readiness(doc, cost),
       coverage: commitmentCoverage(doc, cost.lines),
@@ -118,26 +118,14 @@ const KIND_LABEL: Record<Recommendation["kind"], string> = {
 export function OptimizePanel({ doc, cost, readOnly, update, finops }: PanelProps & { finops: ReturnType<typeof useFinops> }) {
   const { money: formatMoney } = useDisplayFormat();
   const { recs, savings, coverage } = finops;
-  const current = cost.monthly;
+  const current = cost.tco3y / 36;
   const applyable = recs.filter((rec) => rec.patches.length);
-  const applyAll = () => {
-    // Apply the biggest saving per line first, so a later suggestion never undoes an earlier one.
-    const used = new Set<string>();
-    let next = doc;
-    for (const rec of applyable) {
-      const fresh = rec.patches.filter((item) => !used.has(`${item.lineId}:${Object.keys(item.patch).join()}`));
-      if (!fresh.length) continue;
-      fresh.forEach((item) => used.add(`${item.lineId}:${Object.keys(item.patch).join()}`));
-      next = applyRecommendation(next, { ...rec, patches: fresh });
-    }
-    update(next);
-  };
   return (
     <div className="finops-panel">
       <div className="finops-kpis">
-        <Kpi label="Monthly today" value={formatMoney(current, doc.currency)} />
+        <Kpi label="Monthly today" value={formatMoney(current, doc.currency)} note="Includes support and amortized reservations" />
         <Kpi label="Potential savings" value={`${formatMoney(savings, doc.currency)} / mo`} tone={savings > 0 ? "good" : undefined} note={current > 0 && savings > 0 ? `Up to ${formatPercent(savings / current, 0)} of the bill · ${formatMoney(savings * 12, doc.currency)} a year` : undefined}>
-          {!readOnly && applyable.length > 1 ? <button type="button" className="text-btn" onClick={applyAll}>Apply all {applyable.length}</button> : null}
+          {!readOnly && applyable.length > 1 ? <button type="button" className="text-btn" onClick={() => update(finops.optimized)}>Apply best combination</button> : null}
         </Kpi>
         <Kpi label="Commitment coverage" value={coverage.ratio == null ? "—" : formatPercent(coverage.ratio, 0)} note="Always-on compute on a reservation or savings plan. Target 60–80%." />
       </div>
@@ -176,7 +164,7 @@ export function OptimizePanel({ doc, cost, readOnly, update, finops }: PanelProp
               </section>
             );
           })}
-          <p className="muted small">Each saving is measured on its own against today&apos;s sheet. Hybrid Benefit stacks with a commitment or schedule, so applying several can save slightly less than the sum. An applied change can be undone by editing the line.</p>
+          <p className="muted small">Each recommendation compares one change with today&apos;s sheet. Potential savings use the lowest priced combination available on each line. Dev/Test subscription changes require a separate decision and are excluded.</p>
         </>
       )}
     </div>
@@ -230,8 +218,8 @@ export function ForecastPanel({ doc, cost, readOnly, update, finops }: PanelProp
         </div>
       </div>
 
-      <GrowthProjection terms={renewals} monthly={fc.steadyState} upfront={cost.upfront} currency={doc.currency} growthPct={plan.growthPctPerYear} readOnly={readOnly} onGrowthChange={(pct) => setPlan({ growthPctPerYear: Math.min(Math.max(pct, -50), 300) })} />
-      <RoiCalculator terms={renewals} azureMonthly={fc.steadyState} azureUpfront={cost.upfront} currency={doc.currency} growthPct={plan.growthPctPerYear} choices={plan.roi} readOnly={readOnly} onChange={(roi) => setPlan({ roi })} />
+      <GrowthProjection terms={renewals} fixedMonthly={fc.fixedMonthly} monthly={fc.steadyState} upfront={cost.upfront} currency={doc.currency} growthPct={plan.growthPctPerYear} readOnly={readOnly} onGrowthChange={(pct) => setPlan({ growthPctPerYear: Math.min(Math.max(pct, -50), 300) })} />
+      <RoiCalculator terms={renewals} fixedMonthly={fc.fixedMonthly} azureMonthly={fc.steadyState} azureUpfront={cost.upfront} currency={doc.currency} growthPct={plan.growthPctPerYear} choices={plan.roi} readOnly={readOnly} onChange={(roi) => setPlan({ roi })} />
 
       <div className="finops-kpis">
         <Kpi label="Full run rate" value={`${formatMoney(fc.steadyState, doc.currency)} / mo`} note="Every wave live, before growth" />

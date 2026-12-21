@@ -1,4 +1,5 @@
 import { assertSameOrigin, rateLimit, userFromRequest } from "@/lib/auth";
+import { withLivePrices } from "@/lib/azure/client";
 import { BodyError, readBoundedJson } from "@/lib/bounded-body";
 import { quoteBatch, readBatch } from "@/lib/calculator/quote";
 import { RateError } from "@/lib/calculator/types";
@@ -26,7 +27,8 @@ export async function POST(request: Request) {
     const rule = RETAIL_LIMITS.quote;
     if (!(await rateLimit(`retail:quote:${user.id}`, rule.limit, rule.windowSec))) return respond({ error: rule.message }, 429);
     const batch = readBatch(await readBoundedJson(request, MAX_BYTES));
-    const results = await runInOrg(user.orgId, () => quoteBatch(batch));
+    const price = () => quoteBatch(batch);
+    const results = await runInOrg(user.orgId, () => batch.refresh ? withLivePrices(price) : price());
     return respond({ results });
   } catch (error) {
     if (error instanceof BodyError) return respond({ error: error.message }, error.status);

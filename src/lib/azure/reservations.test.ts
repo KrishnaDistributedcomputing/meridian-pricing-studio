@@ -64,6 +64,14 @@ describe("reservations for priced meters", () => {
     expect(matchReservation(row({ skuName: "S1", meterName: "S1 Unit" }), rows)).toEqual([]);
   });
 
+  it("excludes incompatible markets and conflicting term commitments", () => {
+    const commitment = row({ type: "Reservation", reservationTerm: "1 Year", retailPrice: 950 });
+    const invalid = [{ ...commitment, productName: "Other" }, { ...commitment, armRegionName: "eastasia" },
+      { ...commitment, skuName: "2 vCore" }, { ...commitment, currencyCode: "EUR" }, { ...commitment, retailPrice: -9 }];
+    expect(matchReservation(row({}), invalid)).toEqual([]);
+    expect(reservationTerms(matchReservation(row({}), [commitment, { ...commitment, retailPrice: 930 }]))).toEqual({});
+  });
+
   it("prices a one-month reservation as the monthly commitment, whatever the hours", () => {
     const line = {
       id: "ptu", kind: "meter", serviceName: "Foundry Models", serviceFamily: "AI + Machine Learning", role: "PTU", group: "", notes: "",

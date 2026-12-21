@@ -1,21 +1,13 @@
 import "server-only";
 
 import { queryPrices, type RetailItem } from "./client";
-import { vmPriceCube } from "./resolve";
+import { splitVmBooks, vmPriceCube, vmRetailRows } from "./resolve";
+import { medianRate, type VmRates } from "../vm/market";
 import { escapeOData } from "./url";
 import { computeDetail, getVmSpec, similarSpecs, whyThisVm, type VmSpec } from "../vm/specs";
 import { regionById } from "./regions";
 
-export type ModelRates = {
-  payg?: number;
-  spot?: number;
-  low?: number;
-  sp1?: number;
-  sp3?: number;
-  ri1?: number;
-  ri3?: number;
-  devtest?: number;
-};
+export type ModelRates = VmRates & { devtest?: number };
 
 export type RegionRates = {
   region: string;
@@ -33,7 +25,7 @@ export async function buildVmView(sku: string, currency: string, region: string)
   let items: RetailItem[] = [];
   try {
     const cube = await vmPriceCube(sku, currency);
-    items = cube.items;
+    items = vmRetailRows(cube.items, sku, currency);
     source = cube.source;
     fetchedAt = cube.fetchedAt;
   } catch {
@@ -44,7 +36,7 @@ export async function buildVmView(sku: string, currency: string, region: string)
   const linuxPrices = regions.map((row) => row.linux.payg).filter((price): price is number => price != null).sort((a, b) => a - b);
   const min = linuxPrices[0] ?? null;
   const max = linuxPrices.at(-1) ?? null;
-  const median = linuxPrices.length ? linuxPrices[Math.floor((linuxPrices.length - 1) / 2)] : null;
+  const median = medianRate(linuxPrices);
   const cheapest = regions.filter((row) => row.linux.payg != null).sort((a, b) => (a.linux.payg ?? 0) - (b.linux.payg ?? 0))[0];
   const priciest = regions.filter((row) => row.linux.payg != null).sort((a, b) => (b.linux.payg ?? 0) - (a.linux.payg ?? 0))[0];
   const alternatives = await Promise.all(similarSpecs(sku, 6).map((other) => alternative(other, region, currency, focus?.linux.payg)));
@@ -81,8 +73,9 @@ async function alternative(spec: VmSpec, region: string, currency: string, basel
       maxPages: 1,
       ttlMs: 12 * 60 * 60 * 1000,
     });
-    hourly = result.items.find((item) => !/windows|spot|low priority/i.test(`${item.productName} ${item.skuName}`))?.retailPrice;
-    windows = result.items.find((item) => /windows/i.test(item.productName) && !/spot|low priority/i.test(item.skuName))?.retailPrice;
+    const books = splitVmBooks(vmRetailRows(result.items, spec.sku, currency, region));
+    hourly = books.linux.standard.payg;
+    windows = books.windows.standard.payg;
   } catch {
     hourly = undefined;
   }
@@ -99,37 +92,23 @@ async function alternative(spec: VmSpec, region: string, currency: string, basel
 }
 
 function aggregate(items: RetailItem[]): RegionRates[] {
-  const map = new Map<string, RegionRates>();
+  const map = new Map<string, RetailItem[]>();
   for (const item of items) {
-    const id = item.armRegionName || "global";
-    const known = regionById(id);
-    const row = map.get(id) ?? {
-      region: id,
-      name: item.location || known.name,
-      geography: known.geography,
-      location: item.location || known.name,
-      linux: {},
-      windows: {},
-    };
-    const bucket = /windows/i.test(item.productName) ? row.windows : row.linux;
-    const tier = /spot/i.test(`${item.skuName} ${item.meterName}`) ? "spot" : /low priority/i.test(`${item.skuName} ${item.meterName}`) ? "low" : "standard";
-    if (item.type === "Reservation" && tier === "standard") {
-      if (item.reservationTerm === "1 Year") bucket.ri1 = item.retailPrice;
-      if (item.reservationTerm === "3 Years") bucket.ri3 = item.retailPrice;
-    } else if (item.type === "DevTestConsumption" && tier === "standard") {
-      bucket.devtest = item.retailPrice;
-    } else if (item.type === "Consumption" && tier === "spot") bucket.spot = item.retailPrice;
-    else if (item.type === "Consumption" && tier === "low") bucket.low = item.retailPrice;
-    else if (item.type === "Consumption" && tier === "standard") {
-      bucket.payg = item.retailPrice;
-      for (const plan of item.savingsPlan ?? []) {
-        if (plan.term === "1 Year") bucket.sp1 = plan.retailPrice;
-        if (plan.term === "3 Years") bucket.sp3 = plan.retailPrice;
-      }
-    }
-    map.set(id, row);
+    const id = item.armRegionName.toLowerCase();
+    const group = map.get(id) ?? [];
+    group.push(item);
+    map.set(id, group);
   }
-  return [...map.values()].sort((a, b) => (a.linux.payg ?? Number.POSITIVE_INFINITY) - (b.linux.payg ?? Number.POSITIVE_INFINITY));
+  return Array.from(map, ([region, group]) => {
+    const known = regionById(region);
+    const location = group[0].location || known.name;
+    const { linux, windows } = splitVmBooks(group);
+    return {
+      region, name: location, geography: known.geography, location,
+      linux: { ...linux.standard, devtest: linux.devtest?.payg },
+      windows: { ...windows.standard, devtest: windows.devtest?.payg },
+    };
+  }).sort((a, b) => (a.linux.payg ?? Number.POSITIVE_INFINITY) - (b.linux.payg ?? Number.POSITIVE_INFINITY));
 }
 
 function serializeSpec(spec: VmSpec) {

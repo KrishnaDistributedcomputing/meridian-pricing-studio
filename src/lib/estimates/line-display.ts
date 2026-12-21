@@ -42,7 +42,9 @@ export function repairShiftedRegion<T extends { service: string; label: string; 
   if (!region || looksLikeAzureRegion(region) || !looksLikeConfiguration(region)) {
     return { ...line, region, label };
   }
-  const embedded = REGIONS.find((item) => region.toLowerCase().includes(item.name.toLowerCase()) && item.name.toLowerCase() !== "global");
+  // More specific regions such as East US 2 and West Europe must win over a partial name.
+  const embedded = REGIONS.filter((item) => region.toLowerCase().includes(item.name.toLowerCase()) && item.name.toLowerCase() !== "global")
+    .sort((a, b) => b.name.length - a.name.length)[0];
   const nextRegion = embedded?.name ?? (globalService(line.service) ? "Global" : "—");
   const nextLabel = [label, region].filter(Boolean).join(" — ");
   return { ...line, label: nextLabel, region: nextRegion };

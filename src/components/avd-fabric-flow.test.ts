@@ -33,6 +33,17 @@ it("shows AVD reverse connect and each host's profile mount on both layouts and 
   ]);
 });
 
+it("shows idle AVD host connections without user or FSLogix traffic on both layouts", () => {
+  const { internal, external, sum } = priceAvd({ ...defaults, active: 0 }, GUIDE);
+  const html = renderToStaticMarkup(createElement(AvdDiagram, { internal, external, monthly: sum("budget"), regionName: "Canada Central" }));
+  const arrows = Array.from(html.matchAll(/<g data-flow-from="([^"]+)" data-flow-to="([^"]+)"[^>]*>(.*?)<\/g>/g));
+  expect(arrows).toHaveLength(12);
+  for (const [, from, to, path] of arrows) {
+    const idle = from === "external-users" || to === "external-files";
+    expect(path.includes("data-flow-dot")).toBe(!idle);
+  }
+});
+
 it("keeps separate Fabric read and write paths and points governance at the governed resources", () => {
   const board = createElement(FabricDiagram,{sku:"F4",region:"Canada Central",monthly:null,
     capacity:null,storage:null,licenses:null,dr:null,extra:null});

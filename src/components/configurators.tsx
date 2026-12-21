@@ -1,8 +1,9 @@
 "use client";
 
 import { meterLabel } from "@/lib/catalog-labels";
-import { useEffect, useState } from "react";
-import { diskSizes, DISK_SERIES_LABEL, type DiskSeries } from "@/lib/disks";
+import type { CatalogRow } from "@/lib/azure/catalog-rows";
+import { useState } from "react";
+import { diskSizes, performanceLimits, DISK_SERIES_LABEL, type DiskSeries } from "@/lib/disks";
 import { REGIONS } from "@/lib/azure/regions";
 import { VmSkuSelect } from "./vm-sku-select";
 import type { WorkDraft } from "@/lib/azure/resolve";
@@ -86,7 +87,7 @@ function VmForm({ region, busy, onAdd }: { region: string; busy: boolean; onAdd:
           <option value="linux">Linux</option>
           <option value="windows">Windows license included</option>
           <option value="windows-ahb">Windows Hybrid Benefit</option>
-          <option value="sql">SQL Server Hybrid Benefit</option>
+          <option value="sql">SQL Server and Windows Hybrid Benefit</option>
         </select>
       </Field>
       <Field label="Commitment" hint="A reservation is size-and-region specific. A savings plan is an hourly spend commitment you can move across compute. Spot can be evicted.">
@@ -142,7 +143,7 @@ function AksForm({ region, busy, onAdd }: { region: string; busy: boolean; onAdd
       <Field label="Pool role"><input className="text-input" value={role} onChange={(event) => setRole(event.target.value)} /></Field>
       <Field label="Node SKU"><input className="text-input" value={sku} onChange={(event) => setSku(event.target.value)} /></Field>
       <Field label="Nodes"><input className="text-input" type="number" min={1} value={nodes} onChange={(event) => setNodes(Number(event.target.value))} /></Field>
-      <Field label="Cluster tier" hint="Free, Standard, and Automatic are different control-plane meters. Add one pool with the fee, then more pools without it.">
+      <Field label="Cluster tier" hint="Include the cluster fee once. Automatic also charges for each managed vCPU in every pool.">
         <select className="text-input" value={tier} onChange={(event) => setTier(event.target.value)}>
           <option value="free">Free</option>
           <option value="standard">Standard</option>
@@ -162,12 +163,31 @@ function DiskForm({ region, busy, onAdd }: { region: string; busy: boolean; onAd
   const [count, setCount] = useState(4);
   const [redundancy, setRedundancy] = useState("LRS");
   const [operations, setOperations] = useState(0);
+  const [iops, setIops] = useState(3000);
+  const [mbps, setMbps] = useState(125);
   const sizes = diskSizes(series);
-  useEffect(() => { if (sizes[0] && !sizes.some((item) => item.sku === size)) setSize(sizes[0].sku); }, [series, size, sizes]);
+  const provisioned = series === "premium-v2" || series === "ultra";
+  const metered = series === "standard-ssd" || series === "standard-hdd";
+  const limits = performanceLimits(series, Number(size), iops);
+  function chooseSeries(next: DiskSeries) {
+    const gib = sizes.find(option => option.sku === size)?.gib ?? Number(size);
+    const options = diskSizes(next);
+    const defaults = performanceLimits(next, gib, 0);
+    setSize(options.find(option => option.gib >= gib)?.sku ?? options.at(-1)?.sku ?? String(Math.max(defaults.minGiB, gib)));
+    setIops(defaults.minIops);
+    setMbps(defaults.minMbps);
+    setRedundancy("LRS");
+    setSeries(next);
+  }
   return (
-    <form className="stack" onSubmit={(event) => { event.preventDefault(); onAdd([{ kind: "disk", role: `${DISK_SERIES_LABEL[series]} ${size}`, region, series, size: series === "premium-v2" || series === "ultra" ? String(size) : size, redundancy, count, operations, group: "Storage" }]); }}>
+    <form className="stack" onSubmit={(event) => {
+      event.preventDefault();
+      onAdd([{ kind: "disk", role: `${DISK_SERIES_LABEL[series]} ${size}${provisioned ? " GiB" : ""}`,
+        region, series, size, redundancy, count, operations: metered ? operations : 0, group: "Storage",
+        ...(provisioned ? { iops, throughputMbps: mbps } : {}) }]);
+    }}>
       <Field label="Series">
-        <select className="text-input" value={series} onChange={(event) => setSeries(event.target.value as DiskSeries)}>
+        <select className="text-input" value={series} onChange={(event) => chooseSeries(event.target.value as DiskSeries)}>
           {Object.entries(DISK_SERIES_LABEL).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select>
       </Field>
@@ -178,11 +198,16 @@ function DiskForm({ region, busy, onAdd }: { region: string; busy: boolean; onAd
           </select>
         </Field>
       ) : (
-        <Field label="Capacity GiB"><input className="text-input" value={size} onChange={(event) => setSize(event.target.value)} /></Field>
+        <>
+          <Field label="Capacity per disk (GiB)"><input className="text-input" type="number" required min={limits.minGiB} max={limits.maxGiB} value={size} onChange={(event) => setSize(event.target.value)} /></Field>
+          <Field label="IOPS per disk" hint={`${limits.minIops} to ${limits.maxIops} for this capacity`}><input className="text-input" type="number" required min={limits.minIops} max={limits.maxIops} value={iops} onChange={(event) => setIops(Number(event.target.value))} /></Field>
+          <Field label="Throughput per disk (MB/s)" hint={`${limits.minMbps} to ${limits.maxMbps} for this IOPS setting`}><input className="text-input" type="number" required min={limits.minMbps} max={limits.maxMbps} value={mbps} onChange={(event) => setMbps(Number(event.target.value))} /></Field>
+        </>
       )}
-      <Field label="Redundancy"><Segmented value={redundancy} onChange={setRedundancy} label="Redundancy" options={[{ value: "LRS", label: "LRS" }, { value: "ZRS", label: "ZRS" }]} /></Field>
-      <Field label="Count"><input className="text-input" type="number" min={1} value={count} onChange={(event) => setCount(Number(event.target.value))} /></Field>
-      <Field label="Operations / month" hint="Billed per 10,000 operations when Microsoft publishes that meter."><input className="text-input" type="number" min={0} value={operations} onChange={(event) => setOperations(Number(event.target.value))} /></Field>
+      {provisioned || series === "standard-hdd" ? <p>Locally redundant storage (LRS)</p> :
+        <Field label="Redundancy"><Segmented value={redundancy} onChange={setRedundancy} label="Redundancy" options={[{ value: "LRS", label: "LRS" }, { value: "ZRS", label: "ZRS" }]} /></Field>}
+      <Field label="Count"><input className="text-input" type="number" min={1} required value={count} onChange={(event) => setCount(Number(event.target.value))} /></Field>
+      {metered && <Field label="Operations / month" hint="Total across all disks, spread evenly over 730 hours."><input className="text-input" type="number" min={0} value={operations} onChange={(event) => setOperations(Number(event.target.value))} /></Field>}
       <button className="btn primary" disabled={busy}>Add disks</button>
     </form>
   );
@@ -265,7 +290,7 @@ function SqlForm({ region, busy, onAdd }: { region: string; busy: boolean; onAdd
   const [cores, setCores] = useState("4 vCore");
   return (
     <form className="stack" onSubmit={(event) => { event.preventDefault(); onAdd([{ kind: "meter", role: `SQL ${cores}`, region, serviceName: "SQL Database", productIncludes: "General Purpose - Compute Gen5", skuEquals: cores, includeBaseCompute: / zone redundancy$/i.test(cores.trim()), serviceFamily: "Databases", hoursPerMonth: 730, quantity: 1, group: "Data" }]); }}>
-      <Field label="SKU" hint="Try 2 vCore, 4 vCore, or 4 vCore Zone Redundancy for high availability."><input className="text-input" value={cores} onChange={(event) => setCores(event.target.value)} /></Field>
+      <Field label="SKU" hint="Use 2 vCore, 4 vCore or 4 vCore Zone Redundancy. Add SQL licensing, storage and backup meters separately."><input className="text-input" value={cores} onChange={(event) => setCores(event.target.value)} /></Field>
       <button className="btn primary" disabled={busy}>Add SQL</button>
     </form>
   );
@@ -274,7 +299,7 @@ function SqlForm({ region, busy, onAdd }: { region: string; busy: boolean; onAdd
 function MonitorForm({ region, busy, onAdd }: { region: string; busy: boolean; onAdd: (drafts: WorkDraft[]) => void }) {
   const [gb, setGb] = useState(50);
   return (
-    <form className="stack" onSubmit={(event) => { event.preventDefault(); onAdd([{ kind: "meter", role: "Log Analytics ingestion", region, serviceName: "Log Analytics", meterIncludes: "Data Ingestion", serviceFamily: "Management and Governance", usage: gb, quantity: 1, hoursPerMonth: 730, group: "Operations" }]); }}>
+    <form className="stack" onSubmit={(event) => { event.preventDefault(); onAdd([{ kind: "meter", role: "Log Analytics ingestion", region, serviceName: "Log Analytics", meterName: "Analytics Logs Data Ingestion", serviceFamily: "Management and Governance", usage: gb, quantity: 1, hoursPerMonth: 730, group: "Operations" }]); }}>
       <Field label="GB ingested" hint="The retail meter includes a free allowance. Meridian applies the published tiers."><input className="text-input" type="number" min={0} value={gb} onChange={(event) => setGb(Number(event.target.value))} /></Field>
       <button className="btn primary" disabled={busy}>Add ingestion</button>
     </form>
@@ -285,13 +310,13 @@ function MeterForm({ region, currency, busy, onAdd }: { region: string; currency
   const [service, setService] = useState("");
   const [query, setQuery] = useState("");
   const [chosenRegion, setChosenRegion] = useState(region);
-  const [items, setItems] = useState<MeterHit[]>([]);
+  const [items, setItems] = useState<CatalogRow[]>([]);
   const [error, setError] = useState("");
   async function search() {
     setError("");
     const params = new URLSearchParams({ currency, region: chosenRegion, q: query, service });
     const response = await fetch(`/api/prices/search?${params.toString()}`);
-    const data = (await response.json()) as { items?: MeterHit[]; error?: string };
+    const data = (await response.json()) as { items?: CatalogRow[]; error?: string };
     if (!response.ok) setError(data.error || "Search failed");
     setItems(data.items ?? []);
   }
@@ -300,7 +325,7 @@ function MeterForm({ region, currency, busy, onAdd }: { region: string; currency
       <Field label="Service name"><input className="text-input" placeholder="Azure Database for PostgreSQL" value={service} onChange={(event) => setService(event.target.value)} /></Field>
       <Field label="Meter, product, or SKU"><input className="text-input" value={query} onChange={(event) => setQuery(event.target.value)} /></Field>
       <Field label="Region">
-        <select className="text-input" value={chosenRegion} onChange={(event) => setChosenRegion(event.target.value)}>
+        <select className="text-input" value={chosenRegion} onChange={(event) => { setChosenRegion(event.target.value); setItems([]); }}>
           {REGIONS.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
       </Field>
@@ -308,12 +333,11 @@ function MeterForm({ region, currency, busy, onAdd }: { region: string; currency
       {error ? <p className="warn">{error}</p> : null}
       <div className="service-list">
         {items.slice(0, 12).map((item) => (
-          <button type="button" key={`${item.meterId}-${item.skuId}-${item.type}-${item.tierMinimumUnits}`} disabled={busy} onClick={() => onAdd([{
+          <button type="button" key={[item.serviceName, item.productName, item.armSkuName, item.skuName, item.meterName, item.unitOfMeasure].join("|")} disabled={busy} onClick={() => onAdd([{
             kind: "meter",
             role: [item.productName, item.skuName, meterLabel(item.skuName, item.meterName)].filter((part, index, parts) => part && parts.indexOf(part) === index).join(" · "),
             region: item.armRegionName || chosenRegion,
             serviceName: item.serviceName,
-            serviceFamily: item.serviceFamily,
             productName: item.productName,
             meterName: item.meterName,
             skuEquals: item.skuName,
@@ -322,25 +346,10 @@ function MeterForm({ region, currency, busy, onAdd }: { region: string; currency
             hoursPerMonth: 730,
           }])}>
             {meterLabel(item.skuName, item.meterName)}
-            <small>{item.serviceName} · {item.skuName} · {item.retailPrice} / {item.unitOfMeasure}</small>
+            <small>{item.productName} · {item.skuName} · {item.currencyCode} {item.retailPrice} / {item.unitOfMeasure}{item.tiers ? " · tiered" : ""}</small>
           </button>
         ))}
       </div>
     </div>
   );
 }
-
-type MeterHit = {
-  meterId: string;
-  skuId?: string;
-  type: string;
-  tierMinimumUnits: number;
-  productName: string;
-  meterName: string;
-  skuName: string;
-  serviceName: string;
-  serviceFamily: string;
-  armRegionName: string;
-  retailPrice: number;
-  unitOfMeasure: string;
-};

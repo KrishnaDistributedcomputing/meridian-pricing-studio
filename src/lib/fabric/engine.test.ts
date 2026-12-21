@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { REGIONS } from "../azure/regions";
+import { fabricCsv } from "./csv";
 import { calculateFabric, FABRIC_REGIONS, fabricGroups, fabricRegionFromUrl, pilot, scenarios, validFabricInput, type FabricRates } from "./engine";
 const rates: FabricRates = {
   region: "canadacentral", payg: .2, ri1: 1042, ri3: 3126, hot: .025, hotDr: .045, cool: .0138,
@@ -12,6 +13,16 @@ it("reconciles the shared F4 pilot and external seats without per-workload dupli
   expect(result.annual).toBeCloseTo(3519.60);
   expect(result.alternatives["ri-1"]).toBeCloseTo(1042*4/12);
   expect(result.alternatives["ri-3"]).toBeCloseTo(3126*4/36);
+});
+it("rounds the CSV total like the on-screen quote and annualizes unrounded amounts", () => {
+  const csv = fabricCsv({ ...pilot, hot: 9 }, rates);
+  // 140.8 + 9 × 0.025 + 140 = 281.025. Number.toFixed(2) would report 281.02.
+  expect(csv).toContain("9,0.025,0.225000,2.700000,Azure retail");
+  expect(csv).toContain("Total,,,,281.03,3372.30");
+  const committed = fabricCsv({ ...pilot, plan: "ri-3", hours: 0, extra: 25 }, rates);
+  expect(committed).toContain("4,3126,347.333333,4168.000000");
+  expect(committed).toContain("Reservation term commitment (already amortized),12504.00");
+  expect(committed).toContain("Total,,,,524.83,6298.00");
 });
 it("replaces tier costs on BCDR and keeps cache, autoscale and external costs distinct", () => {
   const result = calculateFabric({...pilot,hot:200,cool:100,cold:120,bcdr:true,cache:30,extra:40,spark:35},rates);

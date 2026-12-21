@@ -43,7 +43,9 @@ describe("public architecture library", () => {
       expect(html).toContain("Cloud Adoption Framework");
       expect(html).toContain('href="' + design.source.replaceAll("&", "&amp;") + '"');
       expect(html).toContain((model.id===model.templateId ? 'href="/calculator/' : 'href="/architectures/') + model.templateId + '"');
-      expect(html.match(/data-ops-view=/g)).toHaveLength(5);
+      expect(html.match(/data-ops-view=/g)).toHaveLength(6);
+      for (const tab of ["Full architecture", "Data flow", "Security flow"]) expect(html).toContain(tab);
+      expect(html.match(/data-protects=/g)).toHaveLength(3);
       for (const anchor of ["operations","security","audit","governance","recovery","scenario","costs","control-costs"]) {
         expect(html.match(new RegExp('id="'+anchor+'"',"g"))).toHaveLength(1);
       }

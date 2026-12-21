@@ -78,7 +78,7 @@ function guideSheet(book: ExcelJS.Workbook, plan: CalculatorPlan, comparison: Co
     ["Add products", `Open Configuration and filter by line number. Search for each service in the calculator. Add the product and name it after the role. Start with ${plan.lines[0].service} in ${plan.lines[0].region}.`],
     ["Match each configuration", basis
       ? "Each copy represents one full exported configuration. The exported quantity is already included. Multiply the monthly and upfront charges per copy only by the number of copies on the canvas."
-      : "Choose the region and SKU or meter. Set quantity, usage, hours and licensing where applicable. Check disk and transfer charges separately. Avoid adding the same charge twice."],
+      : "Match the region, SKU, quantity, hours and licenses. Bandwidth and Log Analytics share tiers by regional meter, allocated by usage. Standard SSD caps assume even use over 730 hours per disk."],
     ["Compare purchase options", "Start with pay as you go (PAYG). For eligible charges try the one-year and three-year reservations and savings plans. Check availability for the selected SKU and region, then choose a term and billing frequency."],
     ["Review the assumptions", basis
       ? "Each commitment’s monthly equivalent equals its exported monthly charge plus the upfront charge divided by 12 or 36 months. Compare options on the same scope, currency and usage."

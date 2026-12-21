@@ -1,6 +1,7 @@
 import { JsonLd } from "@/components/json-ld";
 import { pageMeta, SITE_URL } from "@/lib/agent/site";
 import { publicDesign } from "@/lib/architecture/public-design";
+import { startingModel } from "@/lib/cost-models/types";
 import { costModels } from "@/lib/cost-models/catalog";
 import { Library } from "./library";
 import s from "./architectures.module.css";
@@ -33,6 +34,6 @@ export default function ArchitecturesPage() {
         })),
       },
     }} />
-    <Library entries={entries} order={costModels.map(({ id }) => ({ id }))} />
+    <Library entries={entries} order={costModels.map(startingModel)} />
   </main>;
 }

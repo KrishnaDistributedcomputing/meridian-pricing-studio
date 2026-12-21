@@ -1,5 +1,5 @@
 import "server-only";
-import { queryPrices, retailFailureMessage } from "../azure/client";
+import { queryPrices, retailFailureMessage, type RetailItem } from "../azure/client";
 import { escapeOData } from "../azure/url";
 import { activeFields, newDraft, SERVICES, validateDraft, type Draft } from "../calculator-builder";
 import { CURRENCIES, type CurrencyCode } from "../pricing/types";
@@ -38,14 +38,25 @@ function readDraft(input: unknown): Draft {
 }
 
 export function readBatch(input: unknown) {
-  const { drafts, currency } = object(input);
+  const { drafts, currency, refresh } = object(input);
   if (!Array.isArray(drafts) || drafts.length < 1 || drafts.length > 10) throw new RateError("Choose 1 to 10 services per price request.");
   if (!CURRENCIES.includes(currency as CurrencyCode)) throw new RateError("Unsupported currency.");
-  return { drafts: drafts.map(readDraft), currency: currency as CurrencyCode };
+  return { drafts: drafts.map(readDraft), currency: currency as CurrencyCode, ...(refresh === true && { refresh: true }) };
 }
 
 type Batch = ReturnType<typeof readBatch>;
 type Query = typeof queryPrices;
+
+// Azure reuses some meters across regions. An exact regional alias can be the
+// only published row, e.g. Canada Central bandwidth, LRS storage and SQL RIs.
+// Prefer a primary meter's entire tier schedule when both are present.
+function regionalMeters(rows: RetailItem[], allowAliases: boolean) {
+  const primary = rows.filter((row) => row.isPrimaryMeterRegion !== false);
+  if (!allowAliases || primary.length === rows.length) return primary;
+  const key = (r: RetailItem) => JSON.stringify([r.productName, r.skuName, r.meterName, r.unitOfMeasure, r.type, r.reservationTerm]);
+  const published = new Set(primary.map(key));
+  return rows.filter((row) => row.isPrimaryMeterRegion !== false || !published.has(key(row)));
+}
 
 export async function quoteBatch({ drafts, currency }: Batch, query: Query = queryPrices): Promise<QuoteState[]> {
   const pending = new Map<string, ReturnType<Query>>();
@@ -68,16 +79,18 @@ export async function quoteBatch({ drafts, currency }: Batch, query: Query = que
       const { items, source, fetchedAt } = await response;
       metadata.push({ source, fetchedAt });
       const now = Date.now();
-      return items.filter((row) => {
+      const matches = items.filter((row) => {
         const area = row.armRegionName?.toLowerCase();
         const match = region === "global" ? area === "global" || (!area && row.location?.toLowerCase() === "global") :
           area === region.toLowerCase();
         return match && row.currencyCode === currency && row.serviceName === serviceName &&
-          row.isPrimaryMeterRegion !== false && Number.isFinite(row.retailPrice) && row.retailPrice >= 0 &&
+          Number.isFinite(row.retailPrice) && row.retailPrice >= 0 &&
           (!row.effectiveStartDate || Date.parse(row.effectiveStartDate) <= now) &&
           (!row.effectiveEndDate || Date.parse(row.effectiveEndDate) >= now) &&
           Object.entries(filters).every(([key, value]) => row[key as keyof typeof row] === value);
       });
+      const shared = ["Bandwidth", "Storage", "SQL Database", "Azure Kubernetes Service", "Azure App Service", "Log Analytics"];
+      return regionalMeters(matches, shared.includes(serviceName));
     };
     const resolve = ["vm", "disk", "sql", "app", "aks"].includes(draft.service.id) ? computeRates : usageRates;
     const parts = await resolve(draft, lookup);

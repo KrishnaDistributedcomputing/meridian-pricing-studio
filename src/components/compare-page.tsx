@@ -8,7 +8,7 @@ import { HOURS_PER_MONTH } from "@/lib/pricing/types";
 import { getVmSpec } from "@/lib/vm/specs";
 import { HBars } from "./charts";
 import { regionLabel } from "@/lib/azure/regions";
-import { vmQuery, type VmMarket } from "@/lib/vm/market";
+import { vmHourlyRate, vmQuery, type VmMarket, type VmRates as Rates } from "@/lib/vm/market";
 import { useVmMarket, useVmRates, VmControls, VmSheetButton } from "./vm-controls";
 
 type Spec = {
@@ -23,8 +23,7 @@ type Spec = {
   premiumStorage: boolean;
   family: string;
 };
-type Rates = { payg?: number; sp1?: number; sp3?: number; ri1?: number; ri3?: number; spot?: number };
-type Side = VmMarket & { spec: Spec; regions: { region: string; linux: Rates }[] };
+type Side = VmMarket & { spec: Spec; source: string; regions: { region: string; linux: Rates }[] };
 
 export function ComparePage({ pair, initialMarket }: { pair: string; initialMarket?: VmMarket }) {
   const { money, settings } = useDisplayFormat();
@@ -63,6 +62,7 @@ export function ComparePage({ pair, initialMarket }: { pair: string; initialMark
           {(!left && !leftError || !right && !rightError) && <p>Retrieving Azure retail prices…</p>}
           {left && a?.payg == null && <p className="warn">No Linux pay-as-you-go rate for {short(first)} in {regionLabel(region)}.</p>}
           {right && b?.payg == null && <p className="warn">No Linux pay-as-you-go rate for {short(second)} in {regionLabel(region)}.</p>}
+          {(left?.source === "stale" || right?.source === "stale") && <p className="warn">Some retail prices are stale. Refresh before quoting.</p>}
           {prices.length > 0 && <HBars rows={prices} format={value => money(value, currency)} />}
           <div className="btn-row" style={{ marginTop: 12 }} key={query}>
             <VmSheetButton sku={first.sku} market={market} disabled={a?.payg == null}>Add {short(first)} to a sheet</VmSheetButton>
@@ -108,8 +108,13 @@ function short(spec: Spec) {
 function payRows(name: string, rates: Rates) {
   const rows: { label: string; value: number; tone?: "good" }[] = [];
   if (rates.payg != null) rows.push({ label: `${name} pay as you go`, value: rates.payg * HOURS_PER_MONTH });
-  if (rates.sp3 != null) rows.push({ label: `${name} 3-year savings plan`, value: rates.sp3 * HOURS_PER_MONTH, tone: "good" });
-  if (rates.ri3 != null) rows.push({ label: `${name} 3-year reserved`, value: rates.ri3 / 36, tone: "good" });
+  for (const [model, label] of [
+    ["sp-1", "1-year savings plan"], ["sp-3", "3-year savings plan"],
+    ["ri-1", "1-year reserved"], ["ri-3", "3-year reserved"],
+  ]) {
+    const hourly = vmHourlyRate(rates, "standard", model);
+    if (hourly != null) rows.push({ label: `${name} ${label}`, value: hourly * HOURS_PER_MONTH, tone: "good" });
+  }
   return rows;
 }
 

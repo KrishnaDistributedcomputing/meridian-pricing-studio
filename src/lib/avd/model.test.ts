@@ -73,6 +73,17 @@ describe("AVD dual-pool guide", () => {
     expect(external.access).toBeCloseTo(30 * GUIDE.apps + 20 * GUIDE.desktop);
     expect(priceAvd({ ...defaults, desktops: 0 }, GUIDE).external.access).toBeCloseTo(772.06);
   });
+  it("needs no access meters for idle customers but retains provisioned infrastructure", () => {
+    const rates = { ...GUIDE, apps: undefined, desktop: undefined };
+    const config = { ...defaults, active: 0, plan: "baseline" as const };
+    const { external } = priceAvd(config, rates);
+    expect(external).toMatchObject({ users: 100, profiles: 3000, active: 0, desktops: 0, peak: 0, access: 0,
+      hours: 730, demand: 0, hosts: 1, services: 300 });
+    expect(external.compute).toBeCloseTo(730 * GUIDE.reserved);
+    expect(external.storage).toBeCloseTo(GUIDE.disk + 3000 * GUIDE.files);
+    expect(external.budget).toBe(priceAvd(config, GUIDE).external.budget);
+    expect(() => priceAvd({ ...config, active: 1 }, rates)).toThrow(/access/);
+  });
   it("omits all pool costs for zero users and includes only baseline hosts outside business hours", () => {
     const config = { ...defaults, internal: { ...defaults.internal, users: 0 }, external: { ...defaults.external, business: 0 } };
     const a = priceAvd(config, GUIDE);

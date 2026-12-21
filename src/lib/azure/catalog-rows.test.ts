@@ -32,4 +32,21 @@ describe("catalogRows", () => {
     const rows = catalogRows([item("Basic Gateway", 0.19, 0, "Basic", "1 Hour"), item("Standard Gateway", 0.29, 0, "Standard", "1 Hour"), reserved]);
     expect(rows.map((row) => row.skuName)).toEqual(["Basic", "Standard"]);
   });
+
+  it("keeps regions, services, currency and ARM size separate even when the meter name is shared", () => {
+    const shared = item("Shared", 1);
+    const rows = catalogRows([shared, { ...shared, serviceName: "Bandwidth" }, { ...shared, armRegionName: "eastasia" },
+      { ...shared, armSkuName: "Standard_D4s_v5" }, { ...shared, currencyCode: "CAD" }]);
+    expect(rows).toHaveLength(5);
+  });
+
+  it("never presents a Dev/Test-only, incomplete or conflicting ladder as a public list price", () => {
+    const dev = { ...item("Dev/Test", 1), type: "DevTestConsumption" };
+    expect(catalogRows([dev])).toEqual([]);
+    const rows = catalogRows([item("Conflict", 1), item("Missing base", 1, 10), item("Valid", 1),
+      item("Valid", 0.8, 20), item("Conflict", 2)], 1);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].meterName).toBe("Valid");
+    expect(rows[0].tiers).toEqual([{ from: 0, price: 1 }, { from: 20, price: 0.8 }]);
+  });
 });

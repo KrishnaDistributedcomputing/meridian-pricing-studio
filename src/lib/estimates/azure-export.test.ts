@@ -2,7 +2,7 @@ import { deflateRawSync } from "node:zlib";
 import ExcelJS from "exceljs";
 import { describe, expect, it } from "vitest";
 import { parseAmount } from "./money";
-import { visibleServiceLines } from "./line-display";
+import { repairShiftedRegion, visibleServiceLines } from "./line-display";
 import { parseUpload } from "./parser";
 
 describe("Azure Pricing Calculator exports", () => {
@@ -171,6 +171,59 @@ describe("Azure Pricing Calculator exports", () => {
     expect(parseAmount("-")).toEqual({ blank: true });
     expect(parseAmount("N/A")).toEqual({ blank: true });
     expect(parseAmount("0")).toMatchObject({ ok: true, value: "0" });
+  });
+
+  it("preserves decimal precision and rejects malformed grouping and double signs", () => {
+    for (const [source, value] of [
+      ["€1,5", "1.5"], ["0,125", "0.125"], ["0,000125", "0.000125"], ["10,1234", "10.1234"],
+      ["1,234", "1234"], ["1.234.567,89", "1234567.89"], ["1 234,56", "1234.56"],
+      ["1.25e-7", "0.000000125"], ["-CA$12.50", "-12.50"], ["₹500", "500"],
+    ]) expect(parseAmount(source)).toMatchObject({ ok: true, value });
+    for (const source of ["1.2.3", "1,2,34", "20,4.55", "12 34", "(-10)", "-$-10", "USD €100", "invalid 123"]) {
+      expect(parseAmount(source)).toEqual({ ok: false });
+    }
+  });
+
+  it("never substitutes upfront cost or quantity for a missing monthly total", async () => {
+    const book = new ExcelJS.Workbook();
+    const sheet = book.addWorksheet("Estimate");
+    sheet.addRows([["Service", "Quantity", "Monthly cost", "Upfront cost"],
+      ["Virtual Machines", 2, "CAD 30.01", 800], ["Support", "", "10.00", 0], ["Total", 2, "", 800]]);
+    expect(await parseUpload("test.xlsx", new Uint8Array(await book.xlsx.writeBuffer()))).toMatchObject({
+      ok: true, estimate: { currency: "CAD", monthlyTotal: "40.01", annualTotal: "480.12", upfrontTotal: "800" },
+    });
+  });
+
+  it("reads explicit currencies only from monetary cells, including scientific notation", async () => {
+    const book = new ExcelJS.Workbook();
+    const sheet = book.addWorksheet("Estimate");
+    sheet.addRows([["Service", "Quantity", "Monthly cost"], ["Tokens", 1000, 0.0000001]]);
+    sheet.getCell("B2").numFmt = '"CA$"#,##0.00';
+    sheet.getCell("C2").numFmt = '[$JPY-411]#,##0.0000000';
+    expect(await parseUpload("test.xlsx", new Uint8Array(await book.xlsx.writeBuffer()))).toMatchObject({
+      ok: true, estimate: { currency: "JPY", monthlyTotal: "0.0000001", annualTotal: "0.0000012" },
+    });
+  });
+
+  it("refuses mixed currencies and malformed charges instead of returning a partial subtotal", async () => {
+    const book = new ExcelJS.Workbook();
+    const sheet = book.addWorksheet("Estimate");
+    sheet.addRows([["Service", "Currency", "Monthly cost"], ["VM", "USD", 20], ["Storage", "CAD", 2]]);
+    expect(await parseUpload("mixed.xlsx", new Uint8Array(await book.xlsx.writeBuffer()))).toMatchObject({
+      ok: false, code: "mapping", error: expect.stringContaining("currencies"),
+    });
+    for (const row of [{ monthly: "USD 12" }, { currency: "EUR", monthly: 55 }, { monthly: "1,2,3" }]) {
+      const data = { currency: "CAD", lines: [{ service: "VM", monthly: "100" }, { service: "Storage", ...row }] };
+      expect(await parseUpload("mixed.json", Buffer.from(JSON.stringify(data)))).toMatchObject({ ok: false, code: "mapping" });
+    }
+    const csv = "EstimateName,Currency,MonthlyTotal\nOne,CAD,USD 5\nTwo,USD,1,234.56\nThree,CAD,\"1,234.56\"";
+    expect(await parseUpload("mixed.csv", Buffer.from(csv))).toMatchObject({ ok: true, rows: [
+      { status: "rejected" }, { status: "rejected" }, { status: "valid", estimate: { monthlyTotal: "1234.56" } },
+    ] });
+  });
+
+  it("keeps the specific region when an imported configuration contains a longer Azure region name", () => {
+    expect(repairShiftedRegion({ service: "Storage", label: "Logs", region: "East US 2; 100 GB" }).region).toBe("East US 2");
   });
 });
 

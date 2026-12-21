@@ -62,7 +62,8 @@ export function pickAvdRates(rows: RetailItem[], region = DEFAULT_AVD_REGION): R
     savings,
     disk: required("Premium SSD Managed Disks", "P10 LRS Disk", "1/Month").retailPrice,
     ...(files ? { files } : {}),
-    ...(apps && desktop ? { apps, desktop } : {}),
+    ...(apps ? { apps } : {}),
+    ...(desktop ? { desktop } : {}),
     ...(v2 ? { v2 } : {}),
   };
 }
@@ -87,7 +88,7 @@ export async function avdRetail(region = DEFAULT_AVD_REGION): Promise<RetailCard
   return {
     region, rates, externalAvailable,
     ...(!externalAvailable && { warning: "External AVD access prices are incomplete for " + regionLabel(region) +
-      ". Set registered customers to zero to price internal users only or choose another region." }),
+      ". Only configurations with prices for all active user types can be estimated." }),
     pricedAt: new Date(Math.min(...results.map(r => Date.parse(r.fetchedAt)))).toISOString(),
     cached: results.some(r => r.source === "cache"),
   };
