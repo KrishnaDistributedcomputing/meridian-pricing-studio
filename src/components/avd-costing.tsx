@@ -6,9 +6,10 @@ import { regionById, regionLabel, regionsByGeography, REGIONS } from "@/lib/azur
 import { useDisplayFormat } from "@/lib/display-client";
 import { chargeLabel } from "@/lib/architecture/charge-label";
 import {
-  additions, allowances, avdCsv, defaults, displayAmount, externalAccess, extraKeys, GUIDE, GUIDE_REGION, ledger, MONTH, plans, priceAvd, services,
+  allowances, avdCsv, defaults, displayAmount, externalAccess, extraKeys, GUIDE, GUIDE_REGION, ledger, MONTH, plans, priceAvd, services,
   type Configuration, type Estimate, type Plan, type Rates, type RetailCard, type Side,
 } from "@/lib/avd/model";
+import { AvdField } from "./avd-field";
 import { AvdDiagram } from "./avd-diagram";
 import s from "./avd-costing.module.css";
 
@@ -36,11 +37,11 @@ function validCard(card: RetailCard, region: string) {
 const panels = ["internal", "external"] as const;
 const purchase = Object.keys(plans) as Plan[];
 const extraDetails = {
-  extraNetwork: { id: "network", base: "network", note: "Private endpoints, firewall hours, DNS or data transfer beyond the network budget." },
-  extraSecurity: { id: "security", base: "security", note: "Endpoint protection or additional licences beyond existing security and identity coverage." },
-  audit: { id: "audit", base: "logs", note: "Extra log ingestion, longer retention, archive storage or SIEM analysis beyond monitoring." },
-  governance: { id: "governance", note: "Additional compliance tooling or automation outside your support agreement." },
-  recovery: { id: "recovery", base: "backup", note: "Standby hosts, profile replication, secondary storage and drills beyond routine backup." },
+  extraNetwork: { id: "network", base: "network" },
+  extraSecurity: { id: "security", base: "security" },
+  audit: { id: "audit", base: "logs" },
+  governance: { id: "governance" },
+  recovery: { id: "recovery", base: "backup" },
 } as const;
 
 const AvdContext = createContext<{ estimate: Estimate; config: Configuration; source: string; region: string; rates?: Rates; setSpares: (side: Side, count: number) => void } | null>(null);
@@ -49,27 +50,6 @@ export function useAvdEstimate() {
   const value = useContext(AvdContext);
   if (!value) throw new Error("useAvdEstimate must be used inside AvdCosting.");
   return value;
-}
-
-function Numeric({ label, value, set, min = 0, max = 1000000, fraction = false, id, describedBy }: {
-  label: string; value: number; set: (n: number) => void; min?: number; max?: number; fraction?: boolean;
-  id?: string; describedBy?: string;
-}) {
-  const [editing, edit] = useState<string>();
-  const valid = (raw: string) => raw.trim() && Number(raw) >= min && Number(raw) <= max &&
-    (fraction ? /^\d+(\.\d{0,2})?$/.test(raw) : Number.isInteger(Number(raw)));
-  const invalid = editing !== undefined && !valid(editing);
-  return <label className={s.numeric}>
-    <span>{label}</span>
-    <input id={id} aria-describedby={describedBy} className="text-input" type="number" inputMode={fraction ? "decimal" : "numeric"} min={min} max={max}
-      step={fraction ? "0.01" : "1"} value={editing ?? value} aria-invalid={invalid} onBlur={() => edit(undefined)}
-      onChange={e => {
-        const raw = e.currentTarget.value;
-        edit(raw);
-        if (valid(raw)) set(Number(raw));
-      }} />
-    {invalid && <small role="alert">Use {min}–{max}. Current value is {value}.</small>}
-  </label>;
 }
 
 function exportEstimate(data: string) {
@@ -97,6 +77,7 @@ export function AvdCosting({ children, initialRegion = GUIDE_REGION }: { childre
   const [c, set] = useState<Configuration>(defaults);
   const [card, setCard] = useState<RetailCard>();
   const [guide, setGuide] = useState(false);
+  const [resetId, setResetId] = useState(0);
   const [busy, setBusy] = useState(!!region);
   const [error, setError] = useState("");
   const [comparison, setComparison] = useState<{ before: number; after: number }>();
@@ -188,6 +169,7 @@ export function AvdCosting({ children, initialRegion = GUIDE_REGION }: { childre
     change(enabled ? { v2: false } : {});
   }
   function reset() {
+    setResetId(id => id + 1);
     change(defaults);
     if (!home) selectRegion(GUIDE_REGION, true);
     else setGuide(true);
@@ -207,41 +189,45 @@ export function AvdCosting({ children, initialRegion = GUIDE_REGION }: { childre
     };
     const name = isInternal ? "Internal" : "External";
     const appsOnly = data.active - data.desktops;
-    return <section className={s.pool} key={side} aria-label={name + " host pool"} data-pool={side}>
+    // While editing a multi-digit active count, the first digit may briefly cap the
+    // displayed desktop count. Keep a mixed allocation until the user changes it.
+    const setActive = (active: number) => change(c.desktops === c.active ? { active, desktops: active } : { active });
+    return <section className={s.pool} data-off={!p.users} key={side} aria-label={name + " host pool"} data-pool={side}>
       <div className={s.poolTitle}>
         <div><h3>{name} users</h3><p>{isInternal ? "Employees and vendors working for you" : "Customers of your commercial service"}</p></div>
         <strong>{rates ? cad(data.budget, "Pool off") : "Unpriced"}</strong>
       </div>
       <div className={s.fields}>
-        <Numeric id={isInternal ? "avd-internal-users" : "avd-external-users"} label={isInternal ? "Named users" : "Registered customers"} value={p.users} max={1000} set={n => adjust("users", n)} />
-        <Numeric label="Peak sessions" value={data.peak} max={data.active} set={n => adjust("peak", n)} />
-        <Numeric label="Users per host" value={p.density} min={1} max={100} set={n => adjust("density", n)} />
-        <Numeric label="Peak spare hosts" value={data.spare} max={500} set={n => adjust("spare", n)} />
-        <Numeric label="Peak hours / month" value={p.business} max={MONTH} set={n => adjust("business", n)} />
-        <Numeric label="Off-hours hosts" value={data.baseline} max={data.hosts} set={n => adjust("baseline", n)} />
-        <Numeric label="Profile GiB / user" value={p.profile} min={1} max={100} set={n => adjust("profile", n)} />
-      </div>
-      <div className={s.arithmetic}>
-        <strong>{data.demand} demand + {data.spare} spare = {data.hosts} hosts</strong>
-        <span>{data.hosts} × {p.business} h + {data.baseline} × {MONTH - p.business} h = {count(data.hours)} VM-hours</span>
-        <span>{count(data.profiles)} GiB in Azure Files · {data.hosts} OS disks</span>
-        {c.v2 && <span>{count(data.iops)} IOPS · {count(data.throughput)} MiB/s provisioned</span>}
+        <AvdField id={isInternal ? "avd-internal-users" : "avd-external-users"} external={!isInternal} field="users" value={p.users} max={1000} set={n => adjust("users", n)} />
+        <AvdField field="peak" value={data.peak} max={data.active} set={n => adjust("peak", n)} />
+        <AvdField field="density" value={p.density} min={1} max={100} set={n => adjust("density", n)} />
+        <AvdField field="spare" value={data.spare} max={p.users ? 500 : 0} set={n => adjust("spare", n)} />
+        <AvdField field="business" value={p.business} max={MONTH} set={n => adjust("business", n)} />
+        <AvdField field="baseline" value={data.baseline} max={data.hosts} set={n => adjust("baseline", n)} />
+        <AvdField field="profile" value={p.profile} min={1} max={100} set={n => adjust("profile", n)} />
+        <div className={s.arithmetic}>
+          <span>Current pool size</span>
+          <strong>{data.demand} demand + {data.spare} spare = {data.hosts} hosts</strong>
+          <span>{data.hosts} × {p.business} h + {data.baseline} × {MONTH - p.business} h = {count(data.hours)} VM-hours</span>
+          <span>{count(data.profiles)} GiB in Azure Files · {data.hosts} OS disks</span>
+          {c.v2 && <span>{count(data.iops)} IOPS · {count(data.throughput)} MiB/s provisioned</span>}
+        </div>
       </div>
       <h4>{isInternal ? "Eligible licences" : "Monthly access"}</h4>
       <div className={s.fields}>
         {isInternal ? <>
-          <Numeric label="Already licensed" value={Math.min(c.licensed, p.users)} max={p.users} set={licensed => change({ licensed })} />
-          <Numeric label="New licence / mo · CAD" value={c.licence} fraction set={licence => change({ licence })} />
+          <AvdField field="licensed" value={Math.min(c.licensed, p.users)} max={p.users} set={licensed => change({ licensed })} />
+          <AvdField field="licence" value={c.licence} fraction set={licence => change({ licence })} />
         </> : <>
-          <Numeric label="Distinct active users" value={data.active} max={p.users} set={active => change({ active, desktops: data.desktops === data.active ? active : Math.min(active, c.desktops) })} />
-          <Numeric label="Of those, full desktop" value={data.desktops} max={data.active} set={desktops => change({ desktops })} />
+          <AvdField field="active" value={data.active} max={p.users} set={setActive} />
+          <AvdField field="desktops" value={data.desktops} max={data.active} set={desktops => change({ desktops })} />
         </>}
       </div>
       <p className={s.subtext}>{isInternal
         ? !data.users ? "The internal pool is off."
           : !data.newLicences ? "Existing licences cover all internal users."
           : !c.licence ? data.newLicences + " new licences need a contracted price. No licence cost is included."
-          : data.newLicences + " new × " + cad(c.licence) + " = " + cad(data.access) + ". Enter your contracted price. " + cad(40) + " is an example."
+          : data.newLicences + " new × " + cad(c.licence) + " = " + cad(data.access) + ". Enter your contracted price."
         : !data.users ? "The external pool is off. No external access fees are included."
         : !data.active ? "No active customers this month. Profile storage and configured pool costs still apply."
         : !rates ? "The access subtotal requires local prices for the active user types."
@@ -249,7 +235,7 @@ export function AvdCosting({ children, initialRegion = GUIDE_REGION }: { childre
             data.desktops && rates.desktop ? data.desktops + " desktops × " + unit(rates.desktop) : "",
             appsOnly && rates.apps ? appsOnly + " RemoteApp only × " + unit(rates.apps) : "",
           ].filter(Boolean).join(" + ") + " = " + cad(data.access) + ". Each person counts once."}</p>
-      {!isInternal && <div className={s.inline}>
+      {!isInternal && data.users > 0 && <div className={s.inline}>
         <button type="button" aria-pressed={data.desktops === 0} disabled={!data.active} onClick={() => change({ desktops: 0 })}>RemoteApp only</button>
         <button type="button" aria-pressed={data.desktops === data.active && data.active > 0} disabled={!data.active} onClick={() => change({ desktops: data.active })}>All desktops</button>
       </div>}
@@ -267,6 +253,12 @@ export function AvdCosting({ children, initialRegion = GUIDE_REGION }: { childre
     baseline: count(selectedHours) + " h × " + unit(rates.reserved) + " plus " + count(remainingHours) + " h PAYG",
     fleet: count(sum("hosts") * MONTH) + " h × " + unit(rates.reserved),
     savings: (sum("baseline") ? unit(sum("baseline") * rates.savings) + "/h committed × 730 h plus " : "No hourly commitment · ") + count(remainingHours) + " h PAYG",
+  };
+  const planHelp: Record<Plan, string> = {
+    payg: "Pay as you go for the hours each host runs. A host running only during a 220-hour peak incurs 220 hours of compute.",
+    baseline: "Reserve only the hosts that stay on all month. With 10 peak hosts and 2 always on, reserve 2 and pay hourly for the other 8.",
+    fleet: "Commit to every peak host for the full term. Reserving 10 hosts costs 7,300 equivalent hours a month even if you run them for fewer hours.",
+    savings: "Commit to hourly spend based on the always-on hosts. If the hourly commitment is CAD 1 and eligible usage is CAD 0.80, the remaining CAD 0.20 expires.",
   };
   return <div className={s.explorer} id="avd-calculator">
     <header className={s.header}>
@@ -288,7 +280,7 @@ export function AvdCosting({ children, initialRegion = GUIDE_REGION }: { childre
       <div className={s.controls}>
         <label className={s.region}>
           <span>Azure region</span>
-          <select aria-label="Azure region" className="text-input" value={region} onChange={event => selectRegion(event.target.value)}>
+          <select aria-label="Azure region" aria-describedby="avd-region-help" className="text-input" value={region} onChange={event => selectRegion(event.target.value)}>
             {!region && <option value="" disabled>Select an Azure region</option>}
             {groups.map(group => <optgroup key={group.geography} label={group.geography}>
               {group.regions.map(item => <option key={item.id} value={item.id}>{item.name}{item.access && " · " + item.access}</option>)}
@@ -297,7 +289,7 @@ export function AvdCosting({ children, initialRegion = GUIDE_REGION }: { childre
         </label>
         <label className={s.region}>
           <span>Price source</span>
-          <select aria-label="Price source" className="text-input" value={guideShown ? "guide" : "azure"}
+          <select aria-label="Price source" aria-describedby="avd-source-help" className="text-input" value={guideShown ? "guide" : "azure"}
             disabled={!home || !card} onChange={event => chooseGuide(event.target.value === "guide")}>
             <option value="azure">Azure retail</option>
             {home && <option value="guide">Guide rates · {guideDate}</option>}
@@ -305,6 +297,10 @@ export function AvdCosting({ children, initialRegion = GUIDE_REGION }: { childre
         </label>
         <button type="button" className="btn quiet" onClick={() => void refresh(true)} disabled={busy || !region}>Refresh Azure prices</button>
       </div>
+    </div>
+    <div className={s.rateHelp}>
+      <span id="avd-region-help">Choose the region where both pools will run. Selecting East US, for example, uses East US prices in CAD.</span>
+      <span id="avd-source-help">Azure retail checks regional list prices. The dated guide lets you repeat the Canada Central example at its original rates.</span>
     </div>
     {!region && <p role="alert" className={s.caveat}>This link has no valid Azure region. Select one to price the workload.</p>}
     {access && <p role="status" className={s.caveat}>{name} {access === "restricted" ? "has restricted access" : "is in preview"}. Verify subscription access and service availability before planning a deployment.</p>}
@@ -325,17 +321,27 @@ export function AvdCosting({ children, initialRegion = GUIDE_REGION }: { childre
     <section id="avd-pools" className={s.section}>
       <div className={s.heading}>
         <h2>Size the host pools</h2>
-        <button type="button" className="btn quiet" onClick={reset}>{home ? "Restore guide example" : "Reset to Canada Central guide"}</button>
+        <div className={s.actions}>
+          <label className={s.helpToggle}>
+            <input type="checkbox" defaultChecked aria-controls="avd-pool-fields" /> Show help and examples
+          </label>
+          <button type="button" className="btn quiet" onClick={reset}>{home ? "Restore guide example" : "Reset to Canada Central guide"}</button>
+        </div>
       </div>
-      <p>Two subscriptions share one Microsoft Entra tenant. Each pool runs Windows 11 Enterprise multi-session. Set a population to zero to exclude the pool. Peak sessions cannot exceed active users. Off-hours hosts are part of the peak fleet.</p>
-      <div className={s.pools}>{panels.map(pool)}</div>
+      <p>Start with the number of people in each pool. Select <b>Pool off</b> to exclude one or <b>Custom value</b> to enter your own number. Percentage choices set a headcount. Review peak sessions after changing the number of users.</p>
+      <p className={s.subtext}>Both pools run Windows 11 Enterprise multi-session in separate subscriptions under one Microsoft Entra tenant.</p>
+      <div className={s.jump}><a href="#avd-internal-users">Internal users</a><a href="#avd-external-users">External users</a><a href="#avd-budget">Budget</a></div>
+      <div className={s.pools} id="avd-pool-fields" key={resetId}>{panels.map(pool)}</div>
     </section>
     <section id="avd-compute" className={s.section}>
       <h2>Compare compute commitments</h2>
       <p>Choose a plan to update the entire budget. Each option covers the same {count(sum("hours"))} VM-hours. Reservations and the savings plan show a monthly equivalent over a one-year term.</p>
       <div role="group" aria-label="Compute purchasing options" className={s.plans}>
-        {purchase.map(key => <button type="button" key={key} aria-pressed={c.plan === key} onClick={() => change({ plan: key })}>
-          <span>{plans[key]}</span><strong>{rates ? cad(cost(key), "No billed hours") : "Unpriced"}</strong>{workings && <small>{workings[key]}</small>}
+        {purchase.map(key => <button type="button" key={key} aria-pressed={c.plan === key} aria-describedby={"avd-plan-" + key} onClick={() => change({ plan: key })}>
+          <span>{plans[key]}</span>
+          <strong>{rates ? cad(cost(key), "No billed hours") : "Unpriced"}</strong>
+          <small id={"avd-plan-" + key}>{planHelp[key]}</small>
+          {workings && <small className={s.working}>{workings[key]}</small>}
         </button>)}
       </div>
       {rates && <p className={s.notice}>A single reserved host breaks even at {Math.ceil(MONTH * rates.reserved / rates.payg)} hours per month when no other usage absorbs the commitment. The baseline covers {sum("baseline")} always-on hosts. The savings plan commits spend per hour. Unused hourly benefit expires.</p>}
@@ -343,27 +349,42 @@ export function AvdCosting({ children, initialRegion = GUIDE_REGION }: { childre
     <section id="avd-storage" className={s.section}>
       <h2>Size persistent storage and services</h2>
       <div className={s.settings}>
-        <div>
-          <label className={s.numeric}>
-            <span>Azure Files for FSLogix profiles</span>
-            <select className="text-input" value={c.v2 ? "v2" : "v1"} onChange={event => change({ v2: event.target.value === "v2" })}>
-              <option value="v1" disabled={!!regional && !regional.files}>Premium LRS · provisioned v1</option>
-              <option value="v2" disabled={!regional?.v2}>SSD LRS · provisioned v2</option>
-            </select>
-          </label>
-          {rates ? <>
-          <p>{count(sum("hosts"))} P10 disks × {unit(rates.disk)}/month. Disks and profiles stay billed while hosts are deallocated.</p>
-          {c.v2 && rates.v2 ? <p>Each share uses Microsoft’s recommended performance for its size. Per hour, multiply provisioned GiB by {unit(rates.v2.storage)}, IOPS over {count(3000)} by {unit(rates.v2.iops)} and MiB/s over 100 by {unit(rates.v2.throughput)}. Apply 730 hours, with a 32 GiB minimum per share.</p>
-            : rates.files && <p>{count(sum("profiles"))} GiB × {unit(rates.files)} per GiB-month. Each active pool has a separate share with a 100 GiB minimum. {guideShown ? "The original example uses v1. Choose Azure retail to check provisioned v2 prices." : !rates.v2 && "Provisioned v2 prices are unavailable here."}</p>}
-          </> : <p>Storage rates and totals will appear once all required prices are available for {name}.</p>}
+        <div className={s.files}>
+          <div>
+            <label className={s.numeric}>
+              <span>Azure Files for FSLogix profiles</span>
+              <select aria-describedby="avd-files-help avd-files-examples" className="text-input" value={c.v2 ? "v2" : "v1"} onChange={event => change({ v2: event.target.value === "v2" })}>
+                <option value="v1" disabled={!!regional && !regional.files}>Premium LRS · provisioned v1</option>
+                <option value="v2" disabled={!regional?.v2}>SSD LRS · provisioned v2</option>
+              </select>
+            </label>
+            <p id="avd-files-help">FSLogix keeps user profiles on Azure Files so settings follow users across hosts. Both choices use locally redundant storage (LRS).</p>
+            {rates ? <>
+              <p>{count(sum("hosts"))} P10 disks × {unit(rates.disk)}/month. Disks and profiles stay billed while hosts are deallocated.</p>
+              {c.v2 && rates.v2 ? <p>Each share uses Microsoft’s recommended performance for its size. Per hour, multiply provisioned GiB by {unit(rates.v2.storage)}, IOPS over {count(3000)} by {unit(rates.v2.iops)} and MiB/s over 100 by {unit(rates.v2.throughput)}. Apply 730 hours, with a 32 GiB minimum per share.</p>
+                : rates.files && <p>{count(sum("profiles"))} GiB × {unit(rates.files)} per GiB-month. Each active pool has a separate share with a 100 GiB minimum. {guideShown ? "The original example uses v1. Choose Azure retail to check provisioned v2 prices." : !rates.v2 && "Provisioned v2 prices are unavailable here."}</p>}
+            </> : <p>Storage rates and totals will appear once all required prices are available for {name}.</p>}
+          </div>
+          <div className={s.storageHelp} id="avd-files-examples">
+            <strong>Provisioned v1</strong>
+            <span>Capacity determines included performance. For example, a pool with one 30 GiB profile still needs a 100 GiB share.</span>
+            <strong>Provisioned v2</strong>
+            <span>Capacity, operations per second (IOPS) and transfer speed are priced separately. For 3,000 GiB, this estimate provisions 6,000 IOPS and 400 MiB/s.</span>
+          </div>
         </div>
         <div>
-          <h3>Base amounts per pool · CAD</h3>
-          <div className={s.fields}>
-            {services.map(key => <Numeric key={key} label={allowances[key]} value={c[key]} set={n => change({ [key]: n })} fraction />)}
-            <Numeric label="Managed support" value={c.support} set={support => change({ support })} fraction />
-            <Numeric label="One-time setup" value={c.setup} set={setup => change({ setup })} fraction />
-            <Numeric label="Reserve on A (%)" max={100} value={c.reserve} set={reserve => change({ reserve })} fraction />
+          <div className={s.heading}>
+            <h3>Base amounts per pool · CAD</h3>
+            <label className={s.helpToggle}>
+              <input type="checkbox" defaultChecked aria-controls="avd-base-fields" /> Show help and examples
+            </label>
+          </div>
+          <p>These amounts are examples. Replace them with your costs for <b>one</b> pool. Azure price refreshes leave them unchanged.</p>
+          <div className={s.fields} id="avd-base-fields" key={resetId}>
+            {services.map(key => <AvdField key={key} field={key} value={c[key]} set={n => change({ [key]: n })} fraction />)}
+            <AvdField field="support" value={c.support} set={support => change({ support })} fraction />
+            <AvdField field="setup" value={c.setup} set={setup => change({ setup })} fraction />
+            <AvdField field="reserve" max={100} value={c.reserve} set={reserve => change({ reserve })} fraction />
           </div>
           <p>Each enabled pool incurs its own monthly amounts and one setup charge. Enter shared costs once under extra allowances below.</p>
         </div>
@@ -375,18 +396,14 @@ export function AvdCosting({ children, initialRegion = GUIDE_REGION }: { childre
         <button type="button" className="btn quiet" disabled={!extraKeys.some(key => c[key] > 0)}
           onClick={() => change({ extraNetwork: 0, extraSecurity: 0, audit: 0, governance: 0, recovery: 0 })}>Clear extras</button>
       </div>
-      <p>Enter only the difference between your quoted costs and what the base amounts already cover. These optional estimates start at zero and stay fixed when Azure prices refresh.</p>
-      <div className={s.extraRows}>
+      <p>Enter the uncovered amount <b>once across all pools</b>. Choose <b>No allowance</b> for costs already covered. These example amounts stay fixed when Azure prices refresh.</p>
+      <div className={s.extraRows} key={resetId}>
         {extraKeys.map(key => {
           const item = extraDetails[key];
           const id = "avd-allowance-" + item.id;
-          return <div key={key} className={s.extraRow}>
-            <Numeric id={id} describedBy={id + "-hint"} label={additions[key]} value={c[key]} set={n => change({ [key]: n })} fraction />
-            <div id={id + "-hint"}>
-              <span>{item.note}</span>
-              {key === "extraSecurity" ? <strong>Identity and security in the base budget · {cad(sum("identity") + sum("security"))}</strong> : "base" in item && <strong>{allowances[item.base]} in the base budget · {cad(sum(item.base))}</strong>}
-            </div>
-          </div>;
+          return <AvdField key={key} field={key} id={id} value={c[key]} set={n => change({ [key]: n })} fraction>
+            {key === "extraSecurity" ? <strong>Identity and security in the base budget · {cad(sum("identity") + sum("security"))}</strong> : "base" in item ? <strong>{allowances[item.base]} in the base budget · {cad(sum(item.base))}</strong> : <strong>Check your support agreement before adding this charge.</strong>}
+          </AvdField>;
         })}
       </div>
       <div className={s.extraSummary} role="status">
