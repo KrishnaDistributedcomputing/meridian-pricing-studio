@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { componentFor } from "../architecture/catalog";
 import { templateDrafts, templateList } from "../templates";
 import { costModels, modelDrafts } from "./catalog";
-import { apiProfiles } from "./serverless";
+import { apiProfiles, defaultApiProfile } from "./serverless";
 
 describe("landing page retail workloads", () => {
   it("covers all 34 reference architectures and six distinct, narrower bills of materials", () => {
@@ -70,7 +70,9 @@ describe("landing page retail workloads", () => {
 
   it("reconciles the serverless presets to real Azure meter blocks including storage", () => {
     const model = costModels.find(item => item.id === "serverless-api")!;
-    expect(model.inputs.map(i => i.initial)).toEqual(apiProfiles[0].values);
+    expect(defaultApiProfile.id).toBe("growth");
+    expect(model.inputs.map(i => i.initial)).toEqual(defaultApiProfile.values);
+    expect(apiProfiles.find(p => p.id === "starter")?.values).toEqual([5, 1, 1, 1, 400, 10]);
     const expected = [
       [100, 120_000, 100_000, 1, 1, 4, 10, 5, 5],
       [1000, 1_200_000, 1_000_000, 1, 30, 8, 25, 15, 5],

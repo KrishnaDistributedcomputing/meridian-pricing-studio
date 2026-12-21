@@ -903,20 +903,20 @@ async function siteRecoveryParts(input: {
   return parts;
 }
 
-export async function searchMeters(input: { query?: string; serviceName?: string; region?: string; currency: string }): Promise<RetailItem[]> {
-  return (await searchMetersWithAge(input)).items.slice(0, 80);
-}
+type MeterSearch = { query?: string; serviceName?: string; productName?: string; region?: string; currency: string };
 
 /**
  * Same lookup, plus when Microsoft's answer was fetched. List prices change at most a few times a month,
  * so a lookup is served from the cache for a day before Meridian asks Microsoft again.
  */
-export async function searchMetersWithAge(input: { query?: string; serviceName?: string; region?: string; currency: string }): Promise<{ items: RetailItem[]; fetchedAt: string | null; source: "live" | "cache" | "stale" | "none" }> {
+export async function searchMetersWithAge(input: MeterSearch): Promise<{ items: RetailItem[]; fetchedAt: string | null; source: "live" | "cache" | "stale" | "none" }> {
   const query = (input.query ?? "").trim();
   const serviceName = (input.serviceName ?? "").trim();
-  const region = retailRegion(input.region);
+  const productName = (input.productName ?? "").trim();
+  const region = retailRegion(input.region?.toLowerCase());
   const parts = [
     serviceName ? `serviceName eq '${escapeOData(serviceName)}'` : "",
+    productName ? `productName eq '${escapeOData(productName)}'` : "",
     region ? `armRegionName eq '${escapeOData(region)}'` : "",
     query ? `(contains(meterName, '${escapeOData(query)}') or contains(productName, '${escapeOData(query)}') or contains(skuName, '${escapeOData(query)}') or contains(armSkuName, '${escapeOData(query)}') or contains(serviceName, '${escapeOData(query)}'))` : "",
   ].filter(Boolean);
@@ -924,7 +924,8 @@ export async function searchMetersWithAge(input: { query?: string; serviceName?:
   const result = await queryPrices({ filter: parts.join(" and "), currency: input.currency, maxPages: 2, ttlMs: 24 * 60 * 60 * 1000 });
   // Group complete tier ladders before limiting the number of displayed catalog rows.
   const items = result.items.filter(item => item.currencyCode === input.currency &&
-    (!region || item.armRegionName === region) && (!serviceName || item.serviceName === serviceName));
+    (!region || item.armRegionName?.trim().toLowerCase() === region.toLowerCase()) &&
+    (!serviceName || item.serviceName === serviceName) && (!productName || item.productName === productName));
   return { items, fetchedAt: result.fetchedAt, source: result.source };
 }
 

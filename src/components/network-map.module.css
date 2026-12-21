@@ -1,0 +1,82 @@
+.map {
+  --surface: var(--bg-elev,#fff);
+  --text: var(--ink,#102541);
+  --desc: var(--muted,#49627b);
+  --stroke: var(--line,#d5e0eb);
+  --net: color-mix(in srgb, #1682db 65%, var(--text));
+  --guard: color-mix(in srgb, #008476 74%, var(--text));
+  --logging: color-mix(in srgb, #8352ce 70%, var(--text));
+  --monitor: color-mix(in srgb, #ba630c 75%, var(--text));
+  container-type: inline-size;
+  padding: 18px clamp(12px,2.1cqw,25px);
+  color: var(--text);
+  border-top: 1px solid var(--stroke);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.map[data-dark=true], :global([data-theme="dark"]) .map {
+  --net: #86d6ff;
+  --guard: #88eed8;
+  --logging: #d5bcff;
+  --monitor: #ffd294;
+}
+.map[data-dark=true] {
+  --surface:#102c4c;
+  --text:#f6faff;
+  --desc:#c6ddf6;
+  --stroke:#3a5472;
+}
+.title { display:flex; align-items:center; gap:8px; font-size:15px; font-weight:670; color:var(--tone,var(--net)); }
+.note,.scope,.test { color:var(--desc); }
+.note { margin:5px 0 11px; }
+.note b,.test b,.scope b { color:var(--text); margin-right:4px; font-weight:630; }
+.hop { border:1px solid var(--stroke); background:var(--surface); border-radius:10px; margin-top:7px; }
+.hop:is(:hover,[open]) { border-color:var(--net); }
+.hop summary {
+  display:grid; grid-template-columns:23px minmax(0,1.62fr) minmax(0,1fr) 12px;
+  align-items:center; gap:12px; padding:12px 14px;
+  list-style:none; cursor:pointer; border-radius:9px;
+}
+.hop summary::-webkit-details-marker {display:none}
+.hop summary:focus-visible { outline:2px solid var(--net); outline-offset:1px; }
+.index { display:grid; place-items:center; border-radius:50%; color:var(--net); background:color-mix(in srgb,var(--net) 12%,var(--surface)); font-weight:650; height:23px; font-size:12px; }
+.pair { display:grid; grid-template-columns:1fr .78fr 1fr; gap:9px; align-items:center; }
+.endpoint { display:flex; gap:7px; align-items:center; font-weight:620; }
+.endpoint svg,.boundary svg { flex-shrink:0; color:var(--net); }
+.via { display:grid; justify-items:center; color:var(--net); text-align:center; font-weight:600; font-size:12px; }
+.arrow { display:block; width:100%; max-width:78px; height:16px; overflow:visible; }
+.boundary { border-left:1px dashed var(--guard); padding-left:14px; display:flex; gap:8px; align-items:center; color:var(--desc); }
+.boundary svg,.boundary b {color:var(--guard);}
+.boundary b,.chain b { display:block; font-size:12px; margin-bottom:1px; font-weight:650; }
+.chevron { width:8px; height:8px; border:solid var(--desc); border-width:0 1.5px 1.5px 0; transform:rotate(45deg); }
+.hop[open] .chevron { transform:rotate(225deg); }
+.test { padding:10px 16px; border-top:1px solid var(--stroke); }
+.signals { display:grid; gap:12px; margin-top:16px; }
+.signals:first-child { margin-top:0; }
+.signal { --tone:var(--logging); padding:14px; border-radius:10px; border:1px solid var(--stroke); background:color-mix(in srgb,var(--tone) 4%,var(--surface)); }
+.signal + .signal { --tone:var(--monitor); }
+.signal .note { margin:9px 0 0; }
+.chain { display:grid; align-items:center; grid-template-columns:1fr 30px 1fr 30px 1fr; gap:8px; margin-top:10px; }
+.chain > span { align-self:start; }
+.chain svg,.chain b { color:var(--tone); }
+.scope { padding-top:13px; font-size:12.5px; }
+@container (min-width: 970px) {
+  .signals { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .chain { grid-template-columns:1fr 24px 1fr 24px 1fr; gap:6px; }
+}
+@container (max-width: 720px) {
+  .hop summary { grid-template-columns:23px 1fr 12px; gap:10px; padding:12px; }
+  .boundary { grid-column:2; padding:6px 0 0; border-left:0; border-top:1px dashed var(--stroke); }
+  .chevron { grid-column:3; grid-row:1; }
+}
+@container (max-width: 510px) {
+  .pair { grid-template-columns:1fr; gap:7px; }
+  .via { grid-template-columns:22px 1fr; align-items:center; justify-items:start; gap:7px; text-align:left; }
+  .via svg { grid-area:1 / 1; width:40px; height:10px; transform:rotate(90deg); justify-self:center; margin:15px 0; }
+  .endpoint svg { width:22px; }
+  .chain { grid-template-columns:1fr; justify-items:center; text-align:center; gap:3px; }
+  .chain svg { transform:rotate(90deg); width:25px; margin:5px auto; }
+  .signal .note { border-top:1px solid var(--stroke); padding-top:10px; }
+}

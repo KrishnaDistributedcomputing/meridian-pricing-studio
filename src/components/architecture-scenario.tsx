@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { changedCharges, matchesQuote, quoteCsv } from "@/lib/architecture/comparison";
+import { chargeLabel } from "@/lib/architecture/charge-label";
 import type { Runbook } from "@/lib/architecture/runbooks/types";
 import { controlInputs, validInputs, withControls } from "@/lib/cost-models/controls";
 import type { CostModel, ModelQuote, ModelResult } from "@/lib/cost-models/types";
@@ -31,7 +32,7 @@ export function ArchitectureScenario({ model, current, roles, scenario, apply, s
   const [pending,setPending]=useState(false);
   const [error,setError]=useState("");
   const { money,dateTime,settings }=useDisplayFormat();
-  const usd=(n:number)=>money(n,"USD");
+  const usd=(n:number)=>chargeLabel(n,"USD",money);
   const controller=useRef<AbortController | null>(null);
   useEffect(()=>()=>controller.current?.abort(),[]);
   const numbers=fields.map(Number);
@@ -113,7 +114,8 @@ export function ArchitectureScenario({ model, current, roles, scenario, apply, s
       <div className={s.numbers}>
         <div><span>Current / month</span><b>{usd(current.monthly)}</b></div>
         <div><span>Proposed / month</span><b>{usd(preview.monthly)}</b></div>
-        <div><span>Monthly change</span><b>{delta>0?"+":""}{usd(delta)}</b></div>
+        <div><span>Monthly change</span><b>{delta === 0 ? "No change" : Math.abs(delta) < .01
+          ? (delta > 0 ? "Increase " : "Decrease ") + usd(Math.abs(delta)) : (delta > 0 ? "+" : "") + usd(delta)}</b></div>
       </div>
       <p>Proposed annual total {usd(preview.annual)} · Oldest Azure rate {dateTime(preview.pricedAt)}. The comparison includes any rate changes.</p>
       <ul className={s.changes}>{changedCharges(current,preview).map((line,i)=><li key={i}>{line.name} · {usd(line.before)} → <strong>{usd(line.after)}</strong></li>)}</ul>

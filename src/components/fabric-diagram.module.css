@@ -20,10 +20,12 @@
 .figure figcaption .total { font-size: clamp(23px, 5.25cqw, 34px); letter-spacing: -.035em; overflow-wrap: anywhere; }
 
 .board {
+  --platform-width: clamp(63px, 17.5cqw, 118px);
+  --platform-half-height: calc(var(--platform-width) * 46 / 120);
   position: relative;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: repeat(3, clamp(118px, 24cqw, 172px));
+  grid-template-rows: repeat(3, clamp(139px, 27cqw, 184px));
   background:
     radial-gradient(circle, #9dceff2b 1px, transparent 1px) center / 18px 18px,
     radial-gradient(ellipse at center, #173f70, #0a203b 76%);
@@ -43,17 +45,17 @@
 }
 .platform {
   position: absolute;
-  top: calc(100% / 3);
+  top: var(--platform-center);
   left: 50%;
   transform: translate(-50%, -50%);
-  width: clamp(63px, 17.5cqw, 118px);
+  width: var(--platform-width);
   display: block;
   overflow: visible;
   filter: drop-shadow(0 0 10px color-mix(in srgb, currentColor 28%, transparent));
 }
 .label {
   position: absolute;
-  top: calc(100% / 3 + clamp(24px, 6.65cqw, 45px));
+  top: calc(var(--platform-center) + var(--platform-half-height));
   left: 0;
   right: 0;
   padding: 0 2px;
@@ -120,3 +122,19 @@
 .preview > svg { display: block; width: 100%; height: 100%; }
 .glow { filter: drop-shadow(0 0 11px color-mix(in srgb, currentColor 30%, transparent)); }
 @container (max-width: 390px) { .preview g text { font-size: 22px; } }
+.step {
+  position:absolute;
+  top:calc(var(--platform-center) - var(--platform-half-height) - 2px);
+  left:50%;
+  transform:translate(-50%,-100%);
+  min-width:21px;
+  padding:2px 6px;
+  white-space:nowrap;
+  background:#071a34;
+  border:1px solid color-mix(in srgb,var(--tint) 60%,#102c4c);
+  color:var(--tint);
+  border-radius:7px;
+  font-size:clamp(11px,1.8cqw,12px);
+  font-weight:700;
+  line-height:1.2;
+}

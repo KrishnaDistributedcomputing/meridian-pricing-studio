@@ -9,7 +9,7 @@ import { priceCacheStats, priceRefreshRuns, refreshPriceCache, retailFailureMess
 import { getAzureNews } from "@/lib/azure-news";
 import { REGIONS } from "@/lib/azure/regions";
 import { tokenPrices } from "@/lib/ai/token-prices";
-import { quoteDrafts, searchMeters, searchMetersWithAge, prewarmCatalogPrices, unitsPerUsd, type WorkDraft } from "@/lib/azure/resolve";
+import { quoteDrafts, searchMetersWithAge, prewarmCatalogPrices, unitsPerUsd, type WorkDraft } from "@/lib/azure/resolve";
 import { catalogRows } from "@/lib/azure/catalog-rows";
 import { buildVmView } from "@/lib/azure/vm-view";
 import { passwordsMatch } from "@/lib/account-policy";
@@ -1068,29 +1068,25 @@ async function catalogRates(request: Request) {
   const service = param(request, "service");
   const query = param(request, "q");
   const product = param(request, "product");
-  const region = param(request, "region");
+  const region = param(request, "region").toLowerCase();
   const currency = param(request, "currency") || "USD";
   if (service.length < 2 && query.length < 2) return json({ items: [] });
   if (region && !REGIONS.some((item) => item.id === region)) return json({ error: "Choose a listed region." }, 400);
   if (!CURRENCIES.includes(currency as CurrencyCode)) return json({ error: "Choose a listed currency." }, 400);
   try {
-    const lookup = await searchMetersWithAge({
-      serviceName: service,
-      query: product || query,
-      region,
-      currency,
-    });
+    const scope = { serviceName: service, productName: product, query, currency };
+    const lookup = await searchMetersWithAge({ ...scope, region });
     const rows = catalogRows(lookup.items);
     // Public list prices: let the CDN keep an answer for an hour and serve it stale while it refreshes.
     const cached = { "cache-control": "public, s-maxage=3600, stale-while-revalidate=86400" };
     const age = { fetchedAt: lookup.fetchedAt, source: lookup.source };
     if (rows.length || !region || !service) return json({ items: rows, ...age }, 200, cached);
-    // Nothing in this region: say where the service is sold, so the page can offer those regions.
-    const anywhere = await searchMeters({ serviceName: service, query: product || query, region: "", currency }).catch(() => []);
-    const listed = new Set(REGIONS.map((item) => item.id));
-    const found = new Set(anywhere.map((item) => item.armRegionName));
-    const regions = REGIONS.map((item) => item.id).filter((id) => found.has(id)).slice(0, 12);
-    return json({ items: rows, regions, global: anywhere.some((item) => !listed.has(item.armRegionName)), ...age }, 200, cached);
+    // Suggest only locations with usable PAYG rates for this exact selection.
+    // A sovereign cloud or an unlisted region is not evidence of Global billing.
+    const anywhere = await searchMetersWithAge(scope).then(result => result.items).catch(() => []);
+    const found = new Set(catalogRows(anywhere, anywhere.length).map(row => row.armRegionName?.trim().toLowerCase()));
+    const regions = REGIONS.map(item => item.id).filter(id => id !== region && id !== "global" && found.has(id)).slice(0, 12);
+    return json({ items: rows, regions, global: region !== "global" && found.has("global"), ...age }, 200, cached);
   } catch (error) {
     return json({ error: retailFailureMessage(error) }, 502);
   }

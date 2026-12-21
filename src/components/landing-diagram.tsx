@@ -4,8 +4,12 @@ import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { useDisplayFormat } from "@/lib/display-client";
 import type { StartingModel } from "@/lib/cost-models/types";
+import { apiUsage, defaultApiProfile } from "@/lib/cost-models/serverless";
+import { snapshotDay } from "@/lib/architecture/snapshot";
+import { chargeLabel } from "@/lib/architecture/charge-label";
 import { useStartingQuotes } from "./starting-quotes";
 import type { Component } from "@/lib/architecture/types";
+import { trafficRoutes } from "@/lib/architecture/routes";
 import { FlowArrow, useFlowMotion } from "./flow-motion";
 import s from "./landing.module.css";
 
@@ -21,6 +25,17 @@ const layout = [
 ];
 
 const defaultSize = { width: 600, height: 336, icon: 114, labelWidth: 112, labelBottom: 76 };
+
+// Follow the transaction, not the cost tree. A caller can appear again on
+// the return leg, while diagnostics and host storage are side branches.
+const request = trafficRoutes["serverless-api"];
+const visits = [
+  { node: "source" as const, returning: false },
+  ...request.steps.flatMap(({ node, via }) => [
+    ...(via === undefined ? [] : [{ node: via, returning: true }]),
+    { node, returning: false },
+  ]),
+];
 
 // Connect the visible faces of each platform. The middle service's label sits
 // below its icon, so the lower branches must clear it even when the text wraps.
@@ -72,6 +87,7 @@ function Platform({ index }: { index: number }) {
 export function LandingDiagram({ title, nodes, order }: { title: string; nodes: Component[]; order: StartingModel[] }) {
   const { money, date } = useDisplayFormat();
   const { results } = useStartingQuotes(order);
+  const price = (amount: number) => chargeLabel(amount, "USD", money, "Included");
   const result = results["serverless-api"];
   const quote = result?.quote;
   const prices = new Map(quote?.lines.map(line => [line.architectureRole, line.monthly]));
@@ -82,7 +98,7 @@ export function LandingDiagram({ title, nodes, order }: { title: string; nodes: 
   useLayoutEffect(() => {
     const chart = diagram.current!;
     const hub = chart.querySelector<HTMLElement>('[data-node="1"]');
-    const label = hub?.querySelector("span");
+    const label = hub?.querySelector<HTMLElement>("[data-service-label]");
     if (!hub || !label) return;
     function measure() {
       if (!hub || !label || !chart.clientWidth) return;
@@ -100,8 +116,8 @@ export function LandingDiagram({ title, nodes, order }: { title: string; nodes: 
   return (
     <figure className={s.sample}>
       <figcaption>
-        <span><strong>{title}</strong>{quote ? "Azure retail" : `${date("2026-12-20")} snapshot`} · 1M calls/mo · USD</span>
-        <strong>{money(total, "USD")}</strong>
+        <span><strong>{title}</strong>{quote ? "Azure retail" : `${date(snapshotDay("serverless-api"))} snapshot`} · {apiUsage(defaultApiProfile.values).callsM}M calls/mo · USD</span>
+        <strong>{price(total)}</strong>
       </figcaption>
       <div ref={diagram} className={s.diagram} role="group" aria-label="Select a service to inspect its costs">
         <svg viewBox={`0 0 ${size.width} ${size.height}`} preserveAspectRatio="none" className={s.edges} aria-hidden="true">
@@ -120,20 +136,32 @@ export function LandingDiagram({ title, nodes, order }: { title: string; nodes: 
         </svg>
         {nodes.map(([label], i) => (
           <button type="button" key={label} aria-pressed={selected === i}
-            aria-label={label + ", " + money(amounts[i], "USD") + " per month"} aria-controls="service-costs"
+            aria-label={label + ", " + price(amounts[i]) + " per month"} aria-controls="service-costs"
             data-node={i}
             onClick={() => select(selected === i ? null : i)}
             style={{ left: layout[i].x / 6 + "%", top: layout[i].y / 3.36 + "%", "--tint": layout[i].tint } as CSSProperties}>
             <Platform index={i} />
-            <span>{label}<b>{money(amounts[i], "USD")}</b></span>
+            <span data-service-label="">{label}<b>{price(amounts[i])}</b></span>
+            <span className={s.visitNumbers} aria-hidden="true">
+              {visits.map((visit, j) => visit.node === i && <span key={j}>{j + 1}</span>)}
+            </span>
           </button>
         ))}
       </div>
+      <ol className={s.requestPath} aria-label="API request flow">
+        {visits.map(({ node, returning }, i) => (
+          <li key={i} data-active={selected === node}>
+            <span className={s.stepNumber}>{i + 1}</span>
+            <span>{i === 0 ? <strong>Start · </strong> : i === visits.length - 1 ? <strong>End · </strong> : null}
+              {returning && "Back to "}{node === "source" ? request.source : nodes[node][0]}</span>
+          </li>
+        ))}
+      </ol>
       <div className={s.sampleBar}>
         <div aria-live="polite" id="service-costs">
           {selected === null
             ? <>{result?.error ? "Live rates unavailable." : "Select a service for details."} <Link href="/architectures/serverless-api">View design</Link></>
-            : nodes[selected][3].map((role, i) => <span key={role}>{role} · {money(charges[selected][i], "USD")}</span>)}
+            : nodes[selected][3].map((role, i) => <span key={role}>{role} · {price(charges[selected][i])}</span>)}
         </div>
         <button type="button" onClick={toggle} aria-label={playing ? "Pause flow" : "Play flow"}>
           <svg aria-hidden="true" viewBox="0 0 12 12" width="11" height="11" fill="currentColor">

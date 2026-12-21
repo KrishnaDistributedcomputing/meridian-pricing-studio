@@ -1,5 +1,6 @@
 "use client";
 
+import { snapshotDay } from "@/lib/architecture/snapshot";
 import Link from "next/link";
 import { useState } from "react";
 import type { StartingModel } from "@/lib/cost-models/types";
@@ -52,7 +53,6 @@ export function Library({ entries, order }: { entries: Entry[]; order: StartingM
       <ArchitectureCatalog initialId={file.plan?.selected || current} onDesignChange={setCurrent}
         plan={file.plan} workbook={file.workbook} retail={results} />
     </ArchitectureExamples>
-    <p className={s.special}><Link href={"/architectures/"+current+"#operations"}>Explore this architecture and its operating controls →</Link></p>
     <p className={s.privacy}>Workbook data and budget edits stay in this tab. Export your changes before leaving.
       {" "}<a className={s.link} href="/docs/cost-modeling" target="_blank" rel="noopener noreferrer">Cost modeling guide ↗</a>
     </p>
@@ -89,7 +89,7 @@ export function Library({ entries, order }: { entries: Entry[]; order: StartingM
           <p>{entry.purpose}</p>
           <div className={s.cardFoot}><b data-live-total={results[entry.id]?.quote?.monthly}>{results[entry.id]?.quote
             ? money(results[entry.id].quote!.monthly, "USD")
-            : money(entry.monthly, "USD") + ` (${date("2026-12-20")} snapshot)`}</b> / mo · {entry.icons.length} components <Icon name="arrow" /></div>
+            : money(entry.monthly, "USD") + ` (${date(snapshotDay(entry.id))} snapshot)`}</b> / mo · {entry.icons.length} components <Icon name="arrow" /></div>
         </Link>)}
       </div>
     </section>

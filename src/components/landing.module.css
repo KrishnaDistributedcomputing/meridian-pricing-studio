@@ -90,13 +90,36 @@
   display: block; width: 100%; overflow: visible;
   filter: drop-shadow(0 0 10px color-mix(in srgb, currentColor 22%, transparent));
 }
-.diagram button span {
+.diagram button [data-service-label] {
   position: absolute; top: 94%; white-space: nowrap; font-size: clamp(11px, 2.4cqw, 14px);
   font-weight: 610; line-height: 1.35; color: #fff; text-shadow: 0 0 4px #071e39;
 }
 .diagram button b { display: block; font-weight: 600; color: var(--tint); }
 .diagram button:is(:hover, [aria-pressed=true]) svg { filter: drop-shadow(0 0 12px currentColor); }
-.diagram button:is(:hover, [aria-pressed=true]) span { text-decoration: underline; text-underline-offset: 2px; }
+.diagram button:is(:hover, [aria-pressed=true]) [data-service-label] { text-decoration: underline; text-underline-offset: 2px; }
+.visitNumbers { position: absolute; inset: -3px -4px auto; display: flex; justify-content: space-between; }
+.diagram button[data-node="3"] .visitNumbers { justify-content: flex-end; }
+.visitNumbers span, .stepNumber {
+  display: grid; place-items: center; flex: none; width: 18px; height: 18px;
+  font: 650 11px/1 system-ui, sans-serif; color: #d6eeff;
+  background: #143759; border: 1px solid #6397bf; border-radius: 50%;
+}
+.requestPath {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px 12px;
+  padding: 12px clamp(14px, 4cqw, 25px); margin: 0; list-style: none;
+  color: #d5e7f9; font-size: 12px; line-height: 1.35; border-top: 1px solid #284363;
+}
+.requestPath li { display: flex; align-items: center; gap: 6px; }
+.requestPath li:first-child strong { color: #7aeaff; }
+.requestPath li:last-child strong { color: #77eacc; }
+.requestPath li:first-child .stepNumber { background: #7aeaff; color: #0d2342; border-color: transparent; }
+.requestPath li:last-child .stepNumber, .diagram button[data-node="2"] .visitNumbers span { background: #77eacc; color: #0d2342; border-color: transparent; }
+.requestPath li[data-active=true] > span:last-child { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+.diagram button[aria-pressed=true] .visitNumbers span { color: #0d2342; background: var(--tint); border-color: transparent; }
+@container (max-width: 510px) {
+  .requestPath { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .visitNumbers { top: -8px; }
+}
 .sampleBar { min-height: 68px; border-top: 1px solid #284363; line-height: 1.4; }
 .sampleBar span { display: block; }
 .sampleBar a { font-weight: 620; color: #91e1ff; white-space: nowrap; }
@@ -201,11 +224,11 @@
   .comparison > div { font-size: 13px; }
 }
 @container (max-width: 395px) {
-  .diagram button[data-node="1"] span { background: #153c68; border-radius: 4px; }
+  .diagram button[data-node="1"] [data-service-label] { background: #153c68; border-radius: 4px; }
   .sampleBar { padding: 11px 13px; gap: 9px; }
   .sampleBar button { min-width: 66px; }
   .diagram button { width: 21cqw; }
-  .diagram button span { white-space: normal; width: fit-content; max-width: 33cqw; min-width: min(33cqw, 88px); text-shadow: 0 0 6px #102b4e, 0 0 4px #102b4e, 0 0 3px #102b4e; }
+  .diagram button [data-service-label] { white-space: normal; width: fit-content; max-width: 33cqw; min-width: min(33cqw, 88px); text-shadow: 0 0 6px #102b4e, 0 0 4px #102b4e, 0 0 3px #102b4e; }
 }
 .special { width:var(--width);margin:clamp(32px,4.6vw,62px) auto;scroll-margin-top:80px }
 .special > div { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(16px,2.2vw,30px);margin-top:24px }

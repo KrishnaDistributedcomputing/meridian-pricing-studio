@@ -1,4 +1,5 @@
 import { secondSites } from "./regions";
+import { apiUsage, defaultApiProfile } from "./serverless";
 import { designFor } from "../architecture/catalog";
 import type { WorkDraft } from "../azure/resolve";
 import { templateDrafts } from "../templates";
@@ -10,6 +11,7 @@ function input(label: string, initial: number, max: number, step = 1, min = step
 const logs = (initial: number) => input("Log ingestion (GB)", initial, 5000, 10);
 const egress = (initial: number) => input("Internet egress (GB)", initial, 100_000, 100);
 const waf = input("WAF capacity units", 10, 100);
+const api = apiUsage(defaultApiProfile.values);
 
 // Target roles by name so a template reordering can never change which Azure
 // meter a control affects. Keep the role for architecture tags and give the
@@ -241,20 +243,21 @@ const scenarios: Scenario[] = [
   {
     id: "serverless-api", category: "Apps",
     inputs: [
-      input("Log ingestion (GB)", 5, 5000, 1, 0), input("API calls (millions)", 1, 1000),
-      input("Event Hubs throughput units", 1, 40), input("Events per call", 1, 100),
-      input("Cosmos DB throughput (RU/s)", 400, 100_000, 100, 400), input("Cosmos DB storage (GB)", 10, 10_000),
+      input("Log ingestion (GB)", api.logsGB, 5000, 1, 0), input("API calls (millions)", api.callsM, 1000),
+      input("Event Hubs throughput units", api.units, 40), input("Events per call", api.eventsPerCall, 100),
+      input("Cosmos DB throughput (RU/s)", api.throughput, 100_000, 100, 400), input("Cosmos DB storage (GB)", api.storageGB, 10_000),
     ],
     assumption: "Each call triggers one Function and consumes 0.12 GB-seconds. The host uses 5 GB of Hot LRS storage. Event Hubs and Cosmos DB capacity run for 730 hours. Check peak throughput separately.",
-    apply(b, [gb, calls, units, events, throughput, storage]) {
-      b.usage("Log Analytics ingestion", gb, `Log Analytics ingestion (${gb} GB)`);
-      b.usage("API Management Consumption", calls * 100, `API Management Consumption (${calls}M calls)`);
-      b.usage("Functions execution time", calls * 120_000, `Functions execution time (${calls * 120}K GB-s)`);
-      b.usage("Functions executions", calls * 100_000, `Functions executions (${calls}M)`);
-      b.usage("Event Hubs ingress", calls * events, `Event Hubs ingress (${calls * events}M events)`);
-      b.count("Event Hubs Standard throughput", units, `Event Hubs Standard (${units} throughput ${units === 1 ? "unit" : "units"})`);
-      b.count("Cosmos DB throughput", throughput / 100, `Cosmos DB throughput (${throughput} RU/s)`);
-      b.usage("Cosmos DB storage", storage, `Cosmos DB storage (${storage} GB)`);
+    apply(b, values) {
+      const usage = apiUsage(values);
+      b.usage("Log Analytics ingestion", usage.logsGB, `Log Analytics ingestion (${usage.logsGB} GB)`);
+      b.usage("API Management Consumption", usage.gatewayBlocks, `API Management Consumption (${usage.callsM}M calls)`);
+      b.usage("Functions execution time", usage.gbSeconds, `Functions execution time (${usage.gbSeconds / 1000}K GB-s)`);
+      b.usage("Functions executions", usage.executionBlocks, `Functions executions (${usage.callsM}M)`);
+      b.usage("Event Hubs ingress", usage.eventsM, `Event Hubs ingress (${usage.eventsM}M events)`);
+      b.count("Event Hubs Standard throughput", usage.units, `Event Hubs Standard (${usage.units} throughput ${usage.units === 1 ? "unit" : "units"})`);
+      b.count("Cosmos DB throughput", usage.throughputBlocks, `Cosmos DB throughput (${usage.throughput} RU/s)`);
+      b.usage("Cosmos DB storage", usage.storageGB, `Cosmos DB storage (${usage.storageGB} GB)`);
     },
   },
   {

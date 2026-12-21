@@ -5,7 +5,8 @@ import { validInputs, withControls, modelReturnKey as returnKey } from "@/lib/co
 import { ModelRegions } from "./model-regions";
 import { locate, locationQuery, moved, placement, type Placement } from "@/lib/cost-models/regions";
 import { regionLabel } from "@/lib/azure/regions";
-import { apiProfiles } from "@/lib/cost-models/serverless";
+import { chargeLabel, zeroMeterLabel } from "@/lib/architecture/charge-label";
+import { apiProfiles, defaultApiProfile } from "@/lib/cost-models/serverless";
 import type { CostModel, ModelQuote, ModelResult } from "@/lib/cost-models/types";
 import { QuoteFormula } from "@/components/quote-display";
 import { useDisplayFormat } from "@/lib/display-client";
@@ -21,7 +22,7 @@ type Selection = { model: Scenario; draft?: Draft; profile?: (typeof apiProfiles
 type ShareLink = { token: string; expiresAt: string };
 
 const modelUrl = (id: string, profile?: string, query = "") => "/?model=" + encodeURIComponent(id) +
-  (profile && profile !== "starter" ? "&profile=" + encodeURIComponent(profile) : "") + query.replace("?", "&") + "#cost-models";
+  (profile && profile !== defaultApiProfile.id ? "&profile=" + encodeURIComponent(profile) : "") + query.replace("?", "&") + "#cost-models";
 const defaults = (model: CostModel) => model.inputs.map(input => input.initial);
 const same = (a: number[], b: number[]) => a.length === b.length && a.every((value, i) => value === b[i]);
 
@@ -52,20 +53,72 @@ function expired(quote: ModelQuote, now: number) {
   return now - Date.parse(quote.pricedAt) >= 6 * 60 * 60_000;
 }
 
+// Keep presentation order separate from the catalog order used by the pricing API.
+// Each short label identifies a service or scenario that distinguishes the card.
+type Family = { id: string; label: string; members: Record<string, string> };
+const families: Family[] = [
+  { id: "web", label: "Web apps & APIs", members: {
+    "private-app": "Private Link", "serverless-api": "Azure Functions", "three-tier": "Azure SQL",
+    "web-postgres": "PostgreSQL", ecommerce: "AKS storefront", "web-active-active": "Active-active",
+  } },
+  { id: "devops", label: "AKS & DevOps", members: {
+    aks: "Elasticsearch", "aks-prod": "Managed Redis", "dev-test": "Dev/test", "build-runners": "Linux agents",
+  } },
+  { id: "compute", label: "Compute & desktops", members: {
+    avd: "Azure Virtual Desktop", "windows-migration": "Windows Server", "file-services": "SMB",
+    "hpc-batch": "Spot VMs", "sap-hana": "SAP HANA", "enterprise-bom": "Enterprise VMs",
+  } },
+  { id: "network", label: "Network & recovery", members: {
+    "landing-zone": "Hub network", "branch-firewall": "Azure Firewall", "canada-dr": "Disaster recovery", "backup-archive": "Geo-redundancy",
+  } },
+  { id: "data", label: "Data & storage", members: {
+    "sql-ag": "SQL Server", "redis-cache": "Managed Redis", "data-platform": "Cassandra",
+    "iot-streaming": "IoT Hub", "event-archive": "Event Hubs", "blob-delivery": "Blob Storage",
+  } },
+  { id: "ai-apps", label: "AI applications", members: {
+    ai: "Azure OpenAI", "ai-copilot": "Knowledge retrieval", "ai-agents": "AI agents", "ai-search": "AI Search",
+    "ai-docs": "Document Intelligence", "ai-content": "Translation", "ai-vision": "Computer vision", "ai-contact-center": "Speech",
+  } },
+  { id: "ai-platforms", label: "AI & ML platforms", members: {
+    "tenant-gateway": "API Management", "ai-ptu": "PTUs", "ai-rag": "Private RAG",
+    "ai-gpu-aks": "GPU inference", "ai-training": "H100 GPUs", "ai-mlops": "MLOps",
+  } },
+];
+
+function groupedModels(models: Scenario[], terms: string[]) {
+  const remaining = new Map(models.map(m => [m.id, m]));
+  function group({ id, label, members }: Family) {
+    const cards = Object.entries(members).flatMap(([key, tag]) => {
+      const model = remaining.get(key);
+      if (!model) return [];
+      remaining.delete(key);
+      const text = [label, tag, model.id, model.title, model.purpose, model.category, regionLabel(model.region),
+        model.secondaryRegion && regionLabel(model.secondaryRegion), ...model.assumptions,
+        ...model.inputs.map(i => i.label)].join(" ").toLowerCase();
+      return terms.every(term => text.includes(term)) ? [{ model, tag }] : [];
+    });
+    return { id, label, cards };
+  }
+  const groups = families.map(group);
+  // Newly published models stay discoverable before a family is assigned.
+  if (remaining.size) groups.push(group({ id: "other", label: "Other workloads",
+    members: Object.fromEntries([...remaining.values()].map(model => [model.id, model.category])) }));
+  return groups;
+}
+
 export function ModelExplorer({ models, children }: { models: Scenario[]; children: ReactNode }) {
   const now = usePriceClock();
   const { money } = useDisplayFormat();
   const { results, update } = useStartingQuotes(models);
-  const [category, setCategory] = useState("All");
+  const [family, setFamily] = useState("all");
   const [search, setSearch] = useState("");
   const [active, setActive] = useState<Selection>();
-  const categories = ["All", ...new Set(models.map(m => m.category))];
   const terms = search.toLowerCase().trim().split(/\s+/);
-  const visible = models.filter(m => {
-    if (category !== "All" && category !== m.category) return false;
-    const text = [m.id, m.title, m.purpose, m.category, regionLabel(m.region), ...m.assumptions, ...m.inputs.map(i => i.label)].join(" ").toLowerCase();
-    return terms.every(term => text.includes(term));
-  });
+  const groups = groupedModels(models, terms);
+  const filters = [{ id: "all", label: "All workloads", count: groups.reduce((n, g) => n + g.cards.length, 0) },
+    ...groups.map(g => ({ id: g.id, label: g.label, count: g.cards.length }))];
+  const visible = groups.filter(g => g.cards.length && (family === "all" || g.id === family));
+  const count = visible.reduce((n, g) => n + g.cards.length, 0);
 
   useEffect(() => {
     function navigate() {
@@ -81,9 +134,12 @@ export function ModelExplorer({ models, children }: { models: Scenario[]; childr
     return () => window.removeEventListener("popstate", navigate);
   }, [models]);
 
-  const fabric = (category === "All" || category === "Data") && terms.every(term => "microsoft fabric capacity analytics power bi onelake warehouse data factory spark direct lake azure pricing costing calculator".includes(term));
-  const avd = (category === "All" || category === "Infrastructure") && terms.every(term => "avd azure virtual desktop pooled access session hosts users fslogix remoteapp pricing costing calculator canada central".includes(term));
-  const calculators = Number(fabric) + Number(avd);
+  const fabric = (family === "all" || family === "data") && terms.every(term => "microsoft fabric capacity analytics power bi onelake warehouse data factory spark direct lake azure pricing costing calculator".includes(term));
+  const avd = (family === "all" || family === "compute") && terms.every(term => "avd azure virtual desktop pooled access session hosts users fslogix remoteapp pricing costing calculator canada central".includes(term));
+  function clearFilters() {
+    setFamily("all");
+    setSearch("");
+  }
   function close() {
     if (history.state?.openedModel === active?.model.id) history.back();
     else {
@@ -95,32 +151,40 @@ export function ModelExplorer({ models, children }: { models: Scenario[]; childr
   return <div className={s.container}>
     <div className={s.intro}>
       <div><h2 id="cost-models-heading">{models.length} Azure cost models</h2>
-        <p>Cards show starting prices. Open a workload to choose an Azure region, adjust quantities and share a quote. Prices come from Microsoft’s Azure Retail Prices API in USD.</p>
+        <p>Choose a workload to change regions, adjust quantities and share a quote. Starting prices use Microsoft’s Azure retail rates in USD.</p>
       </div>
       <a href="/architectures">All architectures →</a>
     </div>
     {children}
-    <div className={s.toolbar}>
-      <div className={s.filters} role="group" aria-label="Filter cost models">
-        {categories.map(item => <button type="button" key={item} aria-pressed={category === item} onClick={() => setCategory(item)}>{item}</button>)}
-      </div>
-      <span aria-live="polite">{!visible.length && calculators
-        ? calculators + (calculators === 1 ? " calculator" : " calculators")
-        : visible.length + (visible.length === 1 ? " model" : " models")}</span>
+    <div className={s.toolbar} id="workload-filters" tabIndex={-1}>
       <label className={s.search}>
         <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6">
           <circle cx="8" cy="8" r="6" /><path d="M12.5 12.5 18 18" />
         </svg>
         <input type="search" aria-label="Search cost models" placeholder="Search workloads or services" value={search} onChange={event => setSearch(event.target.value)} />
       </label>
+      <div className={s.status}>
+        <span role="status">{count} of {models.length} models</span>
+        {(search || family !== "all") && <button type="button" onClick={clearFilters}>Clear filters</button>}
+      </div>
+      <div className={s.filters} role="group" aria-label="Filter cost models">
+        {filters.map(({id, label, count}) => <button type="button" key={id} aria-pressed={family === id}
+          onClick={() => setFamily(id)}>{label}<span>{count}</span></button>)}
+      </div>
     </div>
-    {(fabric || avd) && <nav aria-label="Detailed costing engines" className="costing-links">
+    {(fabric || avd) && <nav aria-label="Detailed costing engines" className={s.calculators}>
+      <span>Dedicated calculators</span>
       {avd && <a href="/avd">AVD costing in 3D →</a>}
       {fabric && <a href="/fabric">Microsoft Fabric calculator →</a>}
     </nav>}
-    {!visible.length && !fabric && !avd && <div className={s.empty}>No matching workloads. <button type="button" onClick={() => { setCategory("All"); setSearch(""); }}>Clear filters</button></div>}
-    <ul className={s.models}>
-      {visible.map(model => {
+    {!count && !fabric && !avd && <div className={s.empty}>No matching workloads. Try another group or clear the filters.</div>}
+    {visible.map(({ id, label, cards }, index) => <section className={s.family} key={id} aria-labelledby={"models-" + id}>
+      <div className={s.familyHeading}>
+        <h3 id={"models-" + id}>{label} <span>{cards.length}</span></h3>
+        {index > 0 && <a href="#workload-filters">Back to filters ↑</a>}
+      </div>
+      <ul className={s.models} data-size={cards.length}>
+      {cards.map(({ model, tag }) => {
         const result = results[model.id];
         return <li key={model.id}>
           <a href={modelUrl(model.id)} aria-haspopup="dialog" data-category={model.category} onClick={event => {
@@ -129,17 +193,18 @@ export function ModelExplorer({ models, children }: { models: Scenario[]; childr
             history.pushState({ openedModel: model.id }, "", modelUrl(model.id));
             setActive({ model });
           }}>
-            <span className={s.meta}><span>{model.category}</span>{regionLabel(model.region)}</span>
+            <span className={s.meta}><span>{tag}</span>{regionLabel(model.region)}</span>
             <strong>{model.title}</strong>
             <span className={s.price}>
-              {result?.quote && !expired(result.quote, now) ? <span><b data-monthly={result.quote.monthly}>{money(result.quote.monthly, "USD")}</b> / mo</span>
+              {result?.quote && !expired(result.quote, now) ? <span><b data-monthly={result.quote.monthly}>{chargeLabel(result.quote.monthly, "USD", money)}</b> / mo</span>
                 : <span>{result ? "Check prices" : "Pricing…"}</span>}
               <span>Customize →</span>
             </span>
           </a>
         </li>;
       })}
-    </ul>
+      </ul>
+    </section>)}
     {active && <ModelDetails key={modelUrl(active.model.id, active.profile?.id)} {...active} now={now} baseline={results[active.model.id]?.quote} update={update} close={close} />}
   </div>;
 }
@@ -309,9 +374,9 @@ function ModelDetails({ model: reference, draft, profile, baseline: initial, upd
     <div className={s.body}>
       <div className={s.result} aria-live="polite" data-total="">
         {quote ? <>
-          <span>Monthly<b data-monthly={quote.monthly}>{money(quote.monthly, "USD")}</b></span>
-          <span>Annual<b data-annual={quote.annual}>{money(quote.annual, "USD")}</b></span>
-          <span>Upfront<b data-upfront={quote.upfront}>{money(quote.upfront, "USD")}</b></span>
+          <span>Monthly<b data-monthly={quote.monthly}>{chargeLabel(quote.monthly, "USD", money)}</b></span>
+          <span>Annual<b data-annual={quote.annual}>{chargeLabel(quote.annual, "USD", money)}</b></span>
+          <span>Upfront<b data-upfront={quote.upfront}>{chargeLabel(quote.upfront, "USD", money, "None")}</b></span>
         </> : <strong>{!valid ? "Check the quantities below." : priceError || (refresh ? "Refreshing Azure prices…" : "Checking Azure prices…")}</strong>}
       </div>
       {delta !== null && <p className={s.delta}>Monthly change from starting estimate <b>{delta > 0 ? "+" : ""}{money(delta, "USD")}</b></p>}
@@ -365,7 +430,7 @@ function ModelDetails({ model: reference, draft, profile, baseline: initial, upd
           <p>Check each charge against its unit rate and usage. Totals use unrounded amounts.</p>
           {quote && <ul className={s.lines}>{quote.lines.map((line, i) =>
             <li key={i} data-monthly={line.monthly}>
-              <div><b>{line.role}</b><strong>{money(line.monthly, "USD")}</strong></div>
+              <div><b>{line.role}</b><strong>{chargeLabel(line.monthly, "USD", money, zeroMeterLabel(line.usageParts))}</strong></div>
               <span>{[line.service, line.detail].filter(Boolean).join(" · ")}</span>
               <span>{[regionLabel(line.region), line.commitment].filter(Boolean).join(" · ")}</span>
               <span className={s.calculation}><QuoteFormula parts={line.usageParts} currency="USD" fallback={line.usage} /></span>

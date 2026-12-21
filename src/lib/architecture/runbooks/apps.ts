@@ -77,7 +77,7 @@ export const appBooks: Record<string, Runbook> = {
       "Resume ingress gradually. Before failback, stop competing consumers, transfer new checkpoints and reconcile the final sequence.",
     ],
     extra: "Price the publication worker if separate, event archive, additional consumers, checkpoint transactions, database recovery copies and a second deployment.",
-    scenario: { name: "Allow more database throughput for replay", index: 4, value: 800, rationale: "Compare 800 RU/s with the starting 400 RU/s for a full month. Check actual request charges and partition distribution before choosing a temporary replay window." },
+    scenario: { name: "Allow more database throughput for replay", index: 4, value: 1600, rationale: "Compare 1,600 RU/s with the starting 800 RU/s for a full month. Check actual request charges and partition distribution before choosing a temporary replay window." },
   },
   "iot-streaming": {
     security: [

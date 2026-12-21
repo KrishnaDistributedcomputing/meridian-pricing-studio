@@ -37,6 +37,17 @@ it("distinguishes qualifying viewers at F64 from paid publishers and covered use
   expect(calculateFabric({...base,cu:64},rates).seats).toBe(1);
   expect(calculateFabric(scenarios[2].input,rates).seats).toBe(25);
 });
+it("prices the two largest documented sizes per CU and flags regional limits on export", () => {
+  for (const cu of [4096, 8192]) {
+    const input = {...pilot,cu,bcdr:true};
+    expect(validFabricInput(input)).toBe(true);
+    expect(calculateFabric(input,rates).pool).toBeCloseTo(cu * pilot.hours * rates.payg);
+    const csv = fabricCsv(input,rates);
+    expect(csv).toContain(`Verify F${cu} availability`);
+    expect(csv).toContain("OneLake replication to Canada East");
+  }
+  expect(validFabricInput({...pilot,cu:16384})).toBe(false);
+});
 it("charges storage and the full commitment while paused", () => {
   const paused = {...pilot,hours:0};
   expect(calculateFabric(paused,rates).monthly).toBe(152.5);

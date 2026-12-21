@@ -5,6 +5,7 @@ import { DisplayContext } from "@/lib/display-client";
 import { createDisplayFormat, defaultDisplay } from "@/lib/display-format";
 import { pilot, type FabricRates } from "@/lib/fabric/engine";
 import { AvdCosting } from "./avd-costing";
+import { AvdArchitecture } from "./avd-architecture";
 import { FabricRecovery } from "./fabric-controls";
 import { FabricDiagram } from "./fabric-diagram";
 
@@ -13,6 +14,25 @@ const profile = createDisplayFormat({
 });
 
 describe("workload profile formats", () => {
+  it("labels optional AVD allowances without turning them into billed amounts", () => {
+    const html = renderToStaticMarkup(createElement(AvdCosting, {}, createElement(AvdArchitecture)));
+    expect(html).toContain("No extra allowances added");
+    expect(html).toContain("Not added");
+    expect(html).not.toMatch(/CAD 0\.00(?:<|\s|$)/);
+  });
+
+  it("distinguishes a paused Fabric pool and absent license costs from sub-cent storage", () => {
+    const html = renderToStaticMarkup(createElement(FabricDiagram, {
+      sku:"F4", region:"Canada Central", monthly:.005, capacity:0, storage:.005,
+      licenses:0, dr:0, extra:0,
+    }));
+    expect(html).toContain("F4 capacity, Paused");
+    expect(html).toContain("Power BI, No seat cost");
+    expect(html).toContain("OneLake, USD 0.005");
+    expect(html).toContain("USD 0.005 per month");
+    expect(html).not.toMatch(/USD 0\.00(?:<|\s|$)/);
+  });
+
   it("formats AVD prices and guide date without losing fractional unit rates", () => {
     const html = renderToStaticMarkup(createElement(DisplayContext.Provider, { value: profile }, createElement(AvdCosting)));
     expect(html).toContain("Guide snapshot · 2026-11-04");
@@ -26,7 +46,7 @@ describe("workload profile formats", () => {
       sku: "F16", region: "UK South", monthly: null, capacity: null, spark: null, storage: null,
       licenses: null, dr: null, extra: null,
     }));
-    expect(html).toContain('aria-label="Spark, cost unavailable"');
+    expect(html).toContain('aria-label="4 · Spark, cost unavailable"');
   });
 
   it("applies profile preferences to the Fabric diagram and its individual USD charges", () => {

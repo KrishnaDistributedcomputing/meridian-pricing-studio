@@ -199,6 +199,16 @@ describe("Microsoft Fabric prices and private sheets", () => {
     expect(sheets.createShareLink).not.toHaveBeenCalled();
   });
 
+  it("saves large-capacity assumptions and unconfirmed recovery eligibility with the quote", () => {
+    const input = {...pilot,region:"francesouth",cu:8192,bcdr:true};
+    const rates = {...expected,region:input.region};
+    const document = fabricDocument(input,rates,"Estimate only");
+    expect(document.notes).toContain("Power BI only");
+    expect(document.notes).toContain("Verify F8192 availability");
+    expect(document.notes).toContain("BCDR price comparison only");
+    expect(costSheet(document).monthly).toBeCloseTo(calculateFabric(input,rates).monthly);
+  });
+
   it("applies the sheet discount only to Azure usage and preserves fixed seat and external budgets", () => {
     const document = fabricDocument({ ...pilot, extra: 50 }, expected, "Mixed billing");
     const cost = costSheet({ ...document, eaDiscountPct: 35 });

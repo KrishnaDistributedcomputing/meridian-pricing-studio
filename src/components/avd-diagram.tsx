@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { displayAmount, MONTH, type Estimate } from "@/lib/avd/model";
 import { useDisplayFormat } from "@/lib/display-client";
+import { chargeLabel } from "@/lib/architecture/charge-label";
 import { FlowArrow, useFlowMotion } from "./flow-motion";
 import s from "./avd-diagram.module.css";
 
@@ -176,8 +177,107 @@ function Profiles({ camera: lens, fill }: Illustration) {
   </>;
 }
 
+// Stages 1–3 are directory provisioning. Stages 4–5 are access decisions,
+// not network hops. An AVD connection never travels through the sync host.
+const identitySteps = [
+  { key: "ad", name: "On-premises AD DS", short: "Users & groups", hue: "#79e7e2",
+    title: "Directory source · Active Directory Domain Services",
+    detail: "Scope staff accounts and security groups to the required organizational units. Verify the sign-in domain and match the user principal name or SID across directories. Hybrid hosts need private DNS and a resilient path to domain controllers.",
+    test: "Test name resolution and sign-in after losing one domain controller. Keep privileged administration separate from desktop user accounts.",
+    reference: "azure/virtual-desktop/authentication" },
+  { key: "sync", name: "Entra Connect Sync", short: "Password hash sync", hue: "#58d1fc",
+    title: "On-premises AD sync · Microsoft Entra Connect Sync",
+    detail: "A dedicated server reads scoped users and groups from AD DS and exports them to Microsoft Entra ID. Password hash synchronization sends a further derived hash over an encrypted connection. The desktop session never passes through this server.",
+    test: "Protect the sync server as a privileged asset. Monitor export failures and sync age. Prepare a staging server and rehearse failover with only one active exporter.",
+    reference: "entra/identity/hybrid/connect/how-to-connect-password-hash-synchronization" },
+  { key: "entra", name: "Microsoft Entra ID", short: "Azure AD · one tenant", hue: "#76c7ff",
+    title: "Cloud identity · Microsoft Entra ID (Azure AD)",
+    detail: "Internal users sign in with their synchronized identity. Keep external customers in separate groups. For invited users, confirm supported clients, Entra-joined hosts and single sign-on. Commercial licensing alone does not grant desktop access.",
+    test: "Verify the expected identity and group membership in Entra. Test external access separately, including profile storage. External identities cannot use Kerberos or NTLM for on-premises resources.",
+    reference: "azure/virtual-desktop/authentication" },
+  { key: "policy", name: "Conditional Access", short: "MFA & device policy", hue: "#b5acff",
+    title: "Sign-in protection · Conditional Access",
+    detail: "Require multifactor authentication for Azure Virtual Desktop. For single sign-on, align the Windows Cloud Login policy. Pilot device compliance rules in report-only mode and check how client and external device claims are evaluated before enforcing them.",
+    test: "Compare one permitted sign-in and one denied test in Entra sign-in logs. Review the applied policies, authentication method and device state. Protect and monitor emergency access separately.",
+    reference: "azure/virtual-desktop/set-up-mfa" },
+  { key: "grant", name: "AVD app groups", short: "Least privilege", hue: "#8ce6c2",
+    title: "Desktop access · Application group assignment",
+    detail: "Assign Desktop Virtualization User to the correct group at the application group scope. Associate the application group with its workspace. Verify host sign-in rights separately and limit each FSLogix share and folder to authorized identities.",
+    test: "Confirm the user sees only the assigned desktop or apps. Test removal of access and verify cross-pool profile access is denied. Review changes in Azure Activity Log and sessions in AVD diagnostics.",
+    reference: "azure/virtual-desktop/delegated-access-virtual-desktop" },
+] as const;
+type IdentityPiece = typeof identitySteps[number]["key"];
+
+function IdentityGlyph({ kind, camera: lens, fill }: Illustration & { kind: IdentityPiece }) {
+  const { box, plane } = lens;
+  if (kind === "ad") return <>
+    {[-27, 27].map(x => <g key={x}>
+      {box([x, 0, 3], 43, 54, 85, [fill("steel"), "#1a5276", "#78d3f0"], "currentColor")}
+      <g transform={plane("front", x - 17, 27.1, 81)}>
+        {[0, 18, 36, 54].map(y => <g key={y}><rect y={y} width="34" height="13" rx="2" fill="#091e3e"/>
+          <path d={`M5 ${y+6.5}h14`} stroke="#98d2fc" strokeWidth="3"/><circle cx="27" cy={y+6.5} r="2.5" fill="#67ffbf"/></g>)}
+      </g>
+    </g>)}
+  </>;
+  return <>
+    {box([0,0,3], 66, 36, 10, ["#327caa", "#17487e", "#7cd1ff"])}
+    <g transform={plane("front", 0, 6, 59)} strokeLinejoin="round" strokeLinecap="round">
+      {kind === "entra" ? <>
+        <path d="M0-55 58 16 0 53-58 16Z" fill="#0661c3" stroke="#9dedff" strokeWidth="3"/>
+        <path d="M0-55 0 2-58 16Z" fill="#53cfff"/><path d="M0 53 0 2 58 16Z" fill="#084194"/>
+        <path d="M0-25 25 8 0 22-25 8Z" fill="#fff"/>
+      </> : kind === "policy" ? <>
+        <path d="M0-53Q22-37 49-37V-6Q46 32 0 54Q-46 32-49-6V-37Q-22-37 0-53Z" fill="#433ca5" stroke="#d5d3ff" strokeWidth="4"/>
+        <path d="M-23 0-5 16 25-16" fill="none" stroke="#fff" strokeWidth="9"/>
+      </> : <>
+        <rect x="-56" y="-39" width="112" height="81" rx="10" fill="#10436e" stroke="currentColor" strokeWidth="4"/>
+        {kind === "sync" ? <path d="M-36-13h72l-16-14m16 40h-72l16 14" fill="none" stroke="#adf7ff" strokeWidth="8"/>
+          : [-26, 6].flatMap(x => [-26, 6].map(y => <rect key={x+":"+y} x={x} y={y} width="24" height="24" fill="currentColor" rx="3"/>))}
+      </>}
+    </g>
+  </>;
+}
+
+function IdentityPath({ angle, playing }: { angle: number; playing: boolean }) {
+  const [step, select] = useState<number | null>(null);
+  const current = step !== null ? identitySteps[step] : null;
+  const panel = useId();
+  return <section className={s.identity} id="avd-identity" aria-label="Hybrid identity and security">
+    <div className={s.identityTitle}>
+      <strong>Hybrid identity &amp; security</strong>
+      <span>1–3 · Provision staff identities</span>
+      <span>4–5 · Check access at sign-in</span>
+    </div>
+    <ol className={s.steps}>
+      {identitySteps.map((entry, i) => <li key={entry.key} style={{color:entry.hue}}>
+        <button type="button" aria-expanded={step === i} aria-controls={panel} data-identity={entry.key}
+          onClick={() => select(step === i ? null : i)}>
+          <Artwork kind={entry.key} angle={angle} external={false} />
+          <span><b>{i + 1} · {entry.name}</b><small>{entry.short}</small></span>
+        </button>
+        {i < identitySteps.length-1 &&
+          <svg className={s.handoff} viewBox="0 0 56 14" aria-hidden="true"
+            data-flow-from={entry.key} data-flow-to={identitySteps[i+1].key}>
+            <FlowArrow d="M1 7H54" color="currentColor" index={i} playing={playing} duration={2}
+              strokeDasharray={i < 2 ? undefined : "5 3"} strokeWidth={2} arrowSize={9} radius={3}/>
+          </svg>}
+      </li>)}
+    </ol>
+    <div id={panel} className={s.identityDetails} hidden={!current} aria-live="polite">
+      {current && <>
+        <strong>{current.title}</strong>
+        <p>{current.detail}</p>
+        <p><b>Verify</b> · {current.test}</p>
+        <div><a href={"https://learn.microsoft.com/en-us/" + current.reference} target="_blank" rel="noopener noreferrer">Microsoft Learn ↗</a>
+          <a href="#avd-audit">Audit queries</a><a href="#avd-allowance-security">Identity &amp; security costs</a></div>
+      </>}
+    </div>
+    <div className={s.identityNote}>Staff sync runs separately from sign-in. External users follow their own access policy. <a href="#avd-allowance-security">Review identity costs</a></div>
+  </section>;
+}
+
 function Artwork({ kind, angle, external, running = 0, hosts = 0 }: {
-  kind: Piece; angle: number; external: boolean; running?: number; hosts?: number;
+  kind: Piece | IdentityPiece; angle: number; external: boolean; running?: number; hosts?: number;
 }) {
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const props = { camera: camera(angle), fill: (part: string) => `url(#${id}-${part})` };
@@ -199,7 +299,7 @@ function Artwork({ kind, angle, external, running = 0, hosts = 0 }: {
     <Platform {...props} />
     {kind === "people" ? <Desktop {...props} external={external} /> :
       kind === "hosts" ? <Racks {...props} running={running} hosts={hosts} /> :
-        kind === "files" ? <Profiles {...props} /> : <Control {...props} />}
+        kind === "files" ? <Profiles {...props} /> : kind === "broker" ? <Control {...props} /> : <IdentityGlyph kind={kind} {...props} />}
   </svg>;
 }
 
@@ -302,7 +402,7 @@ function insight(model: DiagramProps, selection: number, off: boolean, cad: (val
   const { kind, group } = points[selection];
   if (!group) return {
     title: "AVD gateway and broker",
-    body: "Users sign in to one Entra tenant. The broker selects a host. Both clients and session hosts open outbound TLS connections to the AVD gateway. Each host mounts its pool’s FSLogix share. The arrows show who initiates each connection. Session traffic then travels both ways.",
+    body: "After Entra sign-in and application group authorization, the broker selects a host. Block public inbound RDP on the hosts. Both clients and session hosts open outbound TLS connections to the AVD gateway. Each host mounts its pool’s FSLogix share. The arrows show who initiates each connection. Session traffic then travels both ways.",
     metric: n(model.internal.users + model.external.users) + " users",
     caption: "One region · " + model.regionName,
   };
@@ -342,7 +442,7 @@ export function AvdDiagram(model: DiagramProps) {
   const frame = useRef<number | undefined>(undefined);
   const detailId = useId();
   const { money } = useDisplayFormat();
-  const cad = (value: number) => model.monthly === null ? "Unpriced" : money(displayAmount(value), "CAD");
+  const cad = (value: number) => model.monthly === null ? "Unpriced" : chargeLabel(displayAmount(value), "CAD", money, "No additional cost");
   const n = useCount();
   const detail = insight(model, selected, off, cad, n);
 
@@ -387,6 +487,7 @@ export function AvdDiagram(model: DiagramProps) {
         </button>
       </div>
     </figcaption>
+    <IdentityPath angle={angle} playing={playing} />
     <div role="group" aria-label="Select an AVD component for details">
       <Scene scenario={model} angle={angle} playing={playing} afterHours={off} selected={selected} inspect={inspect} detailId={detailId} />
     </div>

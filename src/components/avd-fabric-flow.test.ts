@@ -25,12 +25,25 @@ it("shows AVD reverse connect and each host's profile mount on both layouts and 
     "internal-hosts→internal-files", "external-hosts→external-files",
   ];
   const { internal, external } = priceAvd(defaults,GUIDE);
-  expect(hops(createElement(AvdDiagram,{internal,external,regionName:"Canada Central",monthly:null}))).toEqual([...expected,...expected]);
+  expect(hops(createElement(AvdDiagram,{internal,external,regionName:"Canada Central",monthly:null}))).toEqual([
+    "ad→sync", "sync→entra", "entra→policy", "policy→grant", ...expected, ...expected,
+  ]);
   expect(hops(createElement(AvdPreview))).toEqual(expected);
   expect(hops(createElement(AvdTopology,{regionName:"Canada Central"}))).toEqual([
     "client→entra", "client→gateway", "gateway→broker", "staff→gateway", "commercial→gateway",
     "staff→staffFiles", "commercial→customerFiles",
   ]);
+});
+
+it("separates the on-premises sync boundary from staff application publication", () => {
+  const html = renderToStaticMarkup(createElement(AvdTopology, { regionName: "Canada Central" }));
+  expect(html).toContain("Identity sync");
+  for (const key of ["site", "sync", "entra", "staffGroup", "appGroup", "workspace"]) {
+    expect(html.match(new RegExp('data-topology-part="' + key + '"', "g"))).toHaveLength(1);
+  }
+  for (const label of ["On-premises AD", "Entra Connect Sync", "Microsoft Entra ID", "Azure AD", "Staff access boundary"]) {
+    expect(html).toContain(label);
+  }
 });
 
 it("shows idle AVD host connections without user or FSLogix traffic on both layouts", () => {

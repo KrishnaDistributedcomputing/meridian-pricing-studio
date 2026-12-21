@@ -76,7 +76,8 @@ describe("agent negotiation", () => {
     expect(text).toContain("[Homepage Markdown](https://pricing.azuretools.wiki/index.md)");
     expect(text).toContain("[About](https://pricing.azuretools.wiki/about)");
     expect(text).toContain("learn.microsoft.com");
-    expect(text).toContain("Dec 20, 2026 snapshot covers 286 cost lines across 40 designs");
+    expect(text).toContain("286 cost lines across 40 designs");
+    expect(text).toContain("The serverless API uses the Dec 21, 2026 snapshot. Other designs use the Dec 20, 2026 snapshot.");
     expect(text).toContain("[40 interactive Azure cost models](https://pricing.azuretools.wiki/#cost-models)");
     expect(text).toContain("/#pricing-mandate");
     expect(text).toContain("Save quote");
@@ -99,7 +100,7 @@ describe("agent negotiation", () => {
   it("links directly to every public cost model and identifies the retail snapshot", () => {
     const home = gate("/", "text/markdown", false);
     if (home.action !== "markdown") throw new Error("Missing homepage");
-    expect(home.body).toContain("Dec 20, 2026 snapshot");
+    expect(home.body).toContain("The serverless API uses the Dec 21, 2026 snapshot. Other designs use the Dec 20, 2026 snapshot.");
     expect(home.body).toContain("Price consistency and transparency over price purity.");
     expect(home.body).toContain("quantities, unit rates and assumptions");
     expect(home.body).toContain("retail pricing");
@@ -157,7 +158,8 @@ describe("discovery files and schema", () => {
       if (page.action !== "markdown") throw new Error("Missing design " + id);
       const total = designBudget(id).lines.reduce((sum, line) => sum + line.monthly, 0);
       for (const part of [design.title, design.source, design.waf, design.caf, design.exclusions,
-        "Dec 20, 2026 snapshot", total.toFixed(2), (total * 12).toFixed(2)]) expect(page.body).toContain(part);
+        id === "serverless-api" ? "Dec 21, 2026 snapshot" : "Dec 20, 2026 snapshot",
+        total.toFixed(2), (total * 12).toFixed(2)]) expect(page.body).toContain(part);
       for (const note of Object.values(workloadReview(id))) {
         expect(page.body).toContain(note);
         expect(full).toContain(note);
@@ -174,6 +176,8 @@ describe("discovery files and schema", () => {
     if (page.action !== "markdown") throw new Error("Missing serverless guide");
     for (const text of [page.body, llmsFullTxt()]) {
       for (const { name, id } of apiProfiles) expect(text).toContain(`[${name}](${SITE_URL}/?model=serverless-api&profile=${id}#cost-models)`);
+      expect(text).toContain("The snapshot prices Growth in East US.");
+      expect(text).toContain("10M | 3 | 30M | 1 | 800 | 25 | 15");
       expect(text).toContain("50M | 10 | 500M | 2 | 2000 | 100 | 50");
       expect(text).toContain("copies metadata only");
       expect(text).toContain("5 GB of Hot LRS");

@@ -12,6 +12,7 @@ import { checkArchitecture } from "./architectures.mjs";
 import { checkReview } from "./review.mjs";
 import { checkImports } from "./imports.mjs";
 import { checkAvd } from "./avd.mjs";
+import { checkCatalog } from "./catalog.mjs";
 
 const cwd = mkdtempSync(join(tmpdir(), "meridian-browser-"));
 const env = {
@@ -105,7 +106,12 @@ try {
     }, "design canvas and sheet workflow");
     await exercise(origin, checkContrast, "contrast and AI presets");
     await exercise(origin, checkReview, "email and platform usage");
-    await exercise(origin, checkImports, "version upload and mapping");
+    // Reuse the signed-in fixture. Two viewports already exercise all eight
+    // registrations allowed in the test server's registration window.
+    await exercise(origin, async options => {
+      await checkImports(options);
+      await checkCatalog(options);
+    }, "version mapping and service pricing");
     await exercise(origin, checkAvd, "AVD architecture and budget", {guest:true});
     await exercise(origin, checkArchitecture, "architecture data and security flows", {guest:true});
   }

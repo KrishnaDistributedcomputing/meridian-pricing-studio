@@ -42,7 +42,10 @@ describe("public quote reconciliation", () => {
     const { quote, document } = await priceModel(model, values, "API launch");
     expect(quote.monthly).toBe(costSheet(document).monthly);
     expect(document.name).toBe("API launch");
-    expect(document.items[0]).toMatchObject({ role: "API Management Consumption (1M calls)", architectureRole: "API Management Consumption" });
+    expect(document.items[0]).toMatchObject({ role: "API Management Consumption (10M calls)", architectureRole: "API Management Consumption" });
+    const starter = await priceModel(model, [5, 1, 1, 1, 400, 10]);
+    expect(starter.document.items[0]).toMatchObject({ role: "API Management Consumption (1M calls)", architectureRole: "API Management Consumption" });
+    expect(starter.quote.fingerprint).not.toBe(quote.fingerprint);
     expect(quote.pricedAt).toBe(document.items.at(-1)?.pricedAt);
     meter("cache", 0.015, 5);
     const repeated = await priceModel(model, values, "Same charges");

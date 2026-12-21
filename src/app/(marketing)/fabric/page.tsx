@@ -16,6 +16,7 @@ export default function FabricPage() {
     <p className={s.intro}>Follow a sales order from ingestion to a Power BI report. Choose a starting workload, then adjust capacity, storage and access to see what drives the monthly bill.</p>
     <nav className={s.actions} aria-label="Fabric architecture sections">
       <a href="#budget">Cost breakdown</a>
+      <a href="#fabric-practices">Networking and monitoring</a>
       <a href="#fabric-recovery">HA and DR</a>
       <a href="#fabric-operations">Security paths</a>
       <a href="#fabric-audit">Auditing</a>

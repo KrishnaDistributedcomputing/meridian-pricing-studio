@@ -20,8 +20,9 @@ export function QuoteFormula({ parts, currency, fallback = "" }: {
   return parts.map(part => {
     if (typeof part === "string") return part === "  +  " ? "\n+ " : part;
     if (typeof part === "number") return quantity.format(part);
+    if (part.rate === 0) return "no charge";
     // Keep the source unit rate visible even if the account rounds totals to whole dollars.
     const decimals = quantity.formatToParts(part.rate).find(item => item.type === "fraction")?.value.length ?? 0;
-    return decimals ? rate(part.rate, currency, decimals) : money(part.rate, currency);
+    return decimals || Math.abs(part.rate) < 1 ? rate(part.rate, currency, decimals) : money(part.rate, currency);
   }).join("");
 }

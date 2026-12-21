@@ -41,7 +41,7 @@ describe("Azure price refresh help", () => {
       expect(text).toContain("Share quote");
       expect(text).toContain("six hours");
       expect(text).toContain("90 days");
-      expect(text).toContain("Dec 20, 2026 snapshot");
+      expect(text).toContain("Dec 20–21, 2026 snapshot");
       expect(text).toContain('href="/architectures/serverless-api#serverless-guide"');
       expect(text).toContain("High traffic");
     }

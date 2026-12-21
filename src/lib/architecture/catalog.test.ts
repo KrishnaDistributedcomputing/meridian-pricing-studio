@@ -27,8 +27,7 @@ describe("WAF and CAF costing library", () => {
       });
       for (const l of model.lines) {
         expect(componentFor(id, l.role)).toEqual({ pillar: l.pillar, area: l.area, component: l.component });
-        const included = (id === "landing-zone" && l.role === "Site-to-site connections") ||
-          (id === "serverless-api" && ["API Management Consumption", "Functions execution time", "Functions executions", "Log Analytics ingestion"].includes(l.role));
+        const included = id === "landing-zone" && l.role === "Site-to-site connections";
         if (included) expect(l.monthly).toBe(0);
         else expect(l.monthly).toBeGreaterThan(0);
         expect([l.region, l.service, l.basis, l.group, l.area, l.pillar].every(v => !!v && !v.includes("undefined"))).toBe(true);

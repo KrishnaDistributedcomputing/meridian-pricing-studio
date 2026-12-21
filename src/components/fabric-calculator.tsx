@@ -4,12 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import { regionLabel } from "@/lib/azure/regions";
 import { calculateFabric, fabricGroups, fabricRegionFromUrl, incompleteFabricMessage, isFabricRegion, limits, missingFabricRates, pilot, planKeys, PLANS, scenarios, SKUS, validFabricInput, type FabricInput, type FabricLine, type FabricRates } from "@/lib/fabric/engine";
 import { useDisplayFormat } from "@/lib/display-client";
+import { chargeLabel } from "@/lib/architecture/charge-label";
 import { RETAIL_LIMITS } from "@/lib/retail-limit";
 import { fabricCsv, proSource } from "@/lib/fabric/csv";
 import type { BillingPart } from "@/lib/pricing/basis";
 import { QuoteFormula } from "./quote-display";
 import { api } from "./api";
 import { FabricControls, FabricRecovery } from "./fabric-controls";
+import { FabricPractices, FabricRegionNote } from "./fabric-practices";
 import { FabricDiagram } from "./fabric-diagram";
 import s from "./fabric.module.css";
 
@@ -34,7 +36,7 @@ function formulaParts({ key, quantity, rate }: FabricLine, hours: number, term: 
     case "ri1":
     case "ri3": return [quantity, " CU × ", { rate }, " ÷ ", term, " months"];
     case "spark": return [quantity, " CU-h × ", { rate }];
-    case "pro": return [quantity, " new seats × ", { rate }, "/month"];
+    case "pro": return !quantity ? ["No new seats required"] : !rate ? [quantity, " new seats · Enter a seat price"] : [quantity, " new seats × ", { rate }, "/month"];
     case "extra": return ["Monthly budget · ", { rate }];
     default: return [quantity, " GB × ", { rate }, "/GB-month"];
   }
@@ -49,7 +51,7 @@ function updateRegionUrl(region: string) {
 type Reply = {rates?:FabricRates; error?:string; code?:string; sheetId?:string};
 export function FabricCalculator() {
   const { money: formatMoney, dateTime, settings } = useDisplayFormat();
-  const money = (value: number) => formatMoney(value, "USD");
+  const money = (value: number, empty?: string) => chargeLabel(value, "USD", formatMoney, empty);
   const [input, setInput] = useState<FabricInput>(pilot);
   const [ready,setReady] = useState(false);
   const initialized = useRef(false);
@@ -202,6 +204,7 @@ export function FabricCalculator() {
           <span role="status">{loading ? "Looking up Microsoft Fabric rates…" : active ? "Azure retail · " + dateTime(active.pricedAt) : !region ? "Select a region" : valid ? "Prices unavailable" : "Check quantities"}</span>
           <button type="button" disabled={loading||busy||!region} className="btn quiet" onClick={()=>{clear();setPrevious(active);setRequest(r=>r+1);}}>Refresh prices</button>
         </div>
+        <FabricRegionNote region={region} cu={input.cu}/>
         {error && !q && <p role="alert" className={s.error}>{error}</p>}
         {!!missing.length && <p role="alert" className={s.error}>This estimate needs verified rates for {missing.join(", ")}. Change the workload or choose another region to see a total.</p>}
       </section>
@@ -236,7 +239,7 @@ export function FabricCalculator() {
             {number("cool","Cool storage (GB)")}{number("cold","Cold storage (GB)")}
             {number("cache","KQL cache (GB)")}{number("extra","External budget (USD/mo)")}
           </div>
-          <p>Use average billed volumes across all layers. Cache stays outside BCDR. Include gateways, source systems and network charges in the external budget.</p>
+          <p>Use average billed volumes across all layers. Cache stays outside BCDR. The quote includes one F capacity. Budget for gateways, private networking, source systems, dedicated monitoring, on-demand usage and overages separately.</p>
         </details>
         <h3 id="fabric-access">Power BI access</h3>
         <div className={s.fields}>{number("authors","Publishers")}{number("viewers","Read-only viewers")}</div>
@@ -260,18 +263,19 @@ export function FabricCalculator() {
           <div><span>{q.term ? "Full "+q.term+"-month CU commitment" : "Budgeted capacity"}</span>
             <b>{q.term ? money(q.commitment) : (input.cu*input.hours).toLocaleString(settings.locale)+" CU-h"}</b></div>
         </div>
-        {prior && <p role="status" className={s.change}>Before {money(prior.monthly)} · Now {money(q.monthly)} · Change {money(q.monthly-prior.monthly)} per month</p>}
+        {prior && <p role="status" className={s.change}>Before {money(prior.monthly)} · Now {money(q.monthly)} · Change {formatMoney(q.monthly-prior.monthly, "USD")} per month</p>}
         <div className={s.lines} role="list" aria-label="Monthly cost details">
-          {q.lines.map(line=><div key={line.key} role="listitem"><strong>{line.label}</strong><span><QuoteFormula parts={formulaParts(line, input.hours, q.term)} currency="USD" /></span><b>{money(line.monthly)}</b></div>)}
+          {q.lines.map(line=><div key={line.key} role="listitem"><strong>{line.label}</strong><span><QuoteFormula parts={formulaParts(line, input.hours, q.term)} currency="USD" /></span>
+            <b>{money(line.monthly, line.key === "payg" ? "Paused" : line.key === "pro" && !line.quantity ? "No added cost" : "Not added")}</b></div>)}
         </div>
-        <p>Shared capacity covers Data Factory, Spark on the pool, Warehouse, Direct Lake and Power BI compute. Only enter separately billed autoscale CU-hours. BCDR replaces the primary storage rate for protected tiers. It adds {money(q.dr)} per month here.</p>
+        <p>Shared capacity covers Data Factory, Spark on the pool, Warehouse, Direct Lake and Power BI compute. Only enter separately billed autoscale CU-hours. BCDR replaces the primary storage rate for protected tiers. {q.dr ? <>It adds {money(q.dr)} per month here.</> : "This quote has no additional BCDR charge."}</p>
         <p>New Pro seats include {q.publishers.toLocaleString(settings.locale)} publishers and {q.viewers.toLocaleString(settings.locale)} viewers. Seat prices and the external budget are assumptions. Azure rates may be cached for up to six hours. Totals use unrounded charges.</p>
         <h3>Compare capacity costs</h3>
         <div className={s.plans}>
           {(Object.keys(PLANS) as (keyof typeof PLANS)[]).map(plan=>{
             const amount = q.alternatives[plan];
             return <button key={plan} type="button" aria-pressed={input.plan===plan} disabled={busy || amount === null} onClick={()=>patch({plan})}>
-              {PLANS[plan]}<strong>{amount === null ? "Price unavailable" : money(amount)+" / mo"}</strong>
+              {PLANS[plan]}<strong>{amount === null ? "Price unavailable" : amount === 0 ? "Paused" : money(amount)+" / mo"}</strong>
               {amount !== null && <span>{plan==="payg" ? input.hours+" active hours" : "Break-even at "+Math.ceil(amount/(active.payg*input.cu))+" h/mo"}</span>}
             </button>;
           })}
@@ -299,7 +303,8 @@ export function FabricCalculator() {
         </div>}
       </> : <p>{loading ? "Fetching regional rates…" : "Resolve the rate or workload issue above to see the breakdown."}</p>}
     </section>
+    <FabricPractices input={input} valid={valid}/>
     <FabricRecovery input={input} rates={active} busy={busy} apply={bcdr=>patch({bcdr})} />
-    <FabricControls quote={q} />
+    <FabricControls quote={q} region={region} />
   </>;
 }

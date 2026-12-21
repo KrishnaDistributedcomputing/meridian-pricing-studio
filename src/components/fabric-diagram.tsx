@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { useDisplayFormat } from "@/lib/display-client";
+import { chargeLabel } from "@/lib/architecture/charge-label";
 import { FlowArrow, useFlowMotion } from "./flow-motion";
 import styles from "./fabric-diagram.module.css";
 
@@ -48,6 +49,12 @@ const icons = {
 };
 
 type NodeKey = keyof typeof icons;
+
+// OneLake receives the original batch and the validated Spark output. Both
+// visits share a storage budget. Governance and capacity are control paths.
+const dataSteps: Partial<Record<NodeKey, string>> = {
+  sources: "1 · Start", factory: "2", lake: "3 / 5", spark: "4", warehouse: "6", model: "7", bi: "8 · End",
+};
 
 export function PlatformArt({ icon }: { icon: NodeKey }) {
   return (
@@ -129,13 +136,16 @@ export function FabricPreview() {
   );
 }
 
+// Align the connector ports and platforms, leaving room for a stage badge.
+const platformCenter = .42;
+
 // Route vertical links through the gutters between the labels. Pixel coordinates
 // keep the packets circular even when a phone needs much taller rows.
 function connectors(width: number, height: number) {
   const col = width / 3;
   const row = height / 3;
   const x = (column: number) => (column + .5) * col;
-  const y = (level: number) => (level + 1 / 3) * row;
+  const y = (level: number) => (level + platformCenter) * row;
   // Ports sit just outside the plinth. Keep the two Spark lanes distinct
   // so a read from OneLake cannot be mistaken for the write back.
   const port = Math.min(col * .34, Math.min(118, Math.max(63, width*.175)) / 2);
@@ -167,7 +177,7 @@ function connectors(width: number, height: number) {
 
 export function FabricDiagram({ sku, region, monthly, capacity, spark, storage, licenses, dr, extra }: FabricDiagramProps) {
   const { money: formatMoney } = useDisplayFormat();
-  const money = (value: number | null) => formatMoney(value, "USD");
+  const money = (value: number | null, empty?: string) => value === null ? formatMoney(null, "USD") : chargeLabel(value, "USD", formatMoney, empty);
   const [playing, toggle] = useFlowMotion();
   const [selected, select] = useState<NodeKey | null>(null);
   const panelId = useId();
@@ -202,14 +212,14 @@ export function FabricDiagram({ sku, region, monthly, capacity, spark, storage, 
         : "Spark jobs draw from shared capacity. Any additional autoscale CU-hours are metered separately.",
     },
     capacity: {
-      label: sku + " capacity", color: "#b5a7ff", cost: money(pool),
+      label: sku + " capacity", color: "#b5a7ff", cost: money(pool, "Paused"),
       role: "Assign workspaces to the capacity and review concurrent pipeline, notebook, SQL and report activity in the Capacity Metrics app.",
       billing: "The estimate counts the pool of capacity units (CUs) once. Each shared workload draws from that pool.",
     },
     lake: {
-      label: "OneLake", color: "#58e5cd", cost: money(lake),
+      label: "OneLake", color: "#58e5cd", cost: money(lake, "No storage"),
       role: "Store raw files in bronze, validated Delta tables in silver and business-ready tables in gold. Restrict access to the raw layer.",
-      billing: `Base storage ${money(storage)} · DR increment ${money(dr)}. Replication alone does not recover a workspace or its pipelines.`,
+      billing: `Base storage · ${money(storage, "Not added")}. DR increment · ${money(dr, "No added cost")}. Replication alone does not recover a workspace or its pipelines.`,
     },
     warehouse: {
       label: "Warehouse", color: "#8db6ff", cost: "Shared CUs",
@@ -217,7 +227,7 @@ export function FabricDiagram({ sku, region, monthly, capacity, spark, storage, 
       billing: "SQL processing draws from Fabric capacity. Include any persisted warehouse tables in the OneLake volume.",
     },
     bi: {
-      label: "Power BI", color: "#ffdb70", cost: money(licenses),
+      label: "Power BI", color: "#ffdb70", cost: money(licenses, "No seat cost"),
       role: "Publish reports to a Power BI app, restrict each audience and test row-level access with a viewer account.",
       billing: "This amount covers the modeled user licenses. Report queries draw on the same Fabric capacity.",
     },
@@ -240,7 +250,8 @@ export function FabricDiagram({ sku, region, monthly, capacity, spark, storage, 
         <div><strong>Microsoft Fabric</strong><span>{sku} · {region} · USD/month</span></div>
         <strong className={styles.total} aria-label={monthly == null ? "Total unavailable" : money(monthly) + " per month"}>{money(monthly)}</strong>
       </figcaption>
-      <div ref={board} className={styles.board} role="group" aria-label="Data sources, ingestion, OneLake, transformation, warehouse, semantic model and reporting. Select a component for its design and cost.">
+      <div ref={board} className={styles.board} style={{ "--platform-center": platformCenter * 100 + "%" } as CSSProperties}
+        role="group" aria-label="Data sources, ingestion, OneLake, transformation, warehouse, semantic model and reporting. Select a component for its design and cost.">
         <svg className={styles.routes} data-paused={!playing} viewBox={`0 0 ${size.width} ${size.height}`} preserveAspectRatio="none" aria-hidden="true">
           {connectors(size.width, size.height).map(([from, to, d, control], i) => {
             const color = control ? "#c4adff" : nodes[to].color;
@@ -257,9 +268,10 @@ export function FabricDiagram({ sku, region, monthly, capacity, spark, storage, 
           const node = nodes[key];
           return (
             <button type="button" key={key} className={styles.node} style={{ "--tint": node.color } as CSSProperties}
-              aria-pressed={selected === key} aria-controls={panelId} data-node={key} aria-label={node.label + ", " + (node.cost === "—" ? "cost unavailable" : node.cost)}
+              aria-pressed={selected === key} aria-controls={panelId} data-node={key} aria-label={(dataSteps[key] ? dataSteps[key] + " · " : "") + node.label + ", " + (node.cost === "—" ? "cost unavailable" : node.cost)}
               onClick={() => select(key === selected ? null : key)} onKeyDown={e => { if (e.key === "Escape") select(null); }}>
               <Platform icon={key} />
+              {dataSteps[key] && <span className={styles.step} data-stage={key}>{dataSteps[key]}</span>}
               <span className={styles.label}>{node.label}<b>{node.cost}</b></span>
             </button>
           );
@@ -281,7 +293,7 @@ export function FabricDiagram({ sku, region, monthly, capacity, spark, storage, 
           <strong style={{ color: active.color }}>{active.label} · {active.cost}</strong>
           <p>{active.role}</p>
           <p>{active.billing}</p>
-        </> : <>Select a service for details. Shared capacity units (CUs) are billed once.</>}
+        </> : <>Follow steps 1–8. OneLake receives raw data at 3 and cleaned data at 5. Select a service for its role and cost.</>}
       </div>
     </figure>
   );
