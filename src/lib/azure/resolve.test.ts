@@ -425,3 +425,19 @@ describe("meter matching and disk pricing", () => {
     for (const line of lines.slice(3)) expect(costLine(line, terms).unpriced).toBe(true);
   });
 });
+
+describe("ExpressRoute metered provider circuits", () => {
+  it("preserves the billing zone and charges for circuits once a month and outbound data once per GB", async () => {
+    const [circuit, transfer] = templateDrafts("expressroute","canadacentral")!.drafts;
+    const base = { serviceName: "ExpressRoute", productName: "ExpressRoute", skuName: "1 Gbps Metered Data", armRegionName:"Zone 2" };
+    const rows = [
+      item({ ...base, meterName: String(circuit.meterName), retailPrice:436, unitOfMeasure:"1/Month" }),
+      item({ ...base, meterName: String(transfer.meterName), retailPrice:0.05, unitOfMeasure:"1 GB" }),
+    ];
+    respond = async () => answer([...rows, ...rows.map(row=>({...row,armRegionName:"Zone 1",retailPrice:1}))]);
+    const {lines} = await quoteDrafts([{...circuit,region:"zone2",quantity:2},{...transfer,region:"zone2",usage:2000}],"USD");
+    expect(calls.every(call=>call.filter?.includes("armRegionName eq 'Zone 2'"))).toBe(true);
+    expect(lines.map(line=>line.region)).toEqual(["zone2","zone2"]);
+    expect(lines.map(line=>costLine(line,{eaDiscountPct:0,hybridBenefit:false,devTest:false}).monthly)).toEqual([872,100]);
+  });
+});

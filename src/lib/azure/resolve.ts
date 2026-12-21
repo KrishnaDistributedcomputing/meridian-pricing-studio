@@ -794,7 +794,7 @@ async function quoteMeter(draft: WorkDraft, currency: string, context: QuoteCont
     role: text(draft.role, sample ? `${sample.productName} · ${sample.meterName}` : "Azure meter"),
     group: text(draft.group, sample?.serviceFamily || "Other"),
     notes: text(draft.notes, ""),
-    region: region === "Global" ? "global" : region || sample?.armRegionName || "global",
+    region: region === "Global" ? "global" : /^Zone [1-4]$/.test(region) ? region.replace(" ", "").toLowerCase() : region || sample?.armRegionName || "global",
     quantity,
     hoursPerMonth: hours,
     model,
@@ -1154,6 +1154,9 @@ function tierLabel(tier: string): string {
 
 function retailRegion(value: unknown): string {
   const region = text(value);
+  // Saved sheets use compact location IDs. The Azure retail API requires
+  // the exact, case-sensitive geographical pricing zone for ExpressRoute.
+  if (/^zone[1-4]$/.test(region)) return "Zone " + region.slice(-1);
   return region.toLowerCase() === "global" ? "Global" : region;
 }
 

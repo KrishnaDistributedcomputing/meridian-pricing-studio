@@ -41,6 +41,9 @@ export function locationQuery(base: Placement, next: Placement) {
 export function placeDrafts(base: CostModel, selected: CostModel, drafts: WorkDraft[]) {
   if (!moved(base, selected)) return;
   for (const draft of drafts) {
+    // Provider charges follow the contracted peering location, not the VNet.
+    if (base.meterSites[String(draft.role)] === "zone" && draft.lockRegion === true &&
+        /^zone[1-4]$/.test(String(draft.region))) continue;
     if (draft.region === base.region) draft.region = selected.region;
     else if (base.secondaryRegion && draft.region === base.secondaryRegion) draft.region = selected.secondaryRegion;
     else if (String(draft.region).toLowerCase() !== "global") throw new Error("Unexpected architecture location.");

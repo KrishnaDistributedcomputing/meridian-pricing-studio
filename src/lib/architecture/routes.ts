@@ -1,3 +1,4 @@
+import { byWorkload } from "./expansion";
 /** One example transaction per design. The cost tree includes other dependencies,
  * so its parent links are not necessarily network hops or even traffic direction.
  * Steps describe the logical work, including handoffs made by an orchestrator. */
@@ -13,6 +14,7 @@ function route(source: string, ...steps: [node: number, boundary: string, action
 }
 
 export const trafficRoutes: Record<string, TrafficRoute> = {
+  ...byWorkload(item => item.route),
   "private-app": route("Web browser",
     [0, "Public edge", "Inspect the HTTPS request with the web application firewall."],
     [1, "Private app", "Forward the request to the app’s private endpoint and authorize the user."],

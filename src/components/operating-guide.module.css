@@ -82,3 +82,7 @@
 .plan li { padding: 7px 11px; border: 1px solid var(--line); background: var(--bg-elev); border-radius: 7px; font-size: 13px; }
 .plan li b { color: var(--accent-text); padding-left: 6px; }
 .plan button { margin-top: 8px; white-space: normal; }
+.carrier { display:grid; grid-template-columns:minmax(84px, auto) repeat(2, minmax(0, 1fr)); align-items:center; gap:12px 22px; padding:16px 0; border-bottom:1px solid var(--line); }
+.carrier label { display:grid; gap:6px; font-size:14px; font-weight:600; }
+.carrier input { width:100%; min-width:0; }
+@media(max-width:680px) { .carrier { grid-template-columns:minmax(0,1fr); } }

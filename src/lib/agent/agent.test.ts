@@ -76,9 +76,9 @@ describe("agent negotiation", () => {
     expect(text).toContain("[Homepage Markdown](https://pricing.azuretools.wiki/index.md)");
     expect(text).toContain("[About](https://pricing.azuretools.wiki/about)");
     expect(text).toContain("learn.microsoft.com");
-    expect(text).toContain("286 cost lines across 40 designs");
-    expect(text).toContain("The serverless API and both VPN gateway designs use the Dec 21, 2026 snapshot. Other designs use the Dec 20, 2026 snapshot.");
-    expect(text).toContain("[40 interactive Azure cost models](https://pricing.azuretools.wiki/#cost-models)");
+    expect(text).toContain("376 cost lines across 55 designs");
+    expect(text).toContain("The 15 new designs, serverless API, landing zone and branch firewall use the Dec 21, 2026 snapshot. Other designs use the Dec 20, 2026 snapshot.");
+    expect(text).toContain("[55 interactive Azure cost models](https://pricing.azuretools.wiki/#cost-models)");
     expect(text).toContain("/#pricing-mandate");
     expect(text).toContain("Save quote");
     expect(text).toContain("Share quote");
@@ -100,12 +100,12 @@ describe("agent negotiation", () => {
   it("links directly to every public cost model and identifies the retail snapshot", () => {
     const home = gate("/", "text/markdown", false);
     if (home.action !== "markdown") throw new Error("Missing homepage");
-    expect(home.body).toContain("The serverless API and both VPN gateway designs use the Dec 21, 2026 snapshot. Other designs use the Dec 20, 2026 snapshot.");
+    expect(home.body).toContain("The 15 new designs, serverless API, landing zone and branch firewall use the Dec 21, 2026 snapshot. Other designs use the Dec 20, 2026 snapshot.");
     expect(home.body).toContain("Price consistency and transparency over price purity.");
     expect(home.body).toContain("quantities, unit rates and assumptions");
     expect(home.body).toContain("retail pricing");
     expect(home.body).toContain("read-only link");
-    expect(home.body.match(/\?model=[\w-]+#cost-models/g)).toHaveLength(40);
+    expect(home.body.match(/\?model=[\w-]+#cost-models/g)).toHaveLength(55);
     for (const { id, title } of costModels) {
       expect(home.body).toContain(`[${title}](${SITE_URL}/?model=${id}#cost-models)`);
     }
@@ -158,7 +158,7 @@ describe("discovery files and schema", () => {
       if (page.action !== "markdown") throw new Error("Missing design " + id);
       const total = designBudget(id).lines.reduce((sum, line) => sum + line.monthly, 0);
       for (const part of [design.title, design.source, design.waf, design.caf, design.exclusions,
-        ["serverless-api", "branch-firewall", "landing-zone"].includes(id) ? "Dec 21, 2026 snapshot" : "Dec 20, 2026 snapshot",
+        (costModels.findIndex(m => m.id === id) >= 40 || ["serverless-api", "branch-firewall", "landing-zone"].includes(id)) ? "Dec 21, 2026 snapshot" : "Dec 20, 2026 snapshot",
         total.toFixed(2), (total * 12).toFixed(2)]) expect(page.body).toContain(part);
       for (const note of Object.values(workloadReview(id))) {
         expect(page.body).toContain(note);

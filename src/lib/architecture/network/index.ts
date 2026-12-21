@@ -1,3 +1,4 @@
+import { byWorkload } from "../expansion";
 import { appNetworks } from "./apps";
 import { dataNetworks } from "./data";
 import { platformNetworks } from "./platform";
@@ -6,6 +7,7 @@ import { updates } from "../reference";
 import type { NetworkPlan } from "./types";
 
 const base: Record<string, NetworkPlan> = {
+  ...byWorkload(item => item.network),
   ...appNetworks, ...dataNetworks, ...platformNetworks, ...serviceNetworks,
 };
 

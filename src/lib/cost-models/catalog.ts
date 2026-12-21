@@ -1,3 +1,4 @@
+import { additionalWorkloads } from "../architecture/expansion";
 import { secondSites } from "./regions";
 import { apiUsage, defaultApiProfile } from "./serverless";
 import { designFor } from "../architecture/catalog";
@@ -57,7 +58,8 @@ type Scenario = {
   category: "Apps" | "AI" | "Data" | "Infrastructure";
   inputs: ModelInput[];
   assumption: string;
-  apply: (bill: ReturnType<typeof editor>, values: number[]) => void;
+  apply?: (bill: ReturnType<typeof editor>, values: number[]) => void;
+  drafts?: (values: number[]) => WorkDraft[];
   title?: string;
   purpose?: string;
   exclusions?: string;
@@ -522,6 +524,11 @@ const scenarios: Scenario[] = [
       b.usage("Embeddings, text-embedding-3-small (2B)", tokens * 1000, `Embeddings, text-embedding-3-small (${tokens}M tokens)`);
     },
   },
+  ...additionalWorkloads.map(({ id, category, inputs, assumption, drafts, region }): Scenario => ({
+    id, inputs, assumption,
+    category: ({ apps: "Apps", data: "Data", infrastructure: "Infrastructure", ai: "AI" } as const)[category],
+    drafts: values => drafts(region, values),
+  })),
 ];
 
 export const costModels: CostModel[] = scenarios.map(scenario => {
@@ -534,7 +541,8 @@ export const costModels: CostModel[] = scenarios.map(scenario => {
   const noOsDisk: string[] = [];
   for (const draft of included) {
     const role = String(draft.role);
-    meterSites[role] = String(draft.region).toLowerCase() === "global" ? "global"
+    meterSites[role] = draft.region === "zone1" && draft.lockRegion === true ? "zone"
+      : String(draft.region).toLowerCase() === "global" ? "global"
       : draft.region === secondSites[scenario.id] ? "secondary" : "primary";
     // Premium SSD v2 is data-only. Detached disks elsewhere in a BOM need an
     // explicit mapping before they can be counted as OS coverage for a VM.
@@ -559,12 +567,17 @@ export const costModels: CostModel[] = scenarios.map(scenario => {
 export function modelDrafts(id: string, values: number[]): { drafts: WorkDraft[]; labels: string[] } {
   const scenario = scenarios.find(item => item.id === id);
   if (!scenario) throw new Error("Unknown cost model.");
+  if (scenario.drafts) {
+    const drafts = scenario.drafts(values);
+    return { drafts, labels: drafts.map(item => String(item.role)) };
+  }
   const template = templateDrafts(scenario.templateId ?? id, "");
   if (!template) throw new Error("Missing cost model template.");
   const roles = scenario.roles;
   const drafts = roles ? template.drafts.filter(draft => roles.includes(String(draft.role))) : template.drafts;
   if (roles && drafts.length !== roles.length) throw new Error("Missing cost model lines for " + id);
   const bill = editor(drafts);
+  if (!scenario.apply) throw new Error("Missing workload inputs for " + id);
   scenario.apply(bill, values);
   return { drafts, labels: bill.labels };
 }

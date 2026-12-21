@@ -5,7 +5,7 @@ export const BATCH_SIZE = 4;
 export type ModelInput = { label: string; initial: number; min: number; max: number; step: number };
 export type CostModel = {
   /** Keys are the original, stable billing roles even after quantities are edited. */
-  meterSites: Record<string, "primary" | "secondary" | "global">;
+  meterSites: Record<string, "primary" | "secondary" | "global" | "zone">;
   diskScope?: string;
   sqlScope?: string;
   withControls?: boolean;

@@ -95,6 +95,7 @@ export function regionById(id: string): AzureRegion {
 }
 
 export function regionLabel(id: string): string {
+  if (/^zone[1-4]$/.test(id)) return "Zone " + id.slice(-1);
   return regionById(id).name;
 }
 

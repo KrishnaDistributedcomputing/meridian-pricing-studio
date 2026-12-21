@@ -1,3 +1,4 @@
+import { byWorkload } from "./architecture/expansion";
 import type { WorkDraft } from "./azure/resolve";
 import { apiUsage, defaultApiProfile } from "./cost-models/serverless";
 import type { TemplateCategory } from "./template-categories";
@@ -634,6 +635,13 @@ const TEMPLATES: Record<string, { info: TemplateInfo; drafts: (region: string) =
       logs(region, 50),
     ],
   },
+  ...byWorkload(({ id, region, category, design, inputs, drafts }) => {
+    const defaults = inputs.map(input => input.initial);
+    return {
+      info: { id, region, category, name: design.title, summary: design.purpose, lines: drafts(region, defaults).length },
+      drafts: (site: string) => drafts(site, defaults),
+    };
+  }),
 };
 
 export function templateList(): TemplateInfo[] {
