@@ -14,6 +14,9 @@ const { money } = createDisplayFormat();
 // guide cannot compensate for a missing or reversed network connection.
 function checkNetwork(html: string, id: string, design: ReturnType<typeof publicDesign>["design"]) {
   const plan = networkPlans[id];
+  expect(html, id).toContain('data-reference-update=""');
+  expect(html, id).toContain('href="' + plan.update!.reference[1].replaceAll("&", "&amp;") + '"');
+  expect(html, id).toContain(renderToStaticMarkup(plan.update!.validate));
   expect(plan.paths.length, id).toBeGreaterThanOrEqual(3);
   expect(html.match(/data-network-map=/g), id).toHaveLength(1);
   const map = html.split("data-network-map=")[1].split("</figure>")[0];
@@ -79,7 +82,7 @@ describe("public architecture library", () => {
       const html = renderToStaticMarkup(await ArchitecturePage(props));
       const total = design.lines.reduce((sum, line) => sum + line.monthly, 0);
       expect(meta.alternates?.canonical).toBe("https://pricing.azuretools.wiki/architectures/" + id);
-      expect(html).toContain(id === "serverless-api" ? "Dec 21, 2026 snapshot" : "Dec 20, 2026 snapshot");
+      expect(html).toContain(["serverless-api", "branch-firewall", "landing-zone"].includes(id) ? "Dec 21, 2026 snapshot" : "Dec 20, 2026 snapshot");
       expect(html, id).not.toMatch(/USD 0\.00(?:\s|<|$)/);
       if (id === "serverless-api") {
         expect(html).toContain('aria-pressed="true">Growth</button>');
@@ -104,7 +107,7 @@ describe("public architecture library", () => {
       expect(flow, id).toContain(visits + " · End");
       for (const tab of ["Full architecture", "Data flow", "Security flow"]) expect(html).toContain(tab);
       expect(html.match(/data-protects=/g)).toHaveLength(3);
-      for (const anchor of ["operations","security","audit","governance","recovery","scenario","costs","control-costs"]) {
+      for (const anchor of ["operations","security","audit","governance","recovery","scenario","costs","control-costs","control-plan","reference-design"]) {
         expect(html.match(new RegExp('id="'+anchor+'"',"g"))).toHaveLength(1);
       }
       expect(html).toContain("Price suggested scenario");

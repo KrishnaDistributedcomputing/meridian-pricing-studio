@@ -363,7 +363,7 @@ export function OperationsMap(props: Props) {
         </div>
         </>}
         {props.network && (full || security || mode === "audit") &&
-          <NetworkMap dark plan={props.network} nodes={nodes} playing={moving} ingestion={props.ingestion}
+          <NetworkMap dark plan={props.network} compareHref="#control-plan" nodes={nodes} playing={moving} ingestion={props.ingestion}
             section={security ? "paths" : mode === "audit" ? "signals" : undefined}/>}
         {full && <>
           <div className={s.sectionHead}><b>Security flow</b><span>Requester → Access check → Protected resource</span></div>

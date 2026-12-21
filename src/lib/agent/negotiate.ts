@@ -2,6 +2,7 @@ import { contactParagraphs, privacyParagraphs } from "./copy";
 import { ABOUT_FAQS, GUIDE_FAQS, POPULAR_COMPARE_PAIRS, POPULAR_VM_SKUS, SITE_URL, SUPPORT_EMAIL, isPrivatePath } from "./site";
 import { publicDesign } from "@/lib/architecture/public-design";
 import { runbook } from "@/lib/architecture/runbooks";
+import { updates } from "@/lib/architecture/reference";
 import { snapshotDay } from "@/lib/architecture/snapshot";
 import { CATALOG_DESCRIPTION, CATALOG_TITLE, CATALOG_ENTRY } from "@/lib/catalog-links";
 import { costModels } from "@/lib/cost-models/catalog";
@@ -108,7 +109,7 @@ function mdLink(title: string, path: string): string {
 const { date } = createDisplayFormat();
 const snapshotLabel = (id: string) => `${date(snapshotDay(id))} snapshot`;
 const pricingNote = "Interactive pages request current retail pricing and can reuse rates for up to six hours. Choose Refresh prices for a new lookup. Monthly totals use unrounded charges. The annual run rate assumes 12 identical months.";
-const budgetNote = `Markdown covers ${costModels.reduce((sum, model) => sum + publicDesign(model).design.lines.length, 0)} cost lines across ${costModels.length} designs at Azure retail prices in USD. The serverless API uses the ${snapshotLabel("serverless-api")}. Other designs use the ${snapshotLabel("private-app")}. ${pricingNote}`;
+const budgetNote = `Markdown covers ${costModels.reduce((sum, model) => sum + publicDesign(model).design.lines.length, 0)} cost lines across ${costModels.length} designs at Azure retail prices in USD. The serverless API and both VPN gateway designs use the ${snapshotLabel("serverless-api")}. Other designs use the ${snapshotLabel("private-app")}. ${pricingNote}`;
 const modelNote = `Open one of ${costModels.length} Azure cost models without signing in. Choose an Azure region and adjust the quantities and review monthly, annual and upfront costs in USD. Meridian can reuse rates from Microsoft’s Azure Retail Prices API for up to six hours. Refresh prices for a new lookup.`;
 const shareNote = "Sign in and choose Save quote to keep a named what-if sheet. Choose Share quote and confirm to create a read-only link. Anyone with the link can see later changes until you revoke it or it expires after 90 days. A public model URL opens the starting assumptions.";
 const modelLink = (title: string, id: string) => mdLink(title, "/?model=" + encodeURIComponent(id) + "#cost-models");
@@ -182,10 +183,17 @@ function designMarkdown(id: string): string | null {
   if (!model) return null;
   const {design:d} = publicDesign(model);
   const book = runbook(id);
+  const update = updates[id];
   const monthly = d.lines.reduce((amount, line) => amount + line.monthly, 0);
   const cell = (text: string) => text.replaceAll("|", "\\|");
   return [
     "# " + d.title, "", model.purpose, "",
+    "## " + update.title, "", update.change, "",
+    ...update.paths.map(([from, protocol, to, boundary, rule, verify]) =>
+      `- ${typeof from === "string" ? from : d.nodes[from][0]} → ${typeof to === "string" ? to : d.nodes[to][0]} · ${protocol}. ${boundary} · ${rule}. ${verify}`),
+    "", update.validate, "", update.basis, "",
+    `[${update.reference[0]}](${update.reference[1]})`,
+    mdLink("Compare control costs", "/architectures/" + id + "#control-plan"), "",
     "## Retail price snapshot", "", `This design uses the ${snapshotLabel(id)} of Azure retail prices in USD. ${pricingNote}`, "",
     "## Workload assumptions", "", model.assumptions[0], "",
     ...model.inputs.map(input => `- ${input.label} · ${input.initial.toLocaleString("en-US")}`), "",

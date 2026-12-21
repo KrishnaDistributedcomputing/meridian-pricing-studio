@@ -77,7 +77,7 @@ export function DesignMap(props: Props) {
         </Link>}
       </figcaption>
       {trace && route ? <TrafficPath {...props} route={route} playing={playing} /> : <Dependencies {...props} route={route} playing={playing} />}
-      {props.network && <NetworkMap plan={props.network} nodes={nodes} playing={playing} ingestion={props.ingestion}/>}
+      {props.network && <NetworkMap plan={props.network} compareHref={designId ? "/architectures/" + designId + "#control-plan" : undefined} nodes={nodes} playing={playing} ingestion={props.ingestion}/>}
     </figure>
   );
 }

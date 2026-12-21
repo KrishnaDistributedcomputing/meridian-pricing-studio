@@ -147,3 +147,4 @@
 .prices .subhead { margin: 24px 0 6px; }
 .prices .subhead h2 { font-size: 24px; font-weight: 650; letter-spacing: -.02em; }
 .prices, .libraryHeader { scroll-margin-top: 72px; }
+.pattern { font-size: 13px; font-weight: 600; line-height: 1.45; color: var(--accent-text); margin: 8px 0; }

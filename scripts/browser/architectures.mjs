@@ -53,7 +53,13 @@ export async function checkArchitecture({page, step}) {
   await map.getByRole("button", {name:"Play operations flow"}).click();
   await checkMotion(links);
   const network = map.locator("[data-network-map]");
-  await expect(network.locator("details[data-net-hop]")).toHaveCount(5);
+  await expect(network.locator("details[data-net-hop]")).toHaveCount(8);
+  const update = network.locator("[data-reference-update]");
+  await expect(update.locator("details")).toHaveCount(3);
+  await expect(update.locator('a[href^="https://learn.microsoft.com/"]')).toContainText("Transactional outbox");
+  await expect(update.getByRole("link", { name:/Compare control costs/ })).toHaveAttribute("href","#control-plan");
+  await expect(page.locator("#reference-design")).toContainText("Recover interrupted event publication");
+  await expect(page.locator("#control-plan button")).toBeDisabled();
   await expect(network.locator('[data-signal="Logging"]')).toContainText("Log Analytics workspace");
   await expect(network.locator('[data-signal="Monitoring"]')).toContainText("Azure Monitor action group");
   await checkMotion(network.locator("[data-network-arrow]"));
@@ -69,7 +75,7 @@ export async function checkArchitecture({page, step}) {
   step("Architecture identity checks and recovery");
   await view("security").click();
   await expect(map).toContainText("Audit and response");
-  await expect(network.locator("details[data-net-hop]")).toHaveCount(5);
+  await expect(network.locator("details[data-net-hop]")).toHaveCount(8);
   await expect(network.locator("[data-signal]")).toHaveCount(0);
   await checkMotion(security.locator("svg"));
   for (const gate of await security.all()) {

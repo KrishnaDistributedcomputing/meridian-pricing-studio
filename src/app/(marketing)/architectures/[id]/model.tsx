@@ -203,10 +203,14 @@ export function Model({ profileData, network, nodes, lines, model: reference, ba
       </aside>
     </header>
     <nav className={g.quick} aria-label="Architecture sections">
-      <a href="#operations">Architecture map</a><a href="#costs">Cost breakdown</a><a href="#scenario">Compare changes</a>
+      <a href="#operations">Architecture map</a><a href="#reference-design">Reference design</a><a href="#costs">Cost breakdown</a><a href="#scenario">Compare changes</a>
       <a href="#security">Security</a><a href="#audit">Auditing</a><a href="#governance">Governance</a><a href="#recovery">HA and DR</a>
     </nav>
     <section id="operations" className={g.anchor} aria-label="Architecture and trust boundaries">
+      {network.update && <div className={g.reference} id="reference-design">
+        <div><strong>{network.update.title}</strong><span>{network.update.change}</span></div>
+        <a href="#control-plan">Compare control costs ↓</a>
+      </div>}
       <OperationsMap profile={profileData} network={network}
         ingestion={display && rows.some(row => row.service === "Log Analytics")} model={model} book={book} route={route} nodes={liveNodes} onSelect={select} priceLabel={label}/>
     </section>
@@ -256,7 +260,7 @@ export function Model({ profileData, network, nodes, lines, model: reference, ba
           <td>{usd(selected === null ? total : shown.reduce((sum, line) => sum + line.monthly, 0))}</td></tr></tfoot>
       </table>}
     </section>
-    <ArchitectureScenario key={quote?.fingerprint ?? "waiting"} current={quote} scenario={book.scenario}
+    <ArchitectureScenario key={quote?.fingerprint ?? "waiting"} current={quote} update={network.update} scenario={book.scenario}
       model={model} roles={roles} apply={apply} save={save} />
   </>;
 }

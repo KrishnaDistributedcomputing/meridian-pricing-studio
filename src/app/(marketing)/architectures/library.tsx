@@ -14,7 +14,7 @@ import { TEMPLATE_CATEGORIES, type TemplateCategory } from "@/lib/template-categ
 import s from "./architectures.module.css";
 
 type Entry = {
-  id: string; title: string; purpose: string; category: TemplateCategory;
+  id: string; title: string; purpose: string; pattern: string; category: TemplateCategory;
   icons: string[]; search: string; monthly: number;
 };
 
@@ -87,6 +87,7 @@ export function Library({ entries, order }: { entries: Entry[]; order: StartingM
           </div>
           <h2>{entry.title}</h2>
           <p>{entry.purpose}</p>
+          <div className={s.pattern}>{entry.pattern}</div>
           <div className={s.cardFoot}><b data-live-total={results[entry.id]?.quote?.monthly}>{results[entry.id]?.quote
             ? money(results[entry.id].quote!.monthly, "USD")
             : money(entry.monthly, "USD") + ` (${date(snapshotDay(entry.id))} snapshot)`}</b> / mo · {entry.icons.length} components <Icon name="arrow" /></div>

@@ -10,7 +10,7 @@ export const LANDING_FAQ = [
   },
   {
     question: "Where do the Azure prices come from?",
-    answer: "Meridian uses Microsoft’s Azure Retail Prices API. The homepage diagram and 34 architecture pages start with a Dec 20, 2026 snapshot in USD and update when retail rates load. Meridian can reuse rates for up to six hours. Choose Refresh prices for a new lookup. Your bill depends on usage, agreement terms and taxes.",
+    answer: "Meridian uses Microsoft’s Azure Retail Prices API. The homepage diagram and 40 architecture pages start with Dec 20–21, 2026 snapshots in USD and update when retail rates load. Meridian can reuse rates for up to six hours. Choose Refresh prices for a new lookup. Your bill depends on usage, agreement terms and taxes.",
   },
   {
     question: "How do I customize and save an Azure cost model?",

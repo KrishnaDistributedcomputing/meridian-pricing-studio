@@ -11,12 +11,12 @@ export const platform: Record<string, Design> = {
     waf: "Test both tunnels and block a prohibited route. Aim to see every test denial in central logs within five minutes.",
     caf: "Put connectivity and management in platform subscriptions. Assign network and security owners before onboarding a spoke.",
     lever: "Split the fixed hub cost once across participating workloads. Allocate firewall processing and log ingestion by measured volume.",
-    exclusions: "VpnGw2 includes the first ten site-to-site tunnels. Both sites fit within that allowance. Add spoke resources, peering, private DNS and extended log retention. The hub covers only part of a landing zone.",
+    exclusions: "VpnGw2AZ includes the first ten site-to-site tunnels. Both sites fit within that allowance. Add spoke resources, peering, private DNS and extended log retention. The hub covers only part of a landing zone.",
     source: "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/",
     nodes: [
       ["Hub firewall", "network", -1, ["Azure Firewall Standard", "Firewall data processed (5 TB)"], [912.5, 80.0], "SE", "Secure"],
       // Branch ingress reaches the VPN first. Administration and security services export their own audit records.
-      ["Site VPN", "network", 0, ["VPN Gateway VpnGw2", "Site-to-site connections"], [357.7, 0.0], "RE", "Ready", true],
+      ["Site VPN", "network", 0, ["VPN Gateway VpnGw2AZ", "Site-to-site connections"], [394.2, 0.0], "RE", "Ready", true],
       ["DDoS protection", "network", 1, ["DDoS Network Protection plan"], [2943.54834], "SE", "Secure", true],
       ["Central logs", "monitor", 0, ["Log Analytics ingestion (300 GB)"], [678.5], "OE", "Manage"],
       ["Admin access", "network", 3, ["Azure Bastion Standard"], [211.7], "SE", "Ready", true],

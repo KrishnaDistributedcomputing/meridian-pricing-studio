@@ -118,7 +118,7 @@ export const ai: Record<string, Design> = {
     title: "Voice agent assistance",
     owner: "Contact centre operations",
     environment: "production",
-    purpose: "Transcribe inbound calls for live agent suggestions, speech playback and post-call summaries.",
+    purpose: "For existing Azure Communication Services customers, transcribe inbound calls for live agent assistance and post-call summaries.",
     waf: "Simulate an inference outage during 100 calls. Keep every call connected and disable suggestions within five seconds.",
     caf: "Document consent, mask sensitive transcript fields and assign a reviewer for recording access and deletion requests.",
     lever: "Track cost per handled minute. Limit transcription to active audio and summarize only eligible calls.",
