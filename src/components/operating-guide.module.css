@@ -82,7 +82,11 @@
 .plan li { padding: 7px 11px; border: 1px solid var(--line); background: var(--bg-elev); border-radius: 7px; font-size: 13px; }
 .plan li b { color: var(--accent-text); padding-left: 6px; }
 .plan button { margin-top: 8px; white-space: normal; }
-.carrier { display:grid; grid-template-columns:minmax(84px, auto) repeat(2, minmax(0, 1fr)); align-items:center; gap:12px 22px; padding:16px 0; border-bottom:1px solid var(--line); }
-.carrier label { display:grid; gap:6px; font-size:14px; font-weight:600; }
-.carrier input { width:100%; min-width:0; }
-@media(max-width:680px) { .carrier { grid-template-columns:minmax(0,1fr); } }
+.carrier { margin:18px 0; padding:12px 15px 16px; border:1px solid var(--line); border-radius:12px; min-width:0; background:var(--soft); }
+.carrier legend { padding:0 8px; font-weight:650; color:var(--ink); }
+.directory,.feeFields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 16px; }
+.directory { grid-template-columns:minmax(0, .85fr) minmax(0, 1.35fr) minmax(0, 1fr); }
+.carrier label { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; font-size:14px; font-weight:600; min-width:0; }
+.carrier :is(input,select) { width:100%; min-width:0; font-size:16px; min-height:42px; text-overflow:ellipsis; background-color:var(--bg-elev); color:var(--ink); }
+.carrierNote { color:var(--muted); font-size:13px; margin:8px 0 14px; overflow-wrap:anywhere; }
+@media(max-width:760px) { .directory,.feeFields { grid-template-columns:minmax(0,1fr); } .carrier { padding:10px; } }

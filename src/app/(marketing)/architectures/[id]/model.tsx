@@ -207,7 +207,7 @@ export function Model({ profileData, network, nodes, lines, model: reference, ba
       </aside>
     </header>
     <nav className={g.quick} aria-label="Architecture sections">
-      {model.id === "expressroute" && <><a href="#expressroute-connection">Connection and failover</a><a href="#provider-costs">Provider fees</a></>}
+      {model.id === "expressroute" && <><a href="#expressroute-connection">Enterprise failover</a><a href="#expressroute-runbook">Site Recovery</a><a href="#expressroute-peering">Priced connection</a><a href="#provider-costs">Provider fees</a></>}
       <a href="#operations">Architecture map</a><a href="#reference-design">Reference design</a><a href="#costs">Cost breakdown</a><a href="#scenario">Compare changes</a>
       <a href="#security">Security</a><a href="#audit">Auditing</a><a href="#governance">Governance</a><a href="#recovery">HA and DR</a>
     </nav>
