@@ -1,6 +1,7 @@
 import { quoteDrafts, unitsPerUsd } from "@/lib/azure/resolve";
 import { rateLimit, type SessionUser } from "@/lib/auth";
-import { executiveSummary, sendSummary, smtpConfigured } from "@/lib/email";
+import { sheetEmail } from "@/lib/sheet-email";
+import { checkSheetNumbers } from "@/lib/pricing/line-input";
 import { sheetToCsv } from "@/lib/export-bom";
 import {
   checkSheetPrices,
@@ -16,13 +17,13 @@ import {
   sanitizeDocument,
   saveSheet,
   shareSheet,
+  tagTemplateQuote,
   unshareSheet,
 } from "@/lib/sheets";
 import { templateDrafts } from "@/lib/templates";
 import { checkPermission } from "@/lib/rbac";
 import { getCustomer } from "@/lib/customers";
-import { CURRENCIES, blankDocument, type CurrencyCode } from "@/lib/pricing/types";
-import { publicOrigin } from "@/lib/origin";
+import { CURRENCIES, ENVIRONMENT_LABEL, blankDocument, type CurrencyCode } from "@/lib/pricing/types";
 import { currencyOf, stringValue, readBody, json, csvResponse } from "@/app/api/_shared/http";
 import { organizationRoute } from "@/app/api/_shared/request";
 import { guardRetail } from "@/app/api/_shared/retail";
@@ -55,6 +56,7 @@ async function sheetsRoute(request: Request, user: SessionUser, slug: string) {
   if (sheetMatch && request.method === "DELETE") return removeSheet(sheetMatch[1], user);
   const priceCheck = slug.match(/^sheets\/([^/]+)\/price-check$/);
   if (priceCheck && request.method === "POST") {
+    if (!(await checkPermission(user.id, "sheets:edit", { resourceType: "sheet", resourceId: priceCheck[1] }))) return json({ error: "Edit access is required to refresh pricing." }, 403);
     if (!(await rateLimit(`price-check:${user.id}`, 20, 60 * 60))) return json({ error: "Prices were checked many times in the last hour. Try again later." }, 429);
     const result = await checkSheetPrices(priceCheck[1], user.id);
     return result ? json(result) : json({ error: "That what-if sheet is not available to you." }, 404);
@@ -81,8 +83,8 @@ async function sheetsRoute(request: Request, user: SessionUser, slug: string) {
     await revokeLink(revoke[1], user.id, decodeURIComponent(revoke[2]));
     return json({ ok: true });
   }
-  const mail = slug.match(/^sheets\/([^/]+)\/email$/);
-  if (mail && request.method === "POST") return emailSheet(request, mail[1], user);
+  const mail = slug.match(/^sheets\/([^/]+)\/email(\/send)?$/);
+  if (mail && request.method === "POST") return sheetEmail(request, mail[1], user.id, Boolean(mail[2]));
   const csv = slug.match(/^sheets\/([^/]+)\/csv$/);
   if (csv && request.method === "GET") return sheetCsv(csv[1], user);
   return json({ error: "Not found." }, 404);
@@ -90,6 +92,7 @@ async function sheetsRoute(request: Request, user: SessionUser, slug: string) {
 
 async function create(request: Request, user: SessionUser) {
   const body = await readBody(request);
+  checkSheetNumbers((body as { document?: unknown }).document ?? body);
   const document = sanitizeDocument((body as { document?: unknown }).document ?? blankDocument({ name: stringValue(body, "name") || "Untitled what-if sheet" }));
   return json({ sheet: await createSheet(user, document) });
 }
@@ -104,16 +107,17 @@ async function fromTemplate(request: Request, user: SessionUser) {
   if (!template) return json({ error: "Unknown template." }, 404);
   const currency = customer ? customer.currency : currencyOf(body);
   const quoted = await quoteDrafts(template.drafts, currency);
+  const tagged = tagTemplateQuote(template, quoted.lines, (body as { architectureTags?: unknown }).architectureTags);
   const fx = await unitsPerUsd(currency);
   const document = sanitizeDocument({
     ...blankDocument({
       name: template.info.name,
       currency,
       defaultRegion: region || template.info.region,
-      projectName: "Production",
+      projectName: ENVIRONMENT_LABEL[tagged.items[0]?.environment ?? "production"],
     }),
     ...(customer ? { clientId: customer.id } : {}),
-    items: quoted.lines,
+    ...tagged,
     unitsPerUsd: fx.unitsPerUsd,
     fxSource: fx.source,
   });
@@ -123,6 +127,7 @@ async function fromTemplate(request: Request, user: SessionUser) {
 
 async function importSheet(request: Request, user: SessionUser) {
   const body = await readBody(request);
+  checkSheetNumbers((body as { document?: unknown }).document ?? body);
   const document = sanitizeDocument((body as { document?: unknown }).document ?? body);
   document.name = document.name || "Imported what-if sheet";
   return json({ sheet: await createSheet(user, document) });
@@ -137,7 +142,9 @@ async function oneSheet(id: string, user: SessionUser) {
 async function updateSheet(request: Request, id: string, user: SessionUser) {
   if (!(await checkPermission(user.id, "sheets:edit", { resourceType: "sheet", resourceId: id }))) return json({ error: "You can view this sheet, not edit it." }, 403);
   const body = await readBody(request);
-  const sheet = await saveSheet(id, user.id, (body as { document?: unknown }).document ?? body);
+  const { document, expectedRevision } = body as { document?: unknown; expectedRevision?: unknown };
+  if (expectedRevision !== undefined && typeof expectedRevision !== "string") return json({ error: "Invalid sheet revision." }, 400);
+  const sheet = await saveSheet(id, user.id, document ?? body, expectedRevision);
   if (!sheet) return json({ error: "You can view this sheet, not edit it." }, 403);
   return json({ sheet });
 }
@@ -170,31 +177,6 @@ async function addShare(request: Request, id: string, user: SessionUser) {
   const result = await shareSheet(id, user.id, stringValue(body, "username"), permission);
   if (!result.ok) return json({ error: result.error }, 400);
   return json({ ok: true, shares: await listShares(id, user.id) });
-}
-
-async function emailSheet(request: Request, id: string, user: SessionUser) {
-  if (!(await rateLimit(`email:${user.id}`, 8, 60 * 60))) {
-    return json({ error: "Too many emails were sent just now. Wait a while." }, 429);
-  }
-  const sheet = await getSheet(id, user.id);
-  if (!sheet || sheet.permission === "view") return json({ error: "You need edit access to email this sheet." }, 403);
-  const body = await readBody(request);
-  const recipients = stringValue(body, "to")
-    .split(/[,\s;]+/)
-    .map((value) => value.trim())
-    .filter((value) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value))
-    .slice(0, 10);
-  if (!recipients.length) return json({ error: "Add at least one email address." }, 400);
-  let token = (await listLinks(id, user.id)).find((link) => !link.revoked && !link.expired)?.token;
-  if (!token && sheet.permission === "owner") token = (await createShareLink(id, user.id))?.token;
-  const origin = publicOrigin(request);
-  const shareUrl = token && origin ? `${origin}/shared/${token}` : token ? `/shared/${token}` : "";
-  const summary = executiveSummary(sheet.document, shareUrl);
-  const subject = stringValue(body, "subject") || summary.subject;
-  const note = stringValue(body, "note");
-  const text = [note, note ? "" : "", summary.text].filter((line) => line !== undefined).join("\n").slice(0, 8000);
-  const sent = await sendSummary({ to: recipients, subject: subject.slice(0, 200), text });
-  return json({ ...sent, smtpConfigured: smtpConfigured(), subject, text, shareUrl });
 }
 
 async function sheetCsv(id: string, user: SessionUser) {

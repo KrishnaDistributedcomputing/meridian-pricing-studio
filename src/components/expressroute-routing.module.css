@@ -1,0 +1,40 @@
+.routing {
+  container-type: inline-size;
+  min-width: 0;
+  margin: 14px 0 10px;
+  padding-inline: clamp(14px, 2vw, 24px);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--bg-elev);
+  color: var(--ink);
+  scroll-margin-top: 95px;
+  overflow-wrap: anywhere;
+}
+.routing summary { padding: 15px 0; cursor: pointer; font-size: 15px; font-weight: 650; }
+.routing summary:hover { color: var(--link, var(--accent-text)); }
+.content { display: grid; gap: 14px; padding: 2px 0 18px; color: var(--muted); font-size: 14px; }
+.content p { margin: 0; line-height: 1.55; }
+.content a { color: var(--link, var(--accent-text)); font-weight: 600; text-underline-offset: 3px; }
+.content code { font-size: .95em; color: var(--ink); }
+.matrix { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; color: var(--ink); overflow-wrap: normal; }
+.matrix caption, .checks h3 { text-align: left; font-size: 15px; font-weight: 650; color: var(--ink); margin: 0 0 6px; }
+.matrix :is(th,td) { padding: 8px 10px; vertical-align: top; border-bottom: 1px solid var(--line); }
+.matrix th { font-weight: 600; }
+.matrix thead { background: var(--soft, var(--accent-soft)); }
+.matrix td span { display: none; }
+.checks { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 24px; }
+.checks > div { border-top: 1px solid var(--line); padding-top: 12px; }
+.evidence { background: var(--soft, var(--accent-soft)); border-radius: 8px; padding: 12px 14px; }
+.evidence strong { color: var(--ink); }
+@container (max-width: 680px) {
+  .checks { grid-template-columns: 1fr; }
+  .matrix, .matrix tbody, .matrix caption, .matrix tr, .matrix th { display: block; }
+  .matrix thead { position: absolute; width: max-content; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .matrix th { background: var(--soft, var(--accent-soft)); padding: 7px 9px; }
+  .matrix td { display: grid; grid-template-columns: 48% 1fr; gap: 8px; padding: 6px 9px; }
+  .matrix td span { display: block; color: var(--muted); font-weight: 550; }
+  .matrix td:nth-child(4):last-child { grid-template-columns: 1fr; gap: 2px; }
+}
+@container (max-width: 325px) {
+  .matrix td { grid-template-columns: 1fr; gap: 2px; overflow-wrap: anywhere; }
+}

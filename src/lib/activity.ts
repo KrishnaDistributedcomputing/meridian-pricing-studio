@@ -76,7 +76,11 @@ export async function withActivity(
   const response = await handler();
   if (!info || !user?.orgId || response.status < 200 || response.status >= 300) return response;
   try {
-    const fromResponse = subjectFrom(await jsonBody(response));
+    const payload = await jsonBody(response);
+    // A successful mapping response only asks the user to choose columns.
+    if (family === "estimates" && (path[1] === "versions" || path.length === 0) &&
+        (!payload || typeof payload !== "object" || !("ok" in payload) || payload.ok !== true)) return response;
+    const fromResponse = subjectFrom(payload);
     const resourceId = info.resourceId || fromResponse.id;
     // With a record to point at, its stored name is the truth; typed names are a last resort.
     const subject = info.area === "account" ? "" : fromResponse.subject || (resourceId ? "" : requestSubject(info, await requestBody));

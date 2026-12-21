@@ -80,7 +80,7 @@ async function dispatch(request: Request, ctx: Ctx) {
         return json({ error: "Not found." }, 404);
       });
     });
-  });
+  }, slug.startsWith("auth/"));
 }
 
 /** The short audit trail at the foot of a studio page. */

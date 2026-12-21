@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { allowedArticleUrl, COSTING_LIBRARY, fetchOfficialUpdates, parseRss, plainText } from "./news-feed";
 
 const SAMPLE = `<?xml version="1.0"?><rss version="2.0"><channel><title>Azure service updates</title>
@@ -8,6 +8,8 @@ const SAMPLE = `<?xml version="1.0"?><rss version="2.0"><channel><title>Azure se
 </channel></rss>`;
 
 describe("Microsoft news parsing", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   it("keeps real Microsoft links and drops anything else", () => {
     const articles = parseRss(SAMPLE, "Azure service updates");
     expect(articles.map((article) => article.title)).toEqual([
@@ -24,7 +26,28 @@ describe("Microsoft news parsing", () => {
     expect(COSTING_LIBRARY.every((article) => allowedArticleUrl(article.url))).toBe(true);
   });
 
-  it("reads the live Azure update and blog feeds", async () => {
+  it("combines RSS responses, keeps the newest first and removes duplicate URLs", async () => {
+    const get = vi.fn().mockImplementation(async () => new Response(SAMPLE));
+    vi.stubGlobal("fetch", get);
+    expect(await fetchOfficialUpdates()).toEqual(parseRss(SAMPLE, "Azure service updates"));
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns no articles for empty feeds", async () => {
+    vi.stubGlobal("fetch", async () => new Response("<rss><channel /></rss>"));
+    expect(await fetchOfficialUpdates()).toEqual([]);
+  });
+
+  it("keeps the working feed if a source fails and tolerates a complete outage", async () => {
+    const get = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce(new Response(SAMPLE))
+      .mockResolvedValueOnce(new Response(null, { status: 503 })).mockRejectedValueOnce(new Error("Timeout"));
+    vi.stubGlobal("fetch", get);
+    expect(await fetchOfficialUpdates()).toEqual(parseRss(SAMPLE, "Azure Blog"));
+    expect(await fetchOfficialUpdates()).toEqual([]);
+    expect(get).toHaveBeenCalledTimes(4);
+  });
+
+  it.runIf(process.env.MERIDIAN_LIVE_NEWS === "1")("reads the live Azure update and blog feeds", async () => {
     const updates = await fetchOfficialUpdates();
     expect(updates.length).toBeGreaterThan(0);
     for (const article of updates) {

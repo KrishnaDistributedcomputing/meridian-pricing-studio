@@ -1,5 +1,6 @@
 "use client";
 
+import { useDisplayFormat } from "@/lib/display-client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -22,6 +23,7 @@ type SheetCard = {
   currency: string;
   region: string;
   items: number;
+  unpricedCount: number;
   monthly: number;
   annual: number;
   upfront: number;
@@ -36,17 +38,11 @@ function regionLabel(id: string): string {
   return REGIONS.find((region) => region.id === id)?.name ?? id;
 }
 
-function stamp(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  const sameYear = date.getFullYear() === new Date().getFullYear();
-  return date.toLocaleDateString(undefined, sameYear ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
-}
-
 const SHEET_SORTERS: Sorters<SheetCard> = {
   name: (sheet) => sheet.name,
   team: (sheet) => sheet.teamNames.join(", "),
   lines: (sheet) => sheet.items,
+  unpriced: (sheet) => sheet.unpricedCount,
   upfront: (sheet) => sheet.upfront,
   monthly: (sheet) => sheet.monthly,
   annual: (sheet) => sheet.annual,
@@ -54,6 +50,7 @@ const SHEET_SORTERS: Sorters<SheetCard> = {
 };
 
 export function SheetsPage() {
+  const { date, dateTime } = useDisplayFormat();
   const router = useRouter();
   const [sheets, setSheets] = useState<SheetCard[]>([]);
   const [query, setQuery] = useState("");
@@ -216,6 +213,7 @@ export function SheetsPage() {
                 <tr key={sheet.id}>
                   <td className="sheet-cell">
                     <Link href={`/s/${sheet.id}`}>{sheet.name}</Link>
+                    {sheet.unpricedCount > 0 && <span className="pill warn">Incomplete · {sheet.unpricedCount} unpriced</span>}
                     {sheet.permission === "owner" ? null : <span className="pill quiet">Shared · {sheet.permission}</span>}
                     <div className="sheet-meta">
                       {[sheet.clientName, sheet.businessUnit, sheet.department, regionLabel(sheet.region), sheet.devTest ? "Dev/Test" : "", ...sheet.tags].filter(Boolean).join(" · ")}
@@ -226,7 +224,7 @@ export function SheetsPage() {
                   {showUpfront ? <td className="right" data-label="Upfront">{sheet.upfront ? <Money value={sheet.upfront} currency={sheet.currency} /> : "—"}</td> : null}
                   <td className="right" data-label="Monthly"><b><Money value={sheet.monthly} currency={sheet.currency} /></b></td>
                   <td className="right" data-label="Annual"><Money value={sheet.annual} currency={sheet.currency} /></td>
-                  <td className="num" data-label="Updated" title={new Date(sheet.updatedAt).toLocaleString()}>{stamp(sheet.updatedAt)}</td>
+                  <td className="num" data-label="Updated" title={dateTime(sheet.updatedAt)}>{date(sheet.updatedAt)}</td>
                   <td className="sheet-row-actions">
                     <MoreMenu
                       label="⋯"
@@ -234,6 +232,7 @@ export function SheetsPage() {
                       align="right"
                       items={[
                         { label: "Open", href: `/s/${sheet.id}` },
+                        { label: "Change requests", href: `/studio/changes?sheetId=${encodeURIComponent(sheet.id)}` },
                         { label: "Duplicate", onSelect: () => void duplicate(sheet) },
                         ...(sheet.permission === "owner" ? [{
                           label: "Delete",
@@ -256,7 +255,7 @@ export function SheetsPage() {
               ))}
             </tbody>
           </table>
-          <Pager table={table} label="sheets" csv={{ filename: "sheets", columns: { name: "Sheet", team: "Teams", lines: "Lines", upfront: "Upfront", monthly: "Monthly", annual: "Annual", updated: "Updated" } }} />
+          <Pager table={table} label="sheets" csv={{ filename: "sheets", columns: { name: "Sheet", team: "Teams", lines: "Lines", unpriced: "Unpriced lines", upfront: "Upfront", monthly: "Monthly", annual: "Annual", updated: "Updated" } }} />
         </div>
       )}
     </div>

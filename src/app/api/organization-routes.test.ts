@@ -65,14 +65,21 @@ describe("PATCH /api/sheets/:id", () => {
   it("keeps the full activity path and scopes the save to the session organization", async () => {
     const save = vi.spyOn(sheets, "saveSheet").mockImplementation(async (id, owner): Promise<sheets.SheetRecord> => {
       expect(orgId()).toBe(member.orgId);
-      return { id, owner, name: "Test", document: blankDocument(), permission: "edit", createdAt: "", updatedAt: "" };
+      return { id, owner, revision: "rev2", name: "Test", document: blankDocument(), permission: "edit", createdAt: "", updatedAt: "" };
     });
-    const response = await patch('{"document":{"name":"Test"}}');
+    const response = await patch('{"document":{"name":"Test"},"expectedRevision":"rev1"}');
     expect(response.status).toBe(200);
     expect(activity.withActivity).toHaveBeenCalledWith("app", expect.any(Request), ["sheets", "s1"], member, expect.any(Function));
     expect(rbac.checkPermission).toHaveBeenCalledWith(member.id, "sheets:edit", { resourceType: "sheet", resourceId: "s1" });
-    expect(save).toHaveBeenCalledWith("s1", member.id, { name: "Test" });
+    expect(save).toHaveBeenCalledWith("s1", member.id, { name: "Test" }, "rev1");
     expect(hasOrg()).toBe(false);
+  });
+
+  it("rejects malformed revisions before saving", async () => {
+    const save = vi.spyOn(sheets, "saveSheet");
+    const response = await patch('{"document":{},"expectedRevision":42}');
+    expect(response.status).toBe(400);
+    expect(save).not.toHaveBeenCalled();
   });
 
   it("returns a JSON error for a malformed body", async () => {
@@ -88,4 +95,16 @@ describe("PATCH /api/sheets/:id", () => {
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: "Something went wrong." });
   });
+});
+
+it("requires edit permission before refreshing a sheet's prices", async () => {
+  vi.spyOn(auth, "userFromRequest").mockResolvedValue(member);
+  vi.spyOn(activity, "withActivity").mockImplementation((_family, _request, _path, _user, handle) => handle());
+  const permission = vi.spyOn(rbac, "checkPermission").mockResolvedValue(false);
+  const refresh = vi.spyOn(sheets, "checkSheetPrices");
+  const request = new Request(`${origin}/api/sheets/s1/price-check`, { method: "POST", headers: { origin } });
+  const response = await sheetRoutes.POST(request, { params: Promise.resolve({ path: ["s1", "price-check"] }) });
+  expect(response.status).toBe(403);
+  expect(permission).toHaveBeenCalledWith(member.id, "sheets:edit", { resourceType: "sheet", resourceId: "s1" });
+  expect(refresh).not.toHaveBeenCalled();
 });

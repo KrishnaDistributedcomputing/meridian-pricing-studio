@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { DialogFrame } from "./dialog-frame";
 
 export type ConfirmAsk = {
   title: string;
@@ -27,46 +28,14 @@ export function ConfirmDialog({
   onCancel: () => void;
   onConfirm: () => void | Promise<void>;
 }) {
-  const titleId = useId();
   const detailId = useId();
-  const cancelRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const busyRef = useRef(false);
-  busyRef.current = busy;
-
   useEffect(() => {
     if (!open) return;
     setBusy(false);
     setError("");
-    const frame = window.requestAnimationFrame(() => cancelRef.current?.focus());
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        if (!busyRef.current) onCancel();
-        return;
-      }
-      if (event.key !== "Tab" || !panelRef.current) return;
-      const focusable = [...panelRef.current.querySelectorAll<HTMLElement>("button:not(:disabled)")];
-      if (!focusable.length) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      window.removeEventListener("keydown", onKey, true);
-    };
-  }, [open, onCancel, title, item]);
+  }, [open, title, item]);
 
   if (!open) return null;
 
@@ -82,28 +51,18 @@ export function ConfirmDialog({
   }
 
   return (
-    <div className="dialog-back confirm-back" onMouseDown={() => { if (!busy) onCancel(); }}>
-      <div
-        ref={panelRef}
-        className="dialog confirm-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={detailId}
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        <h2 id={titleId}>{title}</h2>
-        <p id={detailId}>
-          <strong>{item}</strong>
-          {detail ? ` ${detail}` : ""}
-        </p>
-        {error ? <p className="warn">{error}</p> : null}
-        <div className="btn-row">
-          <button ref={cancelRef} className="btn" type="button" disabled={busy} onClick={onCancel}>Cancel</button>
-          <button className="btn danger" type="button" disabled={busy} onClick={() => void run()}>{busy ? "Working…" : confirmLabel}</button>
-        </div>
+    <DialogFrame title={title} descriptionId={detailId} onClose={onCancel} closeDisabled={busy} confirm>
+      <h2>{title}</h2>
+      <p id={detailId}>
+        <strong>{item}</strong>
+        {detail ? ` ${detail}` : ""}
+      </p>
+      {error ? <p className="warn">{error}</p> : null}
+      <div className="btn-row">
+        <button className="btn" type="button" disabled={busy} onClick={onCancel}>Cancel</button>
+        <button className="btn danger" type="button" disabled={busy} onClick={() => void run()}>{busy ? "Working…" : confirmLabel}</button>
       </div>
-    </div>
+    </DialogFrame>
   );
 }
 

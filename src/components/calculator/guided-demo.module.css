@@ -1,0 +1,19 @@
+.demo { color:var(--ink,#122843); font-size:14px; margin:16px 0; }
+.demo .top,.practice { background:var(--bg-elev,#fff); border:1px solid var(--line,#cedceb); border-radius:14px; padding:18px; margin:12px 0; scroll-margin-top:12px; }
+.demo .top h2 { font-size:22px; margin:0; letter-spacing:-.02em; }
+.top p,.practice p,.demo p.success { font-size:14px; color:var(--muted,#38536d); margin:7px 0; line-height:1.6; }
+.row { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.row>strong { margin-right:auto; color:var(--accent-active,#00579d); }
+.row button,.end button { cursor:pointer; font:inherit; font-weight:600; background:transparent; color:inherit; border:1px solid var(--line,#cddceb); border-radius:9px; padding:9px 12px; }
+.row button:disabled { opacity:.5; cursor:default; }
+.row .primary,.row button[aria-pressed=true],.end .primary { background:#066abf; color:white; }
+.progress { display:flex; gap:4px; margin:4px 0; }
+.progress button { flex:1 1 0; height:27px; padding:0; border:0; background:transparent; cursor:pointer; }
+.progress button::before { content:""; display:block; height:4px; border-radius:4px; background:var(--line,#d1dfed); }
+.progress button[data-done=true]::before { background:#007ac3; }
+.progress button[aria-current=step]::before { background:#008571; height:7px; }
+.figures { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr)); gap:10px; margin:15px 0; }
+.figures>div,.demo .success { padding:14px; background:var(--accent-soft,#e7f6ff); border-radius:10px; }
+.figures strong { display:block; margin-top:5px; font-size:22px; }
+.practice .row,.practice p { margin:16px 0; }
+.end { text-align:right; margin:12px 0; }

@@ -90,7 +90,8 @@ SMTP settings are optional. If unconfigured, the UI allows copying summary texts
 * **Build Bundle:** Must build with `NEXT_OUTPUT=standalone` so App Service can run a self-contained Node server via `sh start.sh`.
 * **App Settings (`infra/azure/main.bicep`):**
   * `APP_ORIGIN`: Explicitly set to `https://${siteName}.azurewebsites.net`.
-  * `DATABASE_URL`: Injected from the Azure Database for PostgreSQL Flexible Server resource with SSL required (`sslmode=require`).
+  * `DATABASE_URL`: Uses only the restricted `meridian_runtime` login with verified TLS (`sslmode=verify-full`).
+  * `MERIDIAN_SCHEMA_MODE`: Set to `external`. See the [isolated migration and rollout guide](azure-deployment.md).
   * `CRON_SECRET` & `MERIDIAN_ACCESS_SECRET`: Generated during provisioning and set directly as App Settings.
   * `NODE_ENV`: Set to `production`.
   * `HOSTNAME`: Set to `0.0.0.0`.

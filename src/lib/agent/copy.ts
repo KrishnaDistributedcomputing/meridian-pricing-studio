@@ -2,7 +2,7 @@ export const contactParagraphs = [
   "Meridian is the Azure pricing studio at pricing.azuretools.wiki, operated by AzureTools.wiki from Toronto, Ontario, Canada. It is an independent FinOps workspace. It is not an official Microsoft product, and a Meridian total is a retail estimate rather than an invoice.",
   "Write to support@azuretools.wiki for help with an account, a what-if sheet, a share link, or a question about how a meter was read. Include the sheet name, the region, and the size if the question is about a number. We read mail sent to that address.",
   "Sign-in, password reset, and new accounts are handled in the product. A reset link expires after 30 minutes and works once. Share links expire 90 days after they are created, and the owner can revoke one sooner from the sheet.",
-  "If you are preparing a customer bill of materials, start from the pricing guide and the sample architectures on the home page, then open the studio. Live meters are loaded there from Microsoft's public Retail Prices API. The contact address is for the people who run Meridian, not for Azure billing support.",
+  "To prepare a customer bill of materials, open a cost model on the homepage, adjust the quantities and review the Azure retail prices. Sign in to save the quote. For help with an Azure invoice, contact Azure billing support.",
   "Privacy details, including what an account stores and how long a session lasts, are on the privacy page. The about page explains the pricing method, the VM sizes the directory calls out, and the difference between retail list and a contract.",
 ];
 

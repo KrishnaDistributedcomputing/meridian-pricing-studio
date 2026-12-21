@@ -11,10 +11,10 @@ export async function listComments(db: EstimateDb, actorId: string, estimateId: 
             coalesce(nullif(u.display_name, ''), u.username, c.author_id) as author_name, c.created_at
      from saved_estimate_comments c
      left join users u on u.id = c.author_id
-     where c.estimate_id = $1
+     where c.estimate_id = $1 and (c.version_number is null or $2::int[] is null or c.version_number = any($2::int[]))
      order by c.created_at desc, c.id desc
      limit 200`,
-    [estimateId],
+    [estimateId, found.access.versions === "all" ? null : found.access.versions],
   );
   return {
     ok: true as const,

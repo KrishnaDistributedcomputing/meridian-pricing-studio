@@ -4,34 +4,46 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { forgetSheet, rememberSheet } from "@/lib/recent";
-import { costSheet, lineSupportsModel } from "@/lib/pricing/engine";
+import { costSheet, isFabricAssumption, lineSupportsModel } from "@/lib/pricing/engine";
 import { CURRENCIES, ENVIRONMENTS, ENVIRONMENT_LABEL, MODEL_SHORT, type BomLine, type Environment, type EstimateDocument, type PricingModel } from "@/lib/pricing/types";
-import { formatMoney, formatPercent } from "@/lib/format";
+import { formatPercent } from "@/lib/format";
+import { useDisplayFormat } from "@/lib/display-client";
 import { regionLabel, REGIONS } from "@/lib/azure/regions";
-import type { WorkDraft } from "@/lib/azure/resolve";
+import { describeCurrentLine } from "@/lib/describe";
+import { fieldRules, type NumberField } from "@/lib/pricing/line-input";
+import { logicalQuantity, withLogicalQuantity, withRuntimeHours } from "@/lib/pricing/workload";
+import { SheetQuotes, SheetSaves } from "./editor-state";
+import type { QuoteResult, WorkDraft } from "@/lib/azure/resolve";
 import { PAGE_SIZES, pageCount, sortRows, type SortState, type Sorters } from "./data-table";
 import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
+import { MailDialog } from "./sheet-mail-dialog";
 import { MoreMenu } from "./more-menu";
+import { SheetArchitecture } from "./architecture-catalog";
 import { CostDiagram } from "./cost-diagram";
-import type { PriceChange } from "@/lib/price-watch";
+import { SheetPriceDialog, type SavedSheet } from "./sheet-price-dialog";
 import { AddPanel } from "./configurators";
 import { Donut } from "./charts";
 import { Dialog, Field, Money, Percent, Tip } from "./ui";
 import { CAPACITY_GUIDE_URL, capacityTips, costSteps } from "@/lib/vm-capacity";
-import { environmentOf } from "@/lib/finops/plan";
+import { environmentOf, isHourly } from "@/lib/finops/plan";
 import { FinopsSummary, FinopsTabs, ForecastPanel, OptimizePanel, ReadinessPanel, ShowbackPanel, useFinops, type FinopsView } from "./finops-panels";
 
 /** Reservation terms a pay-as-you-go line could move to, for the "Reservation available" hint. */
-function reservable(line: BomLine): string {
+function reservable(line: BomLine, sheetHybridBenefit: boolean): string {
   if (line.model !== "payg") return "";
-  const terms = (["ri-1m", "ri-1", "ri-3"] as const).filter((model) => lineSupportsModel(line, model));
+  const terms = (["ri-1m", "ri-1", "ri-3"] as const).filter((model) => lineSupportsModel(line, model, sheetHybridBenefit));
   return terms.map((model) => MODEL_SHORT[model]).join(", ");
 }
 
 const MODELS: PricingModel[] = ["payg", "ri-1m", "ri-1", "ri-3", "sp-1", "sp-3", "spot", "low"];
 
 export function Editor({ id }: { id: string }) {
+  return <SheetEditor key={id} id={id} />;
+}
+
+function SheetEditor({ id }: { id: string }) {
+  const { money: formatMoney } = useDisplayFormat();
   const router = useRouter();
   const [doc, setDoc] = useState<EstimateDocument | null>(null);
   const [permission, setPermission] = useState("view");
@@ -48,20 +60,35 @@ export function Editor({ id }: { id: string }) {
   const [shareOpen, setShareOpen] = useState(false);
   const [mailOpen, setMailOpen] = useState(false);
   const [cloneOpen, setCloneOpen] = useState(false);
-  const [priceCheckOpen, setPriceCheckOpen] = useState(false);
+  const [previewSheet, setPreviewSheet] = useState<SavedSheet | null>(null);
   const { confirm, dialog } = useConfirm();
   const [adding, setAdding] = useState(false);
   const [view, setView] = useState<FinopsView>("bom");
-  const saveTimer = useRef<number | null>(null);
+  const invalid = useRef(new Map<string, Partial<Record<NumberField, string>>>());
   const latest = useRef<EstimateDocument | null>(null);
+  const lastSaved = useRef<SavedSheet | null>(null);
+  const [quotes] = useState(() => new SheetQuotes());
+  const [dirty, setDirty] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [saves] = useState(() => new SheetSaves(async (document) => {
+    const { sheet } = await api<{ sheet: SavedSheet }>(`/api/sheets/${id}`, {
+      method: "PATCH", body: JSON.stringify({ document, expectedRevision: lastSaved.current?.revision }),
+    });
+    lastSaved.current = sheet;
+  }, (state, message) => {
+    setStatus(state);
+    setDirty(state !== "Saved");
+    setSaveError(message ?? "");
+  }));
 
   useEffect(() => {
     let alive = true;
-    void api<{ sheet: { document: EstimateDocument; permission: string } }>(`/api/sheets/${id}`)
+    void api<{ sheet: SavedSheet }>(`/api/sheets/${id}`)
       .then((data) => {
         if (!alive) return;
         setDoc(data.sheet.document);
         latest.current = data.sheet.document;
+        lastSaved.current = data.sheet;
         rememberSheet({ id, name: data.sheet.document.name });
         setPermission(data.sheet.permission);
         setStatus("Saved");
@@ -69,23 +96,32 @@ export function Editor({ id }: { id: string }) {
       .catch((reason: Error) => setError(reason.message));
     return () => {
       alive = false;
+      latest.current = null;
     };
   }, [id]);
 
-  function update(next: EstimateDocument, repriceNote?: string) {
+  function update(next: EstimateDocument) {
+    if (permission === "view" || !latest.current) return;
+    if (invalid.current.size) {
+      const ids = new Set(next.items.map(item => item.id));
+      for (const key of invalid.current.keys()) if (!ids.has(key)) invalid.current.delete(key);
+    }
+    // Also cover commitment and scheduling changes made from the Optimize tab.
+    if (next.items !== latest.current.items) {
+      const previous = latest.current.items;
+      next = { ...next, items: next.items.map((item, i) => previous[i] === item ? item : describeCurrentLine(item)) };
+    }
     setDoc(next);
     latest.current = next;
-    if (permission === "view") return;
-    setStatus(repriceNote || "Saving…");
-    if (saveTimer.current) window.clearTimeout(saveTimer.current);
-    saveTimer.current = window.setTimeout(() => {
-      void api(`/api/sheets/${id}`, { method: "PATCH", body: JSON.stringify({ document: latest.current }) })
-        .then(() => setStatus("Saved"))
-        .catch((reason: Error) => {
-          setStatus("Not saved");
-          setError(reason.message);
-        });
-    }, 700);
+    saves.stage(next, !invalid.current.size);
+  }
+
+  async function afterSave(action: () => void) {
+    if (quotes.pending) {
+      setError("Pricing is still in progress. Wait for it to finish, then try again.");
+      return;
+    }
+    if ((permission === "view" || await saves.flush()) && latest.current && !quotes.pending) action();
   }
 
   const cost = useMemo(() => (doc ? costSheet(doc) : null), [doc]);
@@ -121,61 +157,53 @@ export function Editor({ id }: { id: string }) {
   };
   const groups = groupRows(visible, groupBy);
 
-  const add = async (drafts: WorkDraft[]) => {
+  function requestQuote(drafts: WorkDraft[], target?: BomLine) {
     setBusy(true);
     setError("");
-    try {
-      const quoted = await api<{ lines: BomLine[]; warnings: string[]; unitsPerUsd: number; fxSource: EstimateDocument["fxSource"] }>("/api/prices/quote", {
-        method: "POST",
-        body: JSON.stringify({ currency: sheet.currency, drafts: drafts.map((draft) => ({ ...draft, region: draft.region || sheet.defaultRegion })) }),
-      });
-      update({
-        ...sheet,
-        unitsPerUsd: quoted.unitsPerUsd || sheet.unitsPerUsd,
-        fxSource: quoted.fxSource || sheet.fxSource,
-        items: [...sheet.items, ...quoted.lines],
-      });
-      if (quoted.warnings?.length) setError(quoted.warnings[0]);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Pricing failed.");
-    } finally {
-      setBusy(false);
-    }
+    const request = api<QuoteResult>("/api/prices/quote", {
+      method: "POST", body: JSON.stringify({ currency: sheet.currency, drafts }),
+    });
+    void quotes.resolve(sheet, target, request, () => latest.current, update, setError)
+      .finally(() => setBusy(quotes.pending > 0));
+  }
+
+  const add = (drafts: WorkDraft[]) => {
+    requestQuote(drafts.map(draft => ({ ...draft, region: draft.region || sheet.defaultRegion })));
   };
 
-  /** Reprice one line from its draft with a change, keeping what the user set on the line. */
-  const requoteLine = async (index: number, draftPatch: WorkDraft) => {
-    const line = sheet.items[index];
-    if (!line) return;
-    setBusy(true);
-    setError("");
-    try {
-      const quoted = await api<{ lines: BomLine[]; warnings?: string[] }>("/api/prices/quote", {
-        method: "POST",
-        body: JSON.stringify({
-          currency: sheet.currency,
-          drafts: [{ ...line.draft, role: line.role, group: line.group, notes: line.notes, model: line.model, riBilling: line.riBilling, hoursPerMonth: line.hoursPerMonth, quantity: line.quantity, ...draftPatch }],
-        }),
-      });
-      const fresh = quoted.lines[0];
-      if (!fresh) throw new Error(quoted.warnings?.[0] || "Pricing did not return the line");
-      const items = sheet.items.map((item, i) => (i === index ? { ...item, ...fresh, id: item.id, role: item.role, group: item.group, notes: item.notes } : item));
-      update({ ...sheet, items });
-      if (quoted.warnings?.[0]) setError(quoted.warnings[0]);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not reprice that line.");
-    } finally {
-      setBusy(false);
-    }
+  const requoteLine = (line: BomLine, draftPatch: WorkDraft) => {
+    requestQuote([{
+      ...line.draft, kind: line.kind, region: line.region, sku: line.sku, role: line.role, group: line.group,
+      notes: line.notes, model: line.model, riBilling: line.riBilling, hoursPerMonth: line.hoursPerMonth,
+      quantity: line.quantity, ...draftPatch,
+    }], line);
   };
 
-  const patchLine = (index: number, patch: Partial<BomLine>) => {
-    const items = sheet.items.map((line, i) => (i === index ? { ...line, ...patch } : line));
-    update({ ...sheet, items });
+  const patchLine = (id: string, patch: Partial<BomLine>) => {
+    const current = latest.current;
+    if (!current) return;
+    const items = current.items.map(line => line.id === id ? { ...line, ...patch } : line);
+    update({ ...current, items });
   };
+
+  function changeNumber(line: BomLine, field: NumberField, value: string) {
+    const number = value === "" ? NaN : Number(value);
+    const errors = { ...invalid.current.get(line.id) };
+    const valid = fieldRules(line, field).valid(number);
+    if (valid) delete errors[field];
+    else errors[field] = value;
+    if (Object.keys(errors).length) invalid.current.set(line.id, errors);
+    else invalid.current.delete(line.id);
+    if (!valid) return patchLine(line.id, {});
+    if (field === "hoursPerMonth") {
+      patchLine(line.id, withRuntimeHours(line, number));
+    } else if (["redis", "cassandra", "disk", "aks", "bandwidth"].includes(line.kind)) {
+      patchLine(line.id, withLogicalQuantity(line, number));
+    } else patchLine(line.id, { [field]: number });
+  }
 
   const move = (from: number, to: number) => {
-    if (from === to || readOnly || from < 0 || to < 0) return;
+    if (from === to || readOnly || !Number.isInteger(from) || from < 0 || from >= sheet.items.length || to < 0) return;
     const items = [...sheet.items];
     const [row] = items.splice(from, 1);
     items.splice(to, 0, row);
@@ -191,15 +219,26 @@ export function Editor({ id }: { id: string }) {
           <input className="name-input" value={doc.name} disabled={readOnly} onChange={(event) => update({ ...doc, name: event.target.value })} />
         </label>
         <div className="btn-row sheet-actions">
-          <button type="button" className="btn quiet" onClick={() => setShareOpen(true)}>Share</button>
+          {doc.architectureId && (
+            <button type="button" className="btn primary" onClick={() => setView(view === "diagram" ? "bom" : "diagram")}>
+              {view === "diagram" ? "View costs" : "View architecture"}
+            </button>
+          )}
+          {!readOnly && (
+            <button type="button" className="btn" onClick={() => setPreviewSheet(lastSaved.current)}
+              disabled={!doc.items.length || busy || dirty}
+              title={dirty ? "Wait for your edits to save first." : !doc.items.length ? "Add a service first." : "Preview new Azure retail prices before saving."}>
+              Refresh Azure pricing
+            </button>
+          )}
+          <button type="button" className="btn quiet" onClick={() => void afterSave(() => setShareOpen(true))}>Share</button>
           <MoreMenu
             items={[
-              { label: "Clone…", onSelect: () => setCloneOpen(true) },
-              ...(readOnly ? [] : [{ label: "Check for price changes…", onSelect: () => setPriceCheckOpen(true) }]),
-              ...(readOnly ? [] : [{ label: "Email summary…", onSelect: () => setMailOpen(true) }]),
-              { label: "Print quote", href: `/s/${id}/quote` },
-              { label: "Download CSV", href: `/api/sheets/${id}/csv` },
-              { label: "Download JSON", onSelect: () => downloadJson(doc) },
+              { label: "Clone…", onSelect: () => void afterSave(() => setCloneOpen(true)) },
+              ...(readOnly ? [] : [{ label: "Email summary…", onSelect: () => void afterSave(() => setMailOpen(true)) }]),
+              { label: "Print quote", onSelect: () => void afterSave(() => window.location.assign(`/s/${id}/quote`)) },
+              { label: "Download CSV", onSelect: () => void afterSave(() => window.location.assign(`/api/sheets/${id}/csv`)) },
+              { label: "Download JSON", onSelect: () => void afterSave(() => downloadJson(lastSaved.current!.document)) },
               { label: "Report missing field or price…", href: `/feedback?sheet=${encodeURIComponent(id)}&page=${encodeURIComponent(`/s/${id}`)}` },
               ...(permission === "owner"
                 ? [{
@@ -219,9 +258,16 @@ export function Editor({ id }: { id: string }) {
                 : []),
             ]}
           />
-          <span className="muted">{status}{readOnly ? " · view only" : ""}</span>
+          <span className="muted" role="status">{status}{readOnly ? " · view only" : ""}</span>
         </div>
         </div>
+        {saveError && <p className="warn" role="alert">{saveError} <button className="text-btn" type="button"
+          onClick={() => void saves.flush()}>Retry save</button></p>}
+        {invalid.current.size > 0 && <p className="warn" role="alert">
+          Check the quantities and hours for {doc.items.filter(item => invalid.current.has(item.id)).map(item => item.role).join(", ")}.
+          Totals use the last valid values. Saving and exports are paused.
+        </p>}
+        {error ? <p className="warn" role="alert">{error}</p> : null}
       </section>
 
       <section>
@@ -230,19 +276,23 @@ export function Editor({ id }: { id: string }) {
         {view === "forecast" ? <ForecastPanel doc={doc} cost={cost} readOnly={readOnly} update={update} finops={finops} /> : null}
         {view === "showback" ? <ShowbackPanel doc={doc} cost={cost} readOnly={readOnly} update={update} /> : null}
         {view === "readiness" ? <ReadinessPanel finops={finops} /> : null}
-        {view === "diagram" ? <CostDiagram doc={doc} cost={cost} /> : null}
+        {view === "diagram" ? (
+          <>
+            {doc.architectureId && <SheetArchitecture doc={doc} cost={cost} />}
+            <CostDiagram doc={doc} cost={cost} />
+          </>
+        ) : null}
         {view === "bom" ? (<>
         <div className="bom-tools">
           {readOnly ? null : <button type="button" className="btn primary" onClick={() => setAdding(true)}>Add a service</button>}
-          <input className="text-input bom-filter" placeholder="Filter this BOM" value={query} onChange={(event) => { setQuery(event.target.value); setLinePage(1); }} />
-          <select className="text-input bom-group" value={groupBy} onChange={(event) => setGroupBy(event.target.value as typeof groupBy)}>
+          <input className="text-input bom-filter" aria-label="Filter this BOM" placeholder="Filter this BOM" value={query} onChange={(event) => { setQuery(event.target.value); setLinePage(1); }} />
+          <select className="text-input bom-group" aria-label="Group lines by" value={groupBy} onChange={(event) => setGroupBy(event.target.value as typeof groupBy)}>
             <option value="none">No grouping</option>
             <option value="service">Group by service</option>
             <option value="tag">Group by tag</option>
           </select>
           <span className="muted num">{filtered.length} of {doc.items.length}</span>
         </div>
-        {error ? <p className="warn">{error}</p> : null}
         <div className="bom card flat">
           <div className="bom-head">
             <span />
@@ -269,7 +319,10 @@ export function Editor({ id }: { id: string }) {
                             title: "Delete group",
                             item: group.label,
                             detail: `All ${count} line ${count === 1 ? "item" : "items"} in this group are removed from the what-if sheet.`,
-                            onConfirm: () => update({ ...doc, items: doc.items.filter((line) => groupKey(line, mode) !== group.label) }),
+                            onConfirm: () => {
+                              const current = latest.current;
+                              if (current) update({ ...current, items: current.items.filter(line => groupKey(line, mode) !== group.label) });
+                            },
                           });
                         }}
                       >
@@ -292,14 +345,19 @@ export function Editor({ id }: { id: string }) {
                   readOnly={readOnly}
                   draggable={!needle && !lineSort && groupBy === "none" && !readOnly}
                   onOpen={() => setOpen(open === line.id ? null : line.id)}
-                  onChange={(patch) => patchLine(index, patch)}
-                  onRequote={(patch) => void requoteLine(index, patch)}
+                  onChange={(patch) => patchLine(line.id, patch)}
+                  invalid={invalid.current.get(line.id)}
+                  onNumber={(field, value) => changeNumber(line, field, value)}
+                  onRequote={(patch) => requoteLine(line, patch)}
                   onDuplicate={() => update({ ...doc, items: [...doc.items.slice(0, index + 1), { ...line, id: crypto.randomUUID(), role: `${line.role} copy` }, ...doc.items.slice(index + 1)] })}
                   onDelete={() => confirm({
                     title: "Delete line",
                     item: line.role || line.serviceName || "This line",
                     detail: "It is removed from this what-if sheet. The sheet saves without it.",
-                    onConfirm: () => update({ ...doc, items: doc.items.filter((_, i) => i !== index) }),
+                    onConfirm: () => {
+                      const current = latest.current;
+                      if (current) update({ ...current, items: current.items.filter(item => item.id !== line.id) });
+                    },
                   })}
                   onDrop={(from) => move(from, index)}
                 />
@@ -330,26 +388,31 @@ export function Editor({ id }: { id: string }) {
 
       <aside className="rail">
         <div className="card pad">
-          <div className="muted">Monthly, after discount and support</div>
+          <div className="muted">{cost.unpricedCount ? "Incomplete monthly subtotal" : "Monthly, after discount and support"}</div>
           <div className="total num">{formatMoney(cost.monthly, doc.currency)}</div>
-          {cost.savingsVsPaygPct != null ? <div className="good">Saves {formatPercent(cost.savingsVsPaygPct)} versus pay as you go</div> : null}
+          {cost.savingsVsPaygPct != null && <div className={cost.savingsVsPaygPct < 0 ? "warn" : "good"}>
+            {formatPercent(Math.abs(cost.savingsVsPaygPct))} {cost.savingsVsPaygPct < 0 ? "above" : "savings versus"} pay as you go before support
+          </div>}
           <div className="stat-grid" style={{ marginTop: 12 }}>
             <div><span>Upfront</span><b className="num">{formatMoney(cost.upfront, doc.currency)}</b></div>
-            <div><span>Annual</span><b className="num">{formatMoney(cost.annual, doc.currency)}</b></div>
+            <div><span>Annual recurring</span><b className="num">{formatMoney(cost.annual, doc.currency)}</b></div>
             <div><span>3-year total</span><b className="num">{formatMoney(cost.tco3y, doc.currency)}</b></div>
-            <div><span>Support</span><b className="num">{formatMoney(cost.supportMonthly, doc.currency)}</b></div>
+            <div><span>Support</span><b className="num">{cost.supportUnavailable ? "—" : formatMoney(cost.supportMonthly, doc.currency)}</b></div>
           </div>
-          {doc.fxSource === "unavailable" && doc.currency !== "USD" ? <p className="warn">Currency conversion is unavailable, so support is shown as if it were USD.</p> : null}
-          {cost.unpricedCount ? <p className="warn">{cost.unpricedCount} lines are unpriced and are not treated as free.</p> : null}
+          {cost.upfront > 0 && <p className="muted">Upfront payments are separate from recurring costs. The three-year total includes renewals.</p>}
+          {doc.eaDiscountPct > 0 && <p className="muted">The {doc.eaDiscountPct}% discount applies to usage and commitments. {doc.items.some(isFabricAssumption) ? "Support and fixed Fabric budgets are excluded." : "Support is excluded."}</p>}
+          {cost.supportUnavailable && <p className="warn">Support is excluded because the exchange rate is unavailable.</p>}
+          {cost.unpricedCount ? <p className="warn">Incomplete total · {cost.unpricedCount} {cost.unpricedCount === 1 ? "line is" : "lines are"} unpriced and excluded.</p> : null}
         </div>
         <FinopsSummary doc={doc} finops={finops} onOpen={setView} />
         {cost.byFamily.length ? (
           <div className="card pad">
-            <Donut slices={cost.byFamily.map((family) => ({ label: family.family, value: family.monthly + family.upfront / 12 }))} />
+            <p className="muted">Monthly by service family, excluding support. Upfront costs are spread over each term.</p>
+            <Donut slices={cost.byFamily.map((family) => ({ label: family.family, value: family.amortizedMonthly }))} />
             {cost.byFamily.slice(0, 6).map((family) => (
               <div className="family-row" key={family.family}>
                 <span>{family.family}</span>
-                <b className="num">{formatMoney(family.monthly, doc.currency)}</b>
+                <b className="num">{formatMoney(family.amortizedMonthly, doc.currency)}</b>
               </div>
             ))}
           </div>
@@ -357,7 +420,7 @@ export function Editor({ id }: { id: string }) {
       </aside>
 
       <div className="mobile-total">
-        <span>Monthly</span>
+        <span>{cost.unpricedCount ? "Partial monthly total" : "Monthly"}</span>
         <b className="num">{formatMoney(cost.monthly, doc.currency)}</b>
       </div>
 
@@ -374,15 +437,20 @@ export function Editor({ id }: { id: string }) {
       </Dialog>
       {dialog}
       <ShareDialog id={id} open={shareOpen} owner={permission === "owner"} onClose={() => setShareOpen(false)} />
-      <MailDialog id={id} open={mailOpen} name={doc.name} onClose={() => setMailOpen(false)} />
-      {priceCheckOpen ? (
-        <PriceCheckDialog
+      {mailOpen && <MailDialog id={id} onClose={() => setMailOpen(false)} />}
+      {previewSheet ? (
+        <SheetPriceDialog
           id={id}
-          currency={doc.currency}
-          onClose={() => setPriceCheckOpen(false)}
-          onApply={(fresh) => {
-            update({ ...doc, items: fresh.items, unitsPerUsd: fresh.unitsPerUsd, fxSource: fresh.fxSource }, "Applying current prices…");
-            setPriceCheckOpen(false);
+          saved={previewSheet.document}
+          revision={previewSheet.revision}
+          onClose={() => setPreviewSheet(null)}
+          onSaved={(sheet) => {
+            latest.current = sheet.document;
+            lastSaved.current = sheet;
+            setDoc(sheet.document);
+            setError("");
+            setStatus("Refreshed prices saved");
+            setPreviewSheet(null);
           }}
         />
       ) : null}
@@ -407,11 +475,15 @@ function BomRow({
   onDelete,
   onDrop,
   onRequote,
+  invalid,
+  onNumber,
 }: {
+  invalid?: Partial<Record<NumberField, string>>;
+  onNumber: (field: NumberField, value: string) => void;
   sheetId: string;
   index: number;
   line: BomLine;
-  cost: { upfront: number; monthly: number; annual: number; savingsPct: number | null; unpriced: boolean };
+  cost: { upfront: number; monthly: number; annual: number; savingsPct: number | null; unpriced: boolean; missingCompute?: boolean };
   currency: string;
   sheetTerms: { eaDiscountPct: number; devTest: boolean; hybridBenefit: boolean };
   expanded: boolean;
@@ -424,6 +496,23 @@ function BomRow({
   onDelete: () => void;
   onDrop: (from: number) => void;
 }) {
+  const terms = reservable(line, sheetTerms.hybridBenefit);
+  const numberInput = (field: NumberField) => {
+    const rules = fieldRules(line, field);
+    const value = field === "quantity" ? logicalQuantity(line) : line.hoursPerMonth;
+    const error = invalid?.[field] !== undefined;
+    const id = `line-${line.id}-${field}`;
+    return <div className="field">
+      <label className="field-label" htmlFor={id}>{rules.label}</label>
+      <input id={id} className="text-input" type="number" required disabled={readOnly}
+        step={rules.integer ? 1 : "any"} min={0} max={rules.max}
+        value={invalid?.[field] ?? value} aria-invalid={error} aria-describedby={error ? id + "-error" : undefined}
+        onChange={event => onNumber(field, event.target.value)} />
+      {error && <span className="warn small" id={id + "-error"}>{rules.error}</span>}
+      {!error && line.kind === "vm" && field === "quantity" && value === 0 &&
+        <span className="small muted">Zero VMs. Separate disks and traffic can still incur charges.</span>}
+    </div>;
+  };
   return (
     <article
       className="bom-row"
@@ -436,11 +525,12 @@ function BomRow({
       <button type="button" className="handle" aria-label="Drag to reorder" disabled={!draggable}>⋮⋮</button>
       <div>
         <header>
-          <input className="role" disabled={readOnly} value={line.role} onChange={(event) => onChange({ role: event.target.value })} />
+          <input className="role" aria-label={`Role for ${line.serviceName} · ${line.id.slice(0, 8)}`} disabled={readOnly} value={line.role} onChange={(event) => onChange({ role: event.target.value })} />
           <span className="pill">{line.serviceFamily}</span>
-          {line.priceSource === "unpriced" || cost.unpriced ? <span className="pill warn">Price unavailable</span> : null}
+          {line.priceSource === "unpriced" || cost.unpriced ? <span className="pill warn">{cost.missingCompute ? "VM compute rate unavailable" : "Price unavailable"}</span> : null}
           {line.priceSource === "reference" ? <span className="pill warn">Reference rate</span> : null}
-          {reservable(line) ? <span className="pill" title={`Reservations published for this meter: ${reservable(line)}. Change the commitment under Edit.`}>Reservation available</span> : null}
+          {line.priceSource === "stale" ? <span className="pill warn" title="Azure prices could not be refreshed. Verify this rate before sharing.">Stale rate</span> : null}
+          {terms ? <span className="pill" title={`Reservations published for this meter: ${terms}. Change the commitment under Edit.`}>Reservation available</span> : null}
         </header>
         <p className="spec">
           {line.spec} <Tip label={line.spec} />
@@ -453,13 +543,19 @@ function BomRow({
         </div>
         {expanded ? (
           <div className="expand">
-            <Field label="Hours / month"><input className="text-input" type="number" disabled={readOnly} value={line.hoursPerMonth} onChange={(event) => onChange({ hoursPerMonth: Number(event.target.value) })} /></Field>
-            <Field label="Quantity"><input className="text-input" type="number" disabled={readOnly} value={line.quantity} onChange={(event) => onChange({ quantity: Number(event.target.value) })} /></Field>
+            {(isHourly(line) || line.prices.standard?.unit === "day") && numberInput("hoursPerMonth")}
+            {numberInput("quantity")}
             <Field label="Commitment">
               <select className="text-input" disabled={readOnly} value={line.model} onChange={(event) => onChange({ model: event.target.value as PricingModel })}>
-                {MODELS.filter((model) => model === "payg" || model === line.model || lineSupportsModel(line, model)).map((model) => <option key={model} value={model}>{MODEL_SHORT[model]}</option>)}
+                {MODELS.filter((model) => model === "payg" || model === line.model || lineSupportsModel(line, model, sheetTerms.hybridBenefit)).map((model) => <option key={model} value={model}>{MODEL_SHORT[model]}</option>)}
               </select>
             </Field>
+            {line.model.startsWith("ri-") && <Field label="Reservation billing">
+              <select className="text-input" disabled={readOnly} value={line.riBilling} onChange={event => onChange({ riBilling: event.target.value === "upfront" ? "upfront" : "monthly" })}>
+                <option value="monthly">Monthly</option>
+                <option value="upfront">Upfront</option>
+              </select>
+            </Field>}
             {line.kind === "vm" ? <SiteRecoveryFields line={line} readOnly={readOnly} onRequote={onRequote} /> : null}
             {line.kind === "vm" ? <VmGuide line={line} sheetTerms={sheetTerms} currency={currency} /> : null}
             <Field label="Group tag" hint="The workload this line belongs to. Budget & forecast plans migration waves by this tag."><input className="text-input" disabled={readOnly} value={line.group} onChange={(event) => onChange({ group: event.target.value })} /></Field>
@@ -472,7 +568,7 @@ function BomRow({
             <Field label="Cost centre" hint="Use the value of your Azure costCenter tag so showback matches the invoice."><input className="text-input" disabled={readOnly} value={line.costCenter ?? ""} maxLength={80} onChange={(event) => onChange({ costCenter: event.target.value })} /></Field>
             <Field label="Owner" hint="The team or person accountable for this spend."><input className="text-input" disabled={readOnly} value={line.owner ?? ""} maxLength={120} onChange={(event) => onChange({ owner: event.target.value })} /></Field>
             {line.kind === "aks" ? <TeamSplitField line={line} readOnly={readOnly} onChange={(teamSplit) => onChange({ teamSplit })} /> : null}
-            {line.prices?.ahb ? (
+            {line.prices?.ahb || line.components.some(part => part.followParent && part.prices.ahb) ? (
               <Field label="Hybrid Benefit" hint="Bring your own Windows Server or SQL Server licences with Software Assurance.">
                 <select className="text-input" disabled={readOnly} value={line.hybridBenefit == null ? "" : line.hybridBenefit ? "on" : "off"} onChange={(event) => onChange({ hybridBenefit: event.target.value === "" ? null : event.target.value === "on" })}>
                   <option value="">Sheet default</option>
@@ -508,6 +604,7 @@ function Figure({ label, value, currency, extra }: { label: string; value: numbe
       <span>{label}</span>
       <b>{value == null ? "—" : <Money value={value} currency={currency} />}</b>
       {extra != null && extra > 0.004 ? <span className="good"><Percent value={extra} /></span> : null}
+      {extra != null && extra < -0.004 ? <span className="warn"><Percent value={-extra} /> above PAYG</span> : null}
     </div>
   );
 }
@@ -548,6 +645,7 @@ function downloadJson(doc: EstimateDocument) {
 }
 
 function ShareDialog({ id, open, owner, onClose }: { id: string; open: boolean; owner: boolean; onClose: () => void }) {
+  const { dateTime } = useDisplayFormat();
   const [username, setUsername] = useState("");
   const [permission, setPermission] = useState("view");
   const [shares, setShares] = useState<{ username: string; permission: string }[]>([]);
@@ -595,7 +693,7 @@ function ShareDialog({ id, open, owner, onClose }: { id: string; open: boolean; 
         {links.filter((link) => !link.revoked && !link.expired).map((link) => (
           <li key={link.token}>
             <a href={`/shared/${link.token}`}>{`/shared/${link.token.slice(0, 8)}…`}</a>
-            {link.expiresAt ? <span className="muted">Expires {new Date(link.expiresAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}</span> : null}
+            {link.expiresAt ? <span className="muted">Expires {dateTime(link.expiresAt)}</span> : null}
             <button type="button" className="btn quiet" onClick={() => confirm({
               title: "Revoke share link",
               item: `/shared/${link.token.slice(0, 8)}…`,
@@ -610,82 +708,6 @@ function ShareDialog({ id, open, owner, onClose }: { id: string; open: boolean; 
         ))}
       </ul>
       {message ? <p>{message}</p> : null}
-    </Dialog>
-  );
-}
-
-function MailDialog({ id, open, name, onClose }: { id: string; open: boolean; name: string; onClose: () => void }) {
-  const [to, setTo] = useState("");
-  const [note, setNote] = useState("");
-  const [result, setResult] = useState<{ text: string; smtpConfigured: boolean; sent?: boolean; shareUrl?: string } | null>(null);
-  return (
-    <Dialog title="Email this estimate" open={open} onClose={onClose}>
-      <form className="stack" onSubmit={(event) => {
-        event.preventDefault();
-        void api<{ text: string; smtpConfigured: boolean; sent?: boolean; shareUrl?: string }>(`/api/sheets/${id}/email`, { method: "POST", body: JSON.stringify({ to, note, subject: name }) })
-          .then(setResult)
-          .catch((reason: Error) => setResult({ text: reason.message, smtpConfigured: false }));
-      }}>
-        <Field label="To"><input className="text-input" value={to} onChange={(event) => setTo(event.target.value)} placeholder="name@company.com" /></Field>
-        <Field label="Note"><textarea className="text-input" value={note} onChange={(event) => setNote(event.target.value)} /></Field>
-        <button className="btn primary" type="submit">Prepare email</button>
-      </form>
-      {result ? (
-        <div className="stack" style={{ marginTop: 12 }}>
-          <p>{result.smtpConfigured ? "A server mailbox is configured, so this can send directly." : "No mailbox is configured. Use your own mail app or copy the summary."}</p>
-          <textarea className="text-input" readOnly value={result.text} />
-          <div className="btn-row">
-            <a className="btn quiet" href={`mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(name)}&body=${encodeURIComponent(result.text)}`}>Open mail app</a>
-            <button type="button" className="btn quiet" onClick={() => void navigator.clipboard.writeText(result.text)}>Copy summary</button>
-          </div>
-          {result.shareUrl ? <a href={result.shareUrl}>Read-only quote link</a> : null}
-        </div>
-      ) : null}
-    </Dialog>
-  );
-}
-
-/** Prices the sheet again from Microsoft's current list prices and shows the lines that moved. */
-function PriceCheckDialog({ id, currency, onClose, onApply }: { id: string; currency: string; onClose: () => void; onApply: (fresh: EstimateDocument) => void }) {
-  const [result, setResult] = useState<{ changes: PriceChange[]; document: EstimateDocument; warnings: string[] } | null>(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    void api<{ changes: PriceChange[]; document: EstimateDocument; warnings: string[] }>(`/api/sheets/${id}/price-check`, { method: "POST" })
-      .then(setResult)
-      .catch((reason: Error) => setError(reason.message));
-  }, [id]);
-  const before = result?.changes.reduce((sum, change) => sum + change.before, 0) ?? 0;
-  const after = result?.changes.reduce((sum, change) => sum + change.after, 0) ?? 0;
-  return (
-    <Dialog title="Check for price changes" open onClose={onClose}>
-      <div className="stack">
-        {error ? <p className="warn">{error}</p> : null}
-        {!result && !error ? <p className="muted">Pricing every line again from Microsoft&apos;s current list prices…</p> : null}
-        {result && result.changes.length === 0 ? <p>No line has moved by 1% or more since it was priced.</p> : null}
-        {result && result.changes.length ? (
-          <>
-            <p>{result.changes.length} {result.changes.length === 1 ? "line has" : "lines have"} a different monthly cost at today&apos;s list prices ({formatMoney(after - before, currency)} a month in total).</p>
-            <table className="data price-check">
-              <thead><tr><th>Line</th><th className="num">Saved</th><th className="num">Now</th><th className="num">Change</th></tr></thead>
-              <tbody>
-                {result.changes.map((change) => (
-                  <tr key={change.id}>
-                    <td>{change.role}</td>
-                    <td className="num">{formatMoney(change.before, currency)}</td>
-                    <td className="num">{formatMoney(change.after, currency)}</td>
-                    <td className={`num ${change.pct > 0 ? "price-up" : "price-down"}`}>{change.pct > 0 ? "+" : ""}{change.pct.toFixed(1)}%</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {result.warnings.length ? <p className="muted small">{result.warnings.length} {result.warnings.length === 1 ? "line" : "lines"} could not be priced just now and keep their saved price.</p> : null}
-            <div className="btn-row">
-              <button type="button" className="btn primary" onClick={() => onApply(result.document)}>Apply current prices</button>
-              <button type="button" className="btn quiet" onClick={onClose}>Keep saved prices</button>
-            </div>
-          </>
-        ) : null}
-      </div>
     </Dialog>
   );
 }
@@ -769,7 +791,8 @@ function SiteRecoveryFields({ line, readOnly, onRequote }: { line: BomLine; read
 
 /** For a VM line: how its cost is reached, and how to design for capacity (Microsoft Well-Architected). */
 function VmGuide({ line, sheetTerms, currency }: { line: BomLine; sheetTerms: { eaDiscountPct: number; devTest: boolean; hybridBenefit: boolean }; currency: string }) {
-  const steps = costSteps(line, sheetTerms, (value) => formatMoney(value, currency, value > 0 && value < 1 ? 4 : 2));
+  const { rate } = useDisplayFormat();
+  const steps = costSteps(line, sheetTerms, (value) => rate(value, currency, value > 0 && value < 1 ? 4 : 2));
   const tips = capacityTips(line);
   return (
     <div className="vm-guide span-all">

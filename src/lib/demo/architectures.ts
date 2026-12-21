@@ -93,7 +93,7 @@ export const ARCHITECTURES: DemoArchitecture[] = [
       flat("Data disks", "Premium SSD v2 · 2 × 256 GiB capacity", "2", 45.23),
       priced("PostgreSQL Flexible Server", "General Purpose Ddsv5 · 4 vCore", "1", POSTGRES, 1),
       flat("Load balancer", "Standard included rules", "1", 18.25),
-      flat("Outbound egress", "500 GB internet, first 100 GB at no charge", "500 GB", 32),
+      flat("Outbound egress", "500 GB internet, Microsoft network with 100 GB included", "500 GB", 34.8),
     ],
   },
   {
@@ -111,7 +111,7 @@ export const ARCHITECTURES: DemoArchitecture[] = [
       priced("User pool", "4 × Standard_D8s_v5", "4", D8, 4),
       priced("Managed Redis", "Balanced B10 · primary and replica", "2", REDIS, 2),
       flat("Persistent volumes", "4 × Premium SSD P30", "4", 540.68),
-      flat("Outbound egress", "1 TB internet, first 100 GB at no charge", "1 TB", 72),
+      flat("Outbound egress", "1 TB internet, Microsoft network with 100 GB included", "1 TB", 78.3),
     ],
   },
   {
@@ -128,7 +128,7 @@ export const ARCHITECTURES: DemoArchitecture[] = [
       priced("GPU inference", "1 × Standard_NC4as_T4_v3 · East US", "1", NC, 1),
       flat("Corpus storage", "Hot LRS blob · 2 TB · sample", "2 TB", 46),
       flat("Private endpoints", "2 endpoints · sample list rate", "2", 14.6),
-      flat("Outbound egress", "200 GB internet, first 100 GB at no charge", "200 GB", 8),
+      flat("Outbound egress", "200 GB internet, Microsoft network with 100 GB included", "200 GB", 8.7),
     ],
   },
   {

@@ -1,0 +1,12 @@
+.outlook { display: grid; gap: 10px; align-content: center; border: 1px solid var(--line); background: var(--bg-elev); border-radius: 14px; padding: 18px; min-width: 0; box-shadow: var(--shadow); font-variant-numeric: tabular-nums; }
+.heading, .legend, .result { display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); }
+.heading h3 { color: var(--ink); font-size: 16px; }
+.legend { justify-content: flex-start; }
+.legend span { display: flex; align-items: center; gap: 6px; }
+.legend span::before { content: ""; width: 16px; border-bottom: 3px solid var(--accent); }
+.legend span + span::before { border-bottom: 2px dashed var(--muted); }
+.outlook svg { display: block; width: 100%; max-height: 193px; overflow: visible; }
+.outlook text { fill: var(--muted); font-size: 12px; }
+.outlook input { accent-color: var(--accent); width: 100%; margin: 0; cursor: pointer; }
+.result strong { margin-left: 4px; font-size: 16px; color: var(--ink); overflow-wrap: anywhere; }
+.outlook p { font-size: 12px; }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useDisplayFormat } from "@/lib/display-client";
 import { useCallback, useEffect, useState } from "react";
 import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { api } from "./api";
@@ -29,6 +30,7 @@ const ORG_SORTERS: Sorters<PlatformOrg> = {
 
 /** Every organization on this Meridian service, for platform administrators. */
 export function PlatformOrgs() {
+  const { date } = useDisplayFormat();
   const { confirm, dialog } = useConfirm();
   const [orgs, setOrgs] = useState<PlatformOrg[] | null>(null);
   const orgTable = useTable(orgs ?? [], ORG_SORTERS, { initial: { key: "created", dir: "desc" } });
@@ -95,7 +97,7 @@ export function PlatformOrgs() {
                   <td className="num">{org.members}</td>
                   <td className="num">{org.sheets}</td>
                   <td className="num">{org.estimates}</td>
-                  <td>{new Date(org.createdAt).toLocaleDateString()}</td>
+                  <td>{date(org.createdAt)}</td>
                   <td><span className={`org-role-badge ${org.status === "active" ? "role-member" : "role-suspended"}`}>{org.status === "active" ? "Active" : "Suspended"}</span></td>
                   <td className="org-actions">
                     {org.status === "active" ? (

@@ -1,58 +1,171 @@
+import { Money } from "./ui";
 import Link from "next/link";
+import { designBudget } from "@/lib/architecture/catalog";
+import { startingModel } from "@/lib/cost-models/types";
+import { costModels } from "@/lib/cost-models/catalog";
+import { LANDING_FAQ } from "@/lib/landing-faq";
+import { AvdPreview } from "./avd-diagram";
+import { FabricPreview } from "./fabric-diagram";
+import { LandingCostModels } from "./landing-cost-models";
+import { LandingDiagram } from "./landing-diagram";
+import s from "./landing.module.css";
 
-const FEATURES = [
+const tools = [
   {
-    title: "Live Retail Pricing",
-    body: "Pull current Azure rates across 111+ services, regions, and currencies directly from Microsoft's Retail Prices API.",
-    href: "/catalog",
-    icon: "M4 16l4.5-5 3.2 3.2L20 6",
+    href: "/pricing-by-service", title: "Azure Pricing by Service",
+    body: "Find a service, choose a region and check the available retail rates.",
+    icon: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM17.5 14v7M14 17.5h7",
   },
   {
-    title: "Sheets & Calculator Exports",
-    body: "Build multi-line estimates for each customer, or import Azure Pricing Calculator .xlsx workbooks with their costing URLs.",
-    href: "/estimates",
-    icon: "M6 4.5h8.5L19 9v10.5H6zM14.5 4.5V9H19M8.5 13h7M8.5 16h5",
+    href: "/compare", title: "Compare virtual machines",
+    body: "Check VM specs, pay-as-you-go prices, reservations and savings plans side by side.",
+    icon: "M3 20V10h6v10zM15 20V4h6v16zM2 20h20",
   },
   {
-    title: "Reservations & Team Governance",
-    body: "Compare PAYG, 1-year and 3-year RIs, and Hybrid Benefit with role-based sharing and audit trails.",
-    href: "/guide",
-    icon: "M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM16.5 11.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM3.5 19.5c.6-2.6 2.6-4 4.5-4s3.9 1.4 4.5 4M14 15.6c1.5-.4 3.2.2 4.2 1.6.8 1.1 1.1 2.3 1.1 3.3",
+    href: "/ai", title: "Estimate AI costs",
+    body: "Compare Azure OpenAI token costs, then save a quote with caching and Batch assumptions.",
+    icon: "M10 3c0 5-3 9-8 9 5 0 8 4 8 9 0-5 3-9 8-9-5 0-8-4-8-9ZM19 2v6M16 5h6M19 17v5M16.5 19.5h5",
   },
 ];
 
-export function Landing() {
+const workflows = [
+  { href: "/sheets", title: "Test a different design", body: "Clone a what-if sheet, change regions or model Azure Hybrid Benefit. Compare monthly, upfront and three-year costs." },
+  { href: "/capacity", title: "Plan capacity and budget", body: "Track capacity requests and compare commitment options. Forecast spending as each migration wave comes online." },
+  { href: "/teams", title: "Review costs together", body: "Assign owners and cost centres, control team access and review the audit trail. Share a read-only quote or export the line items." },
+];
+
+function Arrow() {
+  return <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M3 10h14m-6-6 6 6-6 6" />
+  </svg>;
+}
+
+function EstimateExample() {
   return (
-    <>
-      <section className="hero home-hero">
-        <div className="hero-inner">
-          <div className="hero-copy">
-            <Link className="home-eyebrow" href="/catalog">Live Azure Retail Prices API</Link>
-            <h1>Azure pricing, structured.</h1>
-            <p className="hero-lead">Model multi-resource Azure bills of material, compare regions and reservations, and archive Azure Pricing Calculator exports.</p>
-            <div className="hero-auth">
-              <Link className="btn primary home-cta" href="/studio">Start an estimate</Link>
-              <Link className="btn home-outline" href="/catalog">Browse Catalog</Link>
+    <figure className={s.comparison}>
+      <figcaption><strong>Pricing review</strong><span>Example · USD</span></figcaption>
+      <table>
+        <thead><tr><th scope="col">Cost</th><th scope="col">Saved</th><th scope="col">Proposed</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Monthly</th><td><Money value={1250} currency="USD" /></td><td><Money value={1195} currency="USD" /></td></tr>
+          <tr><th scope="row">Annual</th><td><Money value={15000} currency="USD" /></td><td><Money value={14340} currency="USD" /></td></tr>
+          <tr><th scope="row">Upfront</th><td><Money value={0} currency="USD" /></td><td><Money value={0} currency="USD" /></td></tr>
+        </tbody>
+      </table>
+      <div><span>Annual change</span><strong>−<Money value={660} currency="USD" /> &nbsp; (−4.4%)</strong></div>
+    </figure>
+  );
+}
+
+export function Landing() {
+  const sample = designBudget("serverless-api");
+  return (
+    <main className={s.home}>
+      <div className={s.wash}>
+        <section className={s.hero} aria-labelledby="home-title">
+          <div className={s.intro}>
+            <span className={s.eyebrow}>Azure pricing &amp; FinOps studio</span>
+            <h1 id="home-title">What will your <em>Azure</em> design cost?</h1>
+            <p>Customize a workload with Azure retail prices and share an itemized quote. Trace traffic across <Link href="/architectures">{costModels.length} animated architectures</Link> or import your Azure Pricing Calculator workbook.</p>
+            <div className={s.actions}>
+              <Link className={s.primary} href="/calculator">Open calculator <Arrow /></Link>
+              <a className={s.secondary} href="#cost-models">{costModels.length} cost models</a>
             </div>
+            <p className={s.credit}>List prices from <a href="https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices">Microsoft’s Azure Retail Prices API</a></p>
           </div>
+          <LandingDiagram order={costModels.map(startingModel)} title={sample.title} nodes={sample.nodes} />
+        </section>
+      </div>
+
+      <section className={s.special} id="costing-engines" aria-labelledby="engines-heading">
+        <h2 id="engines-heading">Explore architecture and costs</h2>
+        <div>
+          <Link href="/avd" id="avd-costing">
+            <AvdPreview />
+            <div className={s.description}>
+              <span className={s.eyebrow}>Regional Azure rates · CAD</span>
+              <h3>Azure Virtual Desktop costing</h3>
+              <p>Walk through a 3D deployment for 100 employees and 100 customers. Adjust concurrency, session hosts, profiles and access costs for each group.</p>
+              <strong>Calculate AVD costs <Arrow /></strong>
+            </div>
+          </Link>
+          <Link href="/fabric" id="fabric-costing">
+            <FabricPreview />
+            <div className={s.description}>
+              <span className={s.eyebrow}>Regional Azure rates · USD</span>
+              <h3>Microsoft Fabric costing</h3>
+              <p>Trace data from ingestion to Power BI. Compare F capacity, reservations, OneLake storage and licenses for three example workloads.</p>
+              <strong>Calculate Fabric costs <Arrow /></strong>
+            </div>
+          </Link>
         </div>
       </section>
-      <section className="landing-section landing-features" aria-label="Features">
-        <div className="feature-list value-list">
-          {FEATURES.map((feature) => (
-            <Link key={feature.title} href={feature.href} className="feature value-card">
-              <span className="value-badge" aria-hidden="true">
-                <svg viewBox="0 0 24 24">
-                  <path d={feature.icon} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </span>
-              <h2>{feature.title}</h2>
-              <p>{feature.body}</p>
-              <span className="value-arrow" aria-hidden="true">→</span>
-            </Link>
+
+      <LandingCostModels />
+
+      <nav className={s.tools} aria-label="Public pricing tools">
+        {tools.map(tool => (
+          <Link key={tool.href} href={tool.href}>
+            <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+              <path d={tool.icon} />
+            </svg>
+            <strong>{tool.title} <Arrow /></strong>
+            <span>{tool.body}</span>
+          </Link>
+        ))}
+      </nav>
+
+      <section className={s.review} aria-labelledby="estimate-title">
+        <div className={s.reviewInner}>
+          <div>
+            <span className={s.eyebrow}>Saved estimates</span>
+            <h2 id="estimate-title">See what changed before you save.</h2>
+            <p>Refresh Azure pricing on a saved estimate. Compare the old and new amounts for each matched item, then review the monthly, annual and upfront totals.</p>
+            <p>Save a new version to keep the comparison on record, or cancel and leave the estimate untouched.</p>
+            <Link className={s.textLink} href="/estimates">Open saved estimates <Arrow /></Link>
+          </div>
+          <EstimateExample />
+        </div>
+      </section>
+
+      <section className={s.workflow} aria-labelledby="workflow-title">
+        <div>
+          <span className={s.eyebrow}>Architecture &amp; governance</span>
+          <h2 id="workflow-title">From design review to budget approval.</h2>
+          <p>Trace a component to its cost and see how it relates to the Azure Well-Architected Framework (WAF) and Cloud Adoption Framework (CAF).</p>
+          <Link className={s.textLink} href="/calculator/demo">Open the guided demo <Arrow /></Link>
+        </div>
+        <div className={s.steps}>
+          {workflows.map(item => (
+            <Link href={item.href} key={item.href}><strong>{item.title}<Arrow /></strong><span>{item.body}</span></Link>
           ))}
         </div>
       </section>
-    </>
+
+      <section className={s.faq} aria-labelledby="faq-title" id="faq">
+        <div>
+          <h2 id="faq-title">Pricing questions</h2>
+          <p>Check the assumptions behind your estimate.</p>
+          <Link className={s.textLink} href="/guide">Read the pricing guide <Arrow /></Link>
+        </div>
+        <div>
+          {LANDING_FAQ.map(({question, answer}, i) => (
+            <details key={question} open={i === 0}>
+              <summary>{question}</summary>
+              <p>{answer}</p>
+            </details>
+          ))}
+        </div>
+      </section>
+      <div className={s.end}>
+        <div>
+          <h2>Build your Azure estimate</h2>
+          <div className={s.actions}>
+            <Link className={s.primary} href="/studio">Open Pricing Studio <Arrow /></Link>
+            <Link className={s.secondary} href="/engines">How costs are calculated</Link>
+          </div>
+        </div>
+      </div>
+    </main>
   );
 }

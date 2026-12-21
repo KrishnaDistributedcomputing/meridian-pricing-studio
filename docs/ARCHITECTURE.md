@@ -87,7 +87,7 @@ Public, static and informational pages:
 
 ### `(workspace)`
 Public tooling and reference exploration (no login required):
-- `/catalog`: Searchable Azure service catalog and live retail meter explorer.
+- `/catalog`: Azure Pricing by Service, with regional prices, purchase options and retail meter details.
 - `/guide`: Pricing mechanics, reservations, savings plans, and hybrid benefits.
 - `/vm/[sku]`: Individual VM SKU specs, hardware limits, and regional pricing tiers.
 - `/compare` & `/compare/[pair]`: Side-by-side VM hardware and price comparisons.
@@ -102,7 +102,7 @@ Authenticated, multi-tenant workspace scoped to an active organization (`src/app
 - `/customers`: Customer/business unit directory with commercial agreement terms (EA, MCA, CSP).
 - `/teams`: Team spaces for grouping members, sheets, and estimates.
 - `/activity` & `/audit`: Organization activity feed and security audit trails.
-- `/feedback`: Product feedback submission and triage.
+- `/feedback`: Visitors can compose product feedback. Sign in to send a bug, a feature request or both and follow the response. Platform administrators can filter, reply and export reports.
 - `/organization`: Organization settings, member management, invite links, and weekly summaries.
 - `/admin`: Role definitions, RBAC assignments, and platform administration.
 - `/settings`: Personal profile, password, and UI theme/appearance preferences.

@@ -3,8 +3,12 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // Azure App Service runs a self-contained server bundle (see infra/azure). Vercel builds are unchanged.
   ...(process.env.NEXT_OUTPUT === "standalone" ? { output: "standalone" as const } : {}),
-  serverExternalPackages: ["@electric-sql/pglite", "pg", "nodemailer"],
+  // Let Node load ExcelJS. Its ZIP reader optionally loads an S3 client only for remote buckets.
+  serverExternalPackages: ["exceljs", "@electric-sql/pglite", "pg", "nodemailer"],
   poweredByHeader: false,
+  async redirects() {
+    return [{ source: "/architectures/fabric", destination: "/fabric", permanent: false }];
+  },
   async headers() {
     const vary = [{ key: "Vary", value: "Accept" }];
     return [

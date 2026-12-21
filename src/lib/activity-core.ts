@@ -84,7 +84,7 @@ export function describeChange(family: ApiFamily, method: string, path: string[]
     if (sub === "shares" && subId && verb === "DELETE") return change("sheets", "stopped sharing sheet", "sheet", sheetId);
     if (sub === "links" && !subId && verb === "POST") return change("sheets", "created a read-only link for", "sheet", sheetId);
     if (sub === "links" && subId && verb === "DELETE") return change("sheets", "revoked a read-only link for", "sheet", sheetId);
-    if (sub === "email" && verb === "POST") return change("sheets", "emailed sheet", "sheet", sheetId);
+    if (sub === "email" && subId === "send" && verb === "POST") return change("sheets", "emailed sheet", "sheet", sheetId);
     return null;
   }
   if (head === "customers") {
@@ -140,6 +140,7 @@ function estimateChange(verb: string, path: string[]): ChangeInfo | null {
   const id = decoded(head);
   if (action === "comments" && verb === "POST") return change("estimates", "commented on", "estimate", id);
   if (action === "comments" && verb === "DELETE") return change("estimates", "removed a comment on", "estimate", id);
+  if (action === "refresh" && path[2] === "save" && verb === "POST") return change("estimates", "refreshed Azure pricing for", "estimate", id);
   if (action === "versions" && verb === "POST") return change("estimates", "uploaded a new version of", "estimate", id);
   if (action === "copy" && verb === "POST") return change("estimates", "copied estimate", "estimate", id);
   if (action === "archive" && verb === "POST") return change("estimates", "archived estimate", "estimate", id);

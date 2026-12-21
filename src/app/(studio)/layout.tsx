@@ -1,8 +1,11 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { Shell } from "@/components/shell";
 import { SignInGate } from "@/components/sign-in-gate";
 import { userFromToken } from "@/lib/auth";
+
+export const metadata: Metadata = { robots: { index: false, follow: false }, referrer: "strict-origin" };
 
 export const dynamic = "force-dynamic";
 

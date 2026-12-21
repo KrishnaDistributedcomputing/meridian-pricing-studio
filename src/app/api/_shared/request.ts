@@ -1,3 +1,4 @@
+import { connectionFailure } from "@/lib/pg-pool";
 import { cookies } from "next/headers";
 import { assertSameOrigin, userFromRequest, userFromToken, type SessionUser } from "@/lib/auth";
 import { runInOrg } from "@/lib/tenant";
@@ -5,12 +6,17 @@ import { withActivity } from "@/lib/activity";
 import { json } from "./http";
 
 /** Apply the same origin policy and JSON error handling to all application routes. */
-export async function handleRequest(request: Request, handler: () => Promise<Response>): Promise<Response> {
+export async function handleRequest(request: Request, handler: () => Promise<Response>, accountRequest = false): Promise<Response> {
   try {
     if (request.method !== "GET" && request.method !== "HEAD") assertSameOrigin(request);
     return await handler();
   } catch (error) {
     const status = typeof error === "object" && error && "status" in error ? Number((error as { status: number }).status) : 500;
+    if (accountRequest && !(status >= 400 && status < 500)) {
+      const failure = connectionFailure(error);
+      console.error("Account request failed", failure ?? "UNKNOWN");
+      return json({ error: "Meridian could not confirm your request. Try again shortly." }, failure || status === 503 ? 503 : 500);
+    }
     const message = error instanceof Error ? error.message : "Something went wrong.";
     if (status >= 500) console.error(message);
     return json({ error: status >= 500 ? "Something went wrong." : message }, status >= 400 && status < 600 ? status : 500);

@@ -10,6 +10,7 @@ import {
   usernameError,
 } from "./account-policy";
 import { sql, withTransaction } from "./db";
+import type { DisplayPreferences } from "./display-format";
 import { acceptAdminSecret } from "./admin-login";
 import { originAllowed } from "./origin";
 import { hashPassword, secretsMatch, verifyPassword } from "./password";
@@ -38,6 +39,7 @@ export type SessionUser = {
   orgRole: OrgRole | null;
   /** What the organization prices for: customers (partner), its business units, or its departments. */
   orgKind: OrgKind;
+  displayPreferences?: DisplayPreferences | null;
 };
 
 type UserRow = {
@@ -49,6 +51,7 @@ type UserRow = {
   email_verified?: boolean | string | null;
   platform_admin?: boolean | string | null;
   password_hash?: string;
+  display_preferences?: DisplayPreferences | null;
 };
 
 const USER_FIELDS = "id, username, role, display_name, email, email_verified, platform_admin";
@@ -60,13 +63,18 @@ export function accessSecret(): string {
   return process.env.MERIDIAN_ACCESS_SECRET?.trim() ?? "";
 }
 
+/** Public readiness checks must not bootstrap accounts or modify memberships. */
+export async function loginStatus(): Promise<boolean> {
+  const rows = await sql("select 1 from users limit 1");
+  return rows.length > 0 || Boolean(accessSecret());
+}
+
 export async function loginAvailable(): Promise<boolean> {
   if (accessSecret()) {
     await ensureBootstrapAdmin();
     return true;
   }
-  const rows = await sql<{ count: string }>("select count(*)::text as count from users");
-  return Number(rows[0]?.count ?? 0) > 0;
+  return loginStatus();
 }
 
 export async function ensureBootstrapAdmin(): Promise<void> {
@@ -149,11 +157,12 @@ export async function registerUser(input: {
        values ($1, $2, $3, $4, $5, $6, 'member')`,
       [id, name, await hashPassword(input.password), cleanDisplayName(input.displayName), email.email, Boolean(email.email) && input.emailVerified === true],
     );
-  } catch {
+  } catch (error) {
+    if ((error as { code?: string } | null)?.code !== "23505") throw error;
     return { ok: false, error: "That username is already taken." };
   }
   const created = await sql<UserRow>(`select ${USER_FIELDS} from users where id = $1`, [id]);
-  if (!created[0]) return { ok: false, error: "That username is already taken." };
+  if (!created[0]) throw new Error("Could not confirm account creation.");
   return { ok: true, user: sessionFrom(created[0]) };
 }
 
@@ -354,7 +363,7 @@ export async function userFromToken(token: string | undefined | null): Promise<S
   // One round trip for the usual case: the session, its user, and the organization the session
   // is already in (when the user is still an active member of it).
   const rows = await sql<UserRow & { org_id: string | null; o_id: string | null; o_name: string | null; o_slug: string | null; o_status: string | null; o_role: string | null; o_kind: string | null }>(
-    `select u.id, u.username, u.role, u.display_name, u.email, u.email_verified, u.platform_admin, s.org_id,
+    `select u.id, u.username, u.role, u.display_name, u.email, u.email_verified, u.platform_admin, u.display_preferences, s.org_id,
             o.id as o_id, o.name as o_name, o.slug as o_slug, o.status as o_status, o.kind as o_kind, m.role as o_role
      from sessions s join users u on u.id = s.user_id
      left join memberships m on m.user_id = u.id and m.org_id = s.org_id
@@ -364,6 +373,7 @@ export async function userFromToken(token: string | undefined | null): Promise<S
   );
   if (!rows[0]) return null;
   const base = sessionFrom(rows[0]);
+  base.displayPreferences = rows[0].display_preferences ?? null;
   const current = rows[0];
   const org = current.o_id && current.o_name && current.o_slug && current.o_role
     ? { id: current.o_id, name: current.o_name, slug: current.o_slug, role: current.o_role as OrgRole, kind: orgKindOf(current.o_kind) }

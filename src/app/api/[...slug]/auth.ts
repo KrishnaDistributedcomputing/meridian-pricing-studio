@@ -1,3 +1,4 @@
+import { connectionFailure } from "@/lib/pg-pool";
 import { cookies } from "next/headers";
 import { passwordsMatch } from "@/lib/account-policy";
 import {
@@ -12,6 +13,7 @@ import {
   FORGOT_MESSAGE,
   issueResetToken,
   loginAvailable,
+  loginStatus,
   openSession,
   rateLimit,
   registerUser,
@@ -31,11 +33,17 @@ export async function publicAuth(request: Request, slug: string) {
   if (slug === "auth/microsoft" && request.method === "GET") return beginOAuth("microsoft", request);
   if (slug === "auth/callback/google" && request.method === "GET") return completeOAuth("google", request);
   if (slug === "auth/callback/microsoft" && request.method === "GET") return completeOAuth("microsoft", request);
-  if (slug === "auth/status") return json({ loginAvailable: await loginAvailable(), usernameHint: accessSecret() ? "admin" : null });
-  if (slug === "auth/login" && request.method === "POST") return login(request);
-  if (slug === "auth/register" && request.method === "POST") return register(request);
-  if (slug === "auth/forgot-password" && request.method === "POST") return forgotPassword(request);
-  if (slug === "auth/reset-password" && request.method === "POST") return resetPassword(request);
+  if (slug === "auth/status" && request.method === "GET") {
+    try { return json({ loginAvailable: await loginStatus(), usernameHint: accessSecret() ? "admin" : null }); }
+    catch (error) {
+      console.error("Account status unavailable", connectionFailure(error) ?? "UNKNOWN");
+      return json({ error: "Sign-in status is temporarily unavailable." }, 503);
+    }
+  }
+  if (slug === "auth/login" && request.method === "POST") return await login(request);
+  if (slug === "auth/register" && request.method === "POST") return await register(request);
+  if (slug === "auth/forgot-password" && request.method === "POST") return await forgotPassword(request);
+  if (slug === "auth/reset-password" && request.method === "POST") return await resetPassword(request);
   return null;
 }
 
@@ -124,8 +132,8 @@ async function forgotPassword(request: Request) {
           "If you did not ask for this, you can ignore the email.",
         ].join("\n"),
       });
-    } catch (error) {
-      console.error(error instanceof Error ? error.message : "Reset email failed");
+    } catch {
+      console.error("Reset email failed");
     }
   }
   return json({ message: FORGOT_MESSAGE });
@@ -167,6 +175,7 @@ export function publicUser(user: SessionUser) {
     displayName: user.displayName,
     email: user.email,
     platformAdmin: user.platformAdmin,
+    displayPreferences: user.displayPreferences,
     org: user.orgId ? { id: user.orgId, name: user.orgName, slug: user.orgSlug, role: user.orgRole, kind: user.orgKind } : null,
   };
 }

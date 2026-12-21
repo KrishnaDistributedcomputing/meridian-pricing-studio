@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { costSheet } from "../pricing/engine";
+import { growthProjection } from "../growth";
+import { roiInputsFrom, roiProjection } from "../roi";
 import { blankDocument, type BomLine, type EstimateDocument } from "../pricing/types";
 import { forecast, rampShare } from "./forecast";
-import { applyRecommendation, chooseCommitment, commitmentCoverage, phaseOf, recommendations, SCHEDULED_HOURS } from "./optimize";
+import { applyRecommendation, chooseCommitment, combinedSavings, commitmentCoverage, phaseOf, recommendations, SCHEDULED_HOURS } from "./optimize";
 import { governanceBicep } from "./governance-kit";
-import { addMonths, environmentOf, sanitizePlan } from "./plan";
+import { addMonths, DEFAULT_ROI, environmentOf, sanitizePlan } from "./plan";
 import { maturityOf, readiness } from "./readiness";
 import { showback, showbackCsv } from "./showback";
 
@@ -71,6 +73,27 @@ describe("plan", () => {
 });
 
 describe("recommendations", () => {
+  it("recalculates overlapping discounts, schedules and licence changes before summing savings", () => {
+    const doc = sheet([vm({ group: "Dev" })], { eaDiscountPct: 10, supportPlan: "standard" });
+    const before = costSheet(doc);
+    const recs = recommendations(doc, before.lines);
+    expect(recs.reduce((sum, rec) => sum + rec.monthlySavings, 0)).toBeGreaterThan(before.lines[0].monthly);
+    const result = combinedSavings(doc, recs, before.lines);
+    const after = costSheet(result.optimized);
+    expect(after.monthly).toBeCloseTo(100 + 0.2 * 260 * 0.9);
+    expect(result.savings).toBeCloseTo(before.monthly - after.monthly);
+    expect(result.optimized.items[0]).toMatchObject({ hybridBenefit: true, hoursPerMonth: 260 });
+    expect(doc.items[0].hoursPerMonth).toBe(730);
+  });
+  it("does not recommend an incomplete licence quote as 100% savings", () => {
+    const line = vm({ prices: { standard: { unit: "hour", payg: 0.4 }, ahb: { unit: "usage", payg: 0.1 } } });
+    expect(recommendations(sheet([line]))).toEqual([]);
+  });
+
+  it("does not recommend a savings plan that costs more than part-time usage", () => {
+    const line = vm({ hoursPerMonth: 520, prices: { standard: { unit: "hour", payg: 0.4, sp1: 0.3 } } });
+    expect(recommendations(sheet([line]))).toEqual([]);
+  });
   it("suggests a commitment for steady compute and applies it", () => {
     const doc = sheet([vm({ hybridBenefit: false })]);
     const recs = recommendations(doc);
@@ -122,6 +145,31 @@ describe("recommendations", () => {
 });
 
 describe("forecast", () => {
+  it("starts fixed payments at the wave start and ramps Windows licences separately", () => {
+    const doc = sheet([vm({ group: "constructor", model: "ri-1", hoursPerMonth: 200, prices: {
+      standard: { unit: "hour", ri1: 1200, commitmentLicenseHourly: 0.2, payg: 0.5 },
+    } })], { supportPlan: "standard", eaDiscountPct: 10, finops: sanitizePlan({
+      growthPctPerYear: 10, waves: [{ group: "constructor", startOffset: 1, rampMonths: 2 }],
+    }) });
+    const fc = forecast(doc);
+    expect(fc.fixedMonthly).toBeCloseTo(90 + 100);
+    expect(fc.months[0].total).toBe(100);
+    expect(fc.months[1].byGroup["constructor"]).toBeCloseTo(90 + 18 * (1.1 ** (1 / 12)));
+    expect(fc.months[12].total).toBeCloseTo(100 + 90 + 36 * 1.1);
+  });
+
+  it("reconciles the forecast, growth and ROI projections for fixed support and savings plans", () => {
+    const doc = sheet([vm({ model: "sp-1" })], {
+      supportPlan: "standard", finops: sanitizePlan({ growthPctPerYear: 20 }),
+    });
+    const fc = forecast(doc);
+    const growth = growthProjection(fc.steadyState, 20, 0, [], fc.fixedMonthly);
+    const inputs = { ...roiInputsFrom(DEFAULT_ROI), overlapMonths: 3, oneTimeCost: 0, azureOps: 0 };
+    const roi = roiProjection(fc.steadyState, 0, inputs, 20, [], fc.fixedMonthly);
+    expect(fc.total).toBeCloseTo((100 + 0.3 * 730) * 36);
+    expect(growth[1].cumulative).toBeCloseTo(fc.total);
+    expect(roi.years[1].moveTotal).toBeCloseTo(fc.total);
+  });
   it("ramps waves, adds growth and flags the budget", () => {
     expect(rampShare(0, 2, 2)).toBe(0);
     expect(rampShare(2, 2, 2)).toBe(0.5);

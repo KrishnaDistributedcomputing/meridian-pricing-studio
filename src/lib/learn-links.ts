@@ -8,7 +8,8 @@ const learn = (path: string, title: string, what: string): LearnLink => ({ href:
 const azure = (path: string, title: string, what: string): LearnLink => ({ href: `https://azure.microsoft.com/${path}`, title, what, source: "Azure" });
 
 export const LEARN = {
-  retailApi: learn("rest/api/cost-management/retail-prices/azure-retail-prices", "Azure Retail Prices API", "The public price list every number here starts from."),
+  retailApi: learn("rest/api/cost-management/retail-prices/azure-retail-prices", "Azure Retail Prices API", "How to look up public rates by region and SKU."),
+  calculatorGuide: learn("azure/cost-management-billing/costs/pricing-calculator", "Estimate costs with the Azure pricing calculator", "How to select an agreement and export an estimate."),
   reservations: learn("azure/cost-management-billing/reservations/save-compute-costs-reservations", "Azure reservations", "Commit to a size and region for 1 or 3 years."),
   savingsPlan: learn("azure/cost-management-billing/savings-plan/savings-plan-compute-overview", "Azure savings plan for compute", "Commit to an hourly spend that follows you across sizes and regions."),
   sizeFlexibility: learn("azure/virtual-machines/reserved-vm-instance-size-flexibility", "Instance size flexibility", "How one reservation covers other sizes in the same group."),
@@ -36,7 +37,7 @@ export const LEARN = {
   wafCost: learn("azure/well-architected/cost-optimization/", "Well-Architected cost optimization", "Design principles for workloads that cost what they should."),
   training: learn("training/modules/describe-cost-management-azure/", "Training: Describe cost management in Azure", "A short free module covering the basics, with a knowledge check."),
   aiCosts: learn("azure/foundry/concepts/manage-costs", "Plan and manage costs for Microsoft Foundry", "How AI models bill, and how to watch and cap the spend."),
-  aiBatch: learn("azure/foundry/openai/how-to/batch", "Azure OpenAI Batch", "Send work that can wait up to 24 hours at half the standard price."),
+  aiBatch: learn("azure/foundry/openai/how-to/batch", "Azure OpenAI Batch", "Compare regional Batch rates for work that can wait for the 24-hour processing target."),
   aiCaching: learn("azure/foundry/openai/how-to/prompt-caching", "Prompt caching", "Repeated prompt prefixes bill at a lower cached-input rate."),
   aiProvisioned: learn("azure/foundry/openai/concepts/provisioned-throughput", "Provisioned throughput", "Reserved model capacity (PTU) for steady, high-volume use."),
   aiQuota: learn("azure/foundry/openai/how-to/quota", "Azure OpenAI quota", "Tokens-per-minute limits per deployment, to cap what an app can spend."),

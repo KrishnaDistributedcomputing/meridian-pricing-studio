@@ -1,7 +1,7 @@
 import "server-only";
 
 import { randomBytes } from "node:crypto";
-import { sql } from "./db";
+import { sql, withTransaction } from "./db";
 import { orgId } from "./tenant";
 import { CUSTOMER_ID, applyCustomerTerms, sanitizeCustomer, type Agreement, type Customer } from "./customer-terms";
 import type { CurrencyCode, EstimateDocument, SupportPlan } from "./pricing/types";
@@ -107,12 +107,20 @@ export async function updateCustomer(id: string, input: unknown): Promise<{ ok: 
 }
 
 async function propagate(customer: Customer): Promise<number> {
-  const rows = await sql<{ id: string; document: string }>(`select s.id, s.document from sheets s where s.org_id = $2 and ${LINKED} = $1`, [customer.id, orgId()]);
-  for (const row of rows) {
-    const document = applyCustomerTerms(JSON.parse(row.document) as EstimateDocument, customer);
-    await sql("update sheets set document = $2 where id = $1 and org_id = $3", [row.id, JSON.stringify(document), orgId()]);
-  }
-  return rows.length;
+  // Serialize with sheet saves and change decisions so term propagation cannot replay an old register.
+  return withTransaction(async (query) => {
+    const rows = await query<{ id: string; document: string }>(
+      `select s.id, s.document from sheets s where s.org_id = $2 and ${LINKED} = $1 order by s.id for update`,
+      [customer.id, orgId()],
+    );
+    for (const row of rows) {
+      const existing = JSON.parse(row.document) as EstimateDocument;
+      const document = applyCustomerTerms(existing, customer);
+      if (JSON.stringify(existing) === JSON.stringify(document)) continue;
+      await query("update sheets set document = $2, updated_at = now() where id = $1 and org_id = $3", [row.id, JSON.stringify(document), orgId()]);
+    }
+    return rows.length;
+  });
 }
 
 export async function setCustomerStatus(id: string, status: "active" | "archived"): Promise<boolean> {

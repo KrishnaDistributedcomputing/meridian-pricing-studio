@@ -6,7 +6,7 @@
  * The advice is picked from the line itself (commitment, quantity, hours, VM family), so a
  * sheet shows only what applies to that line.
  */
-import { pickBook, wantsHybridBenefit } from "./pricing/engine";
+import { billedHours, pickBook, wantsHybridBenefit } from "./pricing/engine";
 import { MODEL_LABEL, type BomLine } from "./pricing/types";
 
 export const CAPACITY_GUIDE_URL = "https://learn.microsoft.com/azure/well-architected/design-guides/capacity-resilience";
@@ -119,7 +119,12 @@ export function costSteps(
     const months = line.model === "ri-1m" ? 1 : line.model === "ri-1" ? 12 : 36;
     steps.push(`${MODEL_LABEL[line.model]}: ${money(rate)} per VM for the term ÷ ${months} months × ${line.quantity} VMs = ${money((rate * line.quantity) / months)} a month${line.riBilling === "upfront" ? ", paid upfront" : ""}. The rate applies whether the VM runs or not.`);
   } else {
-    steps.push(`${MODEL_LABEL[line.model]}: ${money(rate)} an hour × ${line.hoursPerMonth} hours × ${line.quantity} VMs = ${money(rate * line.hoursPerMonth * line.quantity)} a month.`);
+    const hours = billedHours(line.model, line.hoursPerMonth);
+    steps.push(`${MODEL_LABEL[line.model]} at ${money(rate)} an hour × ${hours} hours × ${line.quantity} VMs = ${money(rate * hours * line.quantity)} a month.`);
+    if (line.model.startsWith("sp-")) steps.push("The plan commits to spending each hour, including hours when this VM is off.");
+  }
+  if (book.commitmentLicenseHourly && (line.model.startsWith("ri-") || line.model.startsWith("sp-"))) {
+    steps.push(`Add Windows Server at ${money(book.commitmentLicenseHourly)} an hour × ${line.hoursPerMonth} runtime hours × ${line.quantity} VMs = ${money(book.commitmentLicenseHourly * line.hoursPerMonth * line.quantity)} per month.`);
   }
   if (sheet.eaDiscountPct > 0) steps.push(`Less the ${sheet.eaDiscountPct}% agreement discount.`);
   steps.push("Disks, backup and Site Recovery are priced as their own lines or parts of this line.");

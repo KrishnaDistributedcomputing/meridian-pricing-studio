@@ -1,0 +1,1746 @@
+[
+  {
+    "location": "Abu Dhabi",
+    "zone": 3,
+    "providers": [
+      "Etisalat UAE"
+    ]
+  },
+  {
+    "location": "Amsterdam",
+    "zone": 1,
+    "providers": [
+      "1-IX.EU",
+      "Arelion (Telia Carrier)",
+      "Aryaka Networks",
+      "AT&T NetBond",
+      "British Telecom",
+      "China Unicom Global",
+      "Cogent (T-Mobile/Sprint)",
+      "Colt",
+      "Console Connect (PCCW Global Limited)",
+      "DE-CIX",
+      "Deutsche Telekom AG",
+      "Equinix",
+      "euNetworks",
+      "Eurofiber",
+      "GlobalConnect",
+      "GlobalConnect DK",
+      "GTT",
+      "GÉANT",
+      "InterCloud",
+      "Interxion (Digital Realty)",
+      "IX Reach",
+      "KPN",
+      "Lumen (Level 3 Communications)",
+      "Megaport",
+      "NTT DOCOMO BUSINESS",
+      "Orange",
+      "PacketFabric",
+      "SURF",
+      "Tata Communications",
+      "Telecom Italia Sparkle",
+      "Telefonica",
+      "Telenor",
+      "Verizon",
+      "Zayo"
+    ],
+    "via": [
+      "BICS",
+      "CloudXpress",
+      "Eurofiber",
+      "Fastweb S.p.A",
+      "Gulf Bridge International",
+      "Kalaam Telecom Bahrain B.S.C",
+      "MainOne",
+      "Nianet",
+      "POST Telecom Luxembourg",
+      "Proximus",
+      "RETN",
+      "TDC Erhverv",
+      "Telecom Italia Sparkle",
+      "Telekom Deutschland GmbH",
+      "Telia"
+    ]
+  },
+  {
+    "location": "Amsterdam2",
+    "zone": 1,
+    "providers": [
+      "BICS",
+      "British Telecom",
+      "Cinia",
+      "Colt",
+      "DE-CIX",
+      "Digital Realty",
+      "Equinix",
+      "euNetworks",
+      "Eurofiber",
+      "GÉANT",
+      "Interxion (Digital Realty)",
+      "Lumen (CenturyLink Cloud Connect)",
+      "Megaport",
+      "NL-IX",
+      "NOS",
+      "NTT Global DataCenters EMEA",
+      "Orange",
+      "Vodafone",
+      "Vorboss Limited"
+    ]
+  },
+  {
+    "location": "Atlanta",
+    "zone": 1,
+    "providers": [
+      "AT&T Dynamic Exchange",
+      "AT&T NetBond",
+      "Equinix",
+      "Lumen (CenturyLink Cloud Connect)",
+      "Megaport",
+      "MODMC",
+      "Momentum Telecom",
+      "PacketFabric"
+    ],
+    "via": [
+      "Crown Castle",
+      "Momentum Telecom"
+    ]
+  },
+  {
+    "location": "Atlanta2",
+    "zone": 1,
+    "providers": [
+      "Digital Realty",
+      "Momentum Telecom"
+    ]
+  },
+  {
+    "location": "Auckland",
+    "zone": 2,
+    "providers": [
+      "Cello",
+      "Devoli",
+      "Kordia",
+      "Megaport",
+      "REANNZ",
+      "Spark NZ",
+      "Vocus Group NZ"
+    ]
+  },
+  {
+    "location": "Auckland2",
+    "zone": 2,
+    "providers": []
+  },
+  {
+    "location": "Bangkok",
+    "zone": 2,
+    "providers": [
+      "AIS",
+      "National Telecom",
+      "UIH"
+    ]
+  },
+  {
+    "location": "Berlin",
+    "zone": 1,
+    "providers": [
+      "Colt",
+      "Equinix",
+      "NTT Global DataCenters EMEA"
+    ]
+  },
+  {
+    "location": "Brussels",
+    "zone": 1,
+    "providers": [
+      "BICS",
+      "Digital Realty",
+      "Eurofiber"
+    ]
+  },
+  {
+    "location": "Brussels2",
+    "zone": 1,
+    "providers": [
+      "BICS",
+      "Eurofiber"
+    ]
+  },
+  {
+    "location": "Busan",
+    "zone": 2,
+    "providers": [
+      "LG CNS"
+    ]
+  },
+  {
+    "location": "Campinas",
+    "zone": 3,
+    "providers": [
+      "Ascenty Data Centers"
+    ]
+  },
+  {
+    "location": "Canberra",
+    "zone": 1,
+    "providers": [
+      "CDC",
+      "Telstra Corporation"
+    ]
+  },
+  {
+    "location": "Canberra2",
+    "zone": 1,
+    "providers": [
+      "CDC",
+      "Equinix"
+    ]
+  },
+  {
+    "location": "Cape Town",
+    "zone": 3,
+    "providers": [
+      "BCX",
+      "Internet Solutions - Cloud Connect",
+      "Liquid Telecom",
+      "MTN Global Connect",
+      "Teraco",
+      "Vodacom"
+    ],
+    "via": [
+      "MTN"
+    ]
+  },
+  {
+    "location": "Chennai",
+    "zone": 2,
+    "providers": [
+      "BSNL",
+      "DE-CIX",
+      "Equinix",
+      "Global Cloud Xchange (GCX)",
+      "Lightstorm",
+      "Megaport",
+      "NTT Communications India Network Services Pvt Ltd",
+      "Reliance Jio",
+      "SIFY",
+      "Tata Communications",
+      "Vodafone Idea"
+    ],
+    "via": [
+      "Tata Teleservices"
+    ]
+  },
+  {
+    "location": "Chennai2",
+    "zone": 2,
+    "providers": [
+      "Airtel",
+      "Megaport"
+    ]
+  },
+  {
+    "location": "Chicago",
+    "zone": 1,
+    "providers": [
+      "Arelion (Telia Carrier)",
+      "Aryaka Networks",
+      "AT&T Dynamic Exchange",
+      "AT&T NetBond",
+      "British Telecom",
+      "Cogent (T-Mobile/Sprint)",
+      "Cologix",
+      "Colt",
+      "Comcast",
+      "Console Connect (PCCW Global Limited)",
+      "CoreSite",
+      "Equinix",
+      "InterCloud",
+      "Internet2",
+      "IPC",
+      "Lightpath",
+      "Lumen (CenturyLink Cloud Connect)",
+      "Lumen (Level 3 Communications)",
+      "Megaport",
+      "MODMC",
+      "Momentum Telecom",
+      "Orange",
+      "PacketFabric",
+      "Tata Communications",
+      "Verizon",
+      "Vodafone",
+      "Zayo"
+    ],
+    "via": [
+      "Crown Castle",
+      "Spectrum Enterprise",
+      "Windstream"
+    ]
+  },
+  {
+    "location": "Chicago2",
+    "zone": 1,
+    "providers": [
+      "CoreSite",
+      "DE-CIX",
+      "Lumen (CenturyLink Cloud Connect)",
+      "Megaport",
+      "Momentum Telecom"
+    ]
+  },
+  {
+    "location": "Copenhagen",
+    "zone": 1,
+    "providers": [
+      "DE-CIX",
+      "GlobalConnect",
+      "Interxion (Digital Realty)"
+    ]
+  },
+  {
+    "location": "Copenhagen2",
+    "zone": 1,
+    "providers": []
+  },
+  {
+    "location": "Dallas",
+    "zone": 1,
+    "providers": [
+      "Arelion (Telia Carrier)",
+      "Aryaka Networks",
+      "AT&T Connectivity Plus",
+      "AT&T Dynamic Exchange",
+      "AT&T NetBond",
+      "BICS",
+      "Cogent (T-Mobile/Sprint)",
+      "Cologix",
+      "Cox Business Cloud Port",
+      "DE-CIX",
+      "Equinix",
+      "Flo Networks",
+      "GTT",
+      "InterCloud",
+      "Internet2",
+      "Lumen (CenturyLink Cloud Connect)",
+      "Lumen (Level 3 Communications)",
+      "MCM Telecom",
+      "Megaport",
+      "MODMC",
+      "Momentum Telecom",
+      "Orange",
+      "PacketFabric",
+      "Telefonica",
+      "Telmex Uninet",
+      "Verizon",
+      "Vodafone",
+      "Zayo"
+    ],
+    "via": [
+      "Axtel",
+      "C3ntro Telecom",
+      "Cox Business",
+      "Crown Castle",
+      "Data Foundry",
+      "Momentum Telecom",
+      "Spectrum Enterprise",
+      "Transtelco"
+    ]
+  },
+  {
+    "location": "Dallas2",
+    "zone": 1,
+    "providers": [
+      "Digital Realty",
+      "Momentum Telecom"
+    ]
+  },
+  {
+    "location": "Dammam",
+    "zone": 3,
+    "providers": [
+      "Orange"
+    ]
+  },
+  {
+    "location": "Dammam2",
+    "zone": 3,
+    "providers": []
+  },
+  {
+    "location": "Denver",
+    "zone": 1,
+    "providers": [
+      "CoreSite",
+      "Lumen (CenturyLink Cloud Connect)",
+      "Megaport",
+      "Momentum Telecom",
+      "PacketFabric",
+      "Zayo"
+    ]
+  },
+  {
+    "location": "Doha",
+    "zone": 3,
+    "providers": [
+      "Ooredoo Cloud Connect",
+      "Vodafone Qatar"
+    ]
+  },
+  {
+    "location": "Doha2",
+    "zone": 3,
+    "providers": [
+      "DE-CIX",
+      "Ooredoo Cloud Connect"
+    ]
+  },
+  {
+    "location": "Dubai",
+    "zone": 3,
+    "providers": [
+      "Etisalat UAE"
+    ]
+  },
+  {
+    "location": "Dubai2",
+    "zone": 3,
+    "providers": [
+      "DE-CIX",
+      "du datamena",
+      "Equinix",
+      "GBI",
+      "Lightstorm",
+      "Megaport",
+      "Orange",
+      "Orixcom"
+    ]
+  },
+  {
+    "location": "Dublin",
+    "zone": 1,
+    "providers": [
+      "Colt",
+      "Console Connect (PCCW Global Limited)",
+      "Deutsche Telekom AG",
+      "eir evo",
+      "Equinix",
+      "euNetworks",
+      "GÉANT",
+      "Interxion (Digital Realty)",
+      "Lumen (CenturyLink Cloud Connect)",
+      "Megaport",
+      "Zayo"
+    ]
+  },
+  {
+    "location": "Dublin2",
+    "zone": 1,
+    "providers": [
+      "euNetworks",
+      "InterCloud",
+      "Interxion (Digital Realty)",
+      "KPN",
+      "Megaport",
+      "NL-IX",
+      "Orange"
+    ]
+  },
+  {
+    "location": "Frankfurt",
+    "zone": 1,
+    "providers": [
+      "Arelion (Telia Carrier)",
+      "AT&T NetBond",
+      "British Telecom",
+      "China Unicom Global",
+      "Colt",
+      "Console Connect (PCCW Global Limited)",
+      "DE-CIX",
+      "Deutsche Telekom AG IntraSelect",
+      "Equinix",
+      "euNetworks",
+      "GBI",
+      "GÉANT",
+      "InterCloud",
+      "Interxion (Digital Realty)",
+      "Lumen (CenturyLink Cloud Connect)",
+      "Megaport",
+      "next layer GmbH",
+      "NTT Global DataCenters EMEA",
+      "Orange",
+      "Verizon",
+      "Zayo",
+      "Zenlayer"
+    ],
+    "via": [
+      "BICS",
+      "Cinia",
+      "Equinix",
+      "Nianet",
+      "QSC AG",
+      "Telekom Deutschland GmbH"
+    ]
+  },
+  {
+    "location": "Frankfurt2",
+    "zone": 1,
+    "providers": [
+      "1-IX.EU",
+      "Colt",
+      "Console Connect (PCCW Global Limited)",
+      "DE-CIX",
+      "Deutsche Telekom AG",
+      "Equinix",
+      "InterCloud",
+      "next layer GmbH",
+      "Tata Communications",
+      "Telefonica",
+      "Zenlayer"
+    ]
+  },
+  {
+    "location": "Geneva",
+    "zone": 1,
+    "providers": [
+      "Colt",
+      "Equinix",
+      "InterCloud",
+      "Megaport",
+      "Sunrise",
+      "Swisscom"
+    ]
+  },
+  {
+    "location": "Hong Kong SAR",
+    "zone": 2,
+    "providers": [
+      "Arelion (Telia Carrier)",
+      "Aryaka Networks",
+      "British Telecom",
+      "Chief Telecom",
+      "China Mobile International",
+      "China Telecom Global",
+      "China Unicom Global",
+      "Colt",
+      "Console Connect (PCCW Global Limited)",
+      "Equinix",
+      "InterCloud",
+      "Lumen (CenturyLink Cloud Connect)",
+      "Megaport",
+      "NTT DOCOMO BUSINESS",
+      "Orange",
+      "Tata Communications",
+      "Telefonica",
+      "Verizon",
+      "Zayo",
+      "Zenlayer"
+    ],
+    "via": [
+      "Chief",
+      "Macroview Telecom"
+    ]
+  },
+  {
+    "location": "Hong Kong SAR2",
+    "zone": 2,
+    "providers": [
+      "China Mobile International",
+      "China Telecom Global",
+      "Console Connect (PCCW Global Limited)",
+      "Deutsche Telekom AG",
+      "Digital Realty",
+      "Epsilon Global Communications",
+      "Equinix",
+      "iAdvantage",
+      "Megaport",
+      "SingTel",
+      "Vodafone",
+      "Zenlayer"
+    ]
+  },
+  {
+    "location": "Hyderabad",
+    "zone": 3,
+    "providers": [
+      "Megaport"
+    ]
+  },
+  {
+    "location": "Hyderabad2",
+    "zone": 3,
+    "providers": [
+      "Megaport"
+    ]
+  },
+  {
+    "location": "Jakarta",
+    "zone": 2,
+    "providers": [
+      "DCI Indonesia",
+      "DE-CIX",
+      "NTT DOCOMO BUSINESS - Flexible InterConnect (NTT Communications - Flexible InterConnect)",
+      "NTT Indonesia",
+      "Telin",
+      "XL Axiata",
+      "Zenlayer"
+    ]
+  },
+  {
+    "location": "Jakarta2",
+    "zone": 2,
+    "providers": [
+      "DCI Indonesia",
+      "DE-CIX",
+      "Equinix",
+      "NTT Indonesia",
+      "Telin",
+      "XL Axiata",
+      "Zenlayer"
+    ]
+  },
+  {
+    "location": "Johannesburg",
+    "zone": 3,
+    "providers": [
+      "BCX",
+      "British Telecom",
+      "Console Connect (PCCW Global Limited)",
+      "Digital Realty",
+      "Equinix",
+      "Internet Solutions - Cloud Connect",
+      "Liquid Telecom",
+      "MTN Business",
+      "MTN Global Connect",
+      "Orange",
+      "SITA",
+      "Teraco",
+      "Vodacom"
+    ],
+    "via": [
+      "MTN"
+    ]
+  },
+  {
+    "location": "Johannesburg2",
+    "zone": 3,
+    "providers": [
+      "Liquid Telecom"
+    ]
+  },
+  {
+    "location": "Kuala Lumpur",
+    "zone": 2,
+    "providers": [
+      "DE-CIX",
+      "Equinix",
+      "Maxis",
+      "Tata Communications",
+      "TIME dotCom",
+      "Zenlayer"
+    ]
+  },
+  {
+    "location": "Kuala Lumpur2",
+    "zone": 2,
+    "providers": [
+      "TIME dotCom",
+      "Zenlayer"
+    ]
+  },
+  {
+    "location": "Lagos",
+    "zone": 3,
+    "providers": [
+      "Liquid Telecom"
+    ]
+  },
+  {
+    "location": "Las Vegas",
+    "zone": 1,
+    "providers": [
+      "Lumen (CenturyLink Cloud Connect)",
+      "Megaport",
+      "PacketFabric",
+      "Zayo"
+    ]
+  },
+  {
+    "location": "London",
+    "zone": 1,
+    "providers": [
+      "Arelion (Telia Carrier)",
+      "AT&T NetBond",
+      "Bezeq International",
+      "British Telecom",
+      "Colt",
+      "Console Connect (PCCW Global Limited)",
+      "Digital Realty",
+      "Equinix",
+      "euNetworks",
+      "InterCloud",
+      "Internet Solutions - Cloud Connect",
+      "Interxion (Digital Realty)",
+      "Jisc",
+      "Lumen (CenturyLink Cloud Connect)",
+      "Lumen (Level 3 Communications)",
+      "Megaport",
+      "Momentum Telecom",
+      "MTN",
+      "NTT DOCOMO BUSINESS",
+      "OpenAccessDC",
+      "Orange",
+      "PacketFabric",
+      "Tata Communications",
+      "Telefonica",
+      "Telehouse - KDDI",
+      "Telenor",
+      "Verizon",
+      "Vodafone",
+      "Vorboss Limited",
+      "Zayo"
+    ],
+    "via": [
+      "Bezeq International Ltd.",
+      "CoreAzure",
+      "Epsilon Telecommunications Limited",
+      "Exponential E",
+      "HSO",
+      "NexGen Networks",
+      "Proximus",
+      "Tamares Telecom",
+      "Zain"
+    ]
+  },
+  {
+    "location": "London2",
+    "zone": 1,
+    "providers": [
+      "BICS",
+      "British Telecom",
+      "Cogent (T-Mobile/Sprint)",
+      "Colt",
+      "Digital Realty",
+      "Epsilon Global Communications",
+      "Equinix",
+      "GTT",
+      "Intelsat",
+      "Interxion (Digital Realty)",
+      "IX Reach",
+      "Jisc",
+      "Lumen (CenturyLink Cloud Connect)",
+      "Marlink",
+      "Megaport",
+      "NTT Global DataCenters EMEA",
+      "Ooredoo Cloud Connect",
+      "Orange",
+      "SES",
+      "Sohonet",
+      "Tata Communications",
+      "Telehouse - KDDI",
+      "Vodafone",
+      "Vorboss Limited",
+      "Zayo"
+    ]
+  },
+  {
+    "location": "Los Angeles",
+    "zone": 1,
+    "providers": [
+      "AT&T Dynamic Exchange",
+      "BICS",
+      "China Unicom Global",
+      "Cloudflare",
+      "CoreSite",
+      "Equinix",
+      "Flo Networks",
+      "Internet2",
+      "Megaport",
+      "Momentum Telecom",
+      "Sohonet",
+      "Zayo"
+    ],
+    "via": [
+      "Crown Castle",
+      "Momentum Telecom",
+      "Spectrum Enterprise",
+      "Transtelco"
+    ]
+  },
+  {
+    "location": "Los Angeles2",
+    "zone": 1,
+    "providers": [
+      "Crown Castle",
+      "Equinix",
+      "GTT",
+      "PacketFabric"
+    ]
+  },
+  {
+    "location": "Luxembourg",
+    "zone": 1,
+    "providers": [
+      "DEEP",
+      "Proximus NXT Luxembourg"
+    ]
+  },
+  {
+    "location": "Madrid",
+    "zone": 1,
+    "providers": [
+      "DE-CIX",
+      "GTT",
+      "InterCloud",
+      "Interxion (Digital Realty)",
+      "Marlink",
+      "Megaport",
+      "Momentum Telecom",
+      "NOS",
+      "Telefonica"
+    ],
+    "via": [
+      "Zertia"
+    ]
+  },
+  {
+    "location": "Madrid2",
+    "zone": 1,
+    "providers": [
+      "1-IX.EU",
+      "DE-CIX",
+      "Equinix",
+      "GÉANT",
+      "InterCloud"
+    ]
+  },
+  {
+    "location": "Marseille",
+    "zone": 1,
+    "providers": [
+      "Colt",
+      "DE-CIX",
+      "GÉANT",
+      "Interxion (Digital Realty)",
+      "Jaguar Network",
+      "Ooredoo Cloud Connect"
+    ]
+  },
+  {
+    "location": "Melbourne",
+    "zone": 2,
+    "providers": [
+      "AARNet",
+      "Devoli",
+      "Equinix",
+      "Internet Association of Australia (IX Australia)",
+      "Megaport",
+      "NETSG",
+      "NEXTDC",
+      "Optus",
+      "Orange",
+      "Telstra Corporation",
+      "TPG Telecom",
+      "Vocus"
+    ]
+  },
+  {
+    "location": "Melbourne2",
+    "zone": 2,
+    "providers": [
+      "Equinix"
+    ]
+  },
+  {
+    "location": "Miami",
+    "zone": 1,
+    "providers": [
+      "AT&T Dynamic Exchange",
+      "C3ntro",
+      "Claro",
+      "Equinix",
+      "Flo Networks",
+      "Lightpath",
+      "Megaport",
+      "Momentum Telecom",
+      "PacketFabric",
+      "PitChile"
+    ],
+    "via": [
+      "Momentum Telecom",
+      "Zertia"
+    ]
+  },
+  {
+    "location": "Milan",
+    "zone": 1,
+    "providers": [
+      "Colt",
+      "Equinix",
+      "Fastweb",
+      "GARR",
+      "IRIDEOS",
+      "Megaport",
+      "Noovle",
+      "Orange",
+      "Retelit",
+      "Telecom Italia Sparkle",
+      "Vodafone"
+    ]
+  },
+  {
+    "location": "Milan2",
+    "zone": 1,
+    "providers": [
+      "Retelit"
+    ]
+  },
+  {
+    "location": "Minneapolis",
+    "zone": 1,
+    "providers": [
+      "Cologix",
+      "Lumen (CenturyLink Cloud Connect)",
+      "Megaport",
+      "Zayo"
+    ]
+  },
+  {
+    "location": "Montreal",
+    "zone": 1,
+    "providers": [
+      "Bell Canada",
+      "Cologix",
+      "Equinix",
+      "Fibrenoire",
+      "Lumen (CenturyLink Cloud Connect)",
+      "Megaport",
+      "RISQ",
+      "Telus",
+      "Zayo",
+      "Zayo DynamicLink"
+    ],
+    "via": [
+      "Airgate Technologies Inc.",
+      "Aptum Technologies",
+      "Oncore Cloud Services Inc.",
+      "Rogers",
+      "Zirro"
+    ]
+  },
+  {
+    "location": "Mumbai",
+    "zone": 2,
+    "providers": [
+      "British Telecom",
+      "BSNL",
+      "DE-CIX",
+      "Global Cloud Xchange (GCX)",
+      "InterCloud",
+      "Lightstorm",
+      "Megaport",
+      "NTT Communications India Network Services Pvt Ltd",
+      "Reliance Jio",
+      "Tata Communications",
+      "Verizon",
+      "Zenlayer"
+    ],
+    "via": [
+      "Tata Teleservices"
+    ]
+  },
+  {
+    "location": "Mumbai2",
+    "zone": 2,
+    "providers": [
+      "Airtel",
+      "Equinix",
+      "Orange",
+      "SIFY",
+      "Vodafone Idea"
+    ]
+  },
+  {
+    "location": "Munich",
+    "zone": 1,
+    "providers": [
+      "Colt",
+      "DE-CIX",
+      "Megaport"
+    ]
+  },
+  {
+    "location": "New York",
+    "zone": 1,
+    "providers": [
+      "AT&T Dynamic Exchange",
+      "CoreSite",
+      "Crown Castle",
+      "DE-CIX",
+      "Equinix",
+      "InterCloud",
+      "Lightpath",
+      "Lumen (CenturyLink Cloud Connect)",
+      "Megaport",
+      "Momentum Telecom",
+      "NTT DOCOMO BUSINESS",
+      "PacketFabric",
+      "Zayo"
+    ],
+    "via": [
+      "Altice Business",
+      "Crown Castle",
+      "Spectrum Enterprise",
+      "Webair"
+    ]
+  },
+  {
+    "location": "Newport(Wales)",
+    "zone": 1,
+    "providers": [
+      "British Telecom",
+      "Colt",
+      "euNetworks",
+      "Jisc",
+      "Lumen (Level 3 Communications)",
+      "Next Generation Data",
+      "Vorboss Limited"
+    ]
+  },
+  {
+    "location": "Omaha",
+    "zone": 1,
+    "providers": [
+      "Megaport"
+    ]
+  },
+  {
+    "location": "Osaka",
+    "zone": 2,
+    "providers": [
+      "AT TOKYO",
+      "BBIX",
+      "Colt",
+      "DE-CIX",
+      "Equinix",
+      "IIJ Smart Hub",
+      "Internet Initiative Japan Inc. - IIJ",
+      "KDDI",
+      "Megaport",
+      "NTT DOCOMO BUSINESS",
+      "NTT DOCOMO BUSINESS - Flexible InterConnect (NTT Communications - Flexible InterConnect)",
+      "NTT SmartConnect",
+      "Orange",
+      "Softbank",
+      "Tokai Communications"
+    ]
+  },
+  {
+    "location": "Oslo",
+    "zone": 1,
+    "providers": [
+      "Arelion (Telia Carrier)",
+      "DE-CIX",
+      "GlobalConnect",
+      "Megaport",
+      "Telenor"
+    ]
+  },
+  {
+    "location": "Paris",
+    "zone": 1,
+    "providers": [
+      "Arelion (Telia Carrier)",
+      "British Telecom",
+      "Colt",
+      "Console Connect (PCCW Global Limited)",
+      "Equinix",
+      "euNetworks",
+      "InterCloud",
+      "Interxion (Digital Realty)",
+      "Jaguar Network",
+      "Lumen (CenturyLink Cloud Connect)",
+      "Megaport",
+      "Orange",
+      "Verizon",
+      "Zayo"
+    ],
+    "via": [
+      "Proximus"
+    ]
+  },
+  {
+    "location": "Paris2",
+    "zone": 1,
+    "providers": [
+      "1-IX.EU",
+      "Colt",
+      "Equinix",
+      "InterCloud",
+      "Megaport",
+      "Orange",
+      "Tata Communications"
+    ]
+  },
+  {
+    "location": "Perth",
+    "zone": 2,
+    "providers": [
+      "Equinix",
+      "Internet Association of Australia (IX Australia)",
+      "Megaport",
+      "NEXTDC"
+    ]
+  },
+  {
+    "location": "Phoenix",
+    "zone": 1,
+    "providers": [
+      "AT&T NetBond",
+      "Cox Business Cloud Port",
+      "DE-CIX",
+      "Lumen (CenturyLink Cloud Connect)",
+      "Megaport",
+      "Zayo"
+    ]
+  },
+  {
+    "location": "Phoenix2",
+    "zone": 1,
+    "providers": [
+      "Digital Realty",
+      "GTT",
+      "Iron Mountain",
+      "Lumen (CenturyLink Cloud Connect)"
+    ]
+  },
+  {
+    "location": "Portland",
+    "zone": 1,
+    "providers": [
+      "Ziply Fiber"
+    ]
+  },
+  {
+    "location": "Pune",
+    "zone": 2,
+    "providers": [
+      "Airtel",
+      "Lightstorm",
+      "SIFY",
+      "Tata Communications"
+    ]
+  },
+  {
+    "location": "Quebec City",
+    "zone": 1,
+    "providers": [
+      "Bell Canada",
+      "Equinix",
+      "Fibrenoire",
+      "Megaport",
+      "RISQ",
+      "Telus"
+    ],
+    "via": [
+      "Fibrenoire"
+    ]
+  },
+  {
+    "location": "Queretaro",
+    "zone": 4,
+    "providers": [
+      "Axtel",
+      "C3ntro",
+      "Cirion Technologies",
+      "Console Connect (PCCW Global Limited)",
+      "DE-CIX",
+      "Equinix",
+      "Flo Networks",
+      "KIO",
+      "MCM Telecom",
+      "Megaport",
+      "Telmex Uninet"
+    ]
+  },
+  {
+    "location": "Quincy",
+    "zone": 1,
+    "providers": [
+      "Ziply Fiber"
+    ]
+  },
+  {
+    "location": "Rio de Janeiro",
+    "zone": 3,
+    "providers": [
+      "Cirion Technologies",
+      "DE-CIX",
+      "Equinix"
+    ]
+  },
+  {
+    "location": "San Antonio",
+    "zone": 1,
+    "providers": [
+      "AT&T NetBond",
+      "Lumen (CenturyLink Cloud Connect)",
+      "Megaport",
+      "Zayo"
+    ]
+  },
+  {
+    "location": "Santiago",
+    "zone": 3,
+    "providers": [
+      "Cirion Technologies",
+      "Equinix",
+      "PitChile"
+    ]
+  },
+  {
+    "location": "Santiago2",
+    "zone": 3,
+    "providers": []
+  },
+  {
+    "location": "Sao Paulo",
+    "zone": 3,
+    "providers": [
+      "Aryaka Networks",
+      "Ascenty Data Centers",
+      "British Telecom",
+      "DE-CIX",
+      "Embratel",
+      "Equinix",
+      "Flo Networks",
+      "InterCloud",
+      "Lumen (Level 3 Communications)",
+      "Megaport",
+      "Orange",
+      "RedCLARA",
+      "Tata Communications",
+      "Telefonica",
+      "UOLDIVEO",
+      "Zayo"
+    ],
+    "via": [
+      "Venha Pra Nuvem"
+    ]
+  },
+  {
+    "location": "Sao Paulo2",
+    "zone": 3,
+    "providers": [
+      "Ascenty Data Centers",
+      "Megaport",
+      "Tivit"
+    ]
+  },
+  {
+    "location": "Seattle",
+    "zone": 1,
+    "providers": [
+      "Arelion (Telia Carrier)",
+      "Aryaka Networks",
+      "Cogent (T-Mobile/Sprint)",
+      "DE-CIX",
+      "Digital Realty",
+      "Equinix",
+      "Lumen (CenturyLink Cloud Connect)",
+      "Lumen (Level 3 Communications)",
+      "Megaport",
+      "Momentum Telecom",
+      "Pacific Northwest Gigapop",
+      "PacketFabric",
+      "Telus",
+      "Zayo",
+      "Zenlayer"
+    ],
+    "via": [
+      "Alaska Communications",
+      "Momentum Telecom"
+    ]
+  },
+  {
+    "location": "Seoul",
+    "zone": 2,
+    "providers": [
+      "Colt",
+      "Digital Realty",
+      "Equinix",
+      "KINX",
+      "KT",
+      "LG CNS",
+      "LGUplus",
+      "SamsungSDS",
+      "Sejong Telecom",
+      "SK Telecom",
+      "SKT"
+    ]
+  },
+  {
+    "location": "Seoul2",
+    "zone": 2,
+    "providers": [
+      "KINX",
+      "KT",
+      "LGUplus"
+    ]
+  },
+  {
+    "location": "Silicon Valley",
+    "zone": 1,
+    "providers": [
+      "Arelion (Telia Carrier)",
+      "Aryaka Networks",
+      "AT&T Dynamic Exchange",
+      "AT&T NetBond",
+      "British Telecom",
+      "China Unicom Global",
+      "Cogent (T-Mobile/Sprint)",
+      "Colt",
+      "Comcast",
+      "CoreSite",
+      "Cox Business Cloud Port",
+      "Digital Realty",
+      "Equinix",
+      "InterCloud",
+      "Internet2",
+      "IX Reach",
+      "Lumen (CenturyLink Cloud Connect)",
+      "Lumen (Level 3 Communications)",
+      "Megaport",
+      "MODMC",
+      "Momentum Telecom",
+      "Orange",
+      "PacketFabric",
+      "Tata Communications",
+      "Verizon",
+      "Vodafone",
+      "Zayo",
+      "Zenlayer"
+    ],
+    "via": [
+      "Cox Business",
+      "Momentum Telecom",
+      "Spectrum Enterprise",
+      "Windstream",
+      "X2nsat Inc."
+    ]
+  },
+  {
+    "location": "Silicon Valley2",
+    "zone": 1,
+    "providers": [
+      "CoreSite",
+      "Momentum Telecom"
+    ]
+  },
+  {
+    "location": "Singapore",
+    "zone": 2,
+    "providers": [
+      "Aryaka Networks",
+      "AT&T NetBond",
+      "British Telecom",
+      "China Mobile International",
+      "China Telecom Global",
+      "Console Connect (PCCW Global Limited)",
+      "Epsilon Global Communications",
+      "Equinix",
+      "GTT",
+      "InterCloud",
+      "IPC",
+      "Lightstorm",
+      "Lumen (Level 3 Communications)",
+      "MegaPOP (Singtel)",
+      "Megaport",
+      "NTT DOCOMO BUSINESS",
+      "Orange",
+      "SingTel",
+      "Tata Communications",
+      "Telefonica",
+      "Telstra Corporation",
+      "TIME dotCom",
+      "Verizon",
+      "Vodafone",
+      "Zenlayer"
+    ],
+    "via": [
+      "1CLOUDSTAR",
+      "BICS",
+      "CMC Telecom",
+      "Epsilon Telecommunications Limited",
+      "LGA Telecom",
+      "United Information Highway (UIH)"
+    ]
+  },
+  {
+    "location": "Singapore2",
+    "zone": 2,
+    "providers": [
+      "Arelion (Telia Carrier)",
+      "China Mobile International",
+      "China Unicom Global",
+      "Colt",
+      "Console Connect (PCCW Global Limited)",
+      "DE-CIX",
+      "Digital Realty",
+      "Epsilon Global Communications",
+      "Equinix",
+      "Lumen (CenturyLink Cloud Connect)",
+      "Megaport",
+      "NTT DOCOMO BUSINESS - Flexible InterConnect (NTT Communications - Flexible InterConnect)",
+      "SingTel",
+      "Tata Communications",
+      "Telehouse - KDDI",
+      "Zenlayer"
+    ]
+  },
+  {
+    "location": "Stavanger",
+    "zone": 1,
+    "providers": [
+      "GlobalConnect",
+      "Megaport",
+      "Telenor"
+    ]
+  },
+  {
+    "location": "Stockholm",
+    "zone": 1,
+    "providers": [
+      "Arelion (Telia Carrier)",
+      "Cinia",
+      "Elisa",
+      "Equinix",
+      "GlobalConnect",
+      "Interxion (Digital Realty)",
+      "Megaport",
+      "Tata Communications"
+    ]
+  },
+  {
+    "location": "Stockholm2",
+    "zone": 1,
+    "providers": [
+      "Digital Realty"
+    ]
+  },
+  {
+    "location": "Sydney",
+    "zone": 2,
+    "providers": [
+      "AARNet",
+      "AT&T NetBond",
+      "British Telecom",
+      "Cello",
+      "Console Connect (PCCW Global Limited)",
+      "Devoli",
+      "Equinix",
+      "GTT",
+      "Kordia",
+      "Lumen (CenturyLink Cloud Connect)",
+      "Megaport",
+      "NEXTDC",
+      "NTT DOCOMO BUSINESS",
+      "Optus",
+      "Orange",
+      "Spark NZ",
+      "Telstra Corporation",
+      "TPG Telecom",
+      "Verizon",
+      "Vocus",
+      "Vocus Group NZ"
+    ],
+    "via": [
+      "Macquarie Telecom Group"
+    ]
+  },
+  {
+    "location": "Sydney2",
+    "zone": 2,
+    "providers": [
+      "AARNet",
+      "Digital Realty",
+      "Internet Association of Australia (IX Australia)",
+      "Megaport",
+      "NETSG",
+      "NEXTDC"
+    ]
+  },
+  {
+    "location": "Taipei",
+    "zone": 2,
+    "providers": [
+      "Chief Telecom",
+      "Chunghwa Telecom",
+      "FarEasTone"
+    ]
+  },
+  {
+    "location": "Taipei2",
+    "zone": 2,
+    "providers": [
+      "Chunghwa Telecom",
+      "FarEasTone"
+    ]
+  },
+  {
+    "location": "Tel Aviv",
+    "zone": 2,
+    "providers": [
+      "Bezeq International",
+      "Cellcom Fixed Line Communication (l.p.)",
+      "HOT Telecom"
+    ]
+  },
+  {
+    "location": "Tel Aviv2",
+    "zone": 2,
+    "providers": [
+      "Bezeq International",
+      "Cellcom Fixed Line Communication (l.p.)"
+    ]
+  },
+  {
+    "location": "Tokyo",
+    "zone": 2,
+    "providers": [
+      "Aryaka Networks",
+      "AT&T NetBond",
+      "BBIX",
+      "British Telecom",
+      "Colt",
+      "Equinix",
+      "InterCloud",
+      "Internet Initiative Japan Inc. - IIJ",
+      "KDDI",
+      "Lumen (CenturyLink Cloud Connect)",
+      "Megaport",
+      "NTT DOCOMO BUSINESS",
+      "NTT DOCOMO BUSINESS - Flexible InterConnect (NTT Communications - Flexible InterConnect)",
+      "NTT EAST",
+      "Orange",
+      "Softbank",
+      "Tata Communications",
+      "Verizon",
+      "Zenlayer"
+    ],
+    "via": [
+      "ARTERIA Networks Corporation",
+      "BroadBand Tower, Inc."
+    ]
+  },
+  {
+    "location": "Tokyo2",
+    "zone": 2,
+    "providers": [
+      "AT TOKYO",
+      "BBIX",
+      "China Telecom Global",
+      "China Unicom Global",
+      "Colt",
+      "Console Connect (PCCW Global Limited)",
+      "DE-CIX",
+      "Digital Realty",
+      "Equinix",
+      "IIJ Smart Hub",
+      "Internet Initiative Japan Inc. - IIJ",
+      "IPC",
+      "IX Reach",
+      "KDDI",
+      "Megaport",
+      "NTT DOCOMO BUSINESS - Flexible InterConnect (NTT Communications - Flexible InterConnect)",
+      "Softbank",
+      "Tokai Communications",
+      "Zenlayer"
+    ]
+  },
+  {
+    "location": "Tokyo3",
+    "zone": 2,
+    "providers": [
+      "BBIX",
+      "NEC",
+      "SCSK"
+    ]
+  },
+  {
+    "location": "Toronto",
+    "zone": 1,
+    "providers": [
+      "AT&T NetBond",
+      "Bell Canada",
+      "Cologix",
+      "Equinix",
+      "IX Reach",
+      "Lumen (CenturyLink Cloud Connect)",
+      "Megaport",
+      "Orange",
+      "PacketFabric",
+      "Tata Communications",
+      "Telus",
+      "Verizon",
+      "Zayo"
+    ],
+    "via": [
+      "Airgate Technologies Inc.",
+      "Aptum Technologies",
+      "Beanfield Metroconnect",
+      "IVedha Inc",
+      "Oncore Cloud Services Inc.",
+      "Rogers",
+      "Thinktel",
+      "Zirro"
+    ]
+  },
+  {
+    "location": "Toronto2",
+    "zone": 1,
+    "providers": [
+      "Fibrenoire",
+      "Megaport",
+      "Telus",
+      "Zayo"
+    ]
+  },
+  {
+    "location": "Vancouver",
+    "zone": 1,
+    "providers": [
+      "Bell Canada",
+      "Cologix",
+      "Megaport",
+      "Telus",
+      "Zayo"
+    ]
+  },
+  {
+    "location": "Vienna",
+    "zone": 1,
+    "providers": [
+      "A1 Telekom Austria",
+      "Conova",
+      "Digital Realty",
+      "next layer GmbH"
+    ]
+  },
+  {
+    "location": "Vienna2",
+    "zone": 1,
+    "providers": [
+      "A1 Telekom Austria",
+      "Conova",
+      "next layer GmbH",
+      "NTT Global DataCenters EMEA"
+    ]
+  },
+  {
+    "location": "Warsaw",
+    "zone": 1,
+    "providers": [
+      "1-IX.EU",
+      "Equinix",
+      "Exatel",
+      "Orange",
+      "Orange Poland",
+      "T-Mobile Poland"
+    ]
+  },
+  {
+    "location": "Washington DC",
+    "zone": 1,
+    "providers": [
+      "Arelion (Telia Carrier)",
+      "Aryaka Networks",
+      "AT&T Dynamic Exchange",
+      "AT&T NetBond",
+      "British Telecom",
+      "Cogent (T-Mobile/Sprint)",
+      "Cologix",
+      "Colt",
+      "Comcast",
+      "Console Connect (PCCW Global Limited)",
+      "CoreSite",
+      "Cox Business Cloud Port",
+      "Crown Castle",
+      "Digital Realty",
+      "Epsilon Global Communications",
+      "Equinix",
+      "Flo Networks",
+      "GTT",
+      "InterCloud",
+      "Internet2",
+      "IPC",
+      "Iron Mountain",
+      "IX Reach",
+      "Lightpath",
+      "Lumen (CenturyLink Cloud Connect)",
+      "Lumen (Level 3 Communications)",
+      "Megaport",
+      "MODMC",
+      "Momentum Telecom",
+      "NTT DOCOMO BUSINESS",
+      "Orange",
+      "PacketFabric",
+      "PitChile",
+      "SES",
+      "Tata Communications",
+      "Telefonica",
+      "Verizon",
+      "Zayo",
+      "Zenlayer"
+    ],
+    "via": [
+      "Altice Business",
+      "BICS",
+      "Cox Business",
+      "Crown Castle",
+      "Epsilon Telecommunications Limited",
+      "Gtt Communications Inc",
+      "Masergy",
+      "Momentum Telecom",
+      "Windstream"
+    ]
+  },
+  {
+    "location": "Washington DC2",
+    "zone": 1,
+    "providers": [
+      "CoreSite",
+      "Intelsat",
+      "Lumen (CenturyLink Cloud Connect)",
+      "Megaport",
+      "Momentum Telecom",
+      "Viasat",
+      "Zayo",
+      "Zenlayer"
+    ]
+  },
+  {
+    "location": "Zurich",
+    "zone": 1,
+    "providers": [
+      "Colt",
+      "Equinix",
+      "Green Datacenter",
+      "InterCloud",
+      "Interxion (Digital Realty)",
+      "Megaport",
+      "Swisscom",
+      "Zayo"
+    ]
+  },
+  {
+    "location": "Zurich2",
+    "zone": 1,
+    "providers": [
+      "Equinix",
+      "Green Datacenter",
+      "Swisscom",
+      "Tata Communications"
+    ]
+  }
+]

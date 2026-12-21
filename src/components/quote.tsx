@@ -1,7 +1,10 @@
 import Link from "next/link";
-import { costSheet } from "@/lib/pricing/engine";
+import { QuoteFormula, QuoteTime } from "./quote-display";
+import { billingBasisParts } from "@/lib/pricing/basis";
+import { costSheet, isFabricAssumption } from "@/lib/pricing/engine";
 import { MODEL_SHORT, SUPPORT_LABEL, type EstimateDocument } from "@/lib/pricing/types";
-import { formatMoney, formatPercent } from "@/lib/format";
+import { formatPercent } from "@/lib/format";
+import { Money } from "./ui";
 import { regionLabel } from "@/lib/azure/regions";
 import { Donut } from "./charts";
 import { AGREEMENT_LABEL, type Customer } from "@/lib/customer-terms";
@@ -12,7 +15,7 @@ export function QuoteView({
   customer,
 }: {
   document: EstimateDocument;
-  shareNote?: string;
+  shareNote?: React.ReactNode;
   /** Only passed on the signed-in print page: public share links do not show customer contacts. */
   customer?: Customer | null;
 }) {
@@ -28,10 +31,13 @@ export function QuoteView({
           </p>
         </div>
         <div className="right">
-          <div className="muted">Monthly</div>
-          <div className="display num" style={{ fontSize: 32 }}>{formatMoney(cost.monthly, document.currency)}</div>
+          <div className="muted">{cost.unpricedCount ? "Monthly subtotal · incomplete" : "Monthly"}</div>
+          <div className="display num" style={{ fontSize: 32 }}><Money value={cost.monthly} currency={document.currency} /></div>
         </div>
       </header>
+      {cost.unpricedCount > 0 && <p className="warn">
+        Incomplete quote. All figures exclude {cost.unpricedCount} {cost.unpricedCount === 1 ? "line" : "lines"} with missing rates.
+      </p>}
       {customer ? (
         <section className="quote-customer">
           <div>
@@ -54,23 +60,29 @@ export function QuoteView({
       ) : null}
       {shareNote ? <p className="muted">{shareNote}</p> : null}
       <div className="stat-grid" style={{ margin: "18px 0" }}>
-        <div><span>Upfront</span><b className="num">{formatMoney(cost.upfront, document.currency)}</b></div>
-        <div><span>Annual</span><b className="num">{formatMoney(cost.annual, document.currency)}</b></div>
-        <div><span>3-year total</span><b className="num">{formatMoney(cost.tco3y, document.currency)}</b></div>
+        <div><span>Upfront</span><b className="num"><Money value={cost.upfront} currency={document.currency} /></b></div>
+        <div><span>Annual recurring</span><b className="num"><Money value={cost.annual} currency={document.currency} /></b></div>
+        <div><span>3-year total</span><b className="num"><Money value={cost.tco3y} currency={document.currency} /></b></div>
         <div><span>{customer && customer.agreement !== "payg" ? `${customer.agreement.toUpperCase()} discount` : "Enterprise discount"}</span><b className="num">{document.eaDiscountPct}%</b></div>
       </div>
       <p className="muted">
-        {document.currency}
-        {document.fxSource === "live" ? " (converted from USD retail)" : document.currency === "USD" ? " retail" : " — exchange rate unavailable, support shown in USD"}
+        {document.currency} retail
         {" · "}
         {regionLabel(document.defaultRegion)}
         {" · "}
-        Support {SUPPORT_LABEL[document.supportPlan]} {formatMoney(cost.supportMonthly, document.currency)} / month
+        Support {SUPPORT_LABEL[document.supportPlan]} {cost.supportUnavailable ? <span className="warn">excluded because the exchange rate is unavailable</span> : <><Money value={cost.supportMonthly} currency={document.currency} /> / month</>}
         {document.devTest ? " · Dev/Test license removal" : ""}
         {document.hybridBenefit ? " · Hybrid Benefit default" : ""}
       </p>
-      {cost.byFamily.length ? <Donut slices={cost.byFamily.map((family) => ({ label: family.family, value: family.monthly + family.upfront / 12 }))} /> : null}
-      <table className="data" style={{ marginTop: 18 }}>
+      {cost.byFamily.length > 0 && <>
+        <p className="muted">Monthly by service family, excluding support. Upfront costs are spread over each term.</p>
+        <Donut slices={cost.byFamily.map((family) => ({ label: family.family, value: family.amortizedMonthly }))} />
+      </>}
+      <p className="muted">Calculations show unit rates before any agreement discount. Totals use unrounded amounts.</p>
+      {document.eaDiscountPct > 0 && <p className="muted">The agreement discount applies to usage and commitments. {document.items.some(isFabricAssumption) ? "Support and fixed Fabric budgets are excluded." : "Support is excluded."}</p>}
+      {cost.upfront > 0 && <p className="muted">Monthly and annual figures exclude upfront payments. The three-year total includes renewals.</p>}
+      <div style={{ overflowX: "auto" }}>
+      <table className="data" style={{ marginTop: 12 }}>
         <thead>
           <tr>
             <th>Role</th>
@@ -89,19 +101,25 @@ export function QuoteView({
                   <b>{line.role}</b>
                   <div className="muted">{line.serviceName} · {MODEL_SHORT[line.model]} · {regionLabel(line.region)}</div>
                 </td>
-                <td style={{ whiteSpace: "normal", maxWidth: 360 }}>{line.spec}</td>
-                <td className="right num">{row.unpriced ? "—" : formatMoney(row.upfront, document.currency)}</td>
-                <td className="right num">{row.unpriced ? "—" : formatMoney(row.monthly, document.currency)}</td>
-                <td className="right num">{row.unpriced ? "—" : formatMoney(row.annual, document.currency)}</td>
+                <td style={{ whiteSpace: "normal", minWidth: 230, maxWidth: 360 }}>
+                  {line.spec}
+                  {row.unpriced && <div className="warn">{row.missingCompute ? "VM compute rate unavailable" : "Price unavailable"} · excluded</div>}
+                  {!row.unpriced && <div className="num" style={{ whiteSpace: "normal", marginTop: 5 }}><QuoteFormula parts={billingBasisParts(line, document)} currency={document.currency} /></div>}
+                  {line.pricedAt && Number.isFinite(Date.parse(line.pricedAt)) &&
+                    <div className="muted">{line.priceSource} · <QuoteTime value={line.pricedAt} /></div>}
+                </td>
+                <td className="right num">{row.unpriced ? "—" : <Money value={row.upfront} currency={document.currency} />}</td>
+                <td className="right num">{row.unpriced ? "—" : <Money value={row.monthly} currency={document.currency} />}</td>
+                <td className="right num">{row.unpriced ? "—" : <Money value={row.annual} currency={document.currency} />}</td>
               </tr>
             );
           })}
         </tbody>
       </table>
-      {cost.unpricedCount ? <p className="warn">{cost.unpricedCount} lines have no published rate and are excluded from the totals.</p> : null}
-      {cost.savingsVsPaygPct != null ? <p>Commitment savings versus pay as you go, before support: <b className="num">{formatPercent(cost.savingsVsPaygPct)}</b>.</p> : null}
-      {document.notes ? <p>{document.notes}</p> : null}
-      <p className="faint">Rates are Microsoft retail prices. A reservation’s retail price is the full term commitment. USD is authoritative; other currencies are estimates.</p>
+      </div>
+      {cost.savingsVsPaygPct != null && <p>Before support, the selected rates cost <b className="num">{formatPercent(Math.abs(cost.savingsVsPaygPct))}</b> {cost.savingsVsPaygPct < 0 ? "more" : "less"} than pay as you go.</p>}
+      {document.notes ? <p style={{ whiteSpace: "pre-line" }}>{document.notes}</p> : null}
+      <p className="faint">Rates are Microsoft retail prices. A reservation’s retail price is the full term commitment. USD is authoritative. Other currencies are estimates.</p>
       <p className="no-print"><Link href="/guide">How these numbers are built</Link></p>
     </article>
   );

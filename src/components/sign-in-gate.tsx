@@ -1,6 +1,12 @@
 "use client";
 
+import dynamic from "next/dynamic";
+import { Suspense } from "react";
+import { AuthPanel } from "./auth-panel";
+import { CalculatorLink } from "./calculator-link";
+import { isCalculator } from "@/lib/calculator-links";
 import Link from "next/link";
+import { CATALOG_ENTRY, CATALOG_TITLE } from "@/lib/catalog-links";
 import { usePathname } from "next/navigation";
 
 type Gate = { kicker: string; title: string; detail: string; points: string[] };
@@ -10,7 +16,7 @@ const STUDIO: Gate = {
   title: "Sign in to start an Azure estimate",
   detail: "Build an estimate for a customer from a sample architecture or a blank sheet, priced live from Microsoft's Retail Prices API.",
   points: [
-    "Start from 20+ sample architectures, including AI, data and enterprise workloads",
+    "Explore animated architectures for AI, apps, data and infrastructure",
     "Prices in the customer's currency and region, with their agreement discount applied",
     "Compare pay-as-you-go, reservations and savings plans line by line",
   ],
@@ -32,15 +38,19 @@ export function gateFor(pathname: string): Gate {
       kicker: "What-if sheets",
       title: "Sign in to open your what-if sheets",
       detail: "What-if sheets are the estimates built in Meridian. They stay private to your organization unless you share them.",
-      points: ["Edit and reprice from Microsoft at any time", "Share with a team or a read-only link", "Export for your customer"],
+      points: ["Review Azure price changes before updating the sheet", "Share with a team or a read-only link", "Export for your customer"],
     };
   }
   if (pathname === "/estimates" || pathname.startsWith("/estimates/")) {
     return {
       kicker: "Calculator estimates",
       title: "Sign in to open your calculator estimates",
-      detail: "Azure Pricing Calculator exports your organization uploaded, kept with their versions.",
-      points: [],
+      detail: "Open your organization’s Azure Pricing Calculator exports and review their history.",
+      points: [
+        "Preview current retail prices for eligible itemized estimates",
+        "Compare costs before saving a new version",
+        "Reopen the original upload under Versions",
+      ],
     };
   }
   if (pathname === "/customers") return { kicker: "Customers", title: "Sign in to manage customers", detail: "Each customer's agreement, discount, currency and region, set once for every estimate.", points: [] };
@@ -48,8 +58,25 @@ export function gateFor(pathname: string): Gate {
   return { kicker: "Workspace", title: "Sign in to continue", detail: "This page holds your organization's private work.", points: [] };
 }
 
+const GuestFeedback = dynamic(() => import("./feedback-page").then(module => module.FeedbackPage));
+
 export function SignInGate() {
   const pathname = usePathname() || "/studio";
+  if (pathname === "/feedback") {
+    return <Suspense fallback={<div className="page">Loading feedback…</div>}><GuestFeedback guest /></Suspense>;
+  }
+  if (isCalculator(pathname) && pathname !== "/studio/calculator") {
+    const section = pathname.split("/")[2];
+    return <div className="page sign-in-gate">
+      <section className="card pad gate-card" style={{ width: "min(100%, 485px)", margin: "0 auto" }}>
+        <div className="kicker">Meridian · Azure cost modeling</div>
+        <h1>{section === "demo" ? "Guided demo" : section ? "Architecture costs" : "Azure cost calculator"}</h1>
+        <p>Sign in to open this {section ? "example" : "calculator"} in your own workspace. Shared links leave private estimates out.</p>
+        <CalculatorLink section={section} />
+        <div id="calculator-sign-in" style={{ scrollMarginTop: 84 }}><AuthPanel next={pathname} /></div>
+      </section>
+    </div>;
+  }
   const gate = gateFor(pathname);
   const next = encodeURIComponent(pathname);
   return (
@@ -71,7 +98,7 @@ export function SignInGate() {
       <section className="gate-open" aria-labelledby="gate-open">
         <h2 id="gate-open">Open without an account</h2>
         <div className="gate-links">
-          <Link href="/catalog" className="card pad"><strong>Service catalog</strong><span>Every Azure service and its live retail meters.</span></Link>
+          <Link href={CATALOG_ENTRY} className="card pad"><strong>{CATALOG_TITLE}</strong><span>Compare Azure rates by region, unit and purchase option.</span></Link>
           <Link href="/guide" className="card pad"><strong>Pricing guide</strong><span>How Azure charges, reservations and savings plans.</span></Link>
           <Link href="/compare/Standard_D4s_v5-vs-Standard_D8s_v5" className="card pad"><strong>Compare VM sizes</strong><span>Two sizes side by side, with every price option.</span></Link>
         </div>

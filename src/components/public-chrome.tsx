@@ -1,5 +1,6 @@
 "use client";
 
+import { CATALOG_ENTRY, CATALOG_TITLE } from "@/lib/catalog-links";
 import { forgetSession, loadSession } from "@/lib/session-client";
 
 import Link from "next/link";
@@ -7,6 +8,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { AuthMode } from "./auth-panel";
 import { SiteFooter } from "./site-footer";
+import { BrandName } from "./brand-name";
+import styles from "./public-chrome.module.css";
 
 type Viewer = { username: string; displayName: string } | null;
 
@@ -48,7 +51,7 @@ export function PublicChrome({
   }
 
   return (
-    <div className="public-site">
+    <div className={`public-site ${styles.site}`}>
       <header className="topbar">
         <div className="topbar-inner">
           <Link href="/" className="brand">
@@ -57,7 +60,7 @@ export function PublicChrome({
               <path d="M5 16.5c2.4-4.6 4.6-7 7-7s4.6 2.4 7 7" stroke="#ffffff" strokeWidth="1.5" strokeLinecap="round" fill="none" />
               <circle cx="12" cy="8.2" r="1.6" fill="#ffffff" />
             </svg>
-            <b>Meridian</b>
+            <BrandName />
           </Link>
           <button type="button" className="menu-toggle" aria-expanded={navOpen} aria-label={navOpen ? "Close menu" : "Open menu"} onClick={() => setNavOpen((open) => !open)}>
             <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -65,14 +68,22 @@ export function PublicChrome({
             </svg>
           </button>
           <nav className={`top-links${navOpen ? " open" : ""}`} aria-label="Primary">
-            <Link href="/studio" onClick={() => setNavOpen(false)}>New estimate</Link>
-            <Link href="/catalog" onClick={() => setNavOpen(false)}>Catalog</Link>
-            <Link href="/guide" onClick={() => setNavOpen(false)}>Pricing Guide</Link>
+            <Link href="/#cost-models" onClick={() => setNavOpen(false)}>Cost models</Link>
+            <Link href="/architectures" onClick={() => setNavOpen(false)}>Architectures</Link>
+            <Link href={CATALOG_ENTRY} onClick={() => setNavOpen(false)}>{CATALOG_TITLE}</Link>
+            <Link href="/guide" onClick={() => setNavOpen(false)}>Pricing guide</Link>
+            <Link href="/docs" onClick={() => setNavOpen(false)}>Docs</Link>
+            <Link className={styles.mobileStart} href="/studio" onClick={() => setNavOpen(false)}>Start an estimate</Link>
           </nav>
           <div className="top-actions">
+            <Link className={styles.feedback} href="/feedback" onClick={() => setNavOpen(false)}>
+              <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H11l-5 4v-4a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Z M8 9h8M8 13h5" />
+              </svg>Feedback
+            </Link>
             {viewer ? (
               <div className="account-menu">
-                <button type="button" className="btn quiet" aria-expanded={menu} onClick={() => setMenu((open) => !open)}>
+                <button type="button" className="btn quiet" aria-expanded={menu} title={viewer.displayName || viewer.username} onClick={() => setMenu((open) => !open)}>
                   {viewer.displayName || viewer.username}
                 </button>
                 {menu ? (
