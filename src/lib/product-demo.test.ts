@@ -168,6 +168,8 @@ describe("Product demo handoff", () => {
     expect(demoQuote(values, changedVmRates, workbookMonthly).monthly).toBe(q.monthly);
     const csv = demoCsv(values, prices, workbookMonthly);
     expect(csv).toContain('"Azure Pricing Calculator export"');
+    expect(csv).toContain('"Application VMs and disks","Azure Pricing Calculator export","Fixed workbook subtotal"');
+    expect(csv).not.toContain('"Source","Microsoft Azure Retail Prices API"');
     expect(csv).toContain(`"Full monthly budget","","${q.monthly.toFixed(2)}"`);
     expect(csv).not.toMatch(/"Application VMs"|"OS disks"|Reopen with current rates|\/demo#/);
   });

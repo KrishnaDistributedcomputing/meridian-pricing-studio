@@ -1,5 +1,5 @@
 import { readWorkbookXml } from "./ooxml-core";
-import { parseCalculatorWorkbook, type ParsedEstimate } from "./parser-core";
+import { parseBillingWorkbook, parseCalculatorWorkbook, type ParsedEstimate } from "./parser-core";
 
 export const demoFileLimit = 2 * 1024 * 1024;
 const sizeError = "Use a smaller export with just the application VMs and disks.";
@@ -56,7 +56,7 @@ async function readParts(buffer: ArrayBuffer) {
   return xml;
 }
 
-export async function readDemoWorkbook(buffer: ArrayBuffer) {
+async function demoSheets(buffer: ArrayBuffer) {
   const parts = await readParts(buffer);
   const visited = new Set<string>();
   const sheets = readWorkbookXml(name => {
@@ -69,6 +69,17 @@ export async function readDemoWorkbook(buffer: ArrayBuffer) {
   for (const sheet of sheets) {
     if (sheet.rows.length > 505 || sheet.rows.some(row => row.some(cell => cell.length > 4000))) throw Error(sizeError);
   }
+  return sheets;
+}
+
+export async function readBillingWorkbook(buffer: ArrayBuffer) {
+  return parseBillingWorkbook(await demoSheets(buffer));
+}
+
+export async function readDemoWorkbook(buffer: ArrayBuffer) {
+  const sheets = await demoSheets(buffer);
+  if (sheets.filter(sheet => sheet.rows.some(row => row.some(value => value.trim()))).length !== 1)
+    throw Error("Export one itemized estimate per workbook.");
   const result = parseCalculatorWorkbook("Estimate.xlsx", sheets, null, true);
   if (!result.ok) throw Error(result.error);
   if (result.kind !== "single" || !result.estimate.lines.length) throw Error("Export one itemized estimate.");
@@ -85,6 +96,10 @@ export function checkDemoWorkbook(estimate: ParsedEstimate) {
   if (!lines.some(l => /^(?:azure )?virtual machines?$/i.test(l.service)) ||
       lines.some(l => !/^(?:azure )?(?:virtual machines?|managed disks?|disks?|storage(?: accounts?)?)$/i.test(l.service)))
     return "Keep only the app VMs and disks in this export. AI, Fabric and virtual desktops have separate budgets.";
+  const disk = /\b(?:disks?|P10|premium ssd)\b/i;
+  if (!lines.some(l => disk.test(l.service + " " + l.label + " " + l.sku)) ||
+      lines.some(l => /storage/i.test(l.service) && !disk.test(l.label + " " + l.sku)))
+    return "Include the app disks separately or identify the bundled disks in the VM description.";
   const commitment = /reservation|reserved|savings plan|\bspot\b|low priority|\d[ -]year/i;
   if (commitment.test(estimate.priceLevel + " " + estimate.scenario) || lines.some(l => commitment.test(l.term + " " + l.label)))
     return "Use pay-as-you-go pricing for each VM and disk.";

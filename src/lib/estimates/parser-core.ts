@@ -358,6 +358,87 @@ export function parseCalculatorWorkbook(fileName: string, sheets: WorkbookSheet[
   };
 }
 
+// A billing estimate must be traceable to one Calculator export. The general
+// importer can infer totals for draft workbooks, but this path cannot.
+export function parseBillingWorkbook(sheets: WorkbookSheet[]): ParsedEstimate {
+  const matches = sheets.map(sheet => ({ sheet, ...detectHeader(sheet.rows) })).filter(item => item.score > 0);
+  if (matches.length !== 1) throw Error("Export one itemized estimate per workbook.");
+  const { sheet, headerAt, fields } = matches[0];
+  if (fields.monthly == null || fields.upfront == null || fields.service == null)
+    throw Error("Include service type, monthly and upfront columns.");
+  const body = sheet.rows.slice(headerAt + 1);
+  const at = { service: fields.service, name: fields.name ?? -1, description: fields.description ?? -1 };
+  const totals = body.filter(row => footerKind(row, at) === "total");
+  if (totals.length !== 1 || body.some(row => matchHeader(row).score > 0))
+    throw Error("Export one itemized estimate with a single total row.");
+  const parsed = parseCalculatorWorkbook("Estimate.xlsx", [sheet], null, true);
+  if (!parsed.ok) throw Error(parsed.error);
+  if (parsed.kind !== "single" || !parsed.estimate.lines.length) throw Error("Include itemized service charges.");
+  const estimate = parsed.estimate;
+  const codes: string[] = [];
+  const money: ReturnType<typeof parseAmount>[] = [];
+  const charge = (raw: string) => {
+    const amount = parseAmount(raw);
+    if (!("ok" in amount) || !amount.ok || amount.value.startsWith("-") ||
+        !Number.isSafeInteger(Math.round(Number(amount.value) * 100)))
+      throw Error("Check that each monthly and upfront charge has a nonnegative amount. Enter 0 for no charge.");
+    money.push(amount);
+    return amount.value;
+  };
+  const monthly = charge(cell(totals[0], fields.monthly));
+  const upfront = charge(cell(totals[0], fields.upfront));
+  for (const row of sheet.rows.slice(0, headerAt)) {
+    const key = LABEL_MAP[normalize(row[0] ?? "")];
+    const raw = cell(row, 1);
+    if (!raw) continue;
+    if (key === "currency") codes.push(raw);
+    if (key === "monthly" || key === "upfront") {
+      const total = key === "monthly" ? monthly : upfront;
+      if (decimalAdd([charge(raw)]) !== decimalAdd([total]))
+        throw Error("Summary and itemized totals disagree. Export the estimate again.");
+    }
+  }
+  for (const row of body) {
+    const kind = footerKind(row, at);
+    const m = cell(row, fields.monthly);
+    const u = cell(row, fields.upfront);
+    if (!m && !u && (kind || !cell(row, at.service))) continue;
+    if (kind === "skip" || kind === "license" || (!kind && !cell(row, at.service)))
+      throw Error("Check the service name for every charge.");
+    const code = cell(row, fields.currency ?? -1);
+    if (code) codes.push(code);
+    if (kind === "total") continue;
+    const monthlyCost = charge(m);
+    const upfrontCost = charge(u);
+    if (kind === "support") {
+      estimate.lines.push({
+        lineOrder: estimate.lines.length + 1, service: "Support", label: estimate.supportPlan,
+        sku: "", region: "", quantity: null, usage: "", licensing: "", term: "",
+        meterIds: [], rates: {}, originalSettings: {}, monthlyCost, upfrontCost,
+      });
+    }
+  }
+  const inferred = inferCurrency(estimate.currency ?? "", codes, money, false);
+  if (inferred === null || codes.some(code => !/^[a-z]{3}$/i.test(code)))
+    throw Error("Use one currency across the entire estimate.");
+  if (!estimate.currency && money.some(a => "ok" in a && a.ok && a.symbol === "$"))
+    estimate.currencyFlag = "Ambiguous dollar sign.";
+  for (const [key, total] of [["monthlyCost", monthly], ["upfrontCost", upfront]] as const) {
+    const values = estimate.lines.map(line => line[key]);
+    if (values.some(value => value == null) || cents(decimalAdd(values as string[])) !== cents(total))
+      throw Error("Service and support charges must add up to the monthly and upfront totals.");
+  }
+  if (Number(monthly) <= 0 && Number(upfront) <= 0) throw Error("The estimate needs a positive charge.");
+  return { ...estimate, monthlyTotal: monthly, upfrontTotal: upfront };
+}
+
+// Round only after adding all original decimal values, including fractional cents.
+function cents(value: string): bigint {
+  const [whole, fraction = ""] = value.split(".");
+  const scaled = BigInt(whole + fraction.padEnd(3, "0").slice(0, 3));
+  return (scaled + BigInt(5)) / BigInt(10);
+}
+
 function mappingResult(sheets: WorkbookSheet[], sheet: WorkbookSheet, headerAt: number, fields: Record<string, number | undefined>): ParseResult {
   const candidate = headerAt >= 0 ? headerAt : candidateHeader(sheet.rows);
   const columns = sheet.rows[candidate] ?? [];

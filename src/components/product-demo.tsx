@@ -9,6 +9,7 @@ import { regionLabel } from "@/lib/azure/regions";
 import type { DemoPrices } from "@/lib/demo-rates";
 import snapshot from "@/lib/demo-retail-snapshot.json";
 import { DemoImport } from "./demo-import";
+import { BillingDemo } from "./billing-demo";
 import { CostField } from "./cost-field";
 import { Icon } from "./calculator/icons";
 import s from "./product-demo.module.css";
@@ -57,6 +58,26 @@ function PracticeMap({ q }: { q: ReturnType<typeof demoQuote> }) {
 }
 
 export function ProductDemo() {
+  // Loading the Calculator view never requests retail prices or exposes a private estimate.
+  const [tour, setTour] = useState(false);
+  useEffect(() => {
+    function followLink() {
+      const hash = window.location.hash;
+      setTour(!!hash && hash !== "#calculator");
+    }
+    followLink();
+    window.addEventListener("hashchange", followLink);
+    return () => window.removeEventListener("hashchange", followLink);
+  }, []);
+  if (!tour) return <BillingDemo onTour={() => setTour(true)}/>;
+  return <RetailTour onBilling={()=>{
+    window.history.replaceState(null, "", "#calculator");
+    setTour(false);
+    window.scrollTo(0, 0);
+  }}/>;
+}
+
+function RetailTour({onBilling}: {onBilling: () => void}) {
   const [state, setState] = useState({ index: 0, values: initialDemo });
   const [outage, setOutage] = useState(false);
   const [share, setShare] = useState("");
@@ -108,10 +129,11 @@ export function ProductDemo() {
   }, []);
 
   if (!original) return <main className={s.tour}>
-    <div className={s.tag}>Interactive product demo</div>
+    <div className={s.tag}>Interactive demo · Retail example</div>
     <h1>Build a support centre estimate</h1>
     <section className={s.panel}>
-      <h2>Azure Pricing Calculator</h2>
+      <h2>Retail example</h2>
+      <button className="btn" type="button" onClick={onBilling}>Use a Calculator export</button>
       <p>Canada Central · Linux D4s v5 and P10 disks · USD</p>
       {busy ? <p role="status">Checking Microsoft Azure prices for compute, storage, AI, Fabric and desktops…</p> :
         <><p role="alert">{error}</p>
@@ -172,17 +194,22 @@ export function ProductDemo() {
   return <main className={s.tour}>
     <div className={s.head}>
       <div>
-        <div className={s.tag}>Interactive product demo</div>
+        <div className={s.tag}>Interactive demo · Retail example</div>
         <h1>Build a support centre estimate</h1>
         <p>Canada Central · AI in {regionLabel(prices.aiRegion)} · USD · No sign-in needed</p>
-        <p className={s.source} data-demo-source={offline && !applied ? "snapshot" : prices.source}>
+        <p className={s.source} data-demo-source={bookActive ? "mixed" : offline && !applied ? "snapshot" : prices.source}>
+          {bookActive && "Application · Azure Pricing Calculator export. Remaining meters · "}
           {offline && !applied ? "Dated Azure snapshot" : prices.source==="live" ? "Live Azure retail" : "Azure retail · cached"} · Oldest price fetched {stamp(prices.fetchedAt)}
         </p>
       </div>
       <div ref={budget} className={s.total} aria-live="polite" aria-atomic="true">
-        <span>Full monthly budget</span><b data-demo-total="">{usd(q.monthly)}</b>
+        <span>{bookActive ? "Mixed example · monthly" : "Retail example · monthly"}</span><b data-demo-total="">{usd(q.monthly)}</b>
       </div>
     </div>
+    {!bookActive && <div className={s.imported}>
+      <span>For a billing estimate, use the full Azure Pricing Calculator export.</span>
+      <button className="btn" type="button" onClick={onBilling}>Use a Calculator export</button>
+    </div>}
     {workbook != null && <div className={s.imported}>
       <span><strong>Azure Pricing Calculator export · {usd(workbook)}/mo</strong> replaces the application VMs and disks. This amount stays in this tab.</span>
       <button className="btn" type="button" onClick={()=>setWorkbook(null)}>Remove workbook</button>
@@ -207,8 +234,8 @@ export function ProductDemo() {
           {id==="design" && <PracticeMap q={q}/>}
           {id==="calculator" && <>
             <div className={s.sourceBox}>
-              <b>Azure Pricing Calculator</b>
-              <p>Meridian uses Microsoft’s <a href="https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/pricing-calculator/" target="_blank" rel="noreferrer">Azure Retail Prices API</a>, the source of Azure Pricing Calculator list prices. Use an export below for your own estimate.</p>
+              <b>Retail comparison</b>
+              <p>Meridian uses Microsoft’s <a href="https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/pricing-calculator/" target="_blank" rel="noreferrer">Azure Retail Prices API</a>, the source of Azure Pricing Calculator list prices. The optional comparison below replaces only the application VMs and disks in this example.</p>
             </div>
             <div className={s.fields}>
               {choice("vms","Application VMs","How many copies of the case app run in parallel.","Two servers each need a disk.")}

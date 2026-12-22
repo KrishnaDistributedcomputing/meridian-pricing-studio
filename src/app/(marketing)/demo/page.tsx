@@ -3,7 +3,7 @@ import { pageMeta } from "@/lib/agent/site";
 
 export const metadata = pageMeta({
   path: "/demo", title: "Interactive Azure cost planning demo | Meridian",
-  description: "Build a support centre estimate with Azure retail prices or an Azure Pricing Calculator export. Explore the architecture, size VMs, price AI, Fabric and virtual desktops, test a zone outage and share the scenario.",
+  description: "Review an Azure Pricing Calculator Excel export and compare monthly and upfront charges privately. Explore a separate retail example for VMs, AI, Fabric and virtual desktops.",
 });
 
 export default function DemoPage() {

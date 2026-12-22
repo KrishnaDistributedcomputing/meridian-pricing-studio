@@ -1,10 +1,19 @@
 # Cost engines
 
-[Try the interactive product demo](/demo) or [choose a cost engine](/engines). The ten-step demo uses Azure retail prices in USD for Canada Central and East US GPT-5 mini pricing for Standard and Batch. The price date is the oldest meter used. Licence prices, allowances, reserve and setup are assumptions. If Azure is unavailable, you can explicitly choose a dated Azure snapshot.
+## Start with Azure Pricing Calculator
 
-In the [calculator step](/demo#calculator), compare an itemized Excel export from [Azure Pricing Calculator](https://azure.microsoft.com/pricing/calculator/). Use Canada Central, USD, pay as you go, application VMs and disks only. Confirm the export excludes AI, Fabric and AVD before applying it. It replaces only the app subtotal. The workbook stays in your browser.
+[Review a billing estimate](/demo#calculator) or [choose a cost engine](/engines). The complete [Azure Pricing Calculator](https://azure.microsoft.com/pricing/calculator/) Excel export is the primary source for a billing estimate. To include agreement pricing, sign in to Microsoft and select your billing account before exporting. Actual usage charges appear on your Azure invoice.
 
-Change quantities, compare a reservation, test a zone outage and preview fresh prices before applying them. Download a dated CSV or share a link to reload choices at current rates. Remove an applied workbook before sharing a link. No account or workspace changes are required.
+1. Choose **Export** in Microsoft’s calculator. Select one itemized .xlsx workbook up to 2 MB with monthly and upfront totals.
+2. Select **Choose Excel export** in Meridian. Confirm the original currency if prompted. Check the service and support charges, then select **Use Calculator estimate**. Meridian adds no sample services, markups or retail rates.
+3. To refresh, export the revised estimate from Microsoft and select **Compare new export**. Review the monthly and upfront changes in the same currency before applying. A rejected file leaves the active estimate unchanged.
+4. **Download billing CSV** includes the service charges, currency and source. The workbook stays in the tab and is cleared on reload. Keep the CSV private. To save versions in a workspace, use [Calculator estimates](/estimates).
+
+## Try the interactive product demo
+
+Select **Try retail example** to follow a ten-step support centre example. Microsoft retail rates cover Canada Central and East US GPT-5 mini. Licences, allowances, reserve and setup use sample assumptions. Check the oldest price date or select a dated snapshot during an outage.
+
+The example has an optional USD pay-as-you-go comparison for application VMs and disks in Canada Central. Applying this partial export replaces only the application subtotal. It leaves AI, Fabric and desktops in the example. Remove the workbook before sharing a link. Shared examples reopen with current rates.
 
 ## Choosing values and comparing currencies
 
