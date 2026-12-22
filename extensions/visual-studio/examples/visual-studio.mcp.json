@@ -1,0 +1,8 @@
+{
+  "servers": {
+    "meridian": {
+      "type": "http",
+      "url": "https://pricing.azuretools.wiki/mcp/public"
+    }
+  }
+}

@@ -2,7 +2,7 @@
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011"
                  xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
   <Metadata>
-    <Identity Id="Meridian.AzurePlanner" Version="1.0.0" Language="en-US" Publisher="Meridian" />
+    <Identity Id="Meridian.AzurePlanner" Version="1.1.0" Language="en-US" Publisher="Meridian" />
     <DisplayName>Meridian Azure Planner</DisplayName>
     <Description xml:space="preserve">Explore Azure reference architectures, estimate costs and draft deployment plans using Meridian’s public MCP server. No Azure resources are deployed.</Description>
     <MoreInfo>https://pricing.azuretools.wiki/agents</MoreInfo>

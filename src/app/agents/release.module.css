@@ -1,0 +1,12 @@
+.nav, .panel { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
+.nav { margin-bottom: 22px; font-weight: 600; }
+.panel { margin: 26px 0 36px; padding: clamp(18px, 3vw, 30px); background: var(--bg-elev); border: 1px solid var(--line); border-radius: 16px; scroll-margin-top: 104px; }
+.panel > div:first-child { flex: 3 1 470px; min-width: 0; }
+.panel .platform { font-size: .88em; font-weight: 650; color: var(--accent-text); margin-bottom: 8px; }
+.panel h2 + p { margin-top: 10px; color: var(--muted); }
+.panel ol { margin: 14px 0 0; padding-left: 1.35em; }
+.panel li + li { margin-top: 6px; }
+.download { flex: 1 1 210px; display: grid; justify-items: center; gap: 10px; padding: 20px 12px; background: var(--accent-soft); border-radius: 12px; font-size: .94em; }
+.download span { color: var(--muted); margin-bottom: 6px; }
+.download .cta { padding: 11px 22px; background: #115ca4; border-radius: 8px; color: #fff; font-weight: 650; text-decoration: none; }
+.download .cta:hover { background: #0a427a; }

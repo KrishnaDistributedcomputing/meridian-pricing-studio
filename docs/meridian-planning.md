@@ -9,6 +9,29 @@
 
 The portal uses a domain-specific, rules-based planner. It matches requests to 55 designs and calls the signed-in `/api/assistant` tools. No external model receives the conversation. Templates fill unspecified inputs. Verify sizing and locations before relying on a result. To use your own model, connect an MCP client.
 
+## Try a complete example
+
+Open [the public gallery](https://pricing.azuretools.wiki/agents#examples). Choose a preset and select **Run sample plan** to see a fresh cost breakdown and the proposed steps. **Open in Ask Meridian** brings that preset into the portal for editing. Signing in preserves the preset ID. Review the request and choose **Run agent** when ready. Ask a follow-up and compare the revised scope with the original.
+
+| Editable starting point | Change to try | Review |
+| --- | --- | --- |
+| [ExpressRoute](https://pricing.azuretools.wiki/assistant?example=expressroute) | Reduce two circuits to one. | Check carrier quotes and the loss of site diversity. |
+| [Virtual desktop](https://pricing.azuretools.wiki/assistant?example=avd) | Change 20 hosts to 12. | Check available sessions and profile capacity at peak load. |
+| [Serverless API](https://pricing.azuretools.wiki/assistant?example=serverless-api) | Change monthly calls from 5 million to 12 million. | Identify the meters that increase with requests. |
+| [AKS](https://pricing.azuretools.wiki/assistant?example=aks-prod) | Increase the application pool from six to eight nodes. | Check disk counts, egress and upgrade capacity. |
+| [Enterprise retrieval](https://pricing.azuretools.wiki/assistant?example=ai-rag) | Increase document storage from 4 TB to 6 TB. | Confirm whether inference in East US is acceptable for Canadian data. |
+| [Canadian recovery](https://pricing.azuretools.wiki/assistant?example=canada-dr) | Increase standby capacity from two servers to four. | Test recovery in Canada East and failback to Canada Central. |
+
+The [Windows extension](https://pricing.azuretools.wiki/agents#visual-studio) offers the same examples under **Tools → Meridian Azure Planner**. The [sample client](../extensions/visual-studio/examples/README.md) can also run them from a terminal without Visual Studio. From a source checkout, use Node 24 at the repository root to generate a local copy of the sample pack.
+
+```shell
+node extensions/visual-studio/package-examples.mjs
+node staging/examples/run.mjs --list
+node staging/examples/run.mjs canada-dr
+```
+
+The example catalog is generated from the portal presets during the Windows build. Pull requests run tests without publishing. A successful build on main can publish a versioned GitHub preview and SHA-256 checksum. Existing releases remain unchanged.
+
 ## Connect an agent for public pricing and design
 
 Open [Connect an agent](https://pricing.azuretools.wiki/agents) for client configuration and a connection check. Use Streamable HTTP at `https://pricing.azuretools.wiki/mcp/public` without credentials. The test negotiates the protocol, lists tools and reads an ExpressRoute architecture. After the connection succeeds, select **Run sample plan** for two East US ExpressRoute circuits in USD. Inspect the priced subtotal, individual lines, excluded carrier quotes and proposed steps. This tests the portal connection. Also try a request in your own client. To add Meridian in Codex, run `codex mcp add meridian --url https://pricing.azuretools.wiki/mcp/public`.

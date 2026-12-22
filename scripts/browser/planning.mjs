@@ -16,18 +16,56 @@ export async function checkPlanning({ page, step }) {
   await expect(page).toHaveURL(/\/assistant$/);
   await expect(title("Ask Meridian")).toBeVisible();
   await page.getByRole("combobox", { name: "Customer", exact: true }).selectOption("personal");
-  step("run a conversational ExpressRoute design and refine its sizing");
   const prompt = page.getByRole("textbox", { name: "Planning request", exact: true });
+  step("open, edit and switch planning examples without running any of them");
+  const plans = [];
+  const track = request => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/assistant") {
+      const name = request.postDataJSON()?.name;
+      if (["estimate_calculate", "preview_package", "design_compose", "plan_compose"].includes(name)) plans.push(name);
+    }
+  };
+  page.on("request", track);
+  await page.goto("/assistant?example=canada-dr");
+  await expect(prompt).toHaveValue(/primary in Canada Central and secondary in Canada East/);
+  const examples = page.getByRole("group", { name: "Start with an example" }).getByRole("button");
+  await expect(examples).toHaveCount(6);
+  for (const example of await examples.all()) {
+    await example.click();
+    await expect(prompt).toHaveValue(/deployment plan/);
+    await expect(prompt).toBeFocused();
+  }
+  await prompt.fill("Cost an AKS cluster in East US");
+  await button("Run agent").click();
+  await page.getByRole("combobox", { name: "Choose a workload" }).selectOption("aks-prod");
+  await expect(button("Run agent")).toBeEnabled();
+  await expect(title("Azure line items")).toHaveCount(0);
+  await button("New conversation").click();
+  await expect(prompt).toHaveValue("");
+  await button("ExpressRoute").click();
+  await expect(prompt).toHaveValue(/2 circuits/);
+  await fits();
+  expect(plans).toHaveLength(0);
+  page.off("request", track);
+  step("run a conversational ExpressRoute design and refine its sizing");
   await prompt.fill("Design ExpressRoute in East US with two circuits, RTO 120 minutes, RPO 15 minutes in USD");
   await button("Run agent").click();
   await expect(title("Azure line items")).toBeVisible({ timeout: 60000 });
   await expect(page.getByText("2 circuits", { exact: true }).first()).toBeVisible();
   await fits();
+  await button("Use one circuit and 1.5 TB outbound.").click();
+  await expect(prompt).toHaveValue("Use one circuit and 1.5 TB outbound.");
+  await expect(page.getByText("2 circuits", { exact: true }).first()).toBeVisible();
   await prompt.fill("Use one circuit");
   await button("Run agent").click();
   await expect(page.getByText("1 circuit", { exact: true }).first()).toBeVisible();
   await expect(title("Azure line items")).toBeVisible({ timeout: 60000 });
   await expect(button("Run agent")).toBeDisabled();
+  await button("What is the first step?").click();
+  await expect(prompt).toHaveValue("What is the first step?");
+  await button("Run agent").click();
+  await expect(prompt).toHaveValue("");
+  await expect(title("Azure line items")).toBeVisible();
   await fits();
 
   step("check the original manual workflow with an explicit customer");

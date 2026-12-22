@@ -2,7 +2,11 @@ import Link from "next/link";
 import { MarketingShell } from "@/components/marketing-shell";
 import { pageMeta, SITE_URL } from "@/lib/agent/site";
 import { AgentSetup } from "./agent-setup";
+import release from "./release.module.css";
 import styles from "./agents.module.css";
+
+const downloads = "https://github.com/KrishnaDistributedcomputing/meridian-pricing-studio/releases";
+const installer = downloads + "/download/visual-studio-v1.1.0/Meridian-VisualStudio-1.1.0.zip";
 
 export const metadata = pageMeta({
   path: "/agents",
@@ -31,7 +35,31 @@ export default function AgentsPage() {
           </div>
           <Link href="/assistant" className={styles.link}>Ask Meridian in the portal <span aria-hidden="true">→</span></Link>
         </header>
+        <nav aria-label="Agent shortcuts" className={release.nav}>
+          <a href="#examples">Run an example</a>
+          <a href="#visual-studio">Visual Studio extension</a>
+          <a href="#tools">Public tools</a>
+        </nav>
         <AgentSetup endpoint={SITE_URL + "/mcp/public"} tools={tools.map(([name]) => name)} />
+        <section className={release.panel} id="visual-studio" aria-labelledby="vs-title">
+          <div>
+            <p className={release.platform}>Windows x64 · Visual Studio 2022 (17.14) and 2026</p>
+            <h2 id="vs-title">Meridian Azure Planner for Visual Studio</h2>
+            <p>Explore a design, check each cost and copy the deployment plan into your review. The extension sends only public planning inputs. It leaves your solution and Azure resources unchanged.</p>
+            <ol>
+              <li>Verify the ZIP checksum, extract the files and close Visual Studio.</li>
+              <li>Open <code>Meridian.vsix</code> and select your Visual Studio installation.</li>
+              <li>Restart Visual Studio. Under <strong>Tools → Meridian Azure Planner</strong>, load an example and select <strong>Generate plan</strong>.</li>
+            </ol>
+          </div>
+          <div className={release.download}>
+            <a href={installer} className={release.cta}>Download ZIP ↓</a>
+            <span>v1.1.0 · Unsigned preview</span>
+            <a href={installer + ".sha256"}>SHA-256 checksum</a>
+            <a href={downloads + "/tag/visual-studio-v1.1.0"}>Release notes</a>
+            <a href="#examples">Try in your browser</a>
+          </div>
+        </section>
         <section className={styles.catalog} aria-labelledby="tools">
           <h2 id="tools">Public tools</h2>
           <dl>{tools.map(([name, detail]) => (

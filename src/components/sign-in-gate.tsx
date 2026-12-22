@@ -7,7 +7,8 @@ import { CalculatorLink } from "./calculator-link";
 import { isCalculator } from "@/lib/calculator-links";
 import Link from "next/link";
 import { CATALOG_ENTRY, CATALOG_TITLE } from "@/lib/catalog-links";
-import { usePathname } from "next/navigation";
+import { planningExamples } from "@/app/(studio)/assistant/examples";
+import { usePathname, useSearchParams } from "next/navigation";
 
 type Gate = { kicker: string; title: string; detail: string; points: string[] };
 
@@ -72,6 +73,7 @@ const GuestFeedback = dynamic(() => import("./feedback-page").then(module => mod
 
 export function SignInGate() {
   const pathname = usePathname() || "/studio";
+  const query = useSearchParams();
   if (pathname === "/feedback") {
     return <Suspense fallback={<div className="page">Loading feedback…</div>}><GuestFeedback guest /></Suspense>;
   }
@@ -88,7 +90,10 @@ export function SignInGate() {
     </div>;
   }
   const gate = gateFor(pathname);
-  const next = encodeURIComponent(pathname);
+  // Carry just the public preset across authentication, never a raw prompt or a customer ID.
+  const examples = query.getAll("example");
+  const preset = pathname === "/assistant" && examples.length === 1 && planningExamples.some(item => item.id === examples[0]);
+  const next = encodeURIComponent(preset ? pathname + "?example=" + examples[0] : pathname);
   return (
     <div className="page sign-in-gate">
       <section className="card pad gate-card">

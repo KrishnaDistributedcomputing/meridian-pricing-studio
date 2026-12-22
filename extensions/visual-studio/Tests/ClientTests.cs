@@ -41,6 +41,7 @@ namespace Meridian.VisualStudio.Tests
                 Check(request.Headers.GetValues("MCP-Protocol-Version").Single() == "2026-07-28" &&
                     (string)meta["io.modelcontextprotocol/protocolVersion"] == "2026-07-28", "version");
                 Check(meta["io.modelcontextprotocol/clientCapabilities"] is Json && meta.Count == 3 && args.Count == 3 && rpc.Count == 4, "bounded metadata");
+                Check((string)((Json)meta["io.modelcontextprotocol/clientInfo"])["version"] == "1.1.0", "VSIX version");
                 return Reply((int)rpc["id"], tool, (Json)args["arguments"]);
             }
         }
@@ -103,8 +104,61 @@ namespace Meridian.VisualStudio.Tests
             throw new Exception("Expected rejection: " + reason);
         }
 
+        private static async Task CheckExamples()
+        {
+            var fake = new Fake();
+            using (var client = new MeridianClient(fake))
+            {
+                var expected = new object[]
+                {
+                    new { circuits=2 }, new { sessionHosts=20, profileGB=2000 }, new { callsMillions=5 },
+                    new { aksAppNodes=6, egressGB=2000 }, new { orchestrationVMs=3, documentTB=4 },
+                    new { standbyServers=2, primaryServers=4, replicationGB=1000 }
+                };
+                Check(PlanningExample.All.Length == expected.Length, "six native examples");
+                for (int i=0; i<expected.Length; i++)
+                {
+                    var sample=PlanningExample.All[i];
+                    var sizes=(Json)Serializer.DeserializeObject(Serializer.Serialize(expected[i]));
+                    bool changeSize=false, changeGoal=false;
+                    fake.Reply=(id,tool,args)=>
+                    {
+                        Check(tool=="plan_workload" && (string)args["section"]=="all" &&
+                            (string)args["architectureId"]==sample.Id && (string)args["region"]==sample.Region &&
+                            (string)args["currency"]==sample.Currency, "example market");
+                        Check((int)args["rtoMinutes"]==sample.Rto && (int)args["rpoMinutes"]==sample.Rpo &&
+                            (sample.Secondary==null ? !args.ContainsKey("secondaryRegion") : (string)args["secondaryRegion"]==sample.Secondary),
+                            "example recovery targets");
+                        var sent=(Json)args["quantities"];
+                        Check(sizes.Count==sent.Count && sizes.All(k=>Equals(sent[k.Key],k.Value)), "only example fields sent");
+                        var data=(Json)Serializer.DeserializeObject(Serializer.Serialize(Plan(sample.Id=="expressroute")));
+                        var estimate=(Json)data["estimate"];
+                        var design=(Json)data["design"];
+                        data["architectureId"]=estimate["architectureId"]=design["architectureId"]=sample.Id;
+                        data["region"]=estimate["region"]=sample.Region;
+                        data["currency"]=estimate["currency"]=sample.Currency;
+                        if(changeSize) sent[PlannerSizing.For(sample.Id).Key]=999;
+                        estimate["quantities"]=sent;
+                        design["targets"]=new { rtoMinutes=sample.Rto, rpoMinutes=changeGoal?999:sample.Rpo, secondaryRegion=sample.Secondary };
+                        return Result(id,data);
+                    };
+                    Func<Task<PlanSummary>> plan=()=>client.PlanSizedAsync(sample.Id, sample.Region, sample.Currency, sample.Size, None, sample);
+                    await plan();
+                    changeSize=true;
+                    await Fails(()=>plan(),"mismatched example quantity");
+                    changeSize=false; changeGoal=true;
+                    await Fails(()=>plan(),"mismatched recovery goal");
+                }
+                await Fails(()=>client.PlanSizedAsync("avd","eastus","USD",0,None),"invalid preset size");
+                await Fails(()=>client.PlanSizedAsync("three-tier","eastus","USD",5,None),"unrecognized preset field");
+                await Fails(()=>client.PlanSizedAsync("avd","eastus","USD",20,None,PlanningExample.All[0]),"wrong example");
+                Check(fake.Count==expected.Length*3, "invalid selections stay local");
+            }
+        }
+
         private static async Task Run()
         {
+            await CheckExamples();
             var fake = new Fake();
             using (var client = new MeridianClient(fake))
             {

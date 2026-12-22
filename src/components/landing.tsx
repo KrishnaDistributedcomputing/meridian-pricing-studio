@@ -71,7 +71,7 @@ export function Landing() {
               <Link className={s.primary} href="/assistant">Ask Meridian <Arrow /></Link>
               <Link className={s.secondary} href="/calculator">Open calculator</Link>
             </div>
-            <p className={s.credit}><Link href="/agents">Connect an agent via MCP</Link> · <Link href="/demo">Try the demo</Link></p>
+            <p className={s.credit}><Link href="/agents">Connect an agent via MCP</Link> · <Link href="/agents#examples">Run examples</Link> · <Link href="/agents#visual-studio">Visual Studio</Link> · <Link href="/demo">Try the demo</Link></p>
             <p className={s.credit}>List prices from <a href="https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices">Microsoft’s Azure Retail Prices API</a></p>
           </div>
           <LandingDiagram order={costModels.map(startingModel)} title={sample.title} nodes={sample.nodes} />
