@@ -3,7 +3,9 @@ import { queryPrices, type RetailItem } from "../azure/client";
 import { REGIONS } from "../azure/regions";
 import { retailTiers } from "../azure/retail-rates";
 import { escapeOData } from "../azure/url";
-import type { WorkDraft } from "../azure/resolve";
+import { modelOf, redisRates, splitVmBooks, vmRetailRows, type WorkDraft } from "../azure/resolve";
+import { bookHas } from "../pricing/engine";
+import { MODEL_LABEL, type PricingModel } from "../pricing/types";
 import { DISK_PRODUCT } from "../disks";
 import { modelDrafts } from "./catalog";
 import type { CostModel } from "./types";
@@ -13,12 +15,28 @@ type Result = Awaited<ReturnType<typeof queryPrices>>;
 type Site = "primary" | "secondary";
 type Check = {
   site: Site; label:string; service:string; meter:string; product?:string; productIncludes?:string; sku?:string;
-  armSku?:string; unit?:RegExp; windows?:boolean; paid?:boolean;
+  armSku?:string; unit?:RegExp; windows?:boolean; paid?:boolean; plan?:PricingModel; redisHa?:boolean;
 };
 
 function rule(draft:WorkDraft, site:Site): Check | undefined {
   const meter = String(draft.meterName ?? "");
   const service = String(draft.serviceName ?? "");
+  const plan=modelOf(draft.model);
+  if (draft.kind === "redis") {
+    const sku=String(draft.sku ?? "B10").toUpperCase();
+    const tier=String(draft.tier ?? "Balanced");
+    return {site,label:"Managed Redis · "+sku+" · "+MODEL_LABEL[plan],service:"Redis Cache",
+      product:"Azure Managed Redis - "+tier,sku,meter:"",unit:/^1 Hour$/,plan,redisHa:!!draft.ha};
+  }
+  if (draft.kind === "cassandra") {
+    const sku=String(draft.sku ?? "Standard_D32s_v4").replace(/^Standard_/,"");
+    return {site,label:"Cassandra · "+sku,service:"Azure Managed Instance for Apache Cassandra",
+      productIncludes:"Compute",sku,meter:"",paid:true};
+  }
+  if (draft.kind === "bandwidth" && draft.mode!=="inter-region") {
+    return {site,label:"Internet egress",service:"Bandwidth",product:"Rtn Preference: MGN",
+      meter:"Standard Data Transfer Out",unit:/^1 GB$/};
+  }
   if (draft.kind === "storage") {
     const name = String(draft.access ?? "Hot") + " " + String(draft.redundancy ?? "LRS") + " Data Stored";
     return {site,label:"Blob storage · " + name,service:"Storage",meter:name,product:"General Block Blob v2",unit:/^1 GB\/Month$/,paid:true};
@@ -26,9 +44,11 @@ function rule(draft:WorkDraft, site:Site): Check | undefined {
   if (draft.kind === "vm" || draft.kind === "aks") {
     const sku = String(draft.sku ?? "");
     if (!sku) return;
-    return {site,label:(draft.kind === "aks" ? "AKS nodes" : "VM") + " · " + sku,
+    const windows = (draft.os === "windows" || draft.os === "windows-ahb") &&
+      !(typeof draft.hybridBenefit==="boolean" ? draft.hybridBenefit : draft.os==="windows-ahb");
+    return {site,label:(draft.kind === "aks" ? "AKS nodes" : "VM") + " · " + sku + " · " + MODEL_LABEL[plan],
       service:"Virtual Machines",armSku:sku,meter:"",unit:/^1[ /]Hour$/,paid:true,
-      windows:draft.os === "windows" && !draft.hybridBenefit};
+      plan,windows};
   }
   if (draft.kind === "disk" && draft.size &&
       (draft.series === "premium" || draft.series === "standard-ssd" || draft.series === "standard-hdd")) {
@@ -37,6 +57,9 @@ function rule(draft:WorkDraft, site:Site): Check | undefined {
   }
   if (draft.kind !== "meter" || !service) return;
   if (!meter) {
+    if (service==="Azure Database for PostgreSQL" && draft.productName && draft.skuEquals)
+      return {site,label:"PostgreSQL · "+String(draft.skuEquals),service,meter,product:String(draft.productName),
+        sku:String(draft.skuEquals),unit:/^1[ /]Hour$/,paid:true};
     if (service==="SQL Database" && draft.productIncludes==="General Purpose - Compute Gen5" && draft.skuEquals) {
       return {site,label:"SQL Database · GP Gen5 "+String(draft.skuEquals),service,meter,productIncludes:draft.productIncludes,
         sku:String(draft.skuEquals),unit:/^1[ /]Hour$/};
@@ -68,14 +91,19 @@ function clause(c:Check) {
 }
 
 function candidates(c:Check, rows:RetailItem[], region:string) {
-  const matches = rows.filter(row => row.currencyCode === "USD" && row.type === "Consumption" &&
+  if (c.armSku && c.plan) {
+    const items=vmRetailRows(rows,c.armSku,"USD",region);
+    const books=splitVmBooks(items);
+    return bookHas(c.windows ? books.windows.standard : books.linux.standard,c.plan) ? items : [];
+  }
+  const matches = rows.filter(row => row.currencyCode === "USD" &&
+    (row.type === "Consumption" || (c.redisHa!==undefined && row.type==="Reservation")) &&
     row.armRegionName === region && row.serviceName === c.service &&
     (!c.meter || row.meterName === c.meter) && (!c.unit || c.unit.test(row.unitOfMeasure)) &&
     (!c.productIncludes || row.productName.includes(c.productIncludes)) &&
     (!c.product || row.productName === c.product) && (!c.sku || row.skuName === c.sku || (!c.paid && row.armSkuName === c.sku)) &&
-    (!c.armSku || (row.armSkuName === c.armSku && /windows/i.test(row.productName) === c.windows &&
-      !/spot|low priority|promo/i.test(row.skuName + " " + row.meterName))) &&
     !(c.service === "API Management" && c.paid && row.tierMinimumUnits !== 0));
+  if (c.redisHa!==undefined && c.plan) return bookHas(redisRates(matches,c.redisHa).book,c.plan) ? matches : [];
   const tiers = retailTiers(matches);
   if (!tiers.length || (c.paid && !tiers.some(t=>t.price > 0))) return [];
   return matches;
@@ -89,28 +117,63 @@ function checksFor(model:CostModel) {
   for (const draft of drafts) {
     const site = model.meterSites[String(draft.role)];
     if (site !== "primary" && site !== "secondary") continue;
-    const check = rule(draft,site);
-    if (check && !checks.some(other=>JSON.stringify(other)===JSON.stringify(check))) checks.push(check);
+    const add=(check:Check|undefined)=>{
+      if(check && !checks.some(other=>JSON.stringify(other)===JSON.stringify(check))) checks.push(check);
+    };
+    add(rule(draft,site));
+    if(draft.includeBaseCompute && typeof draft.skuEquals==="string")
+      add(rule({...draft,skuEquals:draft.skuEquals.replace(/ Zone Redundancy$/,"")},site));
+    const disks:WorkDraft[] = [];
+    if(draft.kind==="disk") disks.push(draft);
+    if(draft.kind==="vm" && Array.isArray(draft.disks)) disks.push(...draft.disks);
+    if(draft.kind==="aks"){
+      disks.push((draft.osDisk as WorkDraft) ?? {series:"premium",size:"P20"});
+      if(draft.includeClusterFee!==false && draft.tier!=="free"){
+        const meter = draft.tier==="premium" ? "Standard Long Term Support" :
+          draft.tier==="automatic" ? "Automatic Hosted Control Plane" : "Standard Uptime SLA";
+        add({site,service:"Azure Kubernetes Service",meter,label:"AKS · "+meter,unit:/^1 Hour$/,paid:true});
+      }
+    }
+    for(const disk of disks){
+      if(disk.series!=="premium-v2" && disk.series!=="ultra") {
+        add(rule({...disk,kind:"disk"},site));
+        continue;
+      }
+      const ultra=disk.series==="ultra";
+      const product=ultra?"Ultra Disks":"Azure Premium SSD v2";
+      const sku=(ultra?"Ultra ":"Premium ")+String(disk.redundancy ?? "LRS");
+      for(const name of ["Capacity","IOPS","Throughput (MBps)"])
+        add({site,service:"Storage",meter:sku+" Provisioned "+name,sku,product,label:product+" · "+name,
+          unit:name==="Capacity" ? /^1 GiB\/Hour$/ : /^1\/Hour$/,paid:true});
+    }
+    if(draft.kind==="vm" && draft.egress && typeof draft.egress==="object" && (draft.egress as WorkDraft).mode==="internet")
+      add(rule({kind:"bandwidth",mode:"internet"},site));
   }
   return checks;
 }
 
 async function table(checks:Check[]) {
   const clauses = [...new Set(checks.map(clause))];
+  const reserved = new Set(checks.filter(c=>c.plan?.startsWith("ri-")).map(clause));
   // Keep each Azure URL bounded. Split long filters at a complete predicate.
   const groups:string[][] = [];
   for (const part of clauses) {
     const last = groups.at(-1);
-    if (!last || last.length >= 7 || last.join(" or ").length + part.length > 1100) groups.push([part]);
+    const complex=(part:string)=>part.includes("contains(") || part.includes("armSkuName");
+    if (!last || last.length>=5 || last.join(" or ").length+part.length>800 ||
+        reserved.has(last[0])!==reserved.has(part) || complex(last[0])!==complex(part) ||
+        (complex(part) && (last.length>=2 || last[0].includes("contains(")!==part.includes("contains(")))) groups.push([part]);
     else last.push(part);
   }
   const rows:RetailItem[] = [];
   let source:Result["source"] = "live";
   let fetchedAt = "";
   for (const group of groups) {
-    const data = await queryPrices({currency:"USD", filter:"priceType eq 'Consumption' and (" + group.join(" or ") + ")", maxPages:4});
+    const reservations=reserved.has(group[0]);
+    const types=reservations ? "(priceType eq 'Consumption' or priceType eq 'Reservation')" : "priceType eq 'Consumption'";
+    const data = await queryPrices({currency:"USD",filter:types+" and ("+group.join(" or ")+")",maxPages:6,requireComplete:true});
     if (data.source === "stale" || !Number.isFinite(Date.parse(data.fetchedAt)) ||
-        Date.now()-Date.parse(data.fetchedAt) >= 6*3600000 || data.items.length >= 4000)
+        Date.now()-Date.parse(data.fetchedAt) >= 6*3600000)
       throw Error("Regional coverage needs fresh, complete prices.");
     if (data.source === "cache") source = "cache";
     if (!fetchedAt || data.fetchedAt < fetchedAt) fetchedAt = data.fetchedAt;

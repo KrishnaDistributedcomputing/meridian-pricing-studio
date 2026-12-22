@@ -24,7 +24,6 @@ import { useDisplayFormat } from "@/lib/display-client";
 import { calculatorPath } from "@/lib/calculator-links";
 import type { CostModel, ModelQuote, ModelResult } from "@/lib/cost-models/types";
 import { apiProfiles, apiUsage, defaultApiProfile } from "@/lib/cost-models/serverless";
-import { fetchBatch } from "@/components/starting-quotes";
 import s from "../architectures.module.css";
 
 export function Share({ url }: { url: string }) {
@@ -131,7 +130,15 @@ export function Model({ profileData, network, nodes, lines, model: reference, ba
           if (!controller.signal.aborted) setError(result?.error || "Unable to check this region. Retry or select a different region.");
           return;
         }
-      } else result = (await fetchBatch(batch)).find(item => item.id === id);
+      } else {
+        const response=await fetch("/api/cost-models?batch="+batch+"&id="+encodeURIComponent(id),{signal:controller.signal});
+        const payload=await response.json();
+        if (!response.ok) {
+          if (!controller.signal.aborted) setError(payload.error || "Could not retrieve prices. Retry shortly.");
+          return;
+        }
+        result=payload.results?.find((item:ModelResult)=>item.id===id);
+      }
       if (controller.signal.aborted) return;
       if (result?.error) {setError(result.error);return;}
       const next=result?.quote;
@@ -229,8 +236,8 @@ export function Model({ profileData, network, nodes, lines, model: reference, ba
             onClick={() => { if (profile !== i) change(apiProfiles[i].values); }}>{name}</button>)}
         </div>}
         {custom && <button type="button" className="btn" onClick={()=>change(model.inputs.map(item=>item.initial))}>Reset design</button>}
-        <button type="button" disabled={checking} className="btn" onClick={() => change(values, true)}>
-          {checking ? "Checking prices…" : "Refresh prices"}
+        <button type="button" disabled={checking} className="btn" onClick={() => change(values, !error || load.refresh)}>
+          {checking ? "Checking prices…" : error && !load.refresh ? "Retry missing prices" : "Refresh prices"}
         </button>
       </div>
       <dl>{[...model.inputs,...(extended?controlInputs:[])].map(({ label }, i) => <div key={label}><dt>{label}</dt><dd>{values[i].toLocaleString(settings.locale)}</dd></div>)}</dl>

@@ -67,6 +67,16 @@ describe("landing cost model routes", () => {
     expect(sheets.createSheet).not.toHaveBeenCalled();
   });
 
+  it("fetches just the visible architecture and shares its in-flight quote with the landing batch",async()=>{
+    const path=url+"?batch=0&id="+model.id;
+    const [one,group]=await Promise.all([GET(new Request(path)),GET(new Request(url+"?batch=0"))]);
+    expect((await one.json()).results.map((row:ModelResult)=>row.id)).toEqual([model.id]);
+    expect((await group.json()).results.length).toBe(BATCH_SIZE);
+    expect(pricing.priceModel).toHaveBeenCalledTimes(BATCH_SIZE);
+    for(const request of [path+"&id="+model.id,url+"?id="+model.id,url+"?batch=1&id="+model.id])
+      expect((await GET(new Request(request))).status).toBe(400);
+  });
+
   it("exposes only anonymous defaults in the shared cache, in catalog order", async () => {
     const ids: string[] = [];
     for (let start = 0; start < costModels.length; start += BATCH_SIZE) {

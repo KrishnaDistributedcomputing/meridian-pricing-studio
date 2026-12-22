@@ -27,6 +27,16 @@ async function refresh() {
 }
 
 describe("Azure retail cooldowns and retries", () => {
+  it("shares a simultaneous retail lookup but keeps a manual refresh independent",async()=>{
+    const {queryPrices,withLivePrices}=await import("./client");
+    upstream.mockResolvedValueOnce(ok(8)).mockResolvedValueOnce(ok(7));
+    const query={currency:"USD",filter:"serviceName eq 'Storage'"};
+    const result=Promise.all([queryPrices(query),queryPrices(query),withLivePrices(()=>queryPrices(query))]);
+    await vi.runAllTimersAsync();
+    expect((await result).length).toBe(3);
+    expect(upstream).toHaveBeenCalledTimes(2);
+  });
+
   it("retries an empty regional response on the next request instead of caching it for hours",async()=>{
     const {queryPrices} = await import("./client");
     upstream.mockResolvedValueOnce(ok(8)).mockResolvedValueOnce(ok(7));
@@ -77,6 +87,17 @@ describe("Azure retail cooldowns and retries", () => {
     upstream.mockRejectedValue(new TypeError("fetch failed"));
     expect((await refresh()).status).toBe(502);
     expect(upstream).toHaveBeenCalledTimes(6);
+  });
+
+  it("never reuses a truncated price search as a complete region list",async()=>{
+    const {queryPrices,parseCacheKey}=await import("./client");
+    const page=()=>Response.json({Items:[],NextPageLink:"https://prices.azure.com/api/retail/prices?next=1"});
+    const q={filter:"serviceName eq 'Storage'",currency:"USD",maxPages:1,requireComplete:true};
+    expect(parseCacheKey("USD|1!|"+q.filter)).toEqual(q);
+    upstream.mockResolvedValueOnce(page());
+    const result=expect(queryPrices(q)).rejects.toThrow("Incomplete regional price list");
+    await vi.runAllTimersAsync();
+    await result;
   });
 
   it("never retries a rejected filter or invalid next-page URL", async () => {
