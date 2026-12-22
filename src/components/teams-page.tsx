@@ -65,7 +65,7 @@ export function TeamsPage({ embedded = false, canCreate = true }: { embedded?: b
           <div>
             <div className="kicker">Collaboration</div>
             <h1>Teams</h1>
-            <p>A team groups collaborators, what-if sheets, and saved estimates.</p>
+            <p>A team groups collaborators, quotes, and saved estimates.</p>
           </div>
         </header>
       )}
@@ -129,7 +129,7 @@ function TeamCard({ team, sheets, estimates, onChange }: { team: Team; sheets: S
       await api(`/api/teams/${encodeURIComponent(team.id)}/sheets`, { method: "POST", body: JSON.stringify({ sheetId }) });
       onChange();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not add that what-if sheet.");
+      setError(reason instanceof Error ? reason.message : "Could not add that quote.");
     }
   }
 
@@ -162,7 +162,7 @@ function TeamCard({ team, sheets, estimates, onChange }: { team: Team; sheets: S
       await api(`/api/teams/${encodeURIComponent(team.id)}/sheets/${encodeURIComponent(id)}`, { method: "DELETE" });
       onChange();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not detach that what-if sheet.");
+      setError(reason instanceof Error ? reason.message : "Could not detach that quote.");
     }
   }
 
@@ -185,7 +185,7 @@ function TeamCard({ team, sheets, estimates, onChange }: { team: Team; sheets: S
                 title: "Remove team member",
                 item: member.username,
                 confirmLabel: "Remove",
-                detail: `They lose the access that came from ${team.name}. The team’s what-if sheets stay where they are.`,
+                detail: `They lose the access that came from ${team.name}. The team’s quotes stay where they are.`,
                 onConfirm: () => removeMember(member.userId),
               })}>Remove</button> : null}
             </li>
@@ -204,14 +204,14 @@ function TeamCard({ team, sheets, estimates, onChange }: { team: Team; sheets: S
         ) : null}
       </div>
       <div>
-        <h3>What-if sheets</h3>
+        <h3>Saved quotes</h3>
         {team.sheets.length ? (
           <ul className="check-list">
             {team.sheets.map((sheet) => (
               <li key={sheet.id}>
                 <Link href={`/s/${sheet.id}`}>{sheet.name}</Link>
                 {canEdit ? <button type="button" className="text-btn" onClick={() => confirm({
-                  title: "Detach what-if sheet",
+                  title: "Detach quote",
                   item: sheet.name,
                   confirmLabel: "Detach",
                   detail: `It leaves ${team.name}. The sheet stays with its owner.`,
@@ -220,13 +220,13 @@ function TeamCard({ team, sheets, estimates, onChange }: { team: Team; sheets: S
               </li>
             ))}
           </ul>
-        ) : <p className="muted">No what-if sheets on this team yet.</p>}
+        ) : <p className="muted">No quotes on this team yet.</p>}
         {canEdit && available.length ? (
           <form className="team-actions" onSubmit={(event) => void attach(event)}>
-            <select className="text-input" value={sheetId} onChange={(event) => setSheetId(event.target.value)} aria-label="What-if sheet">
+            <select className="text-input" value={sheetId} onChange={(event) => setSheetId(event.target.value)} aria-label="Saved quote">
               {available.map((sheet) => <option key={sheet.id} value={sheet.id}>{sheet.name}</option>)}
             </select>
-            <button className="btn quiet" type="submit">Add what-if sheet</button>
+            <button className="btn quiet" type="submit">Add quote</button>
           </form>
         ) : null}
       </div>
@@ -264,7 +264,7 @@ function TeamCard({ team, sheets, estimates, onChange }: { team: Team; sheets: S
           onClick={() => confirm({
             title: "Delete team",
             item: team.name,
-            detail: "Members lose this team. Attached what-if sheets stay with their owners. Calculator estimates shared with the team are revoked.",
+            detail: "Members lose this team. Attached quotes stay with their owners. Calculator estimates shared with the team are revoked.",
             onConfirm: async () => {
               await api(`/api/teams/${encodeURIComponent(team.id)}`, { method: "DELETE" });
               onChange();

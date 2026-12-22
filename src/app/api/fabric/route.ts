@@ -2,7 +2,7 @@ import { recordActivity } from "@/lib/activity";
 import { assertSameOrigin, clientKey, rateLimit, userFromRequest } from "@/lib/auth";
 import { withLivePrices } from "@/lib/azure/client";
 import { BodyError, readBoundedJson } from "@/lib/bounded-body";
-import { fabricAccess, isFabricRegion, missingProPrice, validFabricInput } from "@/lib/fabric/engine";
+import { fabricAccess, isFabricCurrency, isFabricRegion, missingProPrice, validFabricInput } from "@/lib/fabric/engine";
 import { fabricDocument, fabricRates, IncompleteFabricRates, reviewedRatesMatch, validReviewedRates } from "@/lib/fabric/retail";
 import { checkPermission } from "@/lib/rbac";
 import { RETAIL_LIMITS } from "@/lib/retail-limit";
@@ -16,7 +16,8 @@ const unavailable = "Current Microsoft Fabric prices are unavailable. Try again 
 const respond = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "cache-control": "private, no-store" } });
 
-async function lookup(request: Request, region: unknown, refresh: boolean) {
+async function lookup(request: Request, region: unknown, refresh: boolean, currency:unknown="USD") {
+  if(!isFabricCurrency(currency)) return respond({error:"Choose a supported quote currency."},400);
   if (!isFabricRegion(region)) return respond({ error: "Choose a supported Fabric region." }, 400);
   const action = refresh ? "quote" : "lookup";
   const limit = RETAIL_LIMITS[action];
@@ -24,7 +25,7 @@ async function lookup(request: Request, region: unknown, refresh: boolean) {
     return respond({ error: limit.message }, 429);
   }
   try {
-    const rates = refresh ? await withLivePrices(() => fabricRates(region, true)) : await fabricRates(region);
+    const rates = refresh ? await withLivePrices(() => fabricRates(region, true, undefined, currency)) : await fabricRates(region, false, undefined, currency);
     return respond({ rates });
   } catch (error) {
     if (error instanceof IncompleteFabricRates) {
@@ -36,9 +37,9 @@ async function lookup(request: Request, region: unknown, refresh: boolean) {
 
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
-  if (params.size !== 1) return respond({ error: "Choose one Fabric region." }, 400);
+  if (params.getAll("region").length !== 1 || params.getAll("currency").length>1 || [...params.keys()].some(k=>k!=="region" && k!=="currency")) return respond({ error: "Choose one Fabric region." }, 400);
   try {
-    return await lookup(request, params.get("region"), false);
+    return await lookup(request, params.get("region"), false,params.get("currency") ?? "USD");
   } catch {
     return respond({ error: unavailable }, 503);
   }
@@ -49,7 +50,7 @@ export async function POST(request: Request) {
   try {
     const body = await readBoundedJson(request, 8192) as Record<string, unknown> | null;
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new BodyError("Check your Fabric settings.");
-    if (body.refresh === true && Object.keys(body).length === 2) return await lookup(request, body.region, true);
+    if (body.refresh === true && Object.keys(body).every(key=>["region","refresh","currency"].includes(key))) return await lookup(request, body.region, true,body.currency);
 
     const user = await userFromRequest(request);
     if (!user) return respond({ error: "Sign in to save this quote." }, 401);
@@ -64,17 +65,17 @@ export async function POST(request: Request) {
     if (fabricAccess(input).unpricedSeats) throw new BodyError(missingProPrice);
     return await runInOrg(org, async () => {
       if (!(await checkPermission(user.id, "sheets:create", { resourceType: "workspace" }))) {
-        return respond({ error: "You do not have permission to create a what-if sheet." }, 403);
+        return respond({ error: "You do not have permission to save a quote." }, 403);
       }
       const limit = RETAIL_LIMITS.quote;
       if (!(await rateLimit(`retail:quote:${user.id}`, limit.limit, limit.windowSec))) return respond({ error: limit.message }, 429);
-      const rates = await withLivePrices(() => fabricRates(input.region, true));
+      const rates = await withLivePrices(() => fabricRates(input.region, true,undefined,input.currency));
       if (!reviewedRatesMatch(input, expected, rates)) {
         return respond({ error: "Fabric prices changed. Review the updated quote before saving.", rates }, 409);
       }
       const document = fabricDocument(input, rates, name);
       const sheet = await createSheet(user, document).catch(() => null);
-      if (!sheet) return respond({ error: "Check your what-if sheets before trying to save again." }, 503);
+      if (!sheet) return respond({ error: "Could not confirm the save. Try again in a moment." }, 503);
       await recordActivity(org, user.id, {
         area: "sheets", action: "created a Fabric quote", resourceType: "sheet", resourceId: sheet.id,
       }, sheet.name).catch(() => console.error("Unable to record Fabric quote activity."));

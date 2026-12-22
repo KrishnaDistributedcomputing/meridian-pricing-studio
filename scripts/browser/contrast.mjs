@@ -221,8 +221,13 @@ export async function checkContrast({ page, origin, step }) {
     headers: { Origin: origin }, data: { name: "Contrast fixture" },
   });
   expect(created.ok()).toBe(true);
+  step("Retired list bookmarks and saved quote navigation");
   await page.goto(origin + "/sheets");
-  const links = page.locator(".sheets-list tbody tr .sheet-cell a");
+  await expect(page).toHaveURL(origin + "/estimates");
+  await expect(page.locator('a[href="/sheets"]')).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "What-if sheets" })).toHaveCount(0);
+  await page.goto(origin + "/overview");
+  const links = page.locator('.recent-work a[href^="/s/"]');
   await expect(links.nth(1)).toBeVisible();
   for (const theme of ["light", "dark"]) {
     await page.evaluate(value => document.documentElement.dataset.theme = value, theme);

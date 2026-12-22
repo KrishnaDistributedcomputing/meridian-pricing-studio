@@ -1,6 +1,6 @@
 # Meridian System Architecture
 
-Meridian (`meridian-pricing-studio`) is an independent Azure pricing calculator, what-if costing studio, and FinOps planning application built with Next.js 16, React 19, and PostgreSQL (or embedded PGlite). It consumes Microsoft's public Azure Retail Prices API to price compute, storage, networking, reservations, and multi-resource bills of materials.
+Meridian (`meridian-pricing-studio`) is an independent Azure pricing calculator, cost modeling studio, and FinOps planning application built with Next.js 16, React 19, and PostgreSQL (or embedded PGlite). It consumes Microsoft's public Azure Retail Prices API to price compute, storage, networking, reservations, and multi-resource bills of materials.
 
 ---
 
@@ -95,8 +95,8 @@ Public tooling and reference exploration (no login required):
 ### `(studio)`
 Authenticated, multi-tenant workspace scoped to an active organization (`src/app/(studio)/layout.tsx`):
 - `/overview`: Organization spending dashboard, recent sheets, and customer summaries.
-- `/studio`: What-if bill of materials (BOM) creation canvas.
-- `/sheets` & `/s/[id]`: Interactive what-if pricing sheets, cloning, and export.
+- `/studio`: Estimate bill of materials (BOM) creation canvas.
+- `/s/[id]` opens a saved quote. Legacy `/sheets` bookmarks redirect to `/estimates`.
 - `/estimates` & `/estimates/[id]`: Uploaded Azure Pricing Calculator Excel exports (`.xlsx`) versioned and stored.
 - `/capacity`: VM capacity requests, approval workflows, and vCPU quota registry.
 - `/customers`: Customer/business unit directory with commercial agreement terms (EA, MCA, CSP).

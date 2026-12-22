@@ -1,3 +1,5 @@
+import { unitsPerUsd } from "@/lib/azure/resolve";
+import type { CurrencyCode } from "@/lib/pricing/types";
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { queryPrices } from "@/lib/azure/client";
@@ -5,7 +7,7 @@ import { costSheet } from "@/lib/pricing/engine";
 import { blankDocument, type BomLine, type PriceBook } from "@/lib/pricing/types";
 import { sanitizeDocument } from "@/lib/sheets";
 import {
-  calculateFabric, fabricQuoteScope, incompleteFabricMessage, isFabricRegion, missingProPrice, PLANS, requiredFabricMeters, validFabricPrice,
+  calculateFabric, fabricQuoteScope, incompleteFabricMessage, isFabricCurrency, isFabricRegion, missingProPrice, PLANS, requiredFabricMeters, validFabricPrice,
   type FabricInput, type FabricLine, type FabricRateKey, type FabricRates,
 } from "./engine";
 
@@ -35,11 +37,12 @@ export class IncompleteFabricRates extends Error {
   constructor(region: string) { super(incompleteFabricMessage(region)); }
 }
 
-export async function fabricRates(region: string, requireLive = false, query = queryPrices): Promise<FabricRates> {
+export async function fabricRates(region: string, requireLive = false, query = queryPrices, currency:CurrencyCode = "USD"): Promise<FabricRates> {
   if (!isFabricRegion(region)) throw new Error("Unsupported Fabric region.");
+  if(!isFabricCurrency(currency)) throw new Error("Unsupported Fabric currency.");
   const { items, source, fetchedAt } = await query({
     filter: `serviceName eq 'Microsoft Fabric' and armRegionName eq '${region}'`,
-    currency: "USD", maxPages: 2, ttlMs,
+    currency, maxPages: 2, ttlMs,
   });
   if (source === "stale" || (requireLive && source !== "live") ||
       !Number.isFinite(Date.parse(fetchedAt)) || Date.parse(fetchedAt) + ttlMs <= Date.now()) {
@@ -49,14 +52,20 @@ export async function fabricRates(region: string, requireLive = false, query = q
   for (const key of keys) {
     const meter = meters[key];
     const rows = items.filter(row => row.serviceName === serviceName && row.armRegionName === region &&
-      row.currencyCode === "USD" && row.productName === meter.productName && row.meterName === meter.meterName &&
+      row.currencyCode === currency && row.productName === meter.productName && row.meterName === meter.meterName &&
       row.unitOfMeasure === meter.unit && row.type === (meter.term ? "Reservation" : "Consumption") &&
       row.reservationTerm === meter.term);
     rates[key] = rows.length === 1 && rows[0].tierMinimumUnits === 0 && validFabricPrice(rows[0].retailPrice)
       ? rows[0].retailPrice : null;
   }
   if (rates.payg === null) throw new IncompleteFabricRates(region);
-  return { ...rates, payg:rates.payg, region, pricedAt: fetchedAt, source };
+  const card = { ...rates, payg:rates.payg, region, pricedAt:fetchedAt, source };
+  if(currency==="USD") return card;
+  // Only the editable Pro and external assumptions use the portal's retail ratio.
+  // Every Azure charge above comes from the selected currency's own meter.
+  const fx=await unitsPerUsd(currency,query);
+  if(fx.source==="unavailable" || !validFabricPrice(fx.unitsPerUsd)) throw new Error("Conversion unavailable.");
+  return {...card, currency, unitsPerUsd:fx.unitsPerUsd};
 }
 
 // The browser's rates are only used for comparison. No rate from this object is persisted.
@@ -65,27 +74,32 @@ export function validReviewedRates(value: unknown): value is FabricRates {
   const rates = value as FabricRates;
   return isFabricRegion(rates.region) && (rates.source === "cache" || rates.source === "live") &&
     typeof rates.pricedAt === "string" && Number.isFinite(Date.parse(rates.pricedAt)) &&
-    Object.keys(rates).length === keys.length + 3 && validFabricPrice(rates.payg) &&
+    Object.keys(rates).every(k=>Object.hasOwn(meters,k) || ["region","source","pricedAt","currency","unitsPerUsd"].includes(k)) &&
+    (rates.currency===undefined ? rates.unitsPerUsd===undefined :
+      isFabricCurrency(rates.currency) && (rates.currency==="USD" ? rates.unitsPerUsd===undefined || rates.unitsPerUsd===1 : validFabricPrice(rates.unitsPerUsd))) &&
+    validFabricPrice(rates.payg) &&
     keys.every(key => rates[key] === null || validFabricPrice(rates[key]));
 }
 
 export function reviewedRatesMatch(input: FabricInput, expected: FabricRates, current: FabricRates) {
   if (input.region !== current.region || expected.region !== current.region) return false;
+  if((input.currency??"USD")!==(current.currency??"USD") || (expected.currency??"USD")!==(current.currency??"USD")) return false;
   return requiredFabricMeters(input).every(key => validFabricPrice(current[key]) && expected[key] === current[key]);
 }
 
 function toSheetLine(input: FabricInput, rates: FabricRates, line: FabricLine): BomLine {
   const { key, label, quantity, rate } = line;
+  const currency = input.currency ?? "USD";
   const common = {
     id: randomUUID(), role: label, notes: "Original estimate · " + line.formula, sku: null, components: [],
-    pricedCurrency: "USD", riBilling: "monthly" as const, hybridBenefit: null,
+    pricedCurrency: currency, riBilling: "monthly" as const, hybridBenefit: null,
   };
   if (key === "pro" || key === "extra") {
     return {
       ...common, kind: "snapshot", serviceName: label, serviceFamily: "Other", group: "Budget assumptions",
-      region: "global", quantity, hoursPerMonth: 0, model: "payg", spec: "User estimate · USD · " + line.formula,
+      region: "global", quantity, hoursPerMonth: 0, model: "payg", spec: "User estimate · " + line.formula,
       prices: { standard: { unit: "month", payg: rate } }, priceSource: "snapshot", pricedAt: null,
-      draft: { fabricAssumption: key, usdRate: rate },
+      draft: { fabricAssumption: key, usdRate: rate / (rates.unitsPerUsd ?? 1) },
     };
   }
 
@@ -114,13 +128,15 @@ function toSheetLine(input: FabricInput, rates: FabricRates, line: FabricLine): 
 export function fabricDocument(input: FabricInput, rates: FabricRates, name: string) {
   const result = calculateFabric(input, rates);
   if (result.unpricedSeats) throw new Error(missingProPrice);
+  const currency=result.currency;
+  if(currency!=="USD" && !validFabricPrice(rates.unitsPerUsd)) throw new Error("Conversion unavailable.");
   const document = sanitizeDocument(blankDocument({
-    name, currency: "USD", defaultRegion: input.region, projectName: serviceName,
+    name, currency, unitsPerUsd:rates.unitsPerUsd??1, fxSource:currency==="USD"?"identity":"live", defaultRegion: input.region, projectName: serviceName,
     notes: [
       `Original estimate · Microsoft Fabric F${input.cu} · ${PLANS[input.plan]} · ${input.hours} active hours per month`,
       `OneLake BCDR ${input.bcdr ? "included" : "excluded"} · Spark autoscale ${input.spark} CU-hours per month`,
       `Authors ${input.authors} (${input.coveredAuthors} already licensed) · Viewers ${input.viewers} (${input.coveredViewers} already licensed)`,
-      `Power BI Pro · ${result.seats} additional seats at USD ${input.pro} per month each. External services · USD ${input.extra} per month.`,
+      `Power BI Pro · ${result.seats} additional seats at ${currency} ${input.pro} per month each. External services · ${currency} ${input.extra} per month.`,
       "Seat prices and external services are budget assumptions and stay fixed during Azure price reviews.",
       fabricQuoteScope(input),
     ].join("\n"),

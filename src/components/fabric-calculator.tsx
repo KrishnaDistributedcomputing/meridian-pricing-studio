@@ -3,10 +3,11 @@
 import { CurrencyReview } from "./currency-review";
 import { useEffect, useRef, useState } from "react";
 import { regionLabel } from "@/lib/azure/regions";
-import { calculateFabric, fabricGroups, fabricRegionFromUrl, incompleteFabricMessage, isFabricRegion, missingFabricRates, missingProPrice, pilot, planKeys, PLANS, scenarios, SKUS, validFabricInput, type FabricInput, type FabricLine, type FabricRates } from "@/lib/fabric/engine";
+import { calculateFabric, fabricGroups, fabricRegionFromUrl, incompleteFabricMessage, isFabricCurrency, isFabricRegion, missingFabricRates, missingProPrice, pilot, planKeys, PLANS, scenarios, SKUS, validFabricInput, type FabricInput, type FabricLine, type FabricRates } from "@/lib/fabric/engine";
 import { fabricField, type FabricQuantity } from "@/lib/fabric/inputs";
 import { CostField, CostHelpToggle } from "./cost-field";
-import { useDisplayFormat } from "@/lib/display-client";
+import { CURRENCIES, type CurrencyCode } from "@/lib/pricing/types";
+import { useDisplayFormat, useFormatProfile } from "@/lib/display-client";
 import { chargeLabel } from "@/lib/architecture/charge-label";
 import { RETAIL_LIMITS } from "@/lib/retail-limit";
 import { fabricCsv, proSource } from "@/lib/fabric/csv";
@@ -26,7 +27,7 @@ function exportBudget(input: FabricInput, rates: FabricRates) {
   const href = URL.createObjectURL(new Blob(["\ufeff",data], {type:"text/csv;charset=utf-8"}));
   const link = document.createElement("a");
   link.href = href;
-  link.download = "Meridian-Fabric-F" + input.cu + "-" + input.region + ".csv";
+  link.download = "Meridian-Fabric-F" + input.cu + "-" + input.region + "-" + (input.currency ?? "USD") + ".csv";
   link.click();
   setTimeout(() => URL.revokeObjectURL(href),1000);
 }
@@ -44,16 +45,29 @@ function formulaParts({ key, quantity, rate }: FabricLine, hours: number, term: 
   }
 }
 
-function updateRegionUrl(region: string) {
+function converted(value: number, factor: number) {
+  const amount = Number((value * factor).toFixed(2));
+  // A positive assumption smaller than the smallest supported entry needs review.
+  return value > 0 && amount === 0 ? NaN : amount;
+}
+
+function updateRegionUrl(region: string, currency: CurrencyCode) {
   const next = new URL(window.location.href);
-  next.searchParams.set("region",region);
+  if (region) next.searchParams.set("region", region);
+  next.searchParams.set("currency", currency);
   window.history.replaceState(window.history.state, "", next);
 }
 
 type Reply = {rates?:FabricRates; error?:string; code?:string; sheetId?:string};
 export function FabricCalculator() {
   const { money: formatMoney, dateTime, settings } = useDisplayFormat();
-  const money = (value: number, empty?: string) => chargeLabel(value, "USD", formatMoney, empty);
+  const profileLoading = useFormatProfile()?.status === "loading";
+  const [currency, setCurrency] = useState<CurrencyCode>("USD");
+  // Keep the original amounts across round trips. Only manual costs use FX.
+  const assumptions = useRef<{pro:number;extra:number} | null>({pro:pilot.pro, extra:pilot.extra});
+  const [factor, setFactor] = useState(1);
+  const [before, setBefore] = useState<FabricInput>();
+  const money = (value: number, empty?: string) => chargeLabel(value, currency, formatMoney, empty);
   const [input, setInput] = useState<FabricInput>(pilot);
   const [ready,setReady] = useState(false);
   const [scenarioVersion, setScenarioVersion] = useState(0);
@@ -71,9 +85,12 @@ export function FabricCalculator() {
   const region = input.region;
   const currentRequest = useRef(0);
   useEffect(() => {
-    if (initialized.current) return;
+    if (initialized.current || profileLoading) return;
     initialized.current = true;
-    const requested = fabricRegionFromUrl(new URLSearchParams(window.location.search));
+    const params = new URLSearchParams(window.location.search);
+    const requested = fabricRegionFromUrl(params);
+    const code = params.get("currency")?.toUpperCase();
+    setCurrency(isFabricCurrency(code) ? code : settings.currency);
     setInput({...pilot,region:requested});
     setReady(true);
     try {
@@ -83,11 +100,14 @@ export function FabricCalculator() {
       const draft = JSON.parse(raw);
       if (validFabricInput(draft.input) && typeof draft.name === "string" && Date.now() - draft.at < 1800000) {
         setInput(draft.input); setName(draft.name);
-        updateRegionUrl(draft.input.region);
+        const code = draft.input.currency ?? "USD";
+        setCurrency(code);
+        assumptions.current = null;
+        updateRegionUrl(draft.input.region, code);
         setNotice("Your draft is back. Review the latest rates and choose Save quote when ready.");
       }
     } catch { /* A visitor can use the calculator with browser storage blocked. */ }
-  }, []);
+  }, [profileLoading, settings.currency]);
 
   useEffect(() => {
     if (!ready) return;
@@ -102,48 +122,86 @@ export function FabricCalculator() {
     setLoading(true);
     setError("");
     const task = refresh
-      ? api<Reply>("/api/fabric", {method:"POST", body:JSON.stringify({region, refresh:true}), signal:controller.signal})
-      : api<Reply>("/api/fabric?region="+encodeURIComponent(region), {signal:controller.signal});
+      ? api<Reply>("/api/fabric", {method:"POST", body:JSON.stringify({region, currency, refresh:true}), signal:controller.signal})
+      : api<Reply>("/api/fabric?region="+encodeURIComponent(region)+(currency==="USD" ? "" : "&currency="+currency), {signal:controller.signal});
     void task.then(data => {
-      if (!data.rates || data.rates.region !== region) throw new Error();
-      if (!controller.signal.aborted) setRates(data.rates);
+      if (controller.signal.aborted) return;
+      const card = data.rates;
+      if (!card || card.region !== region || (card.currency ?? "USD") !== currency) throw new Error();
+      const fx = currency === "USD" ? 1 : card.unitsPerUsd;
+      if (!fx || !Number.isFinite(fx) || fx < 0) throw new Error();
+      const base = assumptions.current;
+      setFactor(fx);
+      if (base) {
+        setInput(prev => (prev.currency ?? "USD") === currency ? prev : {
+          ...prev, currency, pro:converted(base.pro, fx), extra:converted(base.extra, fx),
+        });
+      }
+      setRates(card);
     }).catch((reason: unknown) => {
       if (!controller.signal.aborted) {
         setRates(undefined);
         const message = reason instanceof Error ? reason.message : "";
         setError(message === incompleteFabricMessage(region) || message === RETAIL_LIMITS.lookup.message ||
           message === RETAIL_LIMITS.quote.message ? message :
-          "Azure rates are unavailable for " + regionLabel(region) + ". Refresh prices to try again.");
+          "Azure rates are unavailable for " + regionLabel(region) + " in " + currency + ". Refresh prices or choose a different currency.");
       }
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  },[region,request,ready]);
+  },[region,request,ready,currency]);
+
+  // Restored quotes keep their own currency until a valid rate has arrived.
+  useEffect(() => {
+    if (!assumptions.current && rates && (input.currency ?? "USD") === currency) {
+      assumptions.current = { pro:input.pro / factor, extra:input.extra / factor };
+    }
+  }, [rates, input, currency, factor]);
 
   const valid = validFabricInput(input);
-  const regional = rates && rates.region === region && !loading ? rates : undefined;
+  const converting = (input.currency ?? "USD") !== currency;
+  const regional = rates && rates.region === region && (rates.currency ?? "USD") === currency &&
+    !loading && !converting ? rates : undefined;
   const unavailable = regional ? missingFabricRates(regional) : [];
   const missing = regional && valid ? missingFabricRates(regional,input) : [];
   const active = valid && !missing.length ? regional : undefined;
   const q = active ? calculateFabric(input,active) : undefined;
   const partial = !!q?.unpricedSeats;
-  const prior = previous?.region === region && valid && !missingFabricRates(previous,input).length ? calculateFabric(input,previous) : undefined;
+  const prior = previous?.region === region && (previous.currency ?? "USD") === currency && !converting && valid && !missingFabricRates(previous,input).length ? calculateFabric(input,previous) : undefined;
   function clear() { setNotice(""); setPrevious(undefined); setSaved(""); setLink(""); }
+  function changeCurrency(code: CurrencyCode) {
+    if (!assumptions.current) {
+      assumptions.current = { pro:input.pro / factor, extra:input.extra / factor };
+    }
+    clear(); setBefore(undefined); setLoading(true); setError(""); setRates(undefined);
+    setCurrency(code);
+    updateRegionUrl(region, code);
+  }
   function patch(values: Partial<FabricInput>) {
     clear();
+    if (values.region === undefined) setBefore(undefined);
+    for (const key of ["pro", "extra"] as const) {
+      if (values[key] !== undefined && assumptions.current) assumptions.current[key] = values[key] / factor;
+    }
     if (values.region !== undefined && values.region !== region) {
       setRates(undefined); setLoading(true); setError("");
-      updateRegionUrl(values.region);
+      updateRegionUrl(values.region, currency);
     } else if (rates) setError("");
     setInput(prev=>({...prev,...values}));
   }
+  const scenario = scenarios.find(item => Object.entries(item.input).every(([key,value]) =>
+    key === "region" || input[key as keyof FabricInput] === (key === "pro" ? converted(item.input.pro, factor) : value)
+  ))?.label;
   function applyScenario(example: FabricInput) {
+    clear();
+    setBefore(valid ? input : undefined);
+    assumptions.current = {pro:example.pro, extra:example.extra};
     setScenarioVersion(v => v + 1);
-    patch({ ...example, region });
+    setInput({ ...example, region, currency:input.currency, pro:converted(example.pro, factor) });
   }
   function number(key: FabricQuantity) {
     const value = input[key];
     const { max, step, ...field } = fabricField(key, input);
-    return <CostField {...field} key={key + scenarioVersion} id={"fabric-input-" + key} onPick={raw => patch({ [key]: Number(raw) })}>
+    return <CostField {...field} key={key + scenarioVersion + (input.currency ?? "USD")} id={"fabric-input-" + key} onPick={raw => patch({ [key]: Number(raw) })}>
       <input type="number" min={0} max={max} step={step} required inputMode={step === 1 ? "numeric" : "decimal"}
         value={Number.isFinite(value) ? value : ""} onChange={e => patch({ [key]: e.target.valueAsNumber })} />
     </CostField>;
@@ -162,14 +220,15 @@ export function FabricCalculator() {
         return;
       }
       const data = await res.json() as Reply;
-      if (res.status===409 && data.rates?.region === region) {
+      if (res.status===409 && data.rates?.region === region && (data.rates.currency ?? "USD") === currency) {
         setPrevious(active);setRates(data.rates);
+        setFactor(data.rates.unitsPerUsd ?? 1);
         setNotice("Azure rates changed. Review the updated charges before saving again.");
         return;
       }
       if (data.code === "incomplete_meters") setRates(undefined);
-      if (!res.ok || !data.sheetId) throw new Error(data.error || "Check your what-if sheets before trying again.");
-      setSaved(data.sheetId);setNotice("Quote saved to your private what-if sheets.");
+      if (!res.ok || !data.sheetId) throw new Error(data.error || "Unable to confirm the save. Check your connection and try again.");
+      setSaved(data.sheetId);setNotice("Your quote is saved privately.");
     } catch (err) { setError(err instanceof Error ? err.message : "Unable to confirm the save."); }
     finally { setBusy(false); }
   }
@@ -184,7 +243,7 @@ export function FabricCalculator() {
         const record = await api<{token:string}>("/api/sheets/"+encodeURIComponent(saved)+"/links",{method:"POST",body:"{}"});
         setLink(record.token);setNotice("Link created. Anyone with the link can view this quote and future edits for 90 days.");
       }
-    } catch { setError("Check the sharing settings on your saved sheet before trying again."); }
+    } catch { setError("Check the sharing settings on your saved quote before trying again."); }
     finally {setBusy(false);}
   }
 
@@ -192,16 +251,23 @@ export function FabricCalculator() {
     <div className={s.scenarios}>
       <div role="group" aria-label="Example workloads" aria-describedby="fabric-example-help">
         {scenarios.map(item => <button type="button" key={item.label} disabled={busy}
-          aria-pressed={Object.entries(item.input).every(([k,v])=>k==="region" || input[k as keyof FabricInput]===v)}
+          aria-pressed={item.label === scenario}
           onClick={()=>applyScenario(item.input)}>{item.label}</button>)}
       </div>
+      <label className={s.currency}>Quote currency
+        <select value={currency} disabled={busy} aria-describedby="fabric-currency-help"
+          onChange={e => changeCurrency(e.target.value as CurrencyCode)}>
+          {CURRENCIES.map(code => <option value={code} key={code}>{code}</option>)}
+        </select>
+      </label>
       <CostHelpToggle />
       <a href="#budget">View cost breakdown ↓</a>
     </div>
-    <p id="fabric-example-help" className={s.scenarioHelp}>Choose a starting point. Pilot uses F4 for 176 hours, Department uses F16 all month and Enterprise uses F64 with OneLake recovery. Switching examples replaces your quantities and keeps your region.</p>
+    <p id="fabric-example-help" className={s.scenarioHelp}>Choose a starting point. Pilot uses F4 for 176 hours, Department uses F16 all month and Enterprise uses F64 with OneLake recovery. Switching examples resets quantities and assumptions. Your region and currency stay the same.</p>
+    <p className={s.scenarioHelp} id="fabric-currency-help">Azure rates, exports and saved quotes use {currency}. Changing currency converts your Pro seat price and external budget using an estimated exchange rate. Review both before saving.</p>
     <div className={s.workspace}>
       <section className={s.graph} aria-label="Fabric architecture">
-        <FabricDiagram sku={"F"+input.cu} region={region ? regionLabel(region) : "Choose a region"} monthly={q?.monthly ?? null}
+        <FabricDiagram input={valid ? input : undefined} before={before} scenario={scenario} currency={currency} sku={"F"+input.cu} region={region ? regionLabel(region) : "Choose a region"} monthly={q?.monthly ?? null}
           unpricedSeats={q?.unpricedSeats}
           capacity={q?.capacity ?? null} spark={q?.spark ?? null} storage={q?.storage ?? null} licenses={q?.licenses ?? null} dr={q?.dr ?? null} extra={q ? input.extra : null} />
         <div className={s.source}>
@@ -215,7 +281,7 @@ export function FabricCalculator() {
       <fieldset disabled={busy} className={s.inputs} aria-labelledby="fabric-workload">
         <div className={s.row}><h2 id="fabric-workload">Size the workload</h2><button type="button" className="text-btn" onClick={()=>applyScenario(pilot)}>Reset</button></div>
         <div className={s.fields}>
-          <CostField label="Azure region" help="Choose where the capacity runs. This sets the retail rates in USD."
+          <CostField label="Azure region" help="Choose where the capacity runs. This sets regional rates in the selected quote currency."
             example="Switch from Canada Central to East US to compare rates for the same workload.">
             <select value={region} onChange={e=>patch({region:e.target.value})}>
               {!region && <option value="" disabled>Choose a region</option>}
@@ -248,7 +314,7 @@ export function FabricCalculator() {
         {Number.isFinite(input.hours) && <p>{hoursLabel(input.hours)} · <button type="button" className="text-btn" onClick={()=>patch({hours:730})}>Use 730 h</button></p>}
       </fieldset>
     </div>
-    <fieldset disabled={busy} id="fabric-external" className={s.moreInputs} aria-labelledby="fabric-storage-title">
+    <fieldset disabled={busy || converting || (loading && !rates)} id="fabric-external" className={s.moreInputs} aria-labelledby="fabric-storage-title">
       <h2 id="fabric-storage-title">Other storage and external services</h2>
       <p>Use average billed volumes across all layers. Budget separately for gateways, private networking, source systems, monitoring, extra transactions and overages.</p>
       <div className={s.fields}>
@@ -263,7 +329,7 @@ export function FabricCalculator() {
       </div>
       <a href="#fabric-recovery">Compare recovery costs and check region pairing →</a>
     </fieldset>
-    <fieldset disabled={busy} id="fabric-access" className={s.moreInputs} aria-labelledby="fabric-access-title">
+    <fieldset disabled={busy || converting || (loading && !rates)} id="fabric-access" className={s.moreInputs} aria-labelledby="fabric-access-title">
       <h2 id="fabric-access-title">Power BI access</h2>
       <p>{input.cu>=64 ? "F64+ allows eligible internal viewers to use Fabric Free with the Viewer role." : "Below F64, internal viewers and publishers need qualifying paid licenses."} Count each person once and check existing Pro, PPU or E5 coverage.</p>
       <div className={s.fields}>
@@ -276,7 +342,7 @@ export function FabricCalculator() {
     </fieldset>
     {!valid && region && <p className={s.error} role="alert">Use nonnegative whole units, 0–744 hours and at most two decimals for prices. Check each field’s limit.</p>}
     <section className={s.budget} id="budget">
-      <div className={s.row}><h2>Cost breakdown</h2><span>USD · {region ? regionLabel(region) : "Choose a region"}</span></div>
+      <div className={s.row}><h2>Cost breakdown</h2><span>{currency} · {region ? regionLabel(region) : "Choose a region"}</span></div>
       {q && active ? <>
         <div className={s.summary} aria-live="polite">
           <div><span>{partial ? "Monthly subtotal" : "Monthly estimate"}</span><b data-monthly={q.monthly}>{money(q.monthly)}</b></div>
@@ -284,14 +350,14 @@ export function FabricCalculator() {
           <div><span>{q.term ? "Full "+q.term+"-month CU commitment" : "Budgeted capacity"}</span>
             <b>{q.term ? money(q.commitment) : (input.cu*input.hours).toLocaleString(settings.locale)+" CU-h"}</b></div>
         </div>
-        {!partial && <CurrencyReview from="USD" rows={[
+        {!partial && <CurrencyReview key={currency} from={currency} rows={[
           ["Monthly estimate", q.monthly], ["Annual run rate", q.annual],
           ...q.lines.map(line => [line.label + " / month", line.monthly] as [string, number]),
         ]}/>}
         {partial && <p role="status" id="fabric-seat-warning" className={s.change}>These subtotals exclude {q.unpricedSeats} unpriced Power BI Pro {q.unpricedSeats === 1 ? "seat" : "seats"}. {missingProPrice} <a href="#fabric-access">Review Power BI access</a></p>}
-        {prior && <p role="status" className={s.change}>{partial && "Subtotal · "}Before {money(prior.monthly)} · Now {money(q.monthly)} · Change {formatMoney(q.monthly-prior.monthly, "USD")} per month</p>}
+        {prior && <p role="status" className={s.change}>{partial && "Subtotal · "}Before {money(prior.monthly)} · Now {money(q.monthly)} · Change {formatMoney(q.monthly-prior.monthly, currency)} per month</p>}
         <div className={s.lines} role="list" aria-label="Monthly cost details">
-          {q.lines.map(line=><div key={line.key} role="listitem"><strong>{line.label}</strong><span><QuoteFormula parts={formulaParts(line, input.hours, q.term)} currency="USD" /></span>
+          {q.lines.map(line=><div key={line.key} role="listitem"><strong>{line.label}</strong><span><QuoteFormula parts={formulaParts(line, input.hours, q.term)} currency={currency} /></span>
             <b>{money(line.monthly, line.key === "payg" ? "Paused" : line.key === "pro" ? partial ? "Needs price" : "No added cost" : "Not added")}</b></div>)}
         </div>
         <p>Shared capacity covers Data Factory, Spark on the pool, Warehouse, Direct Lake and Power BI compute. Only enter separately billed autoscale CU-hours. BCDR replaces the primary storage rate for protected tiers. {q.dr ? <>It adds {money(q.dr)} per month here.</> : "This quote has no additional BCDR charge."}</p>
@@ -317,7 +383,7 @@ export function FabricCalculator() {
           <button className="btn quiet" aria-describedby={partial ? "fabric-seat-warning" : undefined} disabled={partial} onClick={()=>exportBudget(input,active)}>Download CSV</button>
         </div>
         {partial ? <p><a href="#fabric-access">Review the Pro seat price or coverage</a> to enable saving, sharing and CSV export.</p>
-          : !saved && <p>Sign in to save to a private what-if sheet. Saving rechecks Azure prices. You can create a read-only link after saving.</p>}
+          : !saved && <p>Sign in to save a private quote. Saving rechecks Azure prices. You can create a read-only link after saving.</p>}
         {notice && <p role="status" className={s.change}>{notice}</p>}
         {error && <p role="alert" className={s.error}>{error}</p>}
         {saved && !partial && <div className={s.sharing}>
@@ -328,7 +394,7 @@ export function FabricCalculator() {
                 setNotice("Read-only link copied.");
               } catch { setNotice("Select the link to copy it manually."); }
             }}>Copy link</button></> :
-            <span>Anyone with the link can view this sheet and future edits for 90 days.</span>}
+            <span>Anyone with the link can view this quote and future edits for 90 days.</span>}
           <button className="btn quiet" disabled={busy} onClick={()=>void share()}>{link ? "Revoke link" : "Create read-only link"}</button>
         </div>}
       </> : <p>{loading ? "Fetching regional rates…" : "Resolve the rate or workload issue above to see the breakdown."}</p>}

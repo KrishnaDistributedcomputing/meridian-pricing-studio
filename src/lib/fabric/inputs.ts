@@ -95,5 +95,6 @@ export function fabricField(key: FabricQuantity, input: FabricInput) {
   const presets = seats === undefined ? guide.presets
     : max <= 10 ? Array.from({ length: max + 1 }, (_, index) => index)
     : [...people.filter(n => n < max), max];
-  return { ...guide, presets, max, step: key === "pro" || key === "extra" ? 0.01 : 1 };
+  const code=input.currency??"USD";
+  return { ...guide, label:guide.label.replaceAll("USD",code), example:guide.example.replaceAll("USD",code), presets, max, step: key === "pro" || key === "extra" ? 0.01 : 1 };
 }

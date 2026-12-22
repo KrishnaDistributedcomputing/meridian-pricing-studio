@@ -11,7 +11,10 @@ const nextConfig: NextConfig = {
   },
   poweredByHeader: false,
   async redirects() {
-    return [{ source: "/architectures/fabric", destination: "/fabric", permanent: false }];
+    return [
+      { source: "/architectures/fabric", destination: "/fabric", permanent: false },
+      { source: "/sheets/:path*", destination: "/estimates", permanent: false },
+    ];
   },
   async headers() {
     const vary = [{ key: "Vary", value: "Accept" }];

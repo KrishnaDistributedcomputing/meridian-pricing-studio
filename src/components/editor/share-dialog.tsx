@@ -58,7 +58,7 @@ export function ShareDialog({ id, open, owner, onClose }: { id: string; open: bo
               title: "Revoke share link",
               item: `/shared/${link.token.slice(0, 8)}…`,
               confirmLabel: "Revoke",
-              detail: "Anyone using this read-only link loses access immediately. The what-if sheet itself stays.",
+              detail: "Anyone using this read-only link loses access immediately. The quote itself stays.",
               onConfirm: async () => {
                 await api(`/api/sheets/${id}/links/${link.token}`, { method: "DELETE" });
                 setLinks(links.map((item) => item.token === link.token ? { ...item, revoked: true } : item));

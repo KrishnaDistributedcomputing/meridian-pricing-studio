@@ -124,7 +124,7 @@ function Viewer({ id, design, rows, currency, source, tags, update, amounts, con
   return <section className={s.content} aria-label="Architecture cost model">
     <header className={s.head}>
       <div className={s.intro}>
-        <div className={s.kicker}>{onSheet ? "What-if sheet" : book ? "PAYG workbook" : planName ? "Excel budget" : amountsChanged ? "Edited budget" : pricedAt ? "Azure retail" : "Retail snapshot"} · {currency}
+        <div className={s.kicker}>{onSheet ? "Saved quote" : book ? "PAYG workbook" : planName ? "Excel budget" : amountsChanged ? "Edited budget" : pricedAt ? "Azure retail" : "Retail snapshot"} · {currency}
           {regions.length > 0 && " · " + regions.join(" + ")}</div>
         <h2>{design.title}</h2>
         <p>{design.purpose}</p>

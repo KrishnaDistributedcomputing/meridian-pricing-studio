@@ -6,7 +6,7 @@ export function BrandName() {
     <span className={styles.name}>
       <b>Meridian</b>
       <strong>Beta</strong>
-      <small>Work in process</small>
+      <small>Cost Management &amp; Governance</small>
     </span>
   );
 }

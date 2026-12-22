@@ -56,7 +56,7 @@ const paths: { label: string; summary: string; stops: Stop[] }[] = [
 const colors = ["#76d7ff", "#74ead5", "#ffca82", "#d4baff"];
 export function FabricControls({quote, region}: {quote?: ReturnType<typeof calculateFabric>; region?: string}) {
   const {money} = useDisplayFormat();
-  const cost = (value:number) => chargeLabel(value,"USD",money);
+  const cost = (value:number) => chargeLabel(value,quote?.currency??"USD",money);
   const cache = quote?.lines.find(line=>line.key==="cache");
   const budget = [
     ["#fabric-access", "Review Power BI access", quote && `${quote.licenses ? "The quote includes "+cost(quote.licenses)+" per month for new Power BI seats at your entered price." : quote.seats ? "Enter a price to budget for new Power BI seats." : "No new Power BI seats are required under these assumptions."} Check Entra and protection entitlements separately.`],
@@ -154,7 +154,7 @@ type Props = {input: FabricInput; rates?: FabricRates; busy: boolean; apply: (va
 export function FabricRecovery({input, rates, busy, apply}: Props) {
   const { money, settings } = useDisplayFormat();
   const { pair, pairedWorkloads } = fabricRegionReview(input.region);
-  const usd = (cost:number) => chargeLabel(cost,"USD",money);
+  const amount = (cost:number) => chargeLabel(cost,input.currency??"USD",money);
   const n = (value:number) => value.toLocaleString(settings.locale);
   const unavailable = rates && missingFabricRates(rates,{...input,bcdr:true});
   const comparison = rates && !unavailable?.length && compareOneLake(input,rates);
@@ -178,12 +178,12 @@ export function FabricRecovery({input, rates, busy, apply}: Props) {
         ? <>Both monthly subtotals exclude {n(comparison.unpricedSeats)} unpriced Power BI Pro {comparison.unpricedSeats === 1 ? "seat" : "seats"}. <a href="#fabric-access">Review license coverage</a>.</>
         : <>Both monthly estimates use the same F{input.cu} capacity, Power BI access and external budget.</>} Only the storage rates change for {n(comparison.gb)} GB of hot, cool and cold data. KQL cache stays at its regular rate.</p>
       <dl className={s.costs} aria-live="polite">
-        <div data-chosen={!input.bcdr}><dt>Without geo-replication</dt><dd>{usd(comparison.primary)}</dd></div>
-        <div data-chosen={input.bcdr}><dt>With OneLake BCDR</dt><dd data-fabric-protected={comparison.paired}>{usd(comparison.paired)}</dd></div>
-        <div><dt>Monthly difference</dt><dd data-fabric-increment={comparison.difference}>{money(comparison.difference,"USD")}</dd></div>
+        <div data-chosen={!input.bcdr}><dt>Without geo-replication</dt><dd>{amount(comparison.primary)}</dd></div>
+        <div data-chosen={input.bcdr}><dt>With OneLake BCDR</dt><dd data-fabric-protected={comparison.paired}>{amount(comparison.paired)}</dd></div>
+        <div><dt>Monthly difference</dt><dd data-fabric-increment={comparison.difference}>{money(comparison.difference,input.currency??"USD")}</dd></div>
       </dl>
       {comparison.tiers.map(t=><p key={t.tier} className={s.meter}>
-        <b>{n(t.gb)} GB {t.tier}</b> · <QuoteFormula parts={[{ rate: t.base }, " → ", { rate: t.geo }]} currency="USD" /> per GB-month · Change {money(t.difference,"USD")}
+        <b>{n(t.gb)} GB {t.tier}</b> · <QuoteFormula parts={[{ rate: t.base }, " → ", { rate: t.geo }]} currency={input.currency??"USD"} /> per GB-month · Change {money(t.difference,input.currency??"USD")}
       </p>)}
       <div className={s.apply}>
         <button type="button" className="btn quiet" disabled={busy||(!input.bcdr && !comparison.gb)} onClick={()=>apply(!input.bcdr)}>

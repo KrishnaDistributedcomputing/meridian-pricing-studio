@@ -22,13 +22,12 @@ The example has an optional USD pay-as-you-go comparison for application VMs and
 - Meridian requests Microsoft retail prices in the selected currency when supported. Use **Compare in** to view a second currency and download a comparison CSV alongside original amounts. This estimates a planning rate from East US D2s v5 Linux pay-as-you-go prices in the two currencies via USD. Prices may be cached for up to 24 hours. The comparison shows the oldest retrieval time and withholds the conversion if a rate is missing or stale. The original export remains unchanged.
 - AVD settings links include sizing and custom allowances. Share them only with people who should see these assumptions. Opening one requests current rates. For a point-in-time record use the exported CSV.
 - Fabric excludes unpriced Power BI Pro seats from partial estimates. Enter the seat price or confirm existing coverage before saving, sharing or exporting.
-- In the calculator, choose a purchase option and select **Guide & export** to download a quote. A saved design retains quantities and topology. Review the purchase option again when reopening it. In what-if sheets use **Save now** to confirm edits before leaving.
+- In the calculator, choose a purchase option and select **Guide & export** to download a quote. A saved design retains quantities and topology. Review the purchase option again when reopening it. In quotes use **Save now** to confirm edits before leaving.
 
 | Engine | Answers | Starts from | Code |
 | --- | --- | --- | --- |
 | Calculator estimates | What costs did we save? | Azure Pricing Calculator export and version history | `src/lib/estimates/` |
-| What-if sheets | What would this design cost, and which option is cheaper? | Retail Prices API meters | `src/lib/pricing/engine.ts`, `src/lib/azure/resolve.ts` |
-| [Refresh Azure pricing](cost-modeling.md#refresh-azure-pricing) | Which charges would change at current retail rates? | Saved estimate or what-if sheet and the Azure Retail Prices API | `src/lib/estimates/`, `src/lib/sheets.ts` |
+| [Refresh Azure pricing](cost-modeling.md#refresh-azure-pricing) | Which charges would change at current retail rates? | Saved estimate or quote and the Azure Retail Prices API | `src/lib/estimates/`, `src/lib/sheets.ts` |
 | Commitment planner | Pay as you go, reservation or savings plan for approved capacity? | Retail terms per VM size and region | `src/lib/commitment-plan.ts` |
 | Budget and forecast | Month-by-month spend while workloads move | Sheet cost, migration waves, budget | `src/lib/finops/forecast.ts`, `src/lib/finops/plan.ts` |
 | Growth over 1, 3 and 5 years | What today's monthly cost becomes as usage grows | Monthly and upfront cost | `src/lib/growth.ts` |
@@ -38,7 +37,7 @@ The example has an optional USD pay-as-you-go comparison for application VMs and
 
 ## Model Azure costs
 
-Choose **New estimate → Model Azure costs** or [open the guided demo](/calculator/demo). The hub and spoke example uses a fictional CAD budget. The web application example shows browser, data and monitoring paths. See the [cost modeling guide](cost-modeling.md) to link your own charges, explore outcomes and request changes to a saved what-if sheet.
+Choose **New estimate → Model Azure costs** or [open the guided demo](/calculator/demo). The hub and spoke example uses a fictional CAD budget. The web application example shows browser, data and monitoring paths. See the [cost modeling guide](cost-modeling.md) to link your own charges, explore outcomes and request changes to a saved quote.
 
 ### From estimate to costing sheet
 
@@ -56,7 +55,7 @@ Choose **New estimate → Model Azure costs** or [open the guided demo](/calcula
 
 Check the displayed assumptions. In retail comparisons, uncovered meters retain their PAYG charges. Missing service prices prevent full totals. Verify stale rates, currency, availability, quota, agreement eligibility and any omitted charges before quoting.
 
-## What-if sheet pricing, in order
+## Quote pricing, in order
 
 1. Each line is matched to its retail meter in the chosen region.
 2. Hourly meters × 730 hours a month × quantity; usage meters × monthly usage.

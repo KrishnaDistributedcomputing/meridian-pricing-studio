@@ -6,11 +6,11 @@ export type AppRole = "admin" | "member" | null;
 export type NavItem = { href: string; entry?: string; label: string; hint?: string };
 export type NavGroup = { label: string | null; items: NavItem[] };
 
-/** The one action people come for most: a new what-if sheet. Studio is only its starting screen. */
+/** The one action people come for most: a new quote. Studio is only its starting screen. */
 export const NEW_ESTIMATE: NavItem = {
   href: "/studio",
   label: "New estimate",
-  hint: "Start a what-if sheet from a sample architecture, a blank sheet, or a JSON file.",
+  hint: "Start with a sample architecture, a blank estimate or a JSON file.",
 };
 
 /**
@@ -26,7 +26,6 @@ export function appNavGroups(_role: AppRole): NavGroup[] {
         { href: "/architectures", label: "Architecture library", hint: "Trace Azure traffic flows, explore 3D examples and link costs to services." },
         { href: "/calculator", label: "Cost modeling", hint: "Model Azure Calculator exports, explore a 3D design and cost business outcomes." },
         { href: "/estimates", label: "Calculator estimates", hint: "Keep Azure Pricing Calculator exports, preview eligible retail price changes and compare versions." },
-        { href: "/sheets", label: "What-if sheets", hint: "Compare designs at Azure retail rates and review price changes before updating a sheet." },
         { href: "/studio/changes", label: "Change requests", hint: "Review the budget, scope and timeline of changes against a saved baseline." },
       ],
     },
@@ -77,8 +76,7 @@ export function accountNav(_role: AppRole, platformAdmin = false): NavItem[] {
 export function isNavActive(pathname: string, href: string): boolean {
   if (href === "/calculator" && pathname === "/studio/calculator") return true;
   if (href === "/studio") return pathname === "/studio";
-  // An open sheet belongs to What-if sheets; VM size pages belong to the catalog.
-  if (href === "/sheets") return pathname === "/sheets" || pathname.startsWith("/sheets/") || pathname.startsWith("/s/");
+  if (href === "/overview" && pathname.startsWith("/s/")) return true;
   if (href === CATALOG_PATH || href === CATALOG_ENTRY) return pathname === CATALOG_PATH || pathname === CATALOG_ENTRY || pathname.startsWith("/vm/");
   return pathname === href || pathname.startsWith(`${href}/`);
 }

@@ -21,7 +21,7 @@ export async function POST(request: Request) {
     if (!org) return respond({ error: "Select an organization first." }, 403);
     return await runInOrg(org, async () => {
       if (!(await checkPermission(user.id, "sheets:create", { resourceType: "workspace" }))) {
-        return respond({ error: "You do not have permission to create a what-if sheet." }, 403);
+        return respond({ error: "You do not have permission to save a quote." }, 403);
       }
       const limit = RETAIL_LIMITS.quote;
       if (!(await rateLimit(`retail:quote:${user.id}`, limit.limit, limit.windowSec))) return respond({ error: limit.message }, 429);
@@ -45,6 +45,6 @@ export async function POST(request: Request) {
       return respond({ sheetId: sheet.id }, 201);
     });
   } catch (error) {
-    return failure(error, "Check your what-if sheets before trying to save this quote again.");
+    return failure(error, "Could not confirm the save. Check Overview for your quote before trying again.");
   }
 }

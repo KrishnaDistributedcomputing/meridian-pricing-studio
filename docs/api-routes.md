@@ -36,7 +36,7 @@ full path to `activity.ts` for audit logging. Price lookups are rate limited per
 | `/api/auth/*` | `me`, `profile`, `formats`, `password`, `logout` and workspace `permissions` |
 | `POST /api/invites/:token/accept` | Join an organization |
 | `/api/vm-specs`, `/api/regions`, `/api/templates` | Search VM specs, list regions and sheet templates |
-| `/api/sheets`, `/sheets/import`, `/sheets/template`, `/sheets/:id/…` | List, create, import, save and share what-if sheets. Preview price changes and confirm in-place updates. |
+| `/api/sheets`, `/sheets/import`, `/sheets/template`, `/sheets/:id/…` | List, create, import, save and share quotes. Preview price changes and confirm in-place updates. |
 | `/api/estimates/…` | Upload calculator estimates, preview retail prices and save versions. Manage line items, tags, access, comments and audit history. |
 | `POST /api/estimates/:id/refresh/preview` | Send `expectedVersion` to compare an editable current estimate with Azure retail rates. The estimate stays unchanged. |
 | `POST /api/estimates/:id/refresh/save` | Send `expectedVersion`, `checkedAt` and `fingerprint` from the preview within 15 minutes. The server checks the rates again and rejects a changed version or comparison with HTTP 409. |
@@ -44,9 +44,9 @@ full path to `activity.ts` for audit logging. Price lookups are rate limited per
 | `GET /api/calculator/customers` | List customers available for cost modeling. |
 | `GET` and `POST /api/calculator/canvases` | Read or save editable designs. |
 | `GET` and `POST /api/calculator/changes` | Read or submit change requests. |
-| `POST /api/fabric` | Verify a Fabric quote and save a what-if sheet with `sheets:create` permission. |
+| `POST /api/fabric` | Verify a Fabric quote and save a quote with `sheets:create` permission. |
 | `POST /api/ai/quotes` | Verify the selected AI workload against Azure token rates and save a new estimate with an Excel workbook. Requires permission to create estimates in the current organization. |
-| `POST /api/cost-models/save` | Reprice the workload and compare `expected` with the server fingerprint. HTTP 409 requires a new review. Success creates a named what-if sheet with `sheets:create` permission. Use the sheet’s link endpoints to share or revoke access. |
+| `POST /api/cost-models/save` | Reprice the workload and compare `expected` with the server fingerprint. HTTP 409 requires a new review. Success creates a named quote with `sheets:create` permission. Use the sheet’s link endpoints to share or revoke access. |
 | `/api/capacity`, `/capacity/estimate`, `/capacity/requests`, `/capacity/requests/:id`, `/capacity/quotas` | Capacity requests, approvals and quotas |
 | `/api/customers`, `/customers/:id` | Central customer records |
 | `/api/teams`, `/teams/:id`, `/api/users`, `/users/:id` | Teams and people |

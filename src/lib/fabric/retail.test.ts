@@ -10,6 +10,7 @@ import * as rbac from "@/lib/rbac";
 import * as sheets from "@/lib/sheets";
 import { orgId, runInOrg } from "@/lib/tenant";
 import { calculateFabric, FABRIC_REGIONS, incompleteFabricMessage, limits, missingFabricRates, pilot, type FabricRates } from "./engine";
+import { fabricCsv } from "./csv";
 import { fabricDocument, fabricRates } from "./retail";
 
 const user: auth.SessionUser = {
@@ -63,6 +64,41 @@ describe("Microsoft Fabric prices and private sheets", () => {
     }));
   });
   afterEach(() => { vi.restoreAllMocks(); });
+
+  it("uses local retail meters and keeps reviewed CAD prices through refresh, export and save", async () => {
+    for (const query of ["&currency=XYZ", "&currency=CAD&currency=USD", "&currency="]) {
+      expect((await GET(new Request(url + "?region=" + region + query))).status).toBe(400);
+    }
+    expect(azure.queryPrices).not.toHaveBeenCalled();
+    vi.mocked(azure.queryPrices).mockImplementation(async ({ filter, currency }) => {
+      if (filter?.includes("Virtual Machines")) {
+        return { ...live, items: [{
+          ...meter("D2s v5", currency === "USD" ? 1 : 1.37),
+          serviceName:"Virtual Machines", productName:"Virtual Machines Dsv5 Series", currencyCode:currency,
+          armRegionName:"eastus", armSkuName:"Standard_D2s_v5",
+        }] };
+      }
+      // The local CU price deliberately differs from USD multiplied by the FX ratio.
+      return { ...live, items:[...items, ...items.map(row=>({
+        ...row, currencyCode:"CAD", retailPrice:row.meterName==="Compute Pool Capacity Usage CU" ? 0.31 : row.retailPrice,
+      }))] };
+    });
+    const input = { ...pilot, currency:"CAD" as const, pro:19.18, extra:13.7 };
+    const {rates} = await (await GET(new Request(url + "?region=" + region + "&currency=CAD"))).json();
+    expect(rates).toMatchObject({ currency:"CAD", unitsPerUsd:1.37, payg:0.31 });
+    expect(azure.queryPrices).toHaveBeenCalledWith(expect.objectContaining({currency:"CAD",filter:expect.stringContaining("Microsoft Fabric")}));
+    const refresh = await post({region, currency:"CAD", refresh:true});
+    expect((await refresh.json()).rates).toEqual(rates);
+    expect(fabricCsv(input,rates)).toContain("Monthly (CAD)");
+    expect(() => calculateFabric(input,expected)).toThrow(/currency/);
+    expect((await post({...save,input})).status).toBe(409);
+    expect(sheets.createSheet).not.toHaveBeenCalled();
+    expect((await post({...save,input,expected:rates})).status).toBe(201);
+    const doc = fabricDocument(input,rates,"CAD pilot");
+    expect(doc.currency).toBe("CAD");
+    expect(doc.items.every(item=>item.pricedCurrency==="CAD")).toBe(true);
+    expect(costSheet(doc).monthly).toBeCloseTo(4*176*0.31 + 500*0.025 + 10*19.18 + 13.7);
+  });
 
   it("allows only fixed regional filters and uses fresh retail prices for explicit refreshes", async () => {
     for (const query of ["", "?region=other", "?region=eastus&region=eastus", "?region=eastus&filter=custom"]) {

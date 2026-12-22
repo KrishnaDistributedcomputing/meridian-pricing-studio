@@ -462,7 +462,7 @@ function ModelDetails({ model: reference, draft, profile, baseline: initial, upd
         {(share || !saved) && <p>
           {!saved && <span id={nameHint}>Name the sheet by project and stage, e.g. Payroll · Pilot. </span>}
           {share ? "Anyone with this read-only link can see your saved sheet and future edits for 90 days. You can revoke the link at any time."
-            : "Saving creates a what-if sheet and checks Azure prices again. Sign-in required."}
+            : "Saving creates a quote and checks Azure prices again. Sign-in required."}
         </p>}
         <div className={s.actions}>
           {!saved && <label>Quote name<input aria-label="Quote name" aria-describedby={nameHint} value={name} maxLength={140} required disabled={!!busy} onChange={event => setName(event.target.value)} /></label>}

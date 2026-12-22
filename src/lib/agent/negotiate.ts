@@ -119,9 +119,9 @@ const snapshotLabel = (id: string) => `${date(snapshotDay(id))} snapshot`;
 const pricingNote = "Interactive pages request current retail pricing and can reuse rates for up to six hours. Choose Refresh prices for a new lookup. Monthly totals use unrounded charges. The annual run rate assumes 12 identical months.";
 const budgetNote = `Markdown covers ${costModels.reduce((sum, model) => sum + publicDesign(model).design.lines.length, 0)} cost lines across ${costModels.length} designs at Azure retail prices in USD. The 15 new designs, serverless API, landing zone and branch firewall use the ${snapshotLabel("serverless-api")}. Other designs use the ${snapshotLabel("private-app")}. ${pricingNote}`;
 const modelNote = `Open one of ${costModels.length} Azure cost models without signing in. Choose an Azure region and adjust the quantities and review monthly, annual and upfront costs in USD. Meridian can reuse rates from Microsoft’s Azure Retail Prices API for up to six hours. Refresh prices for a new lookup.`;
-const shareNote = "Sign in and choose Save quote to keep a named what-if sheet. Choose Share quote and confirm to create a read-only link. Anyone with the link can see later changes until you revoke it or it expires after 90 days. A public model URL opens the starting assumptions.";
+const shareNote = "Sign in and choose Save quote to keep a private quote. Choose Share quote and confirm to create a read-only link. Anyone with the link can see later changes until you revoke it or it expires after 90 days. A public model URL opens the starting assumptions.";
 const modelLink = (title: string, id: string) => mdLink(title, "/?model=" + encodeURIComponent(id) + "#cost-models");
-const refreshNote = "On an eligible saved estimate, choose Refresh Azure pricing. Review the old and proposed monthly, annual and upfront amounts. Unmatched lines keep their saved values. Confirm to save a new version, or cancel to keep the estimate unchanged. For negotiated rates, use a new agreement export. Confirming on a what-if sheet updates that sheet in place.";
+const refreshNote = "On an eligible saved estimate, choose Refresh Azure pricing. Review the old and proposed monthly, annual and upfront amounts. Unmatched lines keep their saved values. Confirm to save a new version, or cancel to keep the estimate unchanged. For negotiated rates, use a new agreement export. Confirming a refresh on an editable quote updates it in place.";
 const sources = [
   `- [Microsoft Azure Retail Prices API](${LEARN.retailApi.href})`,
   `- [Microsoft Azure Pricing Calculator](${LEARN.calculator.href})`,
@@ -287,7 +287,7 @@ function aiMarkdown() {
 
 function enginesMarkdown() {
   return ["# Meridian cost calculations", "",
-    "A calculator import records the exported estimate. A what-if sheet models Azure usage with retail rates, commitments and selected pricing assumptions.",
+    "A calculator import records the exported estimate. A quote models Azure usage with retail rates, commitments and selected pricing assumptions.",
     "", refreshNote, "",
     "Forecasts apply growth and migration schedules to costs. Return on investment compares migration and current costs over time. Showback assigns charges to teams and business units.",
     "", ...costingLinks(), mdLink("Cost calculations", "/docs/cost-engines"), mdLink("Return on investment", "/docs/roi-engine"), mdLink("AI token costs", "/docs/ai-costs"), ""].join("\n");

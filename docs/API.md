@@ -33,7 +33,7 @@ The catalog, prices and pricing-context handlers serve public reads and schedule
 | `GET` | `/api/reference` | Public | Azure reference data (cached up to 300s). |
 | `GET` | `/api/ai/prices` | Public (rate-limited) | Returns token prices per million for the AI cost engine. |
 | `GET`, `POST` | `/api/avd?region=…` | Public | Read regional Azure Virtual Desktop rates with GET. POST refreshes the rates from the same origin. |
-| `GET`, `POST` | `/api/fabric` | Public for rate lookups | Supply `region` in the GET query. Send `region` and `refresh: true` in a same-origin POST to refresh rates. Saving requires sign-in. |
+| `GET`, `POST` | `/api/fabric` | Public for rate lookups | Supply `region` and optional `currency` (defaults to USD) in the GET query. Send the same fields and `refresh: true` in a same-origin POST to refresh rates. Saving requires sign-in. |
 | `GET` | `/api/azure-news` | Public (Rate-limited) | Fetches Azure news feed items. |
 | `GET` | `/api/vm/[sku]` | Public (Rate-limited) | Price and spec lookup for a specific VM SKU. |
 | `GET` | `/api/catalog` or `/api/catalog/services` | Public | List available Azure services grouped by family. |
@@ -121,9 +121,9 @@ Sheet operations use `src/app/api/sheets/[[...path]]/route.ts`. Workload quotes 
 | Method | Path | Auth / Permissions | Purpose |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/sheets` | Authenticated (in org) | Lists sheets visible to user in current organization. |
-| `POST` | `/api/sheets` | `sheets:create` | Creates a new what-if sheet document. |
+| `POST` | `/api/sheets` | `sheets:create` | Creates a new quote document. |
 | `POST` | `/api/sheets/template` | `sheets:create` | Creates and auto-quotes a sheet from a predefined template. |
-| `POST` | `/api/cost-models/save` | `sheets:create` | Send `id`, `values`, `name` and the reviewed `quote.fingerprint` as `expected`. The server checks Azure rates again. HTTP 409 returns a changed quote for review. HTTP 201 returns `sheetId` for a new what-if sheet. Create a read-only link separately with `POST /api/sheets/[id]/links`. |
+| `POST` | `/api/cost-models/save` | `sheets:create` | Send `id`, `values`, `name` and the reviewed `quote.fingerprint` as `expected`. The server checks Azure rates again. HTTP 409 returns a changed quote for review. HTTP 201 returns `sheetId` for a new quote. Create a read-only link separately with `POST /api/sheets/[id]/links`. |
 | `POST` | `/api/sheets/import` | `sheets:create` | Imports an existing sheet document definition. |
 | `GET` | `/api/sheets/[id]` | Sheet Viewer/Editor/Owner | Retrieves one sheet document by ID. |
 | `PATCH` | `/api/sheets/[id]` | `sheets:edit` | Updates a sheet against `expectedRevision`. HTTP 409 indicates a conflicting edit. HTTP 400 identifies an invalid line and field. |
@@ -175,7 +175,7 @@ The calculator has separate handlers under `src/app/api/calculator`. AI and Fabr
 | `GET`, `POST` | `/api/calculator/canvases` | Authenticated (in org) | Read or save editable designs. Updates require the design ID and current revision. |
 | `GET`, `POST` | `/api/calculator/changes` | Authenticated (in org) | Read or submit change requests. GET accepts a `sheetId` filter. |
 | `POST` | `/api/ai/quotes` | `sheets:create` | Recheck token prices and save an estimate with an Excel workbook. HTTP 409 returns updated prices for review. |
-| `POST` | `/api/fabric` | `sheets:create` for saving | Recheck regional rates and create a what-if sheet. HTTP 409 returns changed rates for review. |
+| `POST` | `/api/fabric` | `sheets:create` for saving | Recheck regional rates and create a quote. HTTP 409 returns changed rates for review. |
 
 ---
 

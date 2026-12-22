@@ -185,6 +185,11 @@ a { color: inherit; }
 }
 a.portal-account-btn { padding: 0 14px; background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .portal-account-btn:hover { background: var(--bg-hover); }
+@media (max-width: 440px) {
+  .portal-bar .portal-username { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  .portal-bar button.portal-account-btn { padding-inline: 4px; }
+  .portal-bar .portal-brand { padding: 0; gap: 5px; }
+}
 a.portal-account-btn:hover { background: var(--accent-hover); }
 .avatar {
   width: 28px; height: 28px; border-radius: 50%; flex: none;
@@ -1688,11 +1693,6 @@ h3, .guide h3 { font-size: 0.95rem; font-weight: 600; }
 .guide-hero { max-width: 760px; }
 .guide-hero p { font-size: 16px; line-height: 1.55; }
 .guide-snapshot { font-size: 14px !important; color: var(--muted) !important; }
-.guide-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 32px; align-items: start; margin-top: 8px; }
-.guide-toc { position: sticky; top: 72px; }
-.guide-toc ol { list-style: none; margin: 0; padding: 0 0 0 10px; border-left: 2px solid var(--line); display: grid; gap: 2px; }
-.guide-toc a { display: block; padding: 5px 8px; color: var(--muted); text-decoration: none; font-size: 13px; border-radius: 6px; }
-.guide-toc a:hover { color: var(--accent); background: var(--accent-soft); }
 .guide-body { min-width: 0; max-width: 900px; }
 .guide-body > section { scroll-margin-top: 72px; padding-bottom: 8px; }
 .guide-body > section + section { border-top: 1px solid var(--line); margin-top: 28px; }
@@ -1799,10 +1799,6 @@ table.data.guide-compare td { white-space: normal; vertical-align: top; overflow
 .guide-faq p { margin: 8px 0 0; }
 
 @media (max-width: 1000px) {
-  .guide-layout { grid-template-columns: 1fr; }
-  .guide-toc { position: static; }
-  .guide-toc ol { display: flex; flex-wrap: wrap; gap: 6px; border: 0; padding: 0; }
-  .guide-toc a { border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; }
 }
 @media (max-width: 720px) {
   .guide-flow { grid-template-columns: 1fr; gap: 20px; }
@@ -1813,24 +1809,8 @@ table.data.guide-compare td { white-space: normal; vertical-align: top; overflow
   .guide-hub-core { width: 140px; margin: 0 auto; }
 }
 
-/* Sheets list: fits the page, one row per sheet, actions in a menu */
-.sheet-table.sheets-list { min-width: 0; table-layout: auto; }
-.sheets-list th, .sheets-list td { padding-top: 10px; padding-bottom: 10px; }
-.sheets-list .sheet-cell { min-width: 220px; white-space: normal; }
-.sheets-list .sheet-cell a { overflow-wrap: anywhere; }
-.sheets-list .sheet-cell .pill { margin-left: 8px; vertical-align: middle; }
 .sheet-meta { color: var(--muted); font-size: 12px; margin-top: 3px; overflow-wrap: anywhere; }
-.sheets-list td.right, .sheets-list th.right, .sheets-list td.num { white-space: nowrap; }
-.sheets-list .sheet-row-actions { width: 1%; text-align: right; }
 .more-menu.align-right .menu-pop { left: auto; right: 0; min-width: 160px; }
-.sheets-list .more-menu > summary { padding: 4px 10px; min-height: 0; }
-@media (max-width: 720px) {
-  .sheets-list tr { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 12px; }
-  .sheets-list td.sheet-cell { grid-column: 1 / -1; padding-right: 48px; }
-  .sheets-list td[data-label] { text-align: left; }
-  .sheets-list td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 11px; }
-  .sheets-list .sheet-row-actions { position: absolute; top: 8px; right: 8px; width: auto; }
-}
 
 /* Catalog: tiered meters and the age of the price data */
 .catalog-tiers { grid-column: 1 / -1; list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); }
@@ -1934,7 +1914,7 @@ th.sorted .sort-mark { color: var(--accent); opacity: 1; }
 .recent-work li { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 16px; padding: 10px 0; border-top: 1px solid var(--line); }
 .recent-work li:first-child { border-top: 0; }
 .recent-work a { flex: 1 1 auto; min-width: 0; font-weight: 600; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
-.recent-work a:hover, .recent-work a:focus-visible { color: var(--accent); text-decoration: underline; }
+.recent-work a:hover, .recent-work a:focus-visible { color: var(--accent-text); text-decoration: underline; }
 .recent-work .muted { flex: 0 0 auto; font-size: 13px; white-space: nowrap; }
 @media (max-width: 640px) {
   .recent-work li { flex-direction: column; align-items: stretch; }

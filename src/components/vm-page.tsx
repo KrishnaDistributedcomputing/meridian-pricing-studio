@@ -120,7 +120,7 @@ export function VmPage({ sku, initialMarket, offered = null, offeredAsOf = null 
         <div className="crumbs"><span>Microsoft Azure</span><span>/</span><span>{spec.sku}</span></div>
         <div className="vm-title-row">
           <h1 className="sku-title">{shortName}</h1>
-          <VmSheetButton key={query + os + tier + model} primary market={market} sku={spec.sku} os={os} model={tier === "standard" ? model : tier} disabled={selectedRate == null}>Add to a what-if sheet</VmSheetButton>
+          <VmSheetButton key={query + os + tier + model} primary market={market} sku={spec.sku} os={os} model={tier === "standard" ? model : tier} disabled={selectedRate == null}>Add to a quote</VmSheetButton>
         </div>
         <VmControls {...controls} />
         <p className="vm-sub" aria-live="polite">

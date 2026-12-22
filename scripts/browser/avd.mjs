@@ -7,7 +7,7 @@ export async function checkAvd({page, step}) {
   await page.route("**/api/avd", route => route.fulfill({status:503, json:{error:"Offline test"}}));
   await page.goto("/avd");
   await expect(page.locator(".brand strong")).toHaveText("Beta");
-  await expect(page.locator(".brand small")).toHaveText("Work in process");
+  await expect(page.locator(".brand small")).toHaveText("Cost Management & Governance");
   const button = name => page.getByRole("button", {name, exact:true});
   const budget = page.locator("#avd-budget");
   await expect(page.getByText(/Azure rates are unavailable/)).toBeVisible();

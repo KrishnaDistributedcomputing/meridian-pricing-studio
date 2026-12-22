@@ -196,7 +196,7 @@ export function FeedbackForm({ initial, guest, resume, onSent, onClose }: Props)
         </div>
       </details>
       {draft.sheetId || draft.page ? <div className={s.context}>
-        <span>Attached page · {draft.sheetId ? <Link href={"/s/" + encodeURIComponent(draft.sheetId)}>What-if sheet</Link> : draft.page}</span>
+        <span>Attached page · {draft.sheetId ? <Link href={"/s/" + encodeURIComponent(draft.sheetId)}>Saved quote</Link> : draft.page}</span>
         <button type="button" className="text-btn" onClick={() => change({ sheetId: "", page: "" })}>Remove link</button>
       </div> : null}
     </fieldset>

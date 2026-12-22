@@ -152,7 +152,7 @@ function SheetEditor({ id }: { id: string }) {
 
   const cost = useMemo(() => (doc ? costSheet(doc) : null), [doc]);
   const finops = useFinops(doc ?? EMPTY_DOC, cost ?? EMPTY_COST);
-  if (!doc || !cost) return <div className="page">{error || "Loading the what-if sheet…"}</div>;
+  if (!doc || !cost) return <div className="page">{error || "Loading the quote…"}</div>;
   const sheet = doc;
   const readOnly = permission === "view";
 
@@ -209,7 +209,7 @@ function SheetEditor({ id }: { id: string }) {
       <section className="controls">
         <div className="sheet-head-row">
         <label className="field sheet-title">
-          <span className="field-label">What-if sheet</span>
+          <span className="field-label">Saved quote</span>
           <input className="name-input" placeholder="e.g. Toronto application · production" value={doc.name} disabled={readOnly} onChange={(event) => update({ ...doc, name: event.target.value })} />
         </label>
         <div className="btn-row sheet-actions">
@@ -246,14 +246,14 @@ function SheetEditor({ id }: { id: string }) {
                     label: "Delete sheet…",
                     danger: true,
                     onSelect: () => confirm({
-                      title: "Delete what-if sheet",
+                      title: "Delete quote",
                       item: doc.name,
                       detail: "The sheet, its lines, and its share links are removed. This cannot be undone.",
                       onConfirm: async () => {
                         await api(`/api/sheets/${encodeURIComponent(id)}`, { method: "DELETE" });
                         saves.discard();
                         forgetSheet(id);
-                        router.push("/sheets");
+                        router.push("/overview");
                       },
                     }),
                   }]

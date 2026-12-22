@@ -10,8 +10,8 @@ type Item = { id: string; at: string; actor: string; self: boolean; action: stri
 
 const AREAS: [string, string][] = [
   ["all", "Everything"],
-  ["sheets", "What-if sheets"],
   ["estimates", "Calculator estimates"],
+  ["sheets", "Saved quotes"],
   ["customers", "Customers"],
   ["capacity", "Capacity requests"],
   ["teams", "Teams"],

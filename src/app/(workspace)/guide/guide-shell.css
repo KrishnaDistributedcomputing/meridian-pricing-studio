@@ -1,0 +1,38 @@
+/* Keep the workspace drawer and header. Let the document own vertical scrolling
+   on this route only, including after client-side navigation to and from it. */
+html:has(.app-shell .guide-visual),
+body:has(.app-shell .guide-visual) {
+  overflow-x: clip;
+  overflow-y: visible;
+}
+
+.app-shell:has(.guide-visual) {
+  height: auto;
+  max-height: none;
+  grid-template-rows: var(--header) auto auto;
+  overflow: visible;
+}
+
+.app-shell:has(.guide-visual) > .portal-bar {
+  position: sticky;
+  top: 0;
+}
+
+.app-shell:has(.guide-visual) > .main {
+  overflow: visible;
+}
+
+@media (min-width: 992px) {
+  .app-shell:has(.guide-visual) > .sidebar {
+    position: static;
+    align-self: start;
+    height: auto;
+    max-height: none;
+    overflow: visible;
+    border-bottom: 1px solid var(--line);
+  }
+}
+
+@media print {
+  .app-shell:has(.guide-visual) > .portal-bar { position: static; }
+}

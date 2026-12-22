@@ -4,8 +4,8 @@ import { NEW_ESTIMATE, accountNav, appNav, appNavGroups, isNavActive } from "./n
 describe("app navigation", () => {
   it("groups workspace pages by task and pins Admin and Settings to the bottom", () => {
     expect(appNavGroups("member").map((group) => group.label)).toEqual([null, "Estimates", "Capacity", "AI & cost engines", "Reference"]);
-    const hrefs = ["/overview", "/architectures", "/calculator", "/estimates", "/sheets", "/studio/changes", "/capacity", "/ai", "/fabric", "/avd", "/engines", "/demo", "/catalog", "/compare", "/guide", "/docs"];
-    expect(appNav("member").map((item) => item.label)).toEqual(["Overview", "Architecture library", "Cost modeling", "Calculator estimates", "What-if sheets", "Change requests", "Capacity requests", "AI costs", "Microsoft Fabric", "AVD costing", "Cost engines", "Product demo", "Azure Pricing by Service", "Compare VM sizes", "Pricing guide", "Documentation"]);
+    const hrefs = ["/overview", "/architectures", "/calculator", "/estimates", "/studio/changes", "/capacity", "/ai", "/fabric", "/avd", "/engines", "/demo", "/catalog", "/compare", "/guide", "/docs"];
+    expect(appNav("member").map((item) => item.label)).toEqual(["Overview", "Architecture library", "Cost modeling", "Calculator estimates", "Change requests", "Capacity requests", "AI costs", "Microsoft Fabric", "AVD costing", "Cost engines", "Product demo", "Azure Pricing by Service", "Compare VM sizes", "Pricing guide", "Documentation"]);
     expect(appNav(null).map((item) => item.href)).toEqual(hrefs);
     expect(appNav("admin").map((item) => item.href)).toEqual(hrefs);
     expect(appNav("admin").every((item) => item.hint)).toBe(true);
@@ -28,9 +28,10 @@ describe("app navigation", () => {
     expect(isNavActive("/catalog", "/overview")).toBe(false);
     expect(isNavActive("/studio", "/studio")).toBe(true);
     expect(isNavActive("/s/sheet-1", "/studio")).toBe(false);
-    expect(isNavActive("/s/sheet-1", "/sheets")).toBe(true);
-    expect(isNavActive("/sheets", "/sheets")).toBe(true);
-    expect(isNavActive("/sheets", "/studio")).toBe(false);
+    expect(isNavActive("/s/sheet-1", "/overview")).toBe(true);
+    for (const role of [null, "admin", "member"] as const) {
+      expect(appNav(role).some(item => item.href === "/sheets")).toBe(false);
+    }
     expect(isNavActive("/settings", "/studio")).toBe(false);
     expect(isNavActive("/guide", "/guide")).toBe(true);
     expect(isNavActive("/estimates/est-1", "/estimates")).toBe(true);

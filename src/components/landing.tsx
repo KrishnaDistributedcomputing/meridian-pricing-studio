@@ -29,7 +29,7 @@ const tools = [
 ];
 
 const workflows = [
-  { href: "/sheets", title: "Test a different design", body: "Clone a what-if sheet, change regions or model Azure Hybrid Benefit. Compare monthly, upfront and three-year costs." },
+  { href: "/calculator", title: "Compare design options", body: "Model a workload, change regions or apply Azure Hybrid Benefit. Compare monthly, upfront and three-year costs." },
   { href: "/capacity", title: "Plan capacity and budget", body: "Track capacity requests and compare commitment options. Forecast spending as each migration wave comes online." },
   { href: "/teams", title: "Review costs together", body: "Assign owners and cost centres, control team access and review the audit trail. Share a read-only quote or export the line items." },
 ];

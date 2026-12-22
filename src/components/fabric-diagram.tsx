@@ -1,12 +1,19 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { regionLabel } from "@/lib/azure/regions";
+import { fabricAccess, PLANS, validFabricInput, type FabricInput } from "@/lib/fabric/engine";
+import { fabricRegionReview } from "@/lib/fabric/regions";
 import { useDisplayFormat } from "@/lib/display-client";
 import { chargeLabel } from "@/lib/architecture/charge-label";
 import { FlowArrow, useFlowMotion } from "./flow-motion";
 import styles from "./fabric-diagram.module.css";
 
 type FabricDiagramProps = {
+  input?: FabricInput;
+  before?: FabricInput;
+  scenario?: string;
+  currency?: string;
   sku: string;
   region: string;
   monthly: number | null;
@@ -138,7 +145,7 @@ export function FabricPreview() {
 }
 
 // Align the connector ports and platforms, leaving room for a stage badge.
-const platformCenter = .42;
+const platformCenter = .39;
 
 // Route vertical links through the gutters between the labels. Pixel coordinates
 // keep the packets circular even when a phone needs much taller rows.
@@ -176,9 +183,53 @@ function connectors(width: number, height: number) {
   return links;
 }
 
-export function FabricDiagram({ sku, region, monthly, capacity, spark, storage, licenses, unpricedSeats = 0, dr, extra }: FabricDiagramProps) {
-  const { money: formatMoney } = useDisplayFormat();
-  const money = (value: number | null, empty?: string) => value === null ? formatMoney(null, "USD") : chargeLabel(value, "USD", formatMoney, empty);
+const tiers = ["hot", "cool", "cold", "cache"] as const;
+const tierNames = { hot: "Hot", cool: "Cool", cold: "Cold", cache: "KQL cache" };
+const protectedVolume = (i: FabricInput) => i.hot + i.cool + i.cold;
+type Metric = { current: string; previous?: string; detail: string };
+
+function workloadMetrics(input: FabricInput, before: FabricInput | undefined, locale: string, money: (value: number) => string) {
+  const n = (v: number) => v.toLocaleString(locale);
+  const metrics: Partial<Record<NodeKey, Metric>> = {};
+  function record(node: NodeKey, summary: (i: FabricInput) => string, detail: (i: FabricInput) => string) {
+    const current = summary(input);
+    const after = detail(input);
+    const prior = before && detail(before);
+    const changed = !!prior && prior !== after;
+    metrics[node] = {
+      current,
+      previous: changed && before ? summary(before) : undefined,
+      detail: changed ? prior + " → " + after : after,
+    };
+  }
+  record("capacity", i => before && before.cu !== input.cu ? "F" + i.cu : n(i.hours) + " h",
+    i => "F" + i.cu + " · " + n(i.hours) + " h/month · " + PLANS[i.plan]);
+  record("lake", i => n(protectedVolume(i) + i.cache) + " GB", i => [
+    ...tiers.filter(t => i[t]).map(t => tierNames[t] + " " + n(i[t]) + " GB"),
+    i.bcdr ? "Recovery on" : "Recovery off",
+  ].join(" · "));
+  record("bi", i => n(fabricAccess(i).seats) + " Pro", i =>
+    n(i.authors) + " publishers · " + n(i.viewers) + " viewers · " + n(fabricAccess(i).seats) + " new Pro seats" +
+    (before && before.pro !== input.pro ? " · " + money(i.pro) + " per seat" : ""));
+  if (before && before.extra !== input.extra) {
+    record("sources", i => i.extra ? "Budgeted" : "Excluded", i => "External services · " + money(i.extra));
+  }
+  if (input.spark || before?.spark) {
+    record("spark", i => n(i.spark) + " CU-h", i => n(i.spark) + " autoscale CU-hours");
+  }
+  return metrics;
+}
+
+export function FabricDiagram({ sku, region, monthly, capacity, spark, storage, licenses, unpricedSeats = 0, dr, extra,
+  input, before, scenario, currency = "USD" }: FabricDiagramProps) {
+  const { money: formatMoney, settings } = useDisplayFormat();
+  const money = (value: number | null, empty?: string) => value === null ? formatMoney(null, currency) : chargeLabel(value, currency, formatMoney, empty);
+  const current = validFabricInput(input) ? input : undefined;
+  const baseline = validFabricInput(before) ? before : undefined;
+  const metrics: Partial<Record<NodeKey, Metric>> = current ? workloadMetrics(current, baseline, settings.locale, value => formatMoney(value, currency)) : {};
+  const changes = (Object.keys(metrics) as NodeKey[]).filter(key => metrics[key]?.previous !== undefined);
+  const recovery = current?.bcdr && protectedVolume(current) > 0 ? fabricRegionReview(current.region) : undefined;
+  const destination = recovery?.pairedWorkloads && recovery.pair ? regionLabel(recovery.pair) : undefined;
   const [playing, toggle] = useFlowMotion();
   const [selected, select] = useState<NodeKey | null>(null);
   const panelId = useId();
@@ -245,14 +296,22 @@ export function FabricDiagram({ sku, region, monthly, capacity, spark, storage, 
     },
   };
   const active = selected && nodes[selected];
+  const changedLabel = changes.length + (changes.length === 1 ? " component changed" : " components changed");
 
   return (
-    <figure className={styles.figure}>
+    <figure className={styles.figure} data-scenario={scenario}>
       <figcaption>
-        <div><strong>Microsoft Fabric</strong><span>{sku} · {region} · USD/month</span>
+        <div><strong>Microsoft Fabric</strong><span>{scenario && scenario + " · "}{sku} · {region} · {currency + "/month"}</span>
           {!!unpricedSeats && <span>Subtotal excludes {unpricedSeats} unpriced Pro {unpricedSeats === 1 ? "seat" : "seats"}</span>}</div>
         <strong className={styles.total} aria-label={monthly == null ? "Total unavailable" : (unpricedSeats ? "Subtotal excluding Pro licenses, " : "") + money(monthly) + " per month"}>{money(monthly)}</strong>
       </figcaption>
+      <div role="status" data-fabric-changes="" aria-atomic="true" className={styles.changes}>
+        {changes.length > 0 && <>
+          <strong>{changedLabel}</strong>
+          <span>{baseline?.bcdr && !current?.bcdr ? "OneLake recovery removed." : "Select a highlighted service to compare."}</span>
+          <span className={styles.accessible}>{changes.map(key => nodes[key].label + " · " + metrics[key]?.detail).join(". ")}</span>
+        </>}
+      </div>
       <div ref={board} className={styles.board} style={{ "--platform-center": platformCenter * 100 + "%" } as CSSProperties}
         role="group" aria-label="Data sources, ingestion, OneLake, transformation, warehouse, semantic model and reporting. Select a component for its design and cost.">
         <svg className={styles.routes} data-paused={!playing} viewBox={`0 0 ${size.width} ${size.height}`} preserveAspectRatio="none" aria-hidden="true">
@@ -269,17 +328,46 @@ export function FabricDiagram({ sku, region, monthly, capacity, spark, storage, 
         </svg>
         {(Object.keys(nodes) as NodeKey[]).map(key => {
           const node = nodes[key];
+          const metric = metrics[key];
+          const changed = metric?.previous !== undefined;
           return (
             <button type="button" key={key} className={styles.node} style={{ "--tint": node.color } as CSSProperties}
-              aria-pressed={selected === key} aria-controls={panelId} data-node={key} aria-label={(dataSteps[key] ? dataSteps[key] + " · " : "") + node.label + ", " + (node.cost === "—" ? "cost unavailable" : node.cost)}
+              aria-pressed={selected === key} aria-controls={panelId} data-node={key} data-changed={changed || undefined}
+              aria-label={(dataSteps[key] ? dataSteps[key] + " · " : "") + node.label + ", " + (node.cost === "—" ? "cost unavailable" : node.cost) +
+                (metric ? (changed ? ". Changed. " : ". ") + metric.detail : "")}
               onClick={() => select(key === selected ? null : key)} onKeyDown={e => { if (e.key === "Escape") select(null); }}>
               <Platform icon={key} />
               {dataSteps[key] && <span className={styles.step} data-stage={key}>{dataSteps[key]}</span>}
-              <span className={styles.label}>{node.label}<b>{node.cost}</b></span>
+              <span className={styles.label}>{node.label}<b>{node.cost}</b>
+                {metric && <span className={styles.metric}>
+                  {changed && metric.previous !== metric.current && <>{metric.previous} → </>}{metric.current}
+                </span>}
+              </span>
             </button>
           );
         })}
       </div>
+      {current && <div className={styles.storage}>
+        <div className={styles.tiers} aria-label="OneLake storage tiers" role="group">
+          <strong>OneLake</strong>
+          {tiers.map(tier => current[tier] > 0 && <span key={tier} data-tier={tier}
+            data-changed={baseline && baseline[tier] !== current[tier] ? true : undefined}>
+            {tierNames[tier]} <b>{current[tier].toLocaleString(settings.locale)} GB</b>
+          </span>)}
+          {!protectedVolume(current) && !current.cache && <span>No storage configured</span>}
+        </div>
+        {recovery && <a href="#fabric-recovery" className={styles.replica} data-node="recovery"
+          data-changed={baseline && (!baseline.bcdr || protectedVolume(baseline) !== protectedVolume(current)) ? true : undefined}>
+          <span>OneLake recovery</span>
+          {destination ? <>
+            <svg width="40" height="16" viewBox="0 0 40 16" aria-hidden="true" data-paused={!playing} data-flow-from="lake" data-flow-to="recovery">
+              <FlowArrow d="M2 8 H38" color="#58e5cd" index={12} playing={playing} radius={2.4} duration={2.4}/>
+            </svg>
+            <strong>{destination}</strong>
+          </> : <strong>Check regional support</strong>}
+          <span>{protectedVolume(current).toLocaleString(settings.locale)} GB · {destination ? "Verify pairing" : "Cost comparison only"} ↓</span>
+        </a>}
+      </div>}
       <div className={styles.bar}>
         <div className={styles.legend}>
           <span>Data flow</span><span>Access &amp; capacity</span>
@@ -294,6 +382,7 @@ export function FabricDiagram({ sku, region, monthly, capacity, spark, storage, 
       <div className={styles.inspector} aria-live="polite" aria-atomic="true" id={panelId}>
         {active ? <>
           <strong style={{ color: active.color }}>{active.label} · {active.cost}</strong>
+          {selected && metrics[selected] && <p className={styles.detail}>{metrics[selected].detail}</p>}
           <p>{active.role}</p>
           <p>{active.billing}</p>
         </> : <>Follow steps 1–8. OneLake receives raw data at 3 and cleaned data at 5. Select a service for its role and cost.</>}

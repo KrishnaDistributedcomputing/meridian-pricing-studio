@@ -50,3 +50,13 @@
   .feedback svg { display: none; }
   .site :global(.account-menu) > button { padding-inline: 4px; }
 }
+
+.site :global(.account-menu) > button { display: block; max-width: 148px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 520px) {
+  .site :global(.account-menu) > button { max-width: min(82px, 18vw); }
+}
+@media (max-width: 359px) {
+  .site :global(.top-actions) { gap: 7px; }
+  .site :global(.top-actions .text-btn) { font-size: 13px; padding-inline: 0; }
+  .site :global(.topbar-inner) { width: calc(100% - 12px); grid-template-columns: auto minmax(32px,1fr) auto; }
+}

@@ -10,7 +10,7 @@ export const PRODUCT_LABEL: Record<FeedbackProduct | "unclassified", string> = {
   "cost-models": "Azure cost models",
   calculator: "Cost modeling calculator",
   estimates: "Saved estimates",
-  sheets: "What-if sheets",
+  sheets: "Saved quotes",
   ai: "AI costs",
   fabric: "Microsoft Fabric",
   avd: "Azure Virtual Desktop costing",

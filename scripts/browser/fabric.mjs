@@ -96,4 +96,66 @@ export async function checkFabric({ page, step }) {
   }
   await expect(page.getByRole("textbox",{ name:"Quote name" })).toHaveAccessibleDescription(/Example/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+
+  step("Fabric scenario changes show the affected nodes and recovery destination");
+  await page.route("**/api/fabric?region=canadaeast*", route => {
+    const currency = new URL(route.request().url()).searchParams.get("currency") || "USD";
+    if (currency==="JPY") return route.fulfill({status:503,json:{error:"Unavailable"}});
+    const local = currency==="CAD" ? { currency, unitsPerUsd:1.4, payg:0.31, hot:0.035 } : {};
+    return route.fulfill({json:{rates:{...rates, region:"canadaeast", ...local}}});
+  });
+  await page.goto("/fabric?region=canadaeast#budget");
+  await price(pilot);
+  const graph = page.getByRole("region", {name:"Fabric architecture", exact:true});
+  const select = async name => {
+    const button=page.getByRole("group",{name:"Example workloads"}).getByRole("button",{name,exact:true});
+    await button.click();
+    await expect(button).toHaveAttribute("aria-pressed","true");
+  };
+  await expect(graph.locator("[data-tier]")).toHaveCount(1);
+  await select("Department");
+  await expect(graph.locator("button[data-changed=true]")).toHaveCount(3);
+  await expect(graph.locator('[data-node="capacity"]')).toContainText("F4 → F16");
+  await expect(graph.locator('[data-node="lake"]')).toContainText("500 GB → 4,000 GB");
+  await expect(graph.locator('[data-node="bi"]')).toContainText("10 Pro → 50 Pro");
+  await expect(graph.locator("[data-tier]")).toHaveCount(2);
+  await select("Enterprise");
+  await expect(graph.locator("[data-tier]")).toHaveCount(3);
+  await expect(graph.locator('[data-node="recovery"]')).toContainText("Canada Central");
+  await expect(graph.locator('[data-flow-from="lake"][data-flow-to="recovery"]')).toBeVisible();
+  await expect(graph.locator('[data-node="bi"]')).toContainText("50 Pro → 25 Pro");
+  await select("Pilot");
+  await expect(graph.locator('[data-node="recovery"]')).toHaveCount(0);
+  await expect(graph.locator("[data-fabric-changes]")).toContainText("recovery removed");
+  await select("Pilot");
+  await expect(graph.locator("button[data-changed=true]")).toHaveCount(0);
+
+  step("Reprice in CAD without losing the region, manual amounts or deep link");
+  const currency = field("Quote currency");
+  await number("extra").selectOption("custom");
+  await page.getByRole("spinbutton", {name:/External budget/}).fill("12.34");
+  await currency.selectOption("CAD");
+  const cadPilot = 4*176*0.31 + 500*0.035 + 10*19.6;
+  await price(cadPilot + 17.28);
+  await expect(page).toHaveURL(/region=canadaeast&currency=CAD#budget$/);
+  step("Verify CAD in the Fabric diagram heading");
+  await expect(graph.locator("figure figcaption")).toContainText("CAD/month");
+  step("Verify CAD in the Canada East budget");
+  await expect(page.locator("#budget").getByText("CAD · Canada East", {exact:true})).toBeVisible();
+  step("Restore USD, fail closed on unavailable rates and restore the CAD quote");
+  await currency.selectOption("USD");
+  await price(pilot + 12.34);
+  await currency.selectOption("JPY");
+  await expect(monthly).toHaveCount(0);
+  await expect(graph.getByRole("alert").filter({hasText:"JPY"})).toBeVisible();
+  await currency.selectOption("CAD");
+  await price(cadPilot + 17.28);
+  await select("Enterprise");
+  await expect(currency).toHaveValue("CAD");
+  await select("Pilot");
+  await price(cadPilot);
+  await page.reload();
+  await expect(currency).toHaveValue("CAD");
+  await price(cadPilot);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 }

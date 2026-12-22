@@ -147,7 +147,7 @@ export function OrganizationPage() {
             <div className="kicker">Organization</div>
             <h1>{org.name}</h1>
             <p>
-              Everything in Meridian (customers, what-if sheets, calculator estimates, teams and roles) belongs to an organization. People only see the organizations they are members of. You are {org.role === "admin" ? "an" : "a"} <strong>{ROLE_LABEL[org.role].toLowerCase()}</strong> here.
+              Everything in Meridian (customers, quotes, calculator estimates, teams and roles) belongs to an organization. People only see the organizations they are members of. You are {org.role === "admin" ? "an" : "a"} <strong>{ROLE_LABEL[org.role].toLowerCase()}</strong> here.
             </p>
           </div>
         </div>
@@ -378,7 +378,7 @@ function WeeklyReportSetting() {
     <section className="card pad org-section" aria-labelledby="org-weekly-title">
       <div className="org-section-head">
         <h2 id="org-weekly-title">Weekly summary email</h2>
-        <p className="muted">Every Monday: calculator estimate totals, estimates and what-if sheets changed that week, and capacity requests awaiting approval or approved. Sent to your account&apos;s email address.</p>
+        <p className="muted">Every Monday: calculator estimate totals, estimates and quotes changed that week, and capacity requests awaiting approval or approved. Sent to your account&apos;s email address.</p>
       </div>
       <label className="check-line">
         <input
