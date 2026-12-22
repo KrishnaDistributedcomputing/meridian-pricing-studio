@@ -106,7 +106,7 @@ export async function checkFabric({ page, step }) {
   });
   await page.goto("/fabric?region=canadaeast#budget");
   await price(pilot);
-  const graph = page.getByRole("region", {name:"Fabric architecture"});
+  const graph = page.getByRole("region", {name:"Fabric architecture", exact:true});
   const select = async name => {
     const button=page.getByRole("group",{name:"Example workloads"}).getByRole("button",{name,exact:true});
     await button.click();
@@ -139,7 +139,7 @@ export async function checkFabric({ page, step }) {
   await price(cadPilot + 17.28);
   await expect(page).toHaveURL(/region=canadaeast&currency=CAD#budget$/);
   step("Verify CAD in the Fabric diagram heading");
-  await expect(graph.locator("figure figcaption").first()).toContainText("CAD/month");
+  await expect(graph.locator("figure figcaption")).toContainText("CAD/month");
   step("Verify CAD in the Canada East budget");
   await expect(page.locator("#budget").getByText("CAD · Canada East", {exact:true})).toBeVisible();
   step("Restore USD, fail closed on unavailable rates and restore the CAD quote");
