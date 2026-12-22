@@ -40,6 +40,7 @@ export type PriceQuery = {
   maxPages?: number;
   ttlMs?: number;
   requireComplete?: boolean;
+  cacheOnly?: boolean;
 };
 
 type CacheEntry = { expires: number; staleUntil: number; items: RetailItem[]; fetchedAt: string };
@@ -93,6 +94,7 @@ export async function queryPrices(query: PriceQuery): Promise<RetailResult> {
     if(currency!=="USD") throw new Error("Release pricing only supports USD");
     const saved=pack.get(key);
     if(saved) return {...saved,source:"cache"};
+    if(query.cacheOnly) throw new Error("No captured region list");
     const items=await fetchLive(query.filter,currency,maxPages,query.requireComplete);
     const fetchedAt=new Date().toISOString();
     if(items.length) pack.set(key,{items,fetchedAt});
@@ -100,6 +102,7 @@ export async function queryPrices(query: PriceQuery): Promise<RetailResult> {
   }
   const refresh = refreshScope.getStore();
   if (refresh) {
+    if(query.cacheOnly) throw new Error("Manual review requires live prices");
     const existing = refresh.pending.get(key);
     if (existing) return existing;
     if (now >= refresh.deadline) throw new RetailError("Price review timed out", "timeout");
@@ -143,6 +146,7 @@ export async function queryPrices(query: PriceQuery): Promise<RetailResult> {
   }
 
   try {
+    if(query.cacheOnly) throw new Error("No fresh region list");
     // Only ordinary cache misses share work. A manual refresh stays isolated
     // in its own scope and retains the original hard deadline.
     const requestKey=key+"|ttl="+ttlMs;
