@@ -4,11 +4,13 @@ on:
   pull_request:
     paths:
       - "extensions/visual-studio/**"
+      - "src/app/(studio)/assistant/examples.ts"
       - ".github/workflows/visual-studio.yml"
   push:
     branches: [main]
     paths:
       - "extensions/visual-studio/**"
+      - "src/app/(studio)/assistant/examples.ts"
       - ".github/workflows/visual-studio.yml"
   workflow_dispatch:
 
@@ -29,13 +31,71 @@ jobs:
         working-directory: extensions/visual-studio
         shell: pwsh
         run: ./build.ps1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/setup-node@v4
         with:
-          name: Meridian-VisualStudio
-          path: extensions/visual-studio/bin/Release/Meridian.vsix
-          if-no-files-found: error
-          retention-days: 30
-      - name: Check the public ExpressRoute plan on Meridian
+          node-version: 24
+      - name: Verify the desktop client against live ExpressRoute
         working-directory: extensions/visual-studio
         shell: pwsh
         run: ./obj/ClientTests.exe --live
+      - name: Build the example catalog and verify all six public plans
+        shell: pwsh
+        run: |
+          node extensions/visual-studio/package-examples.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node staging/examples/run.mjs --all
+      - name: Package the tested preview and checksum
+        shell: pwsh
+        run: |
+          $root = "extensions/visual-studio"
+          [xml]$manifest = Get-Content "$root/source.extension.vsixmanifest" -Raw
+          if ($manifest.PackageManifest.Metadata.Identity.Version -ne "1.1.0") { throw "Update the release version" }
+          Copy-Item "$root/bin/Release/Meridian.vsix","$root/README.md" -Destination staging/
+          New-Item -ItemType Directory -Path dist
+          $file = "Meridian-VisualStudio-1.1.0.zip"
+          Compress-Archive -Path staging/* -DestinationPath "dist/$file"
+          $hash = (Get-FileHash "dist/$file" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $file" | Set-Content -Encoding ascii "dist/$file.sha256"
+          Write-Host "Release ZIP SHA256 $hash"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Meridian-VisualStudio
+          path: dist/Meridian-VisualStudio-1.1.0.zip*
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: Publish the verified Visual Studio preview
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: vsix
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency: meridian-vsix-release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Meridian-VisualStudio
+          path: dist
+      - name: Publish once from the main build
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=visual-studio-v1.1.0
+          file=Meridian-VisualStudio-1.1.0.zip
+          tr -d '\r' < "$file.sha256" > checksum
+          mv checksum "$file.sha256"
+          sha256sum --check "$file.sha256"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists. Keeping the original installer."
+            exit 0
+          fi
+          gh release create "$tag" "$file" "$file.sha256" --target "$GITHUB_SHA" --prerelease \
+            --title "Meridian Azure Planner 1.1.0 for Visual Studio" \
+            --notes "Windows x64 preview for Visual Studio 2022 (17.14) and 2026. Verify the SHA-256 checksum, extract the ZIP, close Visual Studio, open Meridian.vsix and restart. Choose Tools → Meridian Azure Planner. The preview is unsigned. Includes six deployment planning examples, a Node.js client and optional MCP configuration. No Azure resources are provisioned. Try the examples online at https://pricing.azuretools.wiki/agents#examples"
+          gh release download "$tag" --pattern "$file" --dir verify
+          cmp "$file" "verify/$file"

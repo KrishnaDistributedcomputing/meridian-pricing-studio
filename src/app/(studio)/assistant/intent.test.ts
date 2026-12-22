@@ -1,7 +1,9 @@
 import { describe, it } from "vitest";
 import assert from "node:assert/strict";
 import { costModels } from "@/lib/cost-models/catalog";
-import { chooseArchitecture, guidance, resolveScenario } from "./intent";
+import { priceTool } from "@/lib/mcp/pricing";
+import { planningExamples } from "./examples";
+import { chooseArchitecture, guidance, resolveScenario, validInputs } from "./intent";
 import type { Customer, Model, Draft } from "./workflow";
 
 const customer: Customer={customerId:"personal",displayName:"Personal draft",currency:"USD",region:null};
@@ -19,6 +21,55 @@ const api:Model={...er,architectureId:"serverless-api",fields:[
 ]};
 
 describe("Guided planning requests",()=>{
+  it("matches every editable example and its follow-up against the MCP architecture contract",async()=>{
+    const changes:Record<string,Record<string,number>>={
+      expressroute:{circuits:1,outboundGB:1500}, avd:{sessionHosts:12,profileGB:1500},
+      "serverless-api":{callsMillions:12,logGB:30}, "aks-prod":{aksAppNodes:8,p30Volumes:8},
+      "ai-rag":{t4VMs:2,documentTB:6}, "canada-dr":{standbyServers:4},
+    };
+    assert.deepEqual(planningExamples.map(s=>s.id).sort(),Object.keys(changes).sort());
+    for(const item of planningExamples) {
+      assert.equal(chooseArchitecture(item.prompt,library).chosen?.architectureId,item.id,item.prompt);
+      const model:Model=await priceTool("architecture_get",{architectureId:item.id},"example");
+      const first=resolveScenario(item.prompt,model,customer);
+      assert.deepEqual(first.warnings,[],item.prompt);
+      assert.deepEqual(first.overrides.sort(),Object.keys(item.quantities).sort());
+      const expected={...Object.fromEntries(model.fields.map(f=>[f.key,f.default])),...item.quantities};
+      assert.deepEqual(first.scenario.quantities,expected);
+      assert.equal(chooseArchitecture(item.followUp,library,item.id).chosen?.architectureId,item.id,item.followUp);
+      const next=resolveScenario(item.followUp,model,customer,first.scenario);
+      assert.deepEqual(next.warnings,[],item.followUp);
+      assert.deepEqual(next.scenario.quantities,{...expected,...changes[item.id]});
+      for(const s of [first.scenario,next.scenario]){
+        assert.ok(validInputs(s));
+        assert.equal(s.region,item.region);
+        assert.equal(s.secondaryRegion,item.secondaryRegion);
+        assert.equal(s.currency,item.currency);
+        assert.equal(s.rtoMinutes,s===next.scenario && item.id==="canada-dr"?30:item.rtoMinutes);
+        assert.equal(s.rpoMinutes,item.rpoMinutes);
+        assert.equal(s.environment,"production");
+        assert.equal(s.task,"plan");
+      }
+    }
+  });
+
+  it("flags unmatched sizing even alongside priced fields and blocks invalid confirmations",()=>{
+    const request=resolveScenario("ExpressRoute in East US with 2 circuits and 5 appliances",er,customer);
+    assert.equal(request.scenario.quantities.circuits,2);
+    assert.match(request.warnings.join(" "),/did not match/);
+    assert.ok(validInputs(request.scenario));
+    for(const invalid of ["3 circuits","circuits=0","1,035 GB outbound","RTO -2 hours","RPO 30 seconds",
+      "primary in East US and secondary in East US"]) {
+      const next=resolveScenario(invalid,er,customer,request.scenario);
+      assert.ok(next.warnings.length,invalid);
+      assert.equal(validInputs(next.scenario),false,invalid);
+    }
+    const converted=resolveScenario("RTO 1.5 hours and RPO 120 seconds",er,customer,request.scenario);
+    assert.equal(converted.scenario.rtoMinutes,90);
+    assert.equal(converted.scenario.rpoMinutes,2);
+    assert.deepEqual(converted.warnings,[]);
+  });
+
   it("resolves all 55 titles and confirms ambiguous designs",()=>{
     assert.equal(library.length,55);
     for(const a of library) assert.equal(chooseArchitecture(a.title,library).chosen?.architectureId,a.architectureId);
@@ -83,6 +134,8 @@ describe("Guided planning requests",()=>{
       {service:"Unpriced",monthly:null},{service:"Storage",sku:"A",monthly:"24",formula:"2 × 12"},
       {service:"VM",sku:"B",monthly:"89",formula:"1 × 89"}]}} as unknown as Draft;
     assert.match(guidance(draft,"What is the largest cost driver?")??"",/VM.*CAD 89/);
+    assert.match(guidance(draft,"What costs the most?")??"",/VM.*CAD 89/);
+    assert.equal(guidance(draft,"What is the price with two circuits?"),undefined);
     assert.match(guidance(draft,"What's missing?")??"",/carrier/);
     assert.equal(guidance(draft,"Change to USD"),undefined);
   });

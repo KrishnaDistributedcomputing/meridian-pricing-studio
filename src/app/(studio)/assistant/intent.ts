@@ -27,7 +27,7 @@ const aliases: Record<string,string[]> = {
   aks: ["aks with elasticsearch","elasticsearch"], "vm-scale-set":["vmss","scale set"],
   "central-monitoring": ["azure monitor","siem"], "private-app": ["private backend"],
   "web-active-active":["active active"], "queue-workers": ["service bus"],
-  "canada-dr":["warm standby"], "ai-ptu":["ptu","ptus"], "secure-egress":["nat gateway"],
+  "canada-dr":["warm standby","canadian dr","canada disaster recovery"], "ai-ptu":["ptu","ptus"], "secure-egress":["nat gateway"],
   "three-tier":["three tier","3 tier"], "file-services":["file shares","file services"],
   "data-factory":["data factory"], "ai-mlops":["mlops"], "sftp-ingestion":["sftp"],
   "iot-streaming": ["iot"], "backup-archive":["cold archive"], "sap-hana":["sap","hana"],
@@ -70,11 +70,14 @@ const regionToken = new RegExp("\\b("+[...locations.keys()].sort((a,b)=>b.length
 const currencyToken = new RegExp("\\b("+CURRENCIES.join("|")+")\\b","gi");
 const synonyms: Record<string,string[]> = {
   circuits:["circuits?","express ?route circuits?"], sessionHosts:["hosts?","session hosts?","avd hosts?"],
-  profileGB:["profiles?","profile storage","fslogix storage"], logGB:["logs?","logging","log ingestion"],
+  profileGB:["profiles?","profile storage","fslogix profiles?","fslogix storage"], logGB:["logs?","logging","log ingestion"],
   inboundGB:["inbound","ingress","blob writes"], outboundGB:["outbound","egress","blob reads"],
   egressGB:["egress","outbound"], storageGB:["storage","blob storage"], billingZone:["billing zone","zone"],
   callsMillions:["api calls?","calls?","requests?"], throughputUnits:["throughput units?"],
-  applicationNodes:["app nodes?","application nodes?"],aksAppNodes:["app nodes?","aks nodes?","application nodes?"],
+  applicationNodes:["app nodes?","application nodes?"],aksAppNodes:["app nodes?","aks nodes?","application nodes?","aks application nodes?"],
+  p30Volumes:["p30 volumes?","p30 persistent volumes?"], orchestrationVMs:["orchestration vms?"],
+  t4VMs:["t4 vms?","t4 inference vms?"], documentTB:["documents?","document storage"],
+  standbyServers:["standby servers?"],primaryServers:["primary servers?"],replicationGB:["replication","replication traffic"],
   appServers:["app servers?","application servers?"],cosmosGB:["cosmos storage","cosmos db storage"],
   firewallTB:["firewall traffic"], protectedServers:["protected servers?"],
 };
@@ -85,24 +88,30 @@ function quantity(words:string,f:Field) {
   const label=normalize(f.label.split("(")[0]);
   const names = [label,normalize(key),...(synonyms[f.key]??[])].filter(Boolean).sort((a,b)=>b.length-a.length).join("|");
   const value="(-?\\d+(?:\\.\\d+)?)\\s*(thousand|million|tb|gb|m|k)?";
-  const match = words.match(new RegExp("(?:^|\\s)"+value+"\\s+(?:of )?(?:"+names+")\\b")) ??
-    words.match(new RegExp("\\b(?:"+names+")\\s*(?:=|:|to|of|is)?\\s+"+value+"\\b"));
+  const match = words.match(new RegExp("(?:^|[\\s,(])"+value+"\\s+(?:of )?(?:"+names+")\\b")) ??
+    words.match(new RegExp("\\b(?:"+names+")(?:\\s*[:=]\\s*|\\s+(?:(?:to|of|is)\\s+)?)"+value+"\\b"));
   if(!match)return;
   const unit=match[2]||"";
   const n=Number(match[1]);
   if(unit==="tb" || unit==="gb") {
     if(!/(GB|TB)$/.test(f.key))return;
-    return n*(unit==="tb"?1000:1)/(f.key.endsWith("TB")?1000:1);
+    return {amount:n*(unit==="tb"?1000:1)/(f.key.endsWith("TB")?1000:1),matched:match[0]};
   }
   const quantity=n*(["m","million"].includes(unit)?1e6:["k","thousand"].includes(unit)?1e3:1);
-  if(/millions/i.test(f.label))return quantity/1e6;
-  if(/thousands/i.test(f.label))return quantity/1e3;
-  return quantity;
+  const scale=/millions/i.test(f.label)?1e6:/thousands/i.test(f.label)?1e3:1;
+  return {amount:quantity/scale,matched:match[0]};
 }
 function minutes(words:string,token:string) {
-  const m=words.match(new RegExp("\\b(?:"+token+")\\s*(?:of|=|is|:|to)?\\s*(\\d+(?:\\.\\d+)?)\\s*(hours?|hrs?|h|days?|d|minutes?|mins?|m)?\\b"));
+  const m=words.match(new RegExp("\\b(?:"+token+")\\s*(?:of|=|is|:|to)?\\s*(-?\\d+(?:\\.\\d+)?)(?:\\s*(hours?|hrs?|h|days?|d|minutes?|mins?|m|seconds?|secs?|s))?\\b"));
   if(!m)return;
-  return Number(m[1])*(m[2]?.startsWith("h")?60:m[2]?.startsWith("d")?1440:1);
+  return {amount:Number(m[1])*(m[2]?.startsWith("h")?60:m[2]?.startsWith("d")?1440:m[2]?.startsWith("s")?1/60:1),matched:m[0]};
+}
+const validQuantity=(f:Field,q:number)=>Number.isSafeInteger(q) && q>=f.minimum && q<=f.maximum && (q-f.minimum)%f.step===0;
+const validTarget=(t?:number)=>t==null || Number.isInteger(t) && t>=0 && t<=1e9;
+/** Confirmation can acknowledge assumptions. It must never submit an invalid field. */
+export function validInputs(scenario:Scenario) {
+  return scenario.region!==scenario.secondaryRegion && validTarget(scenario.rtoMinutes) && validTarget(scenario.rpoMinutes) &&
+    scenario.model.fields.every(f=>validQuantity(f,scenario.quantities[f.key]));
 }
 export function resolveScenario(raw:string,model:Model,customer:Customer,last?:Scenario) {
   const previous=last?.model.architectureId===model.architectureId ? last : undefined;
@@ -120,9 +129,10 @@ export function resolveScenario(raw:string,model:Model,customer:Customer,last?:S
   const task=/\b(?:estimate|cost|costing|price|pricing|quote) only\b/.test(words)?"estimate":
     /\bdesign only\b/.test(words)?"design":/\b(?:full plan|deployment plan|runbook)\b/.test(words)?"plan":undefined;
   const rto=minutes(words,"rto|recovery time"),rpo=minutes(words,"rpo|recovery point");
-  const recoveryOnly=places.length===1 && (Boolean(role[0] && role[0]!=="primary") || /\b(?:recovery region|secondary(?: region)?|dr (?:in|to)|failover (?:in|to))\b/.test(words));
+  const recoveryOnly=places.length===1 && Boolean(role[0] && role[0]!=="primary");
   const region=(!recoveryOnly && places.length>0?places[0]:undefined) ?? previous?.region ?? (regions.some(r=>r.id===customer.region)?customer.region!:model.primaryRegion);
-  const secondaryRegion=(recoveryOnly?places[0]:places[1])??previous?.secondaryRegion??model.secondaryRegion??undefined;
+  const sameSite=places.length===1 && role.includes("primary") && role.some(r=>r && r!=="primary");
+  const secondaryRegion=(recoveryOnly||sameSite?places[0]:places[1])??previous?.secondaryRegion??model.secondaryRegion??undefined;
   const currency=currencies[0]??previous?.currency??customer.currency;
   if (places.length>2 || (places.length===2 && !/\b(?:primary|secondary|dr|recovery|failover|standby|replica)\b/.test(words))) warnings.push("Choose one primary region. Label the other location as the recovery region, or run each region separately.");
   if ((!places.length || recoveryOnly) && !previous) warnings.push("Which Azure region should I use? Review the suggested primary region below.");
@@ -133,31 +143,38 @@ export function resolveScenario(raw:string,model:Model,customer:Customer,last?:S
   if (/\b(?:baseline|compare|comparison|saved|workbook|upload|calculator export)\b/.test(words)) warnings.push("Use Enter manually to select the saved baseline for a comparison. The values below describe a standalone estimate.");
   if (/\b(?:fabric|power bi)\b/.test(words)) warnings.push("For Fabric capacity and licence coverage, use the dedicated Fabric costing engine.");
   const quantities:Record<string,number>={};
-  const stripped=words.replace(regionToken," ");
+  // Account for each numeric input, including requests mixing a supported
+  // field and an unsupported quantity. Never guess the price of the latter.
+  let stripped=words.replace(regionToken," ");
+  if(rto)stripped=stripped.replace(rto.matched," ");
+  if(rpo)stripped=stripped.replace(rpo.matched," ");
   const overrides:string[]=[];
   for (const field of model.fields) {
     const candidate=quantity(stripped,field);
-    quantities[field.key]=candidate??previous?.quantities[field.key]??field.default;
-    if (candidate!=null) overrides.push(field.key);
+    quantities[field.key]=candidate?.amount??previous?.quantities[field.key]??field.default;
+    if (candidate) {
+      overrides.push(field.key);
+      stripped=stripped.replace(candidate.matched," ");
+    }
     const q=quantities[field.key];
-    if (q<field.minimum || q>field.maximum || (q-field.minimum)%field.step!==0) warnings.push("Check "+field.label+" ("+field.minimum+"–"+field.maximum+" in steps of "+field.step+").");
+    if (!validQuantity(field,q)) warnings.push("Check "+field.label+" ("+field.minimum+"–"+field.maximum+" in steps of "+field.step+").");
   }
   const scenario:Scenario={
     model,region,secondaryRegion,currency,quantities,environment:env==="prod"?"production":env==="dev"?"development":env??previous?.environment??"pilot",
-    task:task??previous?.task??"plan",rtoMinutes:rto??previous?.rtoMinutes,rpoMinutes:rpo??previous?.rpoMinutes,
+    task:task??previous?.task??"plan",rtoMinutes:rto?.amount??previous?.rtoMinutes,rpoMinutes:rpo?.amount??previous?.rpoMinutes,
     requirements:previous ? (raw+"\nEarlier requests follow. The selected inputs and latest request take precedence.\n"+previous.requirements).slice(0,1200) : raw,
   };
-  if ([scenario.rtoMinutes,scenario.rpoMinutes].some(t=>t!=null && (!Number.isInteger(t) || t<0 || t>1e9))) warnings.push("Enter valid whole minutes for the recovery objectives.");
-  if (!overrides.length && /\d/.test(stripped.replace(/\b(?:rto|rpo|recovery time|recovery point)\s*(?:is|of|=|:|to)?\s*\d+(?:\.\d+)?\s*(?:hours?|hrs?|h|days?|d|minutes?|mins?|m)?\b/g,""))) warnings.push("I could not match that sizing to a price field. Check the quantities below before calculating.");
-  if(overrides.length && /\b\d+(?:\.\d+)?\s*(?:gbps|mbps|tbps|vcpu|vcpus)\b/.test(words))
+  if (!validTarget(scenario.rtoMinutes) || !validTarget(scenario.rpoMinutes)) warnings.push("Enter valid whole minutes for the recovery objectives.");
+  if(/\b\d+(?:\.\d+)?\s*(?:gbps|mbps|tbps|vcpu|vcpus)\b/.test(stripped))
     warnings.push("Confirm the network bandwidth and VM sizes separately. Only the listed quantities affect this estimate.");
+  else if (/\b\d/.test(stripped)) warnings.push("Some numbers did not match a price field or recovery target. Check the displayed quantities before calculating.");
   const parsed=Boolean(places.length || currencies.length || overrides.length || env || task || rto!=null || rpo!=null);
   if(previous && !parsed) warnings.push("I couldn't identify a change. Try a region, currency, quantity or recovery target.");
   return {scenario,warnings,overrides};
 }
 export function guidance(draft:Draft,query:string) {
   // A question that also changes the quote needs another run.
-  if (query.match(regionToken) || query.match(currencyToken) || /\d/.test(query)) return;
+  if (query.match(regionToken) || query.match(currencyToken) || /\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten)\b/i.test(query)) return;
   if (/\b(?:what|show|how much|give|tell|summarize)\b/i.test(query) &&
       /\b(?:total|price|budget|monthly cost|how much)\b/i.test(query) &&
       !/\b(?:missing|blocked|incomplete|largest|highest|most|unpriced)\b/i.test(query)) {
@@ -173,7 +190,7 @@ export function guidance(draft:Draft,query:string) {
     const step=draft.plan.steps[0];
     if (step) return [draft.plan.blockers[0],step.phase+" · "+step.ownerRole+".",step.task,step.acceptance].filter(Boolean).join(" ");
   }
-  if (/\b(?:why|what|which|explain|show)\b/i.test(query) && /\b(?:blocked|blocker|missing|incomplete|readiness|unpriced)\b/i.test(query)) {
+  if (/\b(?:why|what|which|explain|show)\b/i.test(query) && /\b(?:blocked|blockers?|missing|incomplete|readiness|unpriced)\b/i.test(query)) {
     const gaps=[...draft.estimate.warnings,...(draft.plan?.blockers??[]),...(draft.design?.openQuestions??[])];
     return gaps.length?gaps.slice(0,3).join(" "):"No open pricing gaps were reported for this scope. Check the exclusions before using the estimate.";
   }

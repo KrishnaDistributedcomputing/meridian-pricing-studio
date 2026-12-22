@@ -8,12 +8,12 @@ using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.Shell.Interop;
 using Task = System.Threading.Tasks.Task;
 
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
 
 namespace Meridian.VisualStudio
 {
     [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
-    [InstalledProductRegistration("Meridian Azure Planner", "Azure cost estimates, architecture and deployment planning", "1.0.0")]
+    [InstalledProductRegistration("Meridian Azure Planner", "Azure cost estimates, architecture and deployment planning", "1.1.0")]
     [ProvideMenuResource("Menus.ctmenu", 1)]
     [Guid("f1f8f1bb-fc76-459a-b8ed-e4e9e8b05427")]
     public sealed class MeridianPackage : AsyncPackage

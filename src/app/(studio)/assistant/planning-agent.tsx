@@ -4,15 +4,11 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { regionLabel } from "@/lib/azure/regions";
 import { call, generate, message, type Architecture, type Customer, type Draft, type Model, type Workspace } from "./workflow";
-import { chooseArchitecture, guidance, resolveScenario, type Scenario } from "./intent";
+import { chooseArchitecture, guidance, resolveScenario, validInputs, type Scenario } from "./intent";
+import { planningExamples } from "./examples";
 import { Results } from "./results";
 import css from "./assistant.module.css";
 
-const examples = [
-  ["ExpressRoute", "Design ExpressRoute in East US with two circuits, 2,000 GB outbound, RTO 120 minutes and RPO 15 minutes in USD."],
-  ["Virtual desktops", "Price AVD in Canada Central for 12 session hosts and 2,000 GB of profiles in CAD."],
-  ["Serverless API", "Plan a production serverless API for 5 million calls in West Europe in EUR."],
-];
 type Props = {
   workspace: Workspace; architectures: Architecture[]; customerId: string; initialPrompt: string;
   lock: (value:boolean) => void; edit: (scenario:Scenario) => void;
@@ -28,7 +24,7 @@ export function PlanningAgent({workspace,architectures,customerId,initialPrompt,
   const [warnings,setWarnings] = useState<string[]>([]);
   const [error,setError] = useState("");
   const [stage,setStage] = useState("");
-  const [promptForChoice,setPromptForChoice] = useState("");
+  const [choice,setChoice] = useState("");
   const [editing,setEditing] = useState(false);
   const controller=useRef<AbortController|null>(null);
   const box=useRef<HTMLTextAreaElement>(null);
@@ -37,10 +33,16 @@ export function PlanningAgent({workspace,architectures,customerId,initialPrompt,
   function append(query:string,answer:string) {
     setHistory(turns=>[...turns.slice(-5),{query,answer}]);
   }
-  function reset() {
-    setInput("");setHistory([]);setScenario(undefined);setDraft(undefined);
-    setWarnings([]);setChoices([]);setError("");setPromptForChoice("");setEditing(false);
+  function prefill(text:string) {
+    setInput(text);
+    setError("");
+    setChoices([]);
+    setChoice("");
     box.current?.focus();
+  }
+  function reset() {
+    prefill("");setHistory([]);setScenario(undefined);setDraft(undefined);
+    setWarnings([]);setEditing(false);
   }
   async function run(text:string,chosen?:Architecture,confirmed?:Scenario) {
     const query=text.trim();
@@ -56,10 +58,10 @@ export function PlanningAgent({workspace,architectures,customerId,initialPrompt,
     const match=chooseArchitecture(query,architectures,scenario?.model.architectureId);
     const architecture=chosen??match.chosen;
     if(!confirmed && !architecture) {
-      setPromptForChoice(query);setChoices(match.choices.length?match.choices:architectures);
+      setChoice("");setChoices(match.choices.length?match.choices:architectures);
       append(query,/\bfabric\b/i.test(query)?"Fabric capacity and seats have a dedicated calculator. Open Fabric costing or choose another workload.":
         "Which reference architecture should I use? Choose a design or describe the workload in more detail.");
-      setInput("");return;
+      return;
     }
     const c=controller.current=new AbortController();
     const {signal}=c;
@@ -76,7 +78,7 @@ export function PlanningAgent({workspace,architectures,customerId,initialPrompt,
         if(!customer) throw new Error("Choose an active customer in this workspace.");
         const result=resolveScenario(query,model,customer,scenario);
         next=result.scenario;
-        setScenario(next);setDraft(undefined);setChoices([]);setPromptForChoice("");
+        setScenario(next);setDraft(undefined);setChoices([]);setChoice("");
         setWarnings(result.warnings);
         if(result.warnings.length){
           append(query,"Please review the sizing and location before I check prices.");
@@ -102,6 +104,13 @@ export function PlanningAgent({workspace,architectures,customerId,initialPrompt,
     }
   }
   const active=architectures.find(a=>a.architectureId===scenario?.model.architectureId);
+  const examples=planningExamples.filter(example=>architectures.some(a=>a.architectureId===example.id));
+  const example=examples.find(item=>item.prompt===input || (scenario && item.id===scenario.model.architectureId));
+  const followUps=[
+    ...(example?[example.followUp]:[]),
+    scenario?.currency==="CAD" ? "Change to USD" : "Change to CAD",
+    "What costs the most?", "What's missing?", ...(draft?.plan?["What is the first step?"]:[]),
+  ];
   const latest=history.at(-1);
   const pending=!!stage;
   return <>
@@ -119,48 +128,55 @@ export function PlanningAgent({workspace,architectures,customerId,initialPrompt,
         <p><strong>You</strong> {latest.query}</p>
         <p><strong>Meridian</strong> {latest.answer}</p>
       </div>}
-      <form onSubmit={e=>{e.preventDefault();void run(input);}}>
+      {!history.length && examples.length>0 && <div className={css.examples}>
+        <h3 id="starter-label">Start with an example</h3>
+        <div className={css.prompts} role="group" aria-labelledby="starter-label">
+          {examples.map(item=><button type="button" disabled={pending} key={item.id}
+            aria-pressed={input===item.prompt} onClick={()=>prefill(item.prompt)}>{item.label}</button>)}
+        </div>
+        <small aria-live="polite">{example?.hint ?? "Choose a workload to fill in an editable request, or write your own below."}</small>
+      </div>}
+      {draft && !choices.length && <div className={css.examples}>
+        <h3 id="follow-up-label">Try a follow-up</h3>
+        <div className={css.prompts} role="group" aria-labelledby="follow-up-label">
+          {followUps.map(q=><button type="button" disabled={pending} key={q} aria-pressed={input===q}
+            onClick={()=>prefill(q)}>{q}</button>)}
+        </div>
+        <small>Questions use this draft. Changing the sizing or currency requests a new estimate when you run the agent.</small>
+      </div>}
+      <form onSubmit={e=>{e.preventDefault();void run(input, choices.find(a=>a.architectureId===choice));}}>
         <div className={css.composer}>
-          <textarea ref={box} aria-label="Planning request" value={input} onChange={e=>setInput(e.target.value)}
-            rows={scenario?2:3} maxLength={1200} required disabled={pending}
+          <textarea ref={box} aria-label="Planning request" aria-describedby="request-help" value={input}
+            onChange={e=>{setInput(e.target.value);setChoice("");setChoices([]);}}
+            rows={scenario?2:4} maxLength={1200} required disabled={pending}
             placeholder={scenario?"Try “Change to CAD” or “Set RTO to 2 hours”":"Example — Design ExpressRoute with two circuits in Canada Central. Price in CAD."} />
+          {choices.length>0 && <div className={css.examples}>
+            {/\bfabric\b/i.test(input) && <Link href="/fabric">Open Fabric costing →</Link>}
+            <label>Choose a workload
+              <select required value={choice} disabled={pending} onChange={e=>setChoice(e.target.value)}>
+                <option value="">Choose a design</option>
+                {choices.map(a=><option key={a.architectureId} value={a.architectureId}>{a.title}</option>)}
+              </select>
+            </label>
+            {choices.length!==architectures.length && <button type="button" className="btn" disabled={pending}
+              onClick={()=>setChoices(architectures)}>Browse all {architectures.length} designs</button>}
+          </div>}
           <div className={css.row}>
-            <small>Include an Azure region, currency and sizing. Leave out credentials.</small>
+            <small id="request-help">Review the region, currency and quantities before running. Leave out credentials and personal data.</small>
             {pending?<button type="button" className="btn" onClick={()=>controller.current?.abort()}>Cancel</button>:
-              <button className="btn primary" type="submit" disabled={!input.trim()}>Run agent</button>}
+              <button className="btn primary" type="submit" disabled={!input.trim() || (!!choices.length && !choice)}>Run agent</button>}
           </div>
         </div>
       </form>
-      {!history.length && <div className={css.prompts} aria-label="Example planning requests">
-        {examples.map(([label,prompt])=><button type="button" disabled={pending} key={label}
-          onClick={()=>{setInput(prompt);box.current?.focus();}}>{label}</button>)}
-      </div>}
-      {!history.length && <small>This guided agent matches requests to {architectures.length} Azure designs. Template defaults fill missing quantities. Only the listed inputs affect pricing.</small>}
-      {draft && <div className={css.prompts}>
-        {["What costs the most?", "What's missing?", scenario?.currency==="CAD" ? "Change to USD" : "Change to CAD"].map((q,i)=><button type="button" disabled={pending} key={q}
-          onClick={()=>void run(i===0?"What is the largest cost driver?":q)}>{q}</button>)}
-      </div>}
+      {!history.length && <small>Meridian matches requests to {architectures.length} Azure designs and fills missing quantities from the template. RTO is the target time to restore service. RPO is the maximum acceptable data loss in time.</small>}
       {pending && <div role="status" className={css.progress}><span aria-hidden="true" />{stage}…</div>}
       {error && <p className={css.alert} role="alert">{error}</p>}
-      {choices.length>0 && <>
-        {/\bfabric\b/i.test(promptForChoice) && <Link href="/fabric">Open Fabric costing →</Link>}
-        <label>Choose a workload
-          <select value="" disabled={pending} onChange={e=>{
-            const picked=choices.find(a=>a.architectureId===e.target.value);if(picked)void run(promptForChoice,picked);
-          }}>
-            <option value="">Choose a design</option>
-            {choices.map(a=><option key={a.architectureId} value={a.architectureId}>{a.title}</option>)}
-          </select>
-        </label>
-        {choices.length!==architectures.length && <button type="button" className="btn" disabled={pending}
-          onClick={()=>setChoices(architectures)}>Browse all {architectures.length} designs</button>}
-      </>}
       {scenario && active && !choices.length && <div className={css.scope}>
         <div className={css.row}><h3>{active.title}</h3><Link href={"/architectures/"+active.architectureId}>View reference →</Link></div>
         <div className={css.tags}>
           <span>{regionLabel(scenario.region)}</span><span>{scenario.currency}</span><span>{scenario.environment}</span>
           {scenario.quantities.circuits!=null && <span>{scenario.quantities.circuits===1?"1 circuit":scenario.quantities.circuits+" circuits"}</span>}
-          {scenario.secondaryRegion && <span>Recovery · {regionLabel(scenario.secondaryRegion)}</span>}
+          {scenario.secondaryRegion && <span>{active.architectureId==="ai-rag"?"Inference":"Secondary"} · {regionLabel(scenario.secondaryRegion)}</span>}
           {scenario.rtoMinutes!=null && <span>RTO {scenario.rtoMinutes} min</span>}
           {scenario.rpoMinutes!=null && <span>RPO {scenario.rpoMinutes} min</span>}
         </div>
@@ -174,7 +190,7 @@ export function PlanningAgent({workspace,architectures,customerId,initialPrompt,
           <p>{scenario.model.assumptions.join(" ")}</p>
         </details>
         <div className={css.actions}>
-          {!!warnings.length && <button type="button" className="btn primary" disabled={pending}
+          {!!warnings.length && validInputs(scenario) && <button type="button" className="btn primary" disabled={pending}
             onClick={()=>void run("Use the displayed inputs",undefined,scenario)}>Use displayed inputs</button>}
           <button className="btn" type="button" disabled={pending} onClick={()=>edit(scenario)}>Adjust fields &amp; compare</button>
         </div>

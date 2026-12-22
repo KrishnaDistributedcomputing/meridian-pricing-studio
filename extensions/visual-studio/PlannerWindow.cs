@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 
 namespace Meridian.VisualStudio
@@ -29,7 +30,9 @@ namespace Meridian.VisualStudio
         CancellationTokenSource active;
         bool closing;
         readonly ComboBox design = Choice("Architecture"), location = Choice("Azure region"),
-            currency = Choice("Currency"), circuits = Choice("ExpressRoute circuits");
+            currency = Choice("Currency"), circuits = Choice("ExpressRoute circuits"),
+            examples = Choice("Planning example"), quantity = Choice("Workload size");
+        readonly Button loadExample = ActionButton("_Load example");
         readonly TextBlock status = Label("Loading public designs…", 13, Slate);
         readonly TextBlock description = Label("", 13, Slate);
         readonly Button run = ActionButton("_Generate plan"), cancel = ActionButton("Cancel"),
@@ -40,9 +43,14 @@ namespace Meridian.VisualStudio
             steps = Output("Deployment plan"), gaps = Output("Readiness checks");
         readonly TextBlock amount = Label("Choose a workload", 19, Brushes.White, true);
         readonly TextBlock detail = Label("Planning only  /  No resources will be deployed", 13, Teal);
-        readonly StackPanel circuitField;
+        readonly StackPanel circuitField, quantityField;
         PlanSummary report;
         Architecture Selected => design.SelectedItem as Architecture;
+        int? Quantity => PlannerSizing.For(Selected?.Id)==null ? null :
+            (Selected.Id=="expressroute" ? circuits.SelectedItem : quantity.SelectedItem) as int?;
+
+        PlanningExample currentExample;
+        readonly Button resetExample = ActionButton("Clear example");
 
         static readonly string[][] Regions = {
             new[] { "australiacentral", "Australia Central" },
@@ -118,7 +126,11 @@ namespace Meridian.VisualStudio
             Background = Mist; Foreground = Ink; FontFamily = new FontFamily("Segoe UI"); FontSize = 14;
             ShowInTaskbar = false;
             var root = new DockPanel { LastChildFill = true };
-            Content = root;
+            root.Height = 660;
+            var viewport = new ScrollViewer { VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled, Content=root };
+            viewport.SizeChanged += (s,e)=>root.Height=Math.Max(660,e.NewSize.Height);
+            Content=viewport;
             var header = new StackPanel();
             header.Children.Add(Label("MERIDIAN    /    AZURE PLANNING                                     PUBLIC MCP", 12, Teal, true));
             amount.Margin = new Thickness(0,6,0,2);
@@ -126,13 +138,30 @@ namespace Meridian.VisualStudio
             Add(root, new Border { Background = Navy, Padding = new Thickness(22,15,22,16), Child = header }, Dock.Top);
 
             var form = new StackPanel { Margin = new Thickness(20,14,20,0) };
+            var sampleRow = new DockPanel { Margin = new Thickness(0,0,0,8) };
+            var caption = Label("Try an example",13,Ink,true);
+            caption.Margin = new Thickness(0,6,12,0);
+            examples.Margin = new Thickness(0,0,8,4);
+            examples.ItemsSource = PlanningExample.All;
+            examples.SelectedIndex = 0;
+            loadExample.ToolTip = "Replace the current inputs and clear the report. No pricing request is sent.";
+            Add(sampleRow,caption,Dock.Left);
+            resetExample.ToolTip = "Return to manual sizing and remove the example's extra quantities and recovery targets.";
+            Add(sampleRow,resetExample,Dock.Right);
+            Add(sampleRow,loadExample,Dock.Right);
+            sampleRow.Children.Add(examples);
+            KeyboardNavigation.SetTabIndex(examples,0);
+            KeyboardNavigation.SetTabIndex(loadExample,1);
+            KeyboardNavigation.SetTabIndex(resetExample,2);
+            form.Children.Add(sampleRow);
             var input = new Grid();
-            foreach (var weight in new[] { 3.0, 2.1, .95, .85 })
+            foreach (var weight in new[] { 3.0, 2.1, .95, 1.12 })
                 input.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(weight, GridUnitType.Star) });
             Field(input,0,"Architecture",design);
             Field(input,1,"Azure region",location);
             Field(input,2,"Currency",currency);
             circuitField = Field(input,3,"Circuits",circuits);
+            quantityField = Field(input,3,"Size",quantity);
             form.Children.Add(input);
             description.Margin = new Thickness(0,7,4,9);
             description.MaxHeight = 60;
@@ -159,12 +188,16 @@ namespace Meridian.VisualStudio
             location.SelectedIndex = Array.FindIndex(Regions,r=>r[0]=="eastus");
             currency.ItemsSource = new[]{ "USD", "CAD", "EUR", "GBP", "AUD", "JPY", "INR", "CHF", "BRL", "SGD", "SEK", "NOK", "NZD" };
             currency.SelectedIndex = 0;
-            circuits.ItemsSource = new[]{ 1, 2 }; circuits.SelectedIndex = 1;
-            design.SelectionChanged += (s,e)=>ClearResult();
-            location.SelectionChanged += (s,e)=>ClearResult();
+            circuits.ItemsSource = PlannerSizing.For("expressroute").Choices; circuits.SelectedIndex = 1;
+            design.SelectionChanged += (s,e)=>{ currentExample=null; ConfigureSize(); ClearResult(); };
+            location.SelectionChanged += (s,e)=>{ currentExample=null; ClearResult(); };
             currency.SelectionChanged += (s,e)=>ClearResult();
             circuits.SelectionChanged += (s,e)=>ClearResult();
+            quantity.SelectionChanged += (s,e)=>{ if(!Quantity.HasValue) currentExample=null; ClearResult(); };
+            resetExample.Click += (s,e)=>{ currentExample=null; ConfigureSize(); ClearResult(); };
+            loadExample.Click += LoadExample;
             run.IsDefault = true;
+            examples.IsKeyboardFocusWithinChanged += (s,e)=>run.IsDefault=!examples.IsKeyboardFocusWithin;
             run.Click += GeneratePlan;
             cancel.Click += (s,e)=>active?.Cancel();
             library.Click += LoadDesigns;
@@ -210,27 +243,69 @@ namespace Meridian.VisualStudio
         }
         void AddTab(string title, TextBox content) =>
             tabs.Items.Add(new TabItem { Header=title, Content=content, Padding=new Thickness(12,6,12,6) });
+        void ConfigureSize()
+        {
+            var sizing=PlannerSizing.For(Selected?.Id);
+            quantity.ItemsSource=null;
+            if(sizing==null || Selected.Id=="expressroute") return;
+            ((TextBlock)quantityField.Children[0]).Text=sizing.Caption;
+            AutomationProperties.SetName(quantity,sizing.Unit);
+            quantity.ToolTip="Choose "+sizing.Unit+" or use the template default.";
+            quantity.ItemsSource=new object[]{"Template"}.Concat(sizing.Choices.Cast<object>()).ToArray();
+            quantity.SelectedIndex=0;
+        }
+        void LoadExample(object sender, RoutedEventArgs e)
+        {
+            var sample=examples.SelectedItem as PlanningExample;
+            if(active!=null || sample==null) return;
+            var model=design.Items.OfType<Architecture>().FirstOrDefault(m=>m.Id==sample.Id);
+            int index=Array.FindIndex(Regions,r=>r[0]==sample.Region);
+            if(model==null || index<0 || !currency.Items.Contains(sample.Currency) ||
+                PlannerSizing.For(sample.Id)?.Choices.Contains(sample.Size)!=true)
+            {
+                status.Text="Example unavailable. Reload designs or choose another example. Your inputs are unchanged.";
+                return;
+            }
+            design.SelectedItem=model;
+            location.SelectedIndex=index;
+            currency.SelectedItem=sample.Currency;
+            if(sample.Id=="expressroute") circuits.SelectedItem=sample.Size;
+            else quantity.SelectedItem=sample.Size;
+            currentExample=sample;
+            ClearResult();
+            status.Text="Example loaded. Review the inputs, then choose Generate plan.";
+        }
+        string SizeDescription() => Quantity+" "+(Selected.Id=="expressroute" && Quantity==1?"circuit":PlannerSizing.For(Selected.Id).Unit);
         string Prompt() => "Plan "+Selected.Id+" in "+Regions[location.SelectedIndex][0]+" in "+currency.SelectedItem+
-            (Selected.Id=="expressroute"?" with "+circuits.SelectedItem+" circuits":"");
+            (Quantity.HasValue?" with "+SizeDescription():"")+
+            (currentExample==null?"":". "+currentExample.Scope+". Production deployment plan.");
         void UpdateControls()
         {
             bool busy=active!=null;
             run.IsEnabled = !busy && Selected!=null && location.SelectedIndex>=0 && currency.SelectedIndex>=0;
             cancel.IsEnabled=busy; library.IsEnabled=!busy;
             design.IsEnabled=location.IsEnabled=currency.IsEnabled=circuits.IsEnabled=!busy;
+            quantity.IsEnabled=examples.IsEnabled=!busy;
+            loadExample.IsEnabled=!busy && design.Items.Count>0;
+            resetExample.Visibility=currentExample==null?Visibility.Collapsed:Visibility.Visible;
+            resetExample.IsEnabled=!busy;
             open.IsEnabled=Selected!=null; copy.IsEnabled=report!=null && !busy;
             circuitField.Visibility=Selected?.Id=="expressroute"?Visibility.Visible:Visibility.Collapsed;
+            quantityField.Visibility=Selected?.Id!="expressroute" && PlannerSizing.For(Selected?.Id)!=null
+                ? Visibility.Visible : Visibility.Collapsed;
         }
         void ClearResult()
         {
             report=null;
             tabs.SelectedIndex=0;
-            description.Text=Selected?.Purpose ?? "Select a reference architecture to see its scope.";
+            description.Text=currentExample==null ? Selected?.Purpose ?? "Select a reference architecture to see its scope."
+                : "Example assumptions · "+currentExample.Scope+". Other fields use template defaults.";
             description.ToolTip=description.Text;
             amount.Text=Selected?.Title ?? "Meridian Azure Planner";
-            detail.Text="Public Azure pricing  /  Template defaults  /  Production plan";
+            detail.Text="Public Azure pricing  /  "+(Quantity.HasValue?SizeDescription():"Template defaults")+"  /  Production plan";
             cost.Text="Generate a plan to see price coverage, quantities and monthly line items.\n\n"+
                 "Check template assumptions, offer availability and regional capacity before committing to a budget.";
+            if(currentExample!=null) cost.Text=currentExample.Review+"\n\n"+cost.Text;
             architecture.Text=steps.Text=gaps.Text="Generate a plan to see these details.";
             status.Text=Selected==null?"Loading the architecture library…":design.Items.Count+" designs available. Unspecified quantities use the template defaults.";
             UpdateControls();
@@ -258,8 +333,8 @@ namespace Meridian.VisualStudio
                 }
                 else
                 {
-                    var result=await client.PlanAsync(Selected.Id, Regions[location.SelectedIndex][0],
-                        (string)currency.SelectedItem, Selected.Id=="expressroute"?(int?)circuits.SelectedItem:null, work.Token);
+                    var result=await client.PlanSizedAsync(Selected.Id, Regions[location.SelectedIndex][0],
+                        (string)currency.SelectedItem, Quantity, work.Token, currentExample);
                     work.Token.ThrowIfCancellationRequested();
                     Render(result); report=result;
                 }
@@ -298,6 +373,7 @@ namespace Meridian.VisualStudio
                 "Incomplete estimate. Check unpriced items and the Readiness tab before using this subtotal.";
             var lines=new StringBuilder();
             lines.AppendLine(amount.Text).AppendLine("Coverage · "+result.Coverage).AppendLine();
+            if(currentExample!=null) lines.AppendLine(Prompt()).AppendLine(currentExample.Review).AppendLine();
             if(!complete) lines.AppendLine("No final total is available. Missing charges are excluded from this subtotal.").AppendLine();
             if(complete) lines.AppendLine("Annual · "+Amount(result.Annual,result.Currency)+"   /   Upfront · "+Amount(result.Upfront,result.Currency)).AppendLine();
             int i=0;
@@ -337,7 +413,8 @@ namespace Meridian.VisualStudio
         string Markdown()
         {
             var md=new StringBuilder("# "+Selected.Title);
-            md.AppendLine().AppendLine().AppendLine(Prompt()).AppendLine();
+            md.AppendLine().AppendLine();
+            if(currentExample==null) md.AppendLine(Prompt()).AppendLine();
             foreach(var box in new[]{cost,architecture,steps,gaps})
             {
                 md.AppendLine("## "+AutomationProperties.GetName(box)).AppendLine().AppendLine(box.Text).AppendLine();

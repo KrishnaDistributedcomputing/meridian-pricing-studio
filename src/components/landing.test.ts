@@ -13,7 +13,7 @@ describe("public pricing studio", () => {
 
   it("renders the product and links to the design library, tools and workspace without JavaScript", () => {
     expect(html.match(/<h1\b/g)).toHaveLength(1);
-    for (const target of ["/assistant", "/agents", "/demo", "/fabric", "/avd", "#cost-models", "/calculator", "/studio", "/architectures", "/architectures/serverless-api", "/calculator/demo",
+    for (const target of ["/assistant", "/agents", "/agents#examples", "/agents#visual-studio", "/demo", "/fabric", "/avd", "#cost-models", "/calculator", "/studio", "/architectures", "/architectures/serverless-api", "/calculator/demo",
       "/pricing-by-service", "/compare", "/ai", "/estimates", "/teams", "/capacity", "/guide", "/engines"]) {
       expect(html).toContain(`href="${target}"`);
     }

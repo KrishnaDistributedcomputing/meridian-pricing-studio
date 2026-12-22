@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { planningExamples, type PlanningExample } from "@/app/(studio)/assistant/examples";
+import { regionLabel } from "@/lib/azure/regions";
+import { checkedPlan, sampleArguments } from "./sample-plan";
 import styles from "./agents.module.css";
 
 type Setup = { endpoint: string; tools: string[] };
@@ -33,15 +36,20 @@ function client(signal: AbortSignal) {
   };
 }
 
-async function checkServer(expected: string[], progress: (step: number) => void, signal: AbortSignal) {
+async function initialize(signal: AbortSignal) {
   const post = client(signal);
-  progress(0);
   const hello = await post("initialize", { protocolVersion: version, capabilities: {},
     clientInfo: { name: "meridian-connection-check", version: "1.0" } }, 1);
   if (hello.protocolVersion !== version || !hello.capabilities?.tools) {
     throw new Error("The server did not confirm the expected protocol and tool support.");
   }
   await post("notifications/initialized", {});
+  return post;
+}
+
+async function checkServer(expected: string[], progress: (step: number) => void, signal: AbortSignal) {
+  progress(0);
+  const post = await initialize(signal);
   progress(1);
   const catalog = await post("tools/list", {}, 2);
   if (!Array.isArray(catalog.tools) || catalog.tools.length !== expected.length ||
@@ -56,17 +64,10 @@ async function checkServer(expected: string[], progress: (step: number) => void,
   }
 }
 
-const sample = { architectureId: "expressroute", region: "eastus", currency: "USD",
-  quantities: { circuits: 2 }, rtoMinutes: 120, rpoMinutes: 15, section: "summary" };
-type Summary = {
-  warnings: string[]; pricedSubtotal: string | null;
-  lines: { lineId: string; service: string; sku: string; monthly: string | null; asOf: string; status: string }[];
-  componentCount: number; flowCount: number;
-  steps: { phase: string; ownerRole: string }[]; readiness: string; blockers: string[];
-};
-
-function SamplePlan() {
-  const [plan, setPlan] = useState<Summary>();
+function SamplePlan({ example }: { example: PlanningExample }) {
+  const request = sampleArguments(example);
+  const args = JSON.stringify(request, null, 2);
+  const [plan, setPlan] = useState<ReturnType<typeof checkedPlan>>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const inFlight = useRef<AbortController | null>(null);
@@ -79,13 +80,9 @@ function SamplePlan() {
     const controller = inFlight.current = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 90000);
     try {
-      const result = await client(controller.signal)("tools/call", { name: "plan_workload", arguments: sample }, 4);
-      const data = result.structuredContent;
-      if (data?.executionEnabled !== false || data.architectureId !== sample.architectureId ||
-          !Array.isArray(data.summary?.lines) || !Array.isArray(data.summary?.steps)) {
-        throw new Error("The server returned an incomplete plan. Run the check again.");
-      }
-      setPlan({ ...data.summary, warnings: data.warnings ?? [] });
+      const post = await initialize(controller.signal);
+      const result = await post("tools/call", { name: "plan_workload", arguments: request }, 2);
+      setPlan(checkedPlan(result.structuredContent, example));
     } catch (cause) {
       setError(controller.signal.aborted ? "The example timed out. Try again." :
         cause instanceof Error && !(cause instanceof TypeError) ? cause.message : "Could not retrieve the sample plan.");
@@ -95,32 +92,76 @@ function SamplePlan() {
       setBusy(false);
     }
   }
-  const money = (value: string | null) => value === null ? "Price unavailable" :
-    Number(value) <= 0 ? "No additional charge" : Number(value) < .01 ? "Under USD 0.01" :
-    "USD " + Number(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return <div className={styles.sample}>
+  const money = (value: string | null) => value === null ? "Price unavailable" : Number(value) === 0 ? "No additional charge" :
+    (Number(value) < .01 ? "Under " + example.currency + " 0.01" :
+      example.currency + " " + Number(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  const s = plan?.summary;
+  const complete = plan?.coverage === "complete";
+  const monthly = complete ? s?.totals.monthly : s?.pricedSubtotal;
+  return <>
+    <blockquote>{example.prompt}</blockquote>
     <div className={styles.test}>
-      <button type="button" className={styles.testButton} onClick={run} disabled={busy}>
+      <button type="button" className={styles.run} onClick={run} disabled={busy}>
         {busy ? "Checking prices…" : "Run sample plan"}
       </button>
-      <span>ExpressRoute · 2 circuits · East US · USD · RTO 2 h · RPO 15 min</span>
+      <Copy label="Copy prompt" value={example.prompt} />
+      <a className={styles.link} href={"/assistant?example=" + example.id}>Open in Ask Meridian <span aria-hidden="true">→</span></a>
     </div>
-    {error && <p role="alert">{error}</p>}
-    {plan && <>
+    {error && <p className={styles.problem} role="alert">{error}</p>}
+    {plan && s && <section className={styles.sample} aria-label="Sample results">
       <div role="status">
-        <strong>Sample plan ready</strong> · {plan.componentCount} components · {plan.flowCount} flows · {plan.steps.length} steps · Readiness {plan.readiness}
-        <p>{Number(plan.pricedSubtotal) > 0 ? "Priced subtotal " + money(plan.pricedSubtotal) + "/month." : "No verified positive subtotal."} Carrier quotes are missing. A complete budget needs those costs.</p>
+        <strong>Sample plan ready</strong> · {s.componentCount} components · {s.flowCount} flows · {s.steps.length} steps · Readiness {s.readiness}
+        <p>{monthly && Number(monthly) > 0 ?
+          <><b>{complete ? "Monthly estimate" : "Priced subtotal"} · {money(monthly)}</b>
+            {complete && <> · {money(s.totals.annual)} annual · Upfront {money(s.totals.upfront)}</>}</> :
+          "No verified positive monthly amount."}</p>
       </div>
+      {!complete && <p className={styles.gap}>Full total unavailable. {example.id === "expressroute" && "Carrier quotes are missing. "}
+        {plan.coverage === "unavailable" ? "Check the region and retry the rate lookup." : "Resolve the pricing gaps before quoting."}</p>}
+      {!!plan.warnings.length && <ul>{plan.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
       <details>
-        <summary>Review {plan.lines.length} cost lines and deployment steps</summary>
-        <ul>{plan.lines.map(line => <li key={line.lineId}>{line.service} · {line.sku} · {money(line.monthly)}
-          {line.monthly != null && <small> · {line.status} · {line.asOf.slice(0, 10)}</small>}</li>)}</ul>
-        <ol>{plan.steps.map((item, i) => <li key={i}>{item.phase} · {item.ownerRole}</li>)}</ol>
-        {plan.warnings.map((message, i) => <p key={"rate-" + i}>{message}</p>)}
-        {plan.blockers.map((message, i) => <p key={i}>{message}</p>)}
+        <summary>Review {s.lines.length} cost lines and deployment steps</summary>
+        {s.lines.length > 0 ? <ul className={styles.charges}>{s.lines.map(l => <li key={l.lineId}>
+          <div>{l.service} · {l.sku}<small>{l.meter} · {regionLabel(l.region)} · {l.status} · {l.asOf.slice(0, 10)}</small></div>
+          <b>{money(l.monthly)}{Number(l.monthly) > 0 && "/mo"}
+            {Number(l.upfront) > 0 && <small>Upfront {money(l.upfront)}</small>}</b>
+        </li>)}</ul> : <p>The rate lookup returned no priced lines. Deployment steps are still available.</p>}
+        {s.defaultsUsed.length > 0 && <p>Template defaults · {s.defaultsUsed.map(k => k + " = " + s.quantities[k]).join(", ")}</p>}
+        {plan.exclusions.map((x, i) => <p key={i}>{x}</p>)}
+        <h3>Deployment sequence</h3>
+        <ol>{s.steps.map(item => <li key={item.stepId}>{item.phase} · {item.ownerRole}</li>)}</ol>
+        {s.blockers.map((message, i) => <p key={i}>{message}</p>)}
       </details>
-    </>}
-  </div>;
+      <p>Confirm prices and commitments in the <a href="https://azure.microsoft.com/en-us/pricing/calculator/">Azure Pricing Calculator</a>.</p>
+    </section>}
+    <details className={styles.example}>
+      <summary>View plan_workload arguments</summary>
+      <pre className={styles.snippet}><code>{args}</code></pre>
+      <Copy label="Copy arguments" value={args} />
+      <p>Other inputs use the architecture defaults. Omit <code>section</code> in your MCP client for the full design, costs, rollback and readiness checks.</p>
+    </details>
+  </>;
+}
+
+function ExampleGallery() {
+  const [example, select] = useState(planningExamples[0]);
+  return <section className={styles.card + " " + styles.gallery} aria-labelledby="examples">
+    <h2 id="examples">Try a workload plan</h2>
+    <p>Run a public example without signing in. Review monthly costs, deployment steps and gaps. Nothing is saved or deployed.</p>
+    <div className={styles.switches} role="group" aria-label="Workload examples">
+      {planningExamples.map(item => <button type="button" key={item.id} aria-pressed={example.id === item.id}
+        onClick={() => select(item)}>{item.label}</button>)}
+    </div>
+    <div className={styles.scenario}>
+      <div className={styles.inputs}>
+        <strong>{regionLabel(example.region)}{example.secondaryRegion && " + " + regionLabel(example.secondaryRegion)} · {example.currency}</strong>
+        <p>Recovery time (RTO) · {example.rtoMinutes} min<br />Data loss window (RPO) · {example.rpoMinutes} min</p>
+      </div>
+      <div><strong>What to check</strong><p>{example.id === "expressroute" ?
+        "Request a carrier quote for each circuit. Check that the two paths use separate sites and price regional recovery separately." : example.hint}</p></div>
+    </div>
+    <SamplePlan key={example.id} example={example} />
+  </section>;
 }
 
 function ConnectionCheck({ tools }: Pick<Setup, "tools">) {
@@ -152,7 +193,7 @@ function ConnectionCheck({ tools }: Pick<Setup, "tools">) {
     }
   }
   return (
-    <><div className={styles.test}>
+    <div className={styles.test}>
       <button type="button" className={styles.testButton} disabled={!ready || checking} onClick={test}>
         {checking ? "Testing…" : "Test connection"}
       </button>
@@ -162,7 +203,7 @@ function ConnectionCheck({ tools }: Pick<Setup, "tools">) {
           checking ? "Step " + (step + 1) + " of " + checks.length + " · " + checks[step] + "…" :
           "Test this site’s MCP server with a public ExpressRoute lookup. No sign-in required."}
       </div>
-    </div>{success && !error && <SamplePlan />}</>
+    </div>
   );
 }
 
@@ -202,6 +243,9 @@ export function AgentSetup({ endpoint, tools }: Setup) {
     { name: "VS Code", guide: "https://code.visualstudio.com/docs/agents/reference/mcp-configuration",
       note: <>For Copilot, add the <code>meridian</code> entry to <code>mcpServers</code> in <code>~/.copilot/mcp-config.json</code> or your workspace’s <code>.mcp.json</code>. Preserve existing entries.</>,
       setup: JSON.stringify({ mcpServers: { meridian: { type: "http", url: endpoint, tools } } }, null, 2) },
+    { name: "Visual Studio", guide: "https://learn.microsoft.com/en-us/visualstudio/ide/mcp-servers",
+      note: <>For Visual Studio Copilot, merge the <code>meridian</code> entry into <code>servers</code> in your solution’s <code>.mcp.json</code>. The <a href="#visual-studio">standalone planner</a> works without Copilot.</>,
+      setup: JSON.stringify({ servers: { meridian: { type: "http", url: endpoint } } }, null, 2) },
     { name: "Codex", guide: "https://developers.openai.com/codex/mcp/",
       note: <>Run this in the Codex CLI environment. Check the configured servers with <code>codex mcp list</code>.</>,
       setup: "codex mcp add meridian --url " + endpoint },
@@ -227,6 +271,7 @@ export function AgentSetup({ endpoint, tools }: Setup) {
         <p className={styles.warning}>Use public workload details only. Keep customer data, workbooks and credentials out of requests.
           This server cannot read saved estimates, save drafts or deploy resources.</p>
       </section>
+      <ExampleGallery />
       <div className={styles.columns}>
         <section className={styles.card} aria-labelledby="client">
           <h2 id="client"><span>1</span> Add Meridian to your client</h2>
@@ -249,11 +294,7 @@ export function AgentSetup({ endpoint, tools }: Setup) {
           </div>
           <p>Paste the prompt into your connected client and review any tool requests before approving them.</p>
           <blockquote>{prompts[example][1]}</blockquote>
-          <Copy key={example} value={prompts[example][1]} label="Copy prompt" />
-          <details className={styles.example}>
-            <summary>Example plan_workload arguments</summary>
-            <pre className={styles.snippet}><code>{JSON.stringify(sample, null, 2)}</code></pre>
-          </details>
+          <Copy key={example} value={prompts[example][1]} label="Copy task" />
         </section>
       </div>
     </>

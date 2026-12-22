@@ -71,6 +71,71 @@ namespace Meridian.VisualStudio
         public PlanStep[] Steps { get; internal set; }
     }
 
+    // One adjustable field per supported architecture. Unspecified quantities
+    // stay on the server's current template defaults.
+    internal sealed class PlannerSizing
+    {
+        internal readonly string Key, Caption, Unit;
+        internal readonly int[] Choices;
+
+        private PlannerSizing(string key, string caption, string unit, params int[] choices)
+        {
+            Key = key; Caption = caption; Unit = unit; Choices = choices;
+        }
+
+        private static readonly Dictionary<string, PlannerSizing> Fields = new Dictionary<string, PlannerSizing>
+        {
+            ["expressroute"] = new PlannerSizing("circuits", "Circuits", "circuits", 1, 2),
+            ["serverless-api"] = new PlannerSizing("callsMillions", "Calls (M)", "million API calls", 1, 5, 10, 12, 20, 50, 100),
+            ["avd"] = new PlannerSizing("sessionHosts", "Hosts", "session hosts", 5, 10, 12, 20, 40, 80),
+            ["aks-prod"] = new PlannerSizing("aksAppNodes", "App nodes", "application nodes", 3, 4, 6, 8, 12, 24),
+            ["ai-rag"] = new PlannerSizing("orchestrationVMs", "Orchestrators", "orchestration VMs", 1, 2, 3, 4, 6, 8),
+            ["canada-dr"] = new PlannerSizing("standbyServers", "Standbys", "standby servers", 1, 2, 3, 4, 6, 8)
+        };
+
+        internal static PlannerSizing For(string id) => Fields.TryGetValue(id ?? "", out var value) ? value : null;
+    }
+
+    // Match the public agent examples. Extra quantities and recovery goals
+    // are local, fixed values and are only sent for a loaded example.
+    internal sealed class PlanningExample
+    {
+        internal readonly string Title, Id, Region, Currency, Review, Secondary;
+        internal readonly int Size, Rto, Rpo;
+        private readonly Json extras;
+        private readonly string assumptions;
+
+        private PlanningExample(string title, string id, string region, string currency, int size, int rto, int rpo,
+            string review, string assumptions = "", Json extras = null, string secondary = null)
+        {
+            Title=title; Id=id; Region=region; Currency=currency; Size=size; Rto=rto; Rpo=rpo;
+            Review=review; this.assumptions=assumptions; this.extras=extras ?? new Json(); Secondary=secondary;
+        }
+        internal string Scope => assumptions+"RTO "+Rto+" minutes and RPO "+Rpo+" minutes";
+        internal Json ExtraQuantities() => new Json(extras);
+        public override string ToString() => Title;
+
+        internal static readonly PlanningExample[] All = {
+            new PlanningExample("ExpressRoute · 2 circuits · East US · USD", "expressroute", "eastus", "USD", 2, 120, 15,
+                "Compare one and two circuits. Check carrier charges, site diversity and the cost of a second regional gateway."),
+            new PlanningExample("AVD · 20 hosts · Canada Central · CAD", "avd", "canadacentral", "CAD", 20, 240, 30,
+                "Compare 12 and 20 session hosts. Check concurrency, FSLogix storage and licensing.",
+                "2000 GB of profile storage. ", new Json { ["profileGB"]=2000 }),
+            new PlanningExample("Serverless API · 5M monthly calls · East US · USD", "serverless-api", "eastus", "USD", 5, 60, 15,
+                "Compare 5 and 12 million monthly calls. Check event volume, logs and peak throughput separately."),
+            new PlanningExample("Production AKS · 6 app nodes · West Europe · EUR", "aks-prod", "westeurope", "EUR", 6, 60, 15,
+                "Compare 6 and 8 application nodes. Check system nodes, disks and upgrade capacity.",
+                "2000 GB of egress. ", new Json { ["egressGB"]=2000 }),
+            new PlanningExample("Enterprise RAG · 3 orchestrators · Canada Central · CAD", "ai-rag", "canadacentral", "CAD", 3, 120, 30,
+                "Review where documents are stored and where inference runs. Confirm data residency requirements.",
+                "Secondary in East US. 4 TB of document storage. ", new Json { ["documentTB"]=4 }, "eastus"),
+            new PlanningExample("Warm standby · 2 standby servers · Canada Central · CAD", "canada-dr", "canadacentral", "CAD", 2, 60, 15,
+                "Check standby capacity, billable replication and the failover and rollback tests.",
+                "Secondary in Canada East. 4 primary servers and 1000 GB of replication traffic. ",
+                new Json { ["primaryServers"]=4, ["replicationGB"]=1000 }, "canadaeast")
+        };
+    }
+
     // Only public catalog reads and a structured planning request. No IDE context,
     // sign-in, arbitrary tool calls, browser cookies, or redirects.
     public sealed class MeridianClient : IDisposable
@@ -120,7 +185,14 @@ namespace Meridian.VisualStudio
             return list.ToArray();
         }
 
-        public async Task<PlanSummary> PlanAsync(string architectureId, string region, string currency, int? circuits, CancellationToken token)
+        public Task<PlanSummary> PlanAsync(string architectureId, string region, string currency, int? circuits, CancellationToken token)
+        {
+            if (circuits.HasValue && architectureId != "expressroute")
+                throw new InvalidOperationException("Only ExpressRoute accepts a circuit count.");
+            return PlanSizedAsync(architectureId, region, currency, circuits, token);
+        }
+
+        internal async Task<PlanSummary> PlanSizedAsync(string architectureId, string region, string currency, int? quantity, CancellationToken token, PlanningExample example = null)
         {
             if (!Regex.IsMatch(architectureId ?? "", IdPattern) || !Regex.IsMatch(region ?? "", @"\A[a-z0-9]{1,64}\z")
                 || !Regex.IsMatch(currency ?? "", @"\A[A-Z]{3}\z"))
@@ -129,11 +201,22 @@ namespace Meridian.VisualStudio
             {
                 ["architectureId"] = architectureId, ["region"] = region, ["currency"] = currency, ["section"] = "all"
             };
-            if (circuits.HasValue)
+            var sizing = PlannerSizing.For(architectureId);
+            var overrides = example?.ExtraQuantities() ?? new Json();
+            if (example != null)
             {
-                if (architectureId != "expressroute" || (circuits != 1 && circuits != 2))
-                    throw new InvalidOperationException("Only ExpressRoute accepts one or two circuits.");
-                args["quantities"] = new { circuits = circuits.Value };
+                if (!quantity.HasValue || example.Id != architectureId || example.Region != region)
+                    throw new InvalidOperationException("Reload the example for the selected architecture and region.");
+                args["rtoMinutes"] = example.Rto;
+                args["rpoMinutes"] = example.Rpo;
+                if (example.Secondary != null) args["secondaryRegion"] = example.Secondary;
+            }
+            if (quantity.HasValue)
+            {
+                if (sizing == null || !sizing.Choices.Contains(quantity.Value))
+                    throw new InvalidOperationException("Choose one of the listed sizes for this architecture.");
+                overrides[sizing.Key] = quantity.Value;
+                args["quantities"] = overrides;
             }
             var data = await CallAsync("plan_workload", args, token).ConfigureAwait(false);
             Require(Field<string>(data, "section") == "all" && !Field<bool>(data, "executionEnabled")
@@ -145,7 +228,14 @@ namespace Meridian.VisualStudio
             Require(!Field<bool>(deployment, "executionEnabled") && Field<string>(design, "architectureId") == architectureId
                 && Field<string>(estimate, "architectureId") == architectureId && Field<string>(estimate, "region") == region
                 && Field<string>(estimate, "currency") == currency && Field<string>(estimate, "coverage") == Field<string>(data, "coverage"));
-            if (circuits.HasValue) Require(Field<int>(Field<Json>(estimate, "quantities"), "circuits") == circuits.Value);
+            foreach (var item in overrides)
+                Require(Field<int>(Field<Json>(estimate, "quantities"), item.Key) == (int)item.Value);
+            if (example != null)
+            {
+                var targets = Field<Json>(design, "targets");
+                Require(Field<int>(targets, "rtoMinutes") == example.Rto && Field<int>(targets, "rpoMinutes") == example.Rpo
+                    && Equals(Value(targets, "secondaryRegion"), example.Secondary) && Field<string>(data, "environment") == "production");
+            }
             var totals = Field<Json>(estimate, "totals");
             var plan = new PlanSummary
             {
@@ -189,7 +279,7 @@ namespace Meridian.VisualStudio
             {
                 ["io.modelcontextprotocol/protocolVersion"] = Protocol,
                 ["io.modelcontextprotocol/clientCapabilities"] = new Json(),
-                ["io.modelcontextprotocol/clientInfo"] = new { name = "meridian-visual-studio", version = "1.0.0" }
+                ["io.modelcontextprotocol/clientInfo"] = new { name = "meridian-visual-studio", version = "1.1.0" }
             };
             var body = new { jsonrpc = "2.0", id, method = "tools/call", @params = new { name, arguments = args, _meta = meta } };
             var serializer = new JavaScriptSerializer { MaxJsonLength = 1024 * 1024, RecursionLimit = 32 };

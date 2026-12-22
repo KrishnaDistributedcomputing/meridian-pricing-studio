@@ -51,7 +51,8 @@ export function markdownDocument(pathname: string): string | null {
     "2. Confirm region, currency and sizing. Call plan_workload with section set to summary, then request design or plan for details.",
     "3. For standalone services, AVD, Fabric or AI, use engine_inputs and estimate_calculate. Check individual meters with rates_lookup.",
     "Report missing prices and readiness blockers. Validate the final estimate in Azure Pricing Calculator. Public tools cannot save or deploy.",
-    "", mdLink("Setup and connection test", "/agents"), mdLink("Architecture library", "/architectures"), "",
+    "", mdLink("Setup and connection test", "/agents"), mdLink("Run a planning example", "/agents#examples"),
+    mdLink("Visual Studio extension", "/agents#visual-studio"), mdLink("Architecture library", "/architectures"), "",
   ].join("\n");
   if (pathname === "/demo") return [
     "# Meridian interactive product demo", "",
@@ -317,7 +318,8 @@ export function llmsTxt(): string {
     "",
     "## Agent access", "",
     "Streamable HTTP POST " + SITE_URL + "/mcp/public supports public costing, design and deployment planning. Use no credentials or customer data. Start with architecture_search and architecture_get, then plan_workload. Check exclusions and readiness before presenting a plan.",
-    mdLink("Connect an MCP agent", "/agents"), "",
+    mdLink("Connect an MCP agent", "/agents"), mdLink("Run a planning example", "/agents#examples"),
+    mdLink("Visual Studio extension", "/agents#visual-studio"), "",
     "## Public tools and explanations",
     "",
     mdLink("Home", "/"), ...costingLinks(),

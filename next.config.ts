@@ -14,6 +14,8 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   async redirects() {
     return [
+      { source: "/examples", destination: "/agents#examples", permanent: false },
+      { source: "/visual-studio", destination: "/agents#visual-studio", permanent: false },
       { source: "/architectures/fabric", destination: "/fabric", permanent: false },
       { source: "/sheets/:path*", destination: "/estimates", permanent: false },
     ];
