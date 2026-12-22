@@ -15,6 +15,8 @@ type ListItem = {
   name: string;
   category: string;
   refreshable: boolean;
+  canUploadVersion: boolean;
+  workbookSnapshot: boolean;
   currentVersion: number;
   customer: string;
   businessUnit: string;
@@ -106,7 +108,7 @@ export function EstimatesPage() {
         <div>
           <div className="kicker">Estimates</div>
           <h1>Calculator estimates</h1>
-          <p>Review saved Azure Calculator exports and AI quotes. Open an estimate to compare versions or preview new Azure prices.</p>
+          <p>Excel exports keep their original prices. To update costs, export a new workbook from Azure Pricing Calculator and upload it as a new version.</p>
         </div>
         <UploadCostingButton emphasis="primary" onSaved={() => chooseView("all")} />
       </header>
@@ -182,15 +184,17 @@ export function EstimatesPage() {
                 <tr key={item.id}>
                   <td className="estimate-name">
                     <Link href={`/estimates/${item.id}`}>{item.name}</Link>
-                    <small>{[item.category || "General", item.customer, item.businessUnit, item.department].filter(Boolean).join(" · ")}</small>
+                    <small>{[item.workbookSnapshot ? "Excel · v" + item.currentVersion : "", item.category || "General", item.customer, item.businessUnit, item.department].filter(Boolean).join(" · ")}</small>
                   </td>
                   <td className="num"><span>Monthly cost</span><strong>{money(item.monthlyTotal, item.currency)}</strong></td>
                   <td className="num"><span>Upfront cost</span>{money(item.upfrontTotal, item.currency)}</td>
                   <td className="estimate-updated"><span>Updated </span>{dateTime(item.updatedAt)}</td>
                   <td className="estimate-actions">
-                    {item.refreshable
-                      ? <Link className="btn quiet" href={`/estimates/${item.id}?refresh=${item.currentVersion}`}>Refresh Azure pricing</Link>
-                      : <Link className="btn quiet" href={`/estimates/${item.id}`}>View estimate</Link>}
+                    {item.workbookSnapshot && item.canUploadVersion ? (
+                      <Link className="btn quiet" href={`/estimates/${item.id}?upload=1`}>Upload new version</Link>
+                    ) : item.refreshable && !item.workbookSnapshot ? (
+                      <Link className="btn quiet" href={`/estimates/${item.id}?refresh=${item.currentVersion}`}>Refresh Azure pricing</Link>
+                    ) : <Link className="btn quiet" href={`/estimates/${item.id}`}>View estimate</Link>}
                   </td>
                 </tr>
               ))}

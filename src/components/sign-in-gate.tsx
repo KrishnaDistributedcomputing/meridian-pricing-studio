@@ -29,8 +29,8 @@ export function gateFor(pathname: string): Gate {
     return {
       kicker: "Customer overview",
       title: "Sign in to see your customers' Azure costs",
-      detail: "Each customer's monthly run rate, quotes and calculator estimates in one place.",
-      points: ["Monthly, annual and 3-year totals per customer", "One click to a new estimate with the customer's terms", "Every customer ranked by run rate"],
+      detail: "Choose a customer to review their Azure costs.",
+      points: ["Check costs from uploaded Azure Pricing Calculator exports", "Open saved customer sheets", "Start a new estimate with the customer’s terms"],
     };
   }
   if (pathname.startsWith("/s/")) {
@@ -47,9 +47,9 @@ export function gateFor(pathname: string): Gate {
       title: "Sign in to open your calculator estimates",
       detail: "Open your organization’s Azure Pricing Calculator exports and review their history.",
       points: [
-        "Preview current retail prices for eligible itemized estimates",
-        "Compare costs before saving a new version",
-        "Reopen the original upload under Versions",
+        "Excel exports keep the prices recorded when you exported them",
+        "For current prices, export again in Azure Pricing Calculator and choose Upload new version",
+        "Review changes before saving and compare saved files under Versions",
       ],
     };
   }

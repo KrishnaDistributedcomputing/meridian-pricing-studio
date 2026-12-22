@@ -17,8 +17,8 @@ export const LANDING_FAQ = [
     answer: "Open a workload, check its regions and change the quantities. Review the monthly, annual and upfront charges, name the quote and select Save quote. Sign in to save it privately. Saving alone creates no public link.",
   },
   {
-    question: "Can I refresh an existing Azure Pricing Calculator estimate?",
-    answer: "Yes. Open the latest editable, itemized estimate and select Refresh Azure pricing. Compare saved and proposed costs before saving a new version. Unmatched lines keep their saved amounts. For negotiated rates, upload a new calculator export.",
+    question: "Can Meridian refresh prices in an Azure Pricing Calculator Excel export?",
+    answer: "No. The workbook records prices at export time. Update the estimate in Azure Pricing Calculator, select your agreement if applicable and export a new Excel file. In Calculator estimates, choose Upload new version. Review the changes before saving and compare saved versions under Versions.",
   },
   {
     question: "Can I save an Azure OpenAI quote?",

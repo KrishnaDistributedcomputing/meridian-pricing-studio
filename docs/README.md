@@ -14,7 +14,7 @@ Also in the app at `/docs`, built from this folder. Start with the overview, the
 | [ROI engine](roi-engine.md) | The return-on-investment method, inputs, typical defaults and formulas |
 | [AI cost engine](ai-costs.md) | Token-based pricing for Azure OpenAI workloads, and the practices built in |
 
-Meridian preserves uploaded Azure Pricing Calculator exports. Compare eligible itemized estimates against current public retail prices, then save the changes as a new version. For negotiated prices, upload a new export with the agreement selected. See `/guide#refresh` and `/engines` in the app.
+Meridian stores each Excel export as a snapshot. For current prices, export a new workbook from Azure Pricing Calculator with the correct agreement. Choose **Upload new version** in [Calculator estimates](/estimates) to compare costs before saving. See `/guide#refresh` and `/engines` in the app.
 
 ## Developer docs
 

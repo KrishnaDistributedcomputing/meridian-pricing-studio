@@ -10,7 +10,23 @@ export async function checkArchitecture({page, step}) {
       primary:id==="tenant-gateway" ? {westus3:["API Management Standard v2"]} : {},
       checks:{primary:["API Management Standard v2"],secondary:[]}}});
   });
+  async function checkNavigation() {
+    const sidebar = page.locator('.sidebar a[href="/architectures"]');
+    await expect(sidebar).toHaveAttribute("aria-current", "page");
+    await expect(page.locator(".public-site .topbar")).toHaveCount(0);
+    if (page.viewportSize().width < 992) {
+      await expect(page.locator('.architecture-shortcuts a[href="/estimates"]')).toBeVisible();
+      await page.locator(".nav-toggle").click();
+      await expect(sidebar).toBeInViewport();
+      await page.locator(".nav-toggle").click();
+      await expect(sidebar).toBeHidden();
+    } else {
+      await expect(sidebar).toBeInViewport();
+      await expect(page.locator('.sidebar a[href="/estimates"]')).toBeInViewport();
+    }
+  }
   await page.goto("/architectures");
+  await checkNavigation();
   const library = page.locator('section[aria-label="Architecture cost model"] figure');
   const explore = library.locator("figcaption").getByRole("link", {name:/Explore this architecture and its operating controls/});
   await expect(library.locator("[data-flow-from]").first()).toBeAttached();
@@ -44,6 +60,7 @@ export async function checkArchitecture({page, step}) {
   await explore.click();
   await expect(page).toHaveURL(/\/architectures\/serverless-api#operations$/);
 
+  await checkNavigation();
   step("Architecture request, database response and publication");
   const map = page.locator("figure:has([data-ops-view])");
   const view = name => map.locator('[data-ops-view="' + name + '"]');

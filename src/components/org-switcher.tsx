@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { forgetSession } from "@/lib/session-client";
-import { useRouter } from "next/navigation";
+import { WORKSPACE_HOME } from "@/lib/safe-next";
 import { useEffect, useRef, useState } from "react";
 
 export type ShellOrg = { id: string; name: string; role: string };
@@ -18,7 +18,6 @@ export function orgInitials(name: string): string {
 
 /** Shows the organization in use and switches between the ones the person belongs to. */
 export function OrgSwitcher({ org, onNavigate }: { org: ShellOrg; onNavigate?: () => void }) {
-  const router = useRouter();
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -68,9 +67,8 @@ export function OrgSwitcher({ org, onNavigate }: { org: ShellOrg; onNavigate?: (
       forgetSession();
       setOpen(false);
       onNavigate?.();
-      // Pages show the previous organization's records; start again from the overview.
-      router.replace("/overview");
-      router.refresh();
+      // Reload even when already on this page to discard the previous organization’s records.
+      window.location.replace(WORKSPACE_HOME);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not switch.");
     } finally {

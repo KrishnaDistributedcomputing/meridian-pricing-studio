@@ -29,7 +29,7 @@ export function TagFields({ terms, value, onChange, suggestions }: {
   return (
     <div className="tag-fields">
       <Field label={terms.record}>
-        <input className="text-input" list={`${id}-record`} maxLength={80} value={value.customer} onChange={(event) => onChange({ ...value, customer: event.target.value })} placeholder={`Pick or type a ${terms.recordLower}`} />
+        <input className="text-input" list={`${id}-record`} maxLength={140} value={value.customer} onChange={(event) => onChange({ ...value, customer: event.target.value })} placeholder={`Pick or type a ${terms.recordLower}`} />
       </Field>
       <datalist id={`${id}-record`}>{records.map((name) => <option key={name} value={name} />)}</datalist>
       {terms.tags.map((key) => (

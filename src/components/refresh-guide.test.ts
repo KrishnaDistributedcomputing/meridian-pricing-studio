@@ -13,7 +13,12 @@ describe("Azure price refresh help", () => {
     const guide = renderToStaticMarkup(createElement(GuidePage));
     expect(engines).toContain('href="/guide#refresh"');
     expect(guide).toContain('id="refresh"');
-    for (const html of [guide, engines]) expect(html).not.toContain('href="/sheets"');
+    for (const html of [guide, engines]) {
+      expect(html).not.toContain('href="/sheets"');
+      expect(html).toContain("Excel workbooks are snapshots");
+      expect(html).toContain("Upload new version");
+      expect(html).toContain("structured JSON estimates");
+    }
     for (const href of ["/estimates", LEARN.retailApi.href, LEARN.calculatorGuide.href]) {
       expect(guide).toContain(`href="${href}"`);
     }
@@ -26,7 +31,8 @@ describe("Azure price refresh help", () => {
     const guide = renderToStaticMarkup(createElement(GuidePage));
     for (const text of [docs, guide, engines?.html]) expect(text).toContain('href="/docs/cost-modeling#refresh-azure-pricing"');
     expect(model?.headings).toContainEqual({ id: "refresh-azure-pricing", text: "Refresh Azure pricing", level: 2 });
-    expect(model?.html).toContain("new version");
+    expect(model?.html).toContain("Upload new version");
+    expect(model?.html).toContain("Excel workbooks are snapshots");
     expect(model?.html).toContain("that quote in place");
     expect(model?.html).not.toContain('href="/sheets"');
     expect(model?.html).toContain("negotiated");

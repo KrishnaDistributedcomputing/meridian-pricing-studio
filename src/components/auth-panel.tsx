@@ -117,7 +117,7 @@ export function AuthPanel({
         }
       }
       forgetSession();
-      router.replace(invite ? "/overview" : safeNext(next));
+      router.replace(safeNext(invite ? undefined : next));
       router.refresh();
     } catch (reason) {
       setError(reason instanceof TypeError

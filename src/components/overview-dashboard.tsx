@@ -1,25 +1,22 @@
 "use client";
 
-import { CurrencyReview } from "./currency-review";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
-import { REGIONS } from "@/lib/azure/regions";
+import { useEffect, useState } from "react";
 import type { Customer } from "@/lib/customer-terms";
 import { useDisplayFormat } from "@/lib/display-client";
-import { SUPPORT_LABEL } from "@/lib/pricing/types";
 import { currentCustomer, setCurrentCustomer } from "@/lib/recent";
-import { api } from "./api";
 import { useOrgTerms } from "@/lib/session-client";
-import { LifecycleFlow } from "./lifecycle-flow";
-import type { OrgTerms } from "@/lib/org-terms";
-import { Pager, SortTh, useTable, type Sorters } from "./data-table";
+import { api } from "./api";
+import { UploadCostingButton } from "./upload-costing";
+import styles from "./overview-costs.module.css";
 
 type Sheet = {
   id: string;
   name: string;
   updatedAt: string;
   items: number;
+  unpricedCount?: number;
   monthly: number;
   annual: number;
   upfront: number;
@@ -39,36 +36,14 @@ type CalculatorImport = {
   currency: string;
   monthlyTotal: string | null;
   currentVersion: number;
+  source?: "workbook" | "upload" | "ai" | "quote";
+  upfrontTotal: string | null;
   updatedAt?: string;
 };
 
-const SHEET_SORTERS: Sorters<Sheet> = {
-  name: (sheet) => sheet.name,
-  lines: (sheet) => sheet.items,
-  monthly: (sheet) => sheet.monthly,
-  annual: (sheet) => sheet.annual,
-  tco3y: (sheet) => sheet.tco3y,
-  updated: (sheet) => sheet.updatedAt,
-};
 
-type PortfolioRow = { customer: Customer; count: number; totals: Map<string, Totals>; home: number; latest: string };
-
-const PORTFOLIO_SORTERS: Sorters<PortfolioRow> = {
-  name: (row) => row.customer.name,
-  agreement: (row) => row.customer.agreement,
-  sheets: (row) => row.count,
-  monthly: (row) => (row.count ? row.home : null),
-  latest: (row) => row.latest,
-};
-
-type Totals = { monthly: number; annual: number; upfront: number; tco3y: number; count: number };
-
-const AGREEMENT_SHORT: Record<Customer["agreement"], string> = { payg: "Pay as you go", ea: "Enterprise Agreement", mca: "Microsoft Customer Agreement", csp: "Cloud Solution Provider" };
 const ALL = "all";
-
-function regionLabel(id: string): string {
-  return REGIONS.find((region) => region.id === id)?.name ?? id;
-}
+const UNASSIGNED = "unassigned";
 
 function same(left: string, right: string): boolean {
   return left.trim().toLowerCase() === right.trim().toLowerCase();
@@ -78,6 +53,8 @@ function same(left: string, right: string): boolean {
 export function sheetsForCustomer(sheets: Sheet[], customer: Pick<Customer, "id" | "name">): Sheet[] {
   return sheets.filter((sheet) => sheet.clientId === customer.id || (!sheet.clientId && Boolean(sheet.clientName) && same(sheet.clientName, customer.name)));
 }
+
+type Totals = { monthly: number; annual: number; upfront: number; tco3y: number; count: number };
 
 /** Sums sheets per currency; amounts in different currencies are never added together. */
 export function totalsByCurrency(sheets: Sheet[]): Map<string, Totals> {
@@ -94,420 +71,212 @@ export function totalsByCurrency(sheets: Sheet[]): Map<string, Totals> {
   return out;
 }
 
-export function OverviewDashboard() {
-  const router = useRouter();
-  const params = useSearchParams();
-  const [customers, setCustomers] = useState<Customer[] | null>(null);
-  const [canManage, setCanManage] = useState(false);
-  const [sheets, setSheets] = useState<Sheet[]>([]);
-  const [imports, setImports] = useState<CalculatorImport[]>([]);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [remembered, setRemembered] = useState<string | null>(null);
-  const words = useOrgTerms();
+type CostRow = {
+  href: string;
+  name: string;
+  context: string;
+  updated: string;
+  amount: string;
+  upfront?: string;
+};
 
-  useEffect(() => {
-    setRemembered(currentCustomer()?.id ?? ALL);
-    void Promise.all([
-      api<{ customers: Customer[]; canManage: boolean }>("/api/customers"),
-      api<{ sheets: Sheet[] }>("/api/sheets"),
-      api<{ estimates: CalculatorImport[] }>("/api/estimates?tab=all").catch(() => ({ estimates: [] as CalculatorImport[] })),
-    ])
-      .then(([customerData, sheetData, importData]) => {
-        setCustomers(customerData.customers.filter((customer) => customer.status === "active"));
-        setCanManage(customerData.canManage);
-        setSheets(sheetData.sheets);
-        setImports(importData.estimates);
-      })
-      .catch((reason: Error) => setError(reason.message));
-  }, []);
-
-  const requested = params.get("customer");
-  const selectedId = requested ?? remembered;
-  const customer = customers && selectedId && selectedId !== ALL ? customers.find((item) => item.id === selectedId) ?? null : null;
-
-  // Keep the sidebar's "Jump back in" and the New estimate button pointed at this customer.
-  useEffect(() => {
-    if (!customers || !requested) return;
-    if (requested === ALL) setCurrentCustomer(null);
-    else if (customer) setCurrentCustomer({ id: customer.id, name: customer.name });
-  }, [customers, requested, customer]);
-
-  function choose(id: string) {
-    router.replace(`/overview?customer=${encodeURIComponent(id)}`, { scroll: false });
-  }
-
-  async function newEstimate() {
-    if (!customer) return;
-    setBusy(true);
-    setError("");
-    try {
-      const data = await api<{ sheet: { id: string } }>("/api/sheets", {
-        method: "POST",
-        body: JSON.stringify({ document: { name: `${customer.name} estimate`, clientId: customer.id, currency: customer.currency, defaultRegion: customer.region } }),
-      });
-      router.push(`/s/${data.sheet.id}`);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not create the sheet.");
-      setBusy(false);
-    }
-  }
-
-  const picker = customers && customers.length ? (
-    <label className="field overview-picker">
-      <span className="field-label">{words.record}</span>
-      <select className="text-input" value={customer?.id ?? ALL} onChange={(event) => choose(event.target.value)}>
-        <option value={ALL}>All {words.recordsLower}</option>
-        {customers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-      </select>
-    </label>
-  ) : null;
-
-  if (!customers) {
-    return (
-      <div className="page overview-page">
-        <header className="page-head"><div><div className="kicker">Overview</div><h1>Overview</h1></div></header>
-        {error ? <p className="warn">{error}</p> : <p className="muted">Loading your estimates…</p>}
-      </div>
-    );
-  }
-
-  return customer ? (
-    <CustomerView
-      customer={customer}
-      sheets={sheetsForCustomer(sheets, customer)}
-      imports={imports.filter((item) => item.customer && same(item.customer, customer.name))}
-      picker={picker}
-      canManage={canManage}
-      busy={busy}
-      error={error}
-      onNewEstimate={() => void newEstimate()}
-      words={words}
-    />
-  ) : (
-    <PortfolioView customers={customers} sheets={sheets} imports={imports} picker={picker} canManage={canManage} error={error} onChoose={choose} words={words} />
-  );
-}
-
-function CustomerView({
-  customer,
-  sheets,
-  imports,
-  picker,
-  canManage,
-  busy,
-  error,
-  onNewEstimate,
-  words,
-}: {
-  words: OrgTerms;
-  customer: Customer;
-  sheets: Sheet[];
-  imports: CalculatorImport[];
-  picker: React.ReactNode;
-  canManage: boolean;
-  busy: boolean;
-  error: string;
-  onNewEstimate: () => void;
-}) {
-  const { money, date } = useDisplayFormat();
-  const totals = useMemo(() => totalsByCurrency(sheets), [sheets]);
-  const home = totals.get(customer.currency);
-  const others = [...totals.entries()].filter(([currency]) => currency !== customer.currency);
-  const ranked = useMemo(() => [...sheets].sort((left, right) => right.monthly - left.monthly), [sheets]);
-  const largest = ranked.length ? Math.max(...ranked.map((sheet) => sheet.monthly), 0) : 0;
-  const sheetTable = useTable(ranked, SHEET_SORTERS, { initial: { key: "monthly", dir: "desc" } });
-  const terms = [
-    `${AGREEMENT_SHORT[customer.agreement]}${customer.discountPct ? ` · ${customer.discountPct}% discount` : ""}`,
-    `${customer.currency} · ${regionLabel(customer.region)}`,
-    `${SUPPORT_LABEL[customer.supportPlan]} support`,
-    customer.devTestEligible ? "Dev/Test pricing eligible" : "",
-  ].filter(Boolean);
-
+function CostList({ rows, empty }: { rows: CostRow[]; empty: string }) {
+  const [limit, setLimit] = useState(6);
+  const { dateTime } = useDisplayFormat();
+  if (!rows.length) return <p className="muted">{empty}</p>;
   return (
-    <div className="page overview-page">
-      <header className="page-head">
-        <div>
-          <div className="kicker">{words.record} overview</div>
-          <h1>{customer.name}</h1>
-          <ul className="overview-terms" aria-label="Commercial terms">
-            {terms.map((term) => <li key={term}>{term}</li>)}
-          </ul>
-        </div>
-        <div className="overview-actions">
-          {picker}
-          <div className="btn-row">
-            <button className="btn primary" type="button" disabled={busy} onClick={onNewEstimate}>{busy ? "Creating…" : "New blank estimate"}</button>
-            <Link className="btn quiet" href={`/studio?customer=${encodeURIComponent(customer.id)}`}>Start from a sample</Link>
-            {canManage ? <Link className="btn quiet" href="/customers">Edit terms</Link> : null}
-          </div>
-        </div>
-      </header>
-      {error ? <p className="warn">{error}</p> : null}
-
-      <section className="kpi-grid" aria-label={`${customer.name} totals`}>
-        <div className="card kpi"><span>Monthly run rate</span><b>{money(home?.monthly ?? 0, customer.currency)}<small>/mo</small></b></div>
-        <div className="card kpi"><span>Annual</span><b>{money(home?.annual ?? 0, customer.currency)}</b></div>
-        <div className="card kpi"><span>3-year total cost</span><b>{money(home?.tco3y ?? 0, customer.currency)}</b></div>
-        <div className="card kpi"><span>Upfront commitments</span><b>{money(home?.upfront ?? 0, customer.currency)}</b></div>
-      </section>
-      <p className="muted overview-note">
-        Across {home?.count ?? 0} {home?.count === 1 ? "quote" : "quotes"} in {customer.currency}, after the customer&apos;s agreement terms.
-        {others.length ? ` Not included: ${others.map(([currency, row]) => `${row.count} in ${currency} (${money(row.monthly, currency)}/mo)`).join(", ")}.` : ""}
-      </p>
-
-      <section className="card pad">
-        <div className="section-head">
-          <h2>Saved quotes</h2>
-        </div>
-        {[...totals.entries()].map(([code, amount]) => <CurrencyReview key={code} from={code} rows={[
-          [code + " monthly",amount.monthly], ["Annual",amount.annual], ["Upfront",amount.upfront], ["3-year total",amount.tco3y],
-          ...sheets.filter(sheet=>sheet.currency===code).map(sheet=>[sheet.name + " / month",sheet.monthly] as [string,number]),
-        ]}/>)}
-        {ranked.length ? (
-          <div className="table-scroll">
-            <table className="data overview-sheets">
-              <thead>
-                <tr>
-                  <SortTh table={sheetTable} sortKey="name">Quote</SortTh>
-                  <SortTh table={sheetTable} sortKey="lines" numeric>Lines</SortTh>
-                  <SortTh table={sheetTable} sortKey="monthly" numeric>Monthly</SortTh>
-                  <SortTh table={sheetTable} sortKey="annual" numeric>Annual</SortTh>
-                  <SortTh table={sheetTable} sortKey="tco3y" numeric>3-year</SortTh>
-                  <SortTh table={sheetTable} sortKey="updated">Updated</SortTh>
-                </tr>
-              </thead>
-              <tbody>
-                {sheetTable.rows.map((sheet) => (
-                  <tr key={sheet.id}>
-                    <td>
-                      <Link href={`/s/${sheet.id}`}>{sheet.name}</Link>
-                      <div className="muted overview-sub">
-                        {[sheet.projectName, regionLabel(sheet.region)].filter(Boolean).join(" · ")}
-                        {!sheet.clientId ? <span className="pill">Not linked</span> : null}
-                      </div>
-                      <span className="share-bar" aria-hidden="true"><i style={{ width: `${largest > 0 ? Math.max((sheet.monthly / largest) * 100, 2) : 0}%` }} /></span>
-                    </td>
-                    <td className="num">{sheet.items}</td>
-                    <td className="num">{money(sheet.monthly, sheet.currency)}</td>
-                    <td className="num">{money(sheet.annual, sheet.currency)}</td>
-                    <td className="num">{money(sheet.tco3y, sheet.currency)}</td>
-                    <td>{date(sheet.updatedAt)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <Pager table={sheetTable} label="quotes" />
-          </div>
-        ) : (
-          <div className="overview-empty">
-            <p>No quotes for {customer.name} yet. A new estimate takes their agreement discount, currency and region automatically.</p>
-            <div className="btn-row">
-              <button className="btn primary" type="button" disabled={busy} onClick={onNewEstimate}>New blank estimate</button>
-              <Link className="btn quiet" href={`/studio?customer=${encodeURIComponent(customer.id)}`}>Start from a sample architecture</Link>
+    <>
+      <ul className={`recent-work ${styles.list}`}>
+        {rows.slice(0, limit).map(row => (
+          <li key={row.href}>
+            <div className={styles.name}>
+              <Link href={row.href}>{row.name}</Link>
+              <small>{[row.context, row.updated && dateTime(row.updated)].filter(Boolean).join(" · ")}</small>
             </div>
-          </div>
-        )}
-        {ranked.some((sheet) => !sheet.clientId) ? (
-          <p className="muted overview-note">Sheets marked “Not linked” name {customer.name} but were not linked to the customer record. Open one and choose the customer so it takes their current terms.</p>
-        ) : null}
-      </section>
-
-      <section className="card pad">
-        <div className="section-head">
-          <h2>Calculator estimates</h2>
-          <Link href="/estimates">All imports</Link>
-        </div>
-        {imports.length ? (
-          <ul className="overview-list">
-            {imports.slice(0, 6).map((item) => (
-              <li key={item.id}>
-                <Link href={`/estimates/${item.id}`}>{item.name}</Link> <span className="pill">v{item.currentVersion}</span>
-                <span className="muted">{[item.project, item.monthlyTotal == null ? "Prices hidden" : `${money(item.monthlyTotal, item.currency || "USD")}/mo`, item.updatedAt ? date(item.updatedAt) : ""].filter(Boolean).join(" · ")}</span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="muted">No Azure Pricing Calculator exports name {customer.name}. Uploads whose customer field matches appear here.</p>
-        )}
-      </section>
-
-      <LifecycleFlow words={words} />
-    </div>
-  );
-}
-
-function PortfolioView({
-  customers,
-  sheets,
-  picker,
-  canManage,
-  error,
-  onChoose,
-  imports,
-  words,
-}: {
-  imports: CalculatorImport[];
-  words: OrgTerms;
-  customers: Customer[];
-  sheets: Sheet[];
-  picker: React.ReactNode;
-  canManage: boolean;
-  error: string;
-  onChoose: (id: string) => void;
-}) {
-  const { money, date } = useDisplayFormat();
-  function monthlyTotals(totals: Map<string, Totals>) {
-    return [...totals].map(([currency, row]) => money(row.monthly, currency)).join(" + ") || "—";
-  }
-
-  const rows = useMemo((): PortfolioRow[] => {
-    return customers
-      .map((customer) => {
-        const own = sheetsForCustomer(sheets, customer);
-        const totals = totalsByCurrency(own);
-        const latest = own.reduce((best, sheet) => (sheet.updatedAt > best ? sheet.updatedAt : best), "");
-        return { customer, count: own.length, totals, home: totals.get(customer.currency)?.monthly ?? 0, latest };
-      })
-      .sort((left, right) => right.home - left.home || left.customer.name.localeCompare(right.customer.name));
-  }, [customers, sheets]);
-  const portfolio = useTable(rows, PORTFOLIO_SORTERS, { initial: { key: "monthly", dir: "desc" } });
-  const claimed = new Set(rows.flatMap((row) => sheetsForCustomer(sheets, row.customer).map((sheet) => sheet.id)));
-  const unlinked = sheets.filter((sheet) => !claimed.has(sheet.id));
-  const all = totalsByCurrency(sheets.filter((sheet) => claimed.has(sheet.id)));
-
-  return (
-    <div className="page overview-page">
-      <header className="page-head">
-        <div>
-          <div className="kicker">Overview</div>
-          <h1>{customers.length ? `All ${words.recordsLower}` : "Welcome to Meridian"}</h1>
-          <p>{customers.length ? `Choose a ${words.recordLower} to see its costs, estimates and next steps.` : "Price Azure workloads, compare commitments and secure capacity. Start with one of these."}</p>
-        </div>
-        <div className="overview-actions">
-          {picker}
-          <div className="btn-row">
-            <Link className="btn primary" href="/studio">New estimate</Link>
-            {canManage && customers.length ? <Link className="btn quiet" href="/customers">Add a {words.recordLower}</Link> : null}
-          </div>
-        </div>
-      </header>
-      {error ? <p className="warn">{error}</p> : null}
-
-      {customers.length ? (
-        <>
-          <section className="kpi-grid" aria-label="Portfolio totals">
-            <div className="card kpi"><span>Active {words.recordsLower}</span><b>{customers.length}</b></div>
-            <div className="card kpi"><span>Linked quotes</span><b>{claimed.size}</b></div>
-            <div className="card kpi"><span>Monthly run rate</span><b className="kpi-text">{monthlyTotals(all)}</b></div>
-            <div className="card kpi"><span>Quotes without a {words.recordLower}</span><b>{unlinked.length}</b></div>
-          </section>
-          <section className="card pad">
-            <div className="section-head"><h2>{words.records} by monthly run rate</h2></div>
-            <div className="table-scroll">
-              <table className="data overview-portfolio">
-                <thead>
-                  <tr>
-                    <SortTh table={portfolio} sortKey="name">{words.record}</SortTh>
-                    <SortTh table={portfolio} sortKey="agreement">Agreement</SortTh>
-                    <SortTh table={portfolio} sortKey="sheets" numeric>Quotes</SortTh>
-                    <SortTh table={portfolio} sortKey="monthly" numeric>Monthly run rate</SortTh>
-                    <SortTh table={portfolio} sortKey="latest">Last change</SortTh>
-                    <th><span className="sr-only">Open</span></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {portfolio.rows.map((row) => (
-                    <tr key={row.customer.id}>
-                      <td><button type="button" className="text-btn" onClick={() => onChoose(row.customer.id)}>{row.customer.name}</button></td>
-                      <td>{AGREEMENT_SHORT[row.customer.agreement]}{row.customer.discountPct ? ` · ${row.customer.discountPct}%` : ""}</td>
-                      <td className="num">{row.count}</td>
-                      <td className="num">{row.count ? monthlyTotals(row.totals) : "—"}</td>
-                      <td>{row.latest ? date(row.latest) : "—"}</td>
-                      <td><button type="button" className="btn quiet" onClick={() => onChoose(row.customer.id)}>Open</button></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <Pager table={portfolio} label={words.recordsLower} />
+            <div className={styles.price}>
+              <strong>{row.amount}</strong>
+              {row.upfront && <small>{row.upfront} upfront</small>}
             </div>
-            {unlinked.length ? (
-              <details className="overview-note">
-                <summary>{unlinked.length} {unlinked.length === 1 ? "quote" : "quotes"} without a {words.recordLower}</summary>
-                <p>Open a quote and choose a {words.recordLower} in Edit details to include it in the totals.</p>
-                <ul className="recent-work">{unlinked.map(quote => <li key={quote.id}>
-                  <Link href={`/s/${quote.id}`}>{quote.name}</Link><span className="muted">{date(quote.updatedAt)}</span>
-                </li>)}</ul>
-              </details>
-            ) : null}
-          </section>
-        </>
-      ) : (
-        <>
-          <LifecycleFlow words={words} />
-          <h2 className="overview-start-title">Get started</h2>
-          <StartGrid words={words} canManage={canManage} />
-          <RecentWork sheets={sheets} imports={imports} />
-        </>
-      )}
-
-      {customers.length ? <LifecycleFlow words={words} /> : null}
-    </div>
-  );
-}
-
-/** First steps as large, clickable tiles. */
-function StartGrid({ words, canManage }: { words: OrgTerms; canManage: boolean }) {
-  const tiles = [
-    canManage
-      ? { href: "/customers", title: `Add a ${words.recordLower}`, text: "Agreement, discount, currency and region, set once and used by every estimate." }
-      : { href: "/customers", title: `See ${words.recordsLower}`, text: `An administrator adds ${words.recordsLower} and their agreement terms.` },
-    { href: "/studio", title: "New estimate", text: "Start from a sample architecture or a blank sheet, priced live from Microsoft." },
-    { href: "/estimates", title: "Upload a calculator export", text: "Keep Azure Pricing Calculator exports with versions, tags and a share link." },
-    { href: "/capacity", title: "Request capacity", text: "Ask for cores on a VM size and region and track approval against quota." },
-  ];
-  return (
-    <nav className="start-grid" aria-label="Get started">
-      {tiles.map((tile, index) => (
-        <Link key={tile.href} href={tile.href} className="card start-tile">
-          <span className="start-step" aria-hidden="true">{index + 1}</span>
-          <b>{tile.title}</b>
-          <span>{tile.text}</span>
-        </Link>
-      ))}
-    </nav>
-  );
-}
-
-/** The last few things touched, so returning is one click. */
-function RecentWork({ sheets, imports }: { sheets: Sheet[]; imports: CalculatorImport[] }) {
-  const { date, dateTime } = useDisplayFormat();
-  const [expanded, setExpanded] = useState(false);
-  const items = [
-    ...sheets.map((sheet) => ({ href: `/s/${sheet.id}`, name: sheet.name, kind: "Saved quote", at: sheet.updatedAt })),
-    ...imports.map((item) => ({ href: `/estimates/${item.id}`, name: item.name, kind: "Azure calculator estimate", at: item.updatedAt ?? "" })),
-  ].sort((left, right) => right.at.localeCompare(left.at));
-  if (!items.length) return null;
-  const seen = new Set<string>();
-  const repeated = new Set<string>();
-  for (const item of items) {
-    const key = item.name.trim().toLowerCase();
-    if (seen.has(key)) repeated.add(key);
-    seen.add(key);
-  }
-  return (
-    <section className="card pad">
-      <div className="section-head"><h2>Recent work</h2>{items.length > 6 && <button type="button" className="text-btn" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? "Show less" : "Show older work"}</button>}</div>
-      <ul className="recent-work">
-        {items.slice(0, expanded ? items.length : 6).map((item) => (
-          <li key={item.href}>
-            <Link href={item.href}>{item.name}</Link>
-            {/* Two items with the same name are told apart by the time they were last changed. */}
-            <span className="muted">{item.kind}{item.at ? ` · ${repeated.has(item.name.trim().toLowerCase()) ? dateTime(item.at) : date(item.at)}` : ""}</span>
           </li>
         ))}
       </ul>
-    </section>
+      {limit < rows.length && <button type="button" className="text-btn" onClick={() => setLimit(n => n + 12)}>
+        Show more ({rows.length - limit} remaining)
+      </button>}
+    </>
   );
 }
 
+export function OverviewDashboard() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const words = useOrgTerms();
+  const [customers, setCustomers] = useState<Customer[] | null>(null);
+  const [remembered, setRemembered] = useState(ALL);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const ctl = new AbortController();
+    void api<{ customers: Customer[] }>("/api/customers", { signal: ctl.signal })
+      .then(data => {
+        if (ctl.signal.aborted) return;
+        const active = data.customers.filter(c => c.status === "active");
+        const previous = currentCustomer()?.id;
+        setRemembered(active.find(c => c.id === previous)?.id ?? ALL);
+        setCustomers(active);
+      })
+      .catch((reason: Error) => { if (!ctl.signal.aborted) setError(reason.message); });
+    return () => ctl.abort();
+  }, [attempt]);
+
+  const selected = params.get("customer") || remembered;
+  const customer = customers?.find(c => c.id === selected);
+  const invalid = selected !== ALL && selected !== UNASSIGNED && !customer;
+  useEffect(() => {
+    if (customers) setCurrentCustomer(customer ? { id: customer.id, name: customer.name } : null);
+  }, [customers, customer]);
+
+  return (
+    <div className="page overview-page">
+      <header className={`page-head ${styles.heading}`}>
+        <div>
+          <div className="kicker">Overview</div>
+          <h1>{words.record} costs</h1>
+          <p>Review uploaded prices and saved sheets separately.</p>
+        </div>
+        {customers && <label className={`field ${styles.picker}`}>
+          <span className="field-label">{words.record}</span>
+          <select className="text-input" aria-label={words.record} value={selected} onChange={event => {
+            router.replace("/overview?customer=" + encodeURIComponent(event.target.value), { scroll: false });
+          }}>
+            <option value={ALL}>All {words.recordsLower}</option>
+            {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            <option value={UNASSIGNED}>Unassigned</option>
+            {invalid && <option value={selected} disabled>Unavailable</option>}
+          </select>
+        </label>}
+      </header>
+      {error ? <p role="alert">{error} <button className="text-btn" type="button" onClick={() => {
+        setError(""); setAttempt(n => n + 1);
+      }}>Retry</button></p>
+        : !customers ? <p role="status">Loading costs…</p>
+        : invalid ? <p role="alert">This {words.recordLower} is unavailable. Choose another from the list.</p>
+        : <CustomerCosts key={selected} customer={customer} unassigned={selected === UNASSIGNED} />}
+    </div>
+  );
+}
+
+function CustomerCosts({ customer, unassigned }: { customer?: Customer; unassigned: boolean }) {
+  const { money } = useDisplayFormat();
+  const words = useOrgTerms();
+  const router = useRouter();
+  const [sheets, setSheets] = useState<Sheet[] | null>(null);
+  const [imports, setImports] = useState<CalculatorImport[] | null>(null);
+  const [sheetError, setSheetError] = useState("");
+  const [uploadError, setUploadError] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState("");
+  const [reload, setReload] = useState(0);
+  const [search, setSearch] = useState("");
+
+  // Scope both queries before their row limits. A failed request must never
+  // look like a zero balance, or suppress records from the other source.
+  useEffect(() => {
+    const ctl = new AbortController();
+    const scope = customer ? "customerId=" + encodeURIComponent(customer.id) : "";
+    const options = { signal: ctl.signal };
+    void api<{ sheets: Sheet[] }>("/api/sheets" + (scope ? "?" + scope : ""), options)
+      .then(data => { if (!ctl.signal.aborted) setSheets(data.sheets); })
+      .catch((reason: Error) => { if (!ctl.signal.aborted) setSheetError(reason.message); });
+    void api<{ estimates: CalculatorImport[] }>("/api/estimates?tab=all" + (scope ? "&" + scope : ""), options)
+      .then(data => { if (!ctl.signal.aborted) setImports(data.estimates); })
+      .catch((reason: Error) => { if (!ctl.signal.aborted) setUploadError(reason.message); });
+    return () => ctl.abort();
+  }, [customer, reload]);
+
+  function refreshLists() {
+    setSheetError("");
+    setUploadError("");
+    setSearch("");
+    setImports(null);
+    setSheets(null);
+    setReload(n => n + 1);
+  }
+
+  async function newSheet() {
+    if (!customer || creating) return;
+    setCreating(true);
+    setCreateError("");
+    try {
+      const data = await api<{ sheet: { id: string } }>("/api/sheets", {
+        method: "POST", body: JSON.stringify({ document: {
+          name: customer.name + " estimate", clientId: customer.id, currency: customer.currency, defaultRegion: customer.region,
+        } }),
+      });
+      router.push("/s/" + data.sheet.id);
+    } catch (reason) {
+      setCreateError(reason instanceof Error ? reason.message : "Could not create the sheet.");
+      setCreating(false);
+    }
+  }
+
+  const selectedSheets = customer ? sheetsForCustomer(sheets ?? [], customer)
+    : (sheets ?? []).filter(sheet => !unassigned || (!sheet.clientId && !sheet.clientName.trim()));
+  const selectedImports = (imports ?? []).filter(item => customer ? same(item.customer, customer.name) : !unassigned || !item.customer.trim());
+  const uploads: CostRow[] = [];
+  const saved: CostRow[] = [];
+  const owner = (name: string) => customer ? "" : name || "Unassigned";
+  const upfront = (value: string | number | null, code: string) => value != null && Number(value) > 0 ? money(value, code) : undefined;
+  for (const item of selectedImports) {
+    const quote = item.source === "ai" || item.source === "quote";
+    const description = item.source === "ai" ? "AI quote" : quote ? "Meridian quote" : item.source === "workbook" ? "Excel" : "Upload";
+    const hidden = item.monthlyTotal == null || !item.currency;
+    (quote ? saved : uploads).push({
+      href: "/estimates/" + item.id, name: item.name, updated: item.updatedAt ?? "",
+      context: [owner(item.customer), description, "v" + item.currentVersion, item.project].filter(Boolean).join(" · "),
+      amount: hidden ? "Prices hidden" : money(item.monthlyTotal, item.currency) + "/mo",
+      upfront: hidden ? undefined : upfront(item.upfrontTotal, item.currency),
+    });
+  }
+  for (const sheet of selectedSheets) {
+    const missing = sheet.unpricedCount ?? 0;
+    saved.push({
+      href: "/s/" + sheet.id, name: sheet.name, updated: sheet.updatedAt,
+      context: [owner(sheet.clientName), sheet.projectName, missing && missing < sheet.items ? missing + " unpriced" : ""].filter(Boolean).join(" · "),
+      amount: !sheet.items ? "Empty sheet" : missing >= sheet.items ? "Unpriced" : money(sheet.monthly, sheet.currency) + "/mo",
+      upfront: sheet.items ? upfront(sheet.upfront, sheet.currency) : undefined,
+    });
+  }
+  saved.sort((a, b) => b.updated.localeCompare(a.updated));
+  const needle = search.trim().toLowerCase();
+  const visible = (rows: CostRow[]) => rows.filter(row => !needle || [row.name, row.context].some(value => value.toLowerCase().includes(needle)));
+  const retry = <button className="text-btn" type="button" onClick={refreshLists}>Retry</button>;
+  return (
+    <>
+      {(uploads.length + saved.length > 6 || search) && <input className="text-input" type="search" aria-label="Find costs and sheets"
+        placeholder="Find costs and sheets" value={search} onChange={event => setSearch(event.target.value)} />}
+      <section className={`card pad ${styles.section}`} aria-labelledby="upload-title">
+        <div className={styles.bar}>
+          <h2 id="upload-title">Uploaded costs</h2>
+          <UploadCostingButton defaultCustomer={customer?.name} onSaved={refreshLists} />
+        </div>
+        {uploadError ? <p role="alert">Could not load uploads. {retry}</p>
+          : imports === null ? <p role="status">Loading uploads…</p>
+          : <CostList key={needle} rows={visible(uploads)} empty={needle ? "No matching uploads." : "No uploaded costs yet."} />}
+      </section>
+      <section className={`card pad ${styles.section}`} aria-labelledby="sheet-title">
+        <div className={styles.bar}>
+          <h2 id="sheet-title">{words.record} sheets</h2>
+          {customer ? <button type="button" className="btn" disabled={creating} onClick={() => void newSheet()}>{creating ? "Creating…" : "New sheet"}</button>
+            : <Link className="btn" href="/studio">New sheet</Link>}
+        </div>
+        {createError && <p role="alert">{createError}</p>}
+        {sheetError && <p role="alert">Could not load sheets. {retry}</p>}
+        {imports === null && !uploadError || sheets === null && !sheetError ? <p role="status">Loading sheets…</p>
+          : <CostList key={needle} rows={visible(saved)} empty={needle ? "No matching sheets." : sheetError || uploadError ? "Some records are unavailable." : "No saved sheets yet."} />}
+      </section>
+      {unassigned && <p className="muted">To assign an upload, open it and choose Manage → Tag.</p>}
+    </>
+  );
+}

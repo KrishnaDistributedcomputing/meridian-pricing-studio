@@ -97,6 +97,9 @@ export async function refreshEstimate(
   if (current.currentVersion !== expectedVersion || current.version.versionNumber !== expectedVersion) {
     return conflict("The estimate has changed. Reload the latest version and review prices again.");
   }
+  if (current.workbookSnapshot) {
+    return { ok: false as const, code: "workbook_snapshot", error: "Excel exports keep their original prices. Export an updated workbook from Azure Pricing Calculator and upload it under Versions." };
+  }
   if (current.version.summaryOnly || !current.lines.length || current.version.monthlyTotal == null) {
     return { ok: false as const, code: "invalid", error: "Upload a version with service details to check Azure prices." };
   }

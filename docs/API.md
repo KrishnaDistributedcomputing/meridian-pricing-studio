@@ -257,8 +257,8 @@ Served by `src/app/api/estimates/[[...path]]/route.ts` inside `runInOrg`.
 | Method | Path | Auth / Permissions | Purpose |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/estimates` | Authenticated (in org) | Lists estimates filtered by query parameters (`tab`, `q`, etc.). |
-| `POST` | `/api/estimates/[id]/refresh/preview` | `sheets:read` and `sheets:edit` on the estimate | Send `expectedVersion` to compare the current version with Azure rates without changing the estimate. |
-| `POST` | `/api/estimates/[id]/refresh/save` | `sheets:read` and `sheets:edit` on the estimate | Submit `expectedVersion`, `checkedAt` and `fingerprint` from the preview within 15 minutes. The server checks rates again and returns HTTP 409 if the version or comparison changed. |
+| `POST` | `/api/estimates/[id]/refresh/preview` | `sheets:read` and `sheets:edit` on the estimate | Send `expectedVersion` to preview Azure rates for an eligible AI quote or structured JSON estimate. Excel imports require a new workbook. |
+| `POST` | `/api/estimates/[id]/refresh/save` | `sheets:read` and `sheets:edit` on the estimate | For eligible AI or JSON previews only, submit `expectedVersion`, `checkedAt` and `fingerprint` within 15 minutes. The server checks rates again and returns HTTP 409 if the version or comparison changed. |
 | `GET` | `/api/estimates/template` | Authenticated (in org) | Downloads the bulk import Excel template (`.xlsx`). |
 | `POST` | `/api/estimates/preview` | Authenticated (Rate-limited) | Previews file upload or pasted bulk table rows. |
 | `POST` | `/api/estimates/bulk` | `sheets:create` | Saves the selected rows for an `importId`. The required `negotiated` boolean applies to every selected row. |

@@ -1,3 +1,4 @@
+import { WORKSPACE_HOME } from "@/lib/safe-next";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -13,7 +14,7 @@ export default async function WelcomePage({ searchParams }: { searchParams: Prom
   const user = await userFromToken(jar.get("meridian_session")?.value);
   if (!user) redirect("/login?next=/welcome");
   const another = (await searchParams).new === "1";
-  if (user.orgId && !another) redirect("/studio");
+  if (user.orgId && !another) redirect(WORKSPACE_HOME);
   return (
     <AuthLayout
       pitch={

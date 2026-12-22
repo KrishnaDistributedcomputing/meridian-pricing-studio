@@ -1,5 +1,6 @@
 "use client";
 
+import { WORKSPACE_HOME } from "@/lib/safe-next";
 import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
 import { inviteTokenFrom } from "@/lib/invite-link";
@@ -94,7 +95,7 @@ export function WelcomePanel({ name, hasOrg }: { name: string; hasOrg: boolean }
       </form>
       <p className="auth-fine">
         {hasOrg ? (
-          <a href="/studio">← Back to your workspace</a>
+          <a href={WORKSPACE_HOME}>← Back to your workspace</a>
         ) : (
           <>Don&apos;t have an invite? Ask an admin of your organization to send you one. <button type="button" className="text-btn" onClick={() => void signOut()}>Sign out</button></>
         )}

@@ -23,8 +23,9 @@ describe("public pricing studio", () => {
     expect(html).toContain('href="#cost-models">55 cost models</a>');
     expect(html).toContain("Share quote");
     expect(html).toContain('id="cost-models"');
-    expect(html).toContain("Refresh Azure pricing");
-    expect(html).toContain("Save a new version");
+    expect(html).toContain("An Excel export is a snapshot");
+    expect(html).toContain("Upload new version");
+    expect(html).not.toContain("Refresh Azure pricing on a saved estimate");
   });
 
   it("uses the serverless design's actual example budget and renders the motion controls", () => {

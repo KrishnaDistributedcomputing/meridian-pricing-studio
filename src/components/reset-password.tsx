@@ -1,5 +1,6 @@
 "use client";
 
+import { WORKSPACE_HOME } from "@/lib/safe-next";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, useState } from "react";
 import { passwordsMatch } from "@/lib/account-policy";
@@ -30,7 +31,7 @@ export function ResetPassword() {
       });
       const data = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(data.error || "This reset link is no longer valid.");
-      router.replace("/overview");
+      router.replace(WORKSPACE_HOME);
       router.refresh();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "This reset link is no longer valid.");

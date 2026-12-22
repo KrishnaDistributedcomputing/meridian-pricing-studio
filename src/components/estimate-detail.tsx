@@ -5,7 +5,7 @@ import { useDisplayFormat } from "@/lib/display-client";
 import { GrowthProjection } from "./growth-projection";
 import { RoiCalculator } from "./roi-calculator";
 import Link from "next/link";
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { auditActionLabel, auditOutcomeTone } from "@/lib/estimates/audit-labels";
 import { createdFromLines, supportPlanFromLines, visibleServiceLines } from "@/lib/estimates/line-display";
 import { Pager, SortTh, useTable, type Sorters } from "./data-table";
@@ -19,6 +19,8 @@ import { CostField, CostHelpToggle } from "./cost-field";
 import { columnMapPayload, LineMapper, type LineMapping } from "./line-mapper";
 import { TagFields, type TagValues } from "./tag-fields";
 import { useOrgTerms } from "@/lib/session-client";
+import { decimalSubtract } from "@/lib/estimates/money";
+import { LEARN } from "@/lib/learn-links";
 
 type Line = {
   lineOrder: number;
@@ -47,6 +49,8 @@ type Estimate = {
   currentVersion: number;
   role: "owner" | "editor" | "viewer";
   pricingHidden: boolean;
+  workbookSnapshot: boolean;
+  refreshable: boolean;
   urlState: "present" | "missing" | "hidden";
   costingUrl: string | null;
   fileAvailable: boolean;
@@ -120,7 +124,44 @@ type VersionComparison = {
   changes: { kind: string; label: string; fields: string[] }[];
 };
 
-export function EstimateDetail({ id, version, refresh }: { id: string; version: string; refresh?: string }) {
+/** Only compare amounts that both versions report in the same currency. */
+type WorkbookTotals = Pick<Estimate["version"], "currency" | "monthlyTotal" | "annualTotal" | "upfrontTotal">;
+
+function WorkbookPreview({ saved, proposed }: { saved: Estimate["version"]; proposed: WorkbookTotals }) {
+  const { money } = useDisplayFormat();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
+  const comparable = Boolean(saved.currency) && saved.currency === proposed.currency;
+  return (
+    <section className="stack" aria-labelledby="workbook-costs" aria-live="polite">
+      <h3 id="workbook-costs" ref={heading} tabIndex={-1}>Review workbook costs</h3>
+      <p className="muted small">The original file and prices stay with v{saved.versionNumber}. A dash means a figure is unavailable.</p>
+      {!comparable && <p className="warn">These versions use different currencies. No difference is calculated.</p>}
+      <div className="table-wrap">
+        <table className="data" aria-label="Workbook cost comparison">
+          <thead><tr><th>Cost</th><th className="num">v{saved.versionNumber} · {saved.currency}</th>
+            <th className="num">New · {proposed.currency}</th>{comparable && <th className="num">Change</th>}</tr></thead>
+          <tbody>
+            {([["monthlyTotal", "Monthly"], ["annualTotal", "Annual"], ["upfrontTotal", "Upfront"]] as const).map(([key, label]) => {
+              const before = saved[key];
+              const after = proposed[key];
+              return (
+                <tr key={key}>
+                  <td>{label}</td>
+                  <td className="num">{before == null ? "—" : money(before, saved.currency)}</td>
+                  <td className="num">{after == null ? "—" : money(after, proposed.currency)}</td>
+                  {comparable && <td className="num">{before == null || after == null ? "—" : money(decimalSubtract(after, before), saved.currency)}</td>}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+export function EstimateDetail({ id, version, refresh, upload: startUpload }: { id: string; version: string; refresh?: string; upload?: boolean }) {
   const [review, setReview] = useState(Boolean(refresh));
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [grants, setGrants] = useState<Grant[]>([]);
@@ -129,7 +170,7 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
   const [auditFilter, setAuditFilter] = useState("");
   const [loadingAudit, setLoadingAudit] = useState(false);
   const [showComments, setShowComments] = useState(false);
-  const [tab, setTab] = useState<Tab>("items");
+  const [tab, setTab] = useState<Tab>(startUpload ? "versions" : "items");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [urlDraft, setUrlDraft] = useState("");
@@ -142,6 +183,8 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
   const [mapping, setMapping] = useState<LineMapping | null>(null);
   const [columnMap, setColumnMap] = useState<Record<string, string>>({});
   const [uploading, setUploading] = useState(false);
+  const requestPending = useRef(false);
+  const [preview, setPreview] = useState<WorkbookTotals | null>(null);
   const [fileKey, setFileKey] = useState(0);
   const [versionUrl, setVersionUrl] = useState("");
   const [changeNote, setChangeNote] = useState("");
@@ -166,6 +209,10 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
   async function load(next = version) {
     const data = await api<Estimate & { ok: boolean }>(`/api/estimates/${encodeURIComponent(id)}${next ? `?v=${encodeURIComponent(next)}` : ""}`);
     setEstimate(data);
+    if (review && data.workbookSnapshot) {
+      setReview(false);
+      setTab("versions");
+    }
     setUrlDraft(data.costingUrl ?? "");
     setLeft(String(data.versions[0] ?? ""));
     setRight(String(data.versions[data.versions.length - 1] ?? ""));
@@ -291,6 +338,11 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
   }
 
   function selectVersionFile(file?: File) {
+    setPreview(null);
+    if (upload || !file) {
+      setVersionUrl("");
+      setChangeNote("");
+    }
     setMapping(null);
     setColumnMap({});
     setError("");
@@ -299,9 +351,16 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
     if (!file) setFileKey(current => current + 1);
   }
 
-  async function uploadVersion(event: FormEvent, saveAsCopy = false) {
-    event.preventDefault();
-    if (!upload || upload.estimateId !== id || !estimate || uploading) return;
+  async function uploadVersion(action: "preview" | "save" | "copy") {
+    if (!upload || upload.estimateId !== id || !estimate || requestPending.current || !canUpload) return;
+    const previewing = action === "preview";
+    const saveAsCopy = action === "copy";
+    if (!previewing && !preview) return;
+    if (upload.expectedVersion !== estimate.currentVersion) {
+      setPreview(null);
+      setError("A newer version was saved. Reload and compare the workbook again.");
+      return;
+    }
     setError("");
     setNotice("");
     if (mapping && (!columnMap.monthly || !(columnMap.service || columnMap.name || columnMap.description || columnMap.region))) {
@@ -316,9 +375,12 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
     body.set("saveAsCopy", String(saveAsCopy));
     body.set("negotiated", String(estimate.negotiated));
     if (mapping) body.set("columnMap", columnMapPayload(mapping, columnMap));
+    requestPending.current = true;
     setUploading(true);
+    setPreview(null);
     try {
-      const response = await fetch(`/api/estimates/${encodeURIComponent(id)}/versions`, { method: "POST", body });
+      const path = previewing ? "/api/estimates/preview" : `/api/estimates/${encodeURIComponent(id)}/versions`;
+      const response = await fetch(path, { method: "POST", body });
       const data = await response.json();
       if (response.ok && data.code === "mapping" && data.mode === "lines") {
         const suggested = Object.entries(data.suggested ?? {}).filter(([, value]) => Number.isInteger(value));
@@ -329,7 +391,20 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
         return;
       }
       if (!response.ok || data.ok !== true) {
-        setError(data.error || "The version was not saved.");
+        setError(data.error || (previewing ? "The preview failed." : "The version was not saved."));
+        return;
+      }
+      if (previewing) {
+        if (data.kind !== "single" || !data.estimate) {
+          setError("Choose a single Azure Pricing Calculator export for this version.");
+          return;
+        }
+        const { currency: code, currencyFlag, monthlyTotal, annualTotal, upfrontTotal } = data.estimate;
+        if (!code || monthlyTotal == null) {
+          setError(currencyFlag || "The new workbook needs a currency and a monthly total.");
+          return;
+        }
+        setPreview({ currency: code, monthlyTotal, annualTotal, upfrontTotal });
         return;
       }
       if (saveAsCopy && data.copied === true && typeof data.id === "string" && data.id) {
@@ -341,13 +416,13 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
         return;
       }
       selectVersionFile();
-      setVersionUrl("");
-      setChangeNote("");
+      setComparison(null);
       setNotice(`Version ${data.version} saved.`);
       await load(String(data.version)).catch(() => setError("Reload to see the saved version."));
     } catch {
-      setError("Could not confirm the upload. Reload this estimate before trying again.");
+      setError(previewing ? "Could not preview this workbook. Try again." : "Could not confirm the upload. Reload this estimate before trying again.");
     } finally {
+      requestPending.current = false;
       setUploading(false);
     }
   }
@@ -364,7 +439,9 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
   }
   const canEdit = estimate.role !== "viewer" && estimate.status === "active";
   const current = estimate.currentVersion === estimate.version.versionNumber;
-  const canRefresh = canEdit && !estimate.pricingHidden && current && !estimate.version.summaryOnly && estimate.lines.length > 0;
+  const canUpload = canEdit && current && !estimate.pricingHidden;
+  const canRefresh = canUpload && estimate.refreshable === true && !estimate.workbookSnapshot && !estimate.version.summaryOnly && estimate.lines.length > 0;
+  const calculatorUrl = estimate.urlState === "present" && estimate.costingUrl ? estimate.costingUrl : LEARN.calculator.href;
   const aiQuote = estimate.tags.includes("AI quote") && !!estimate.version.assumptions?.Workload;
   const currency = estimate.version.currency || "USD";
   const money = (value: string | null) => estimate.pricingHidden ? "Hidden" : display.money(value, currency);
@@ -406,6 +483,7 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
         }}
         onSaved={(next) => {
           setReview(false);
+          selectVersionFile();
           setNotice("Azure pricing saved as version " + next + ". Your previous version is still available.");
           setComparison(null);
           setTab("items");
@@ -420,8 +498,11 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
           <p>{meta || "Saved Azure estimate"}{support ? ` · Support plan: ${support}` : ""}</p>
         </div>
         <div className="btn-row">
-          {canRefresh && <button className="btn primary" type="button" onClick={() => { setNotice(""); setError(""); setReview(true); }}>Refresh Azure pricing</button>}
-          {estimate.urlState === "present" && estimate.costingUrl ? <a className="btn" href={estimate.costingUrl} target="_blank" rel="noopener noreferrer">Open in Azure</a> : null}
+          {canRefresh && <button className="btn primary" type="button" disabled={uploading} onClick={() => { setNotice(""); setError(""); setReview(true); }}>Refresh Azure pricing</button>}
+          {canUpload && estimate.workbookSnapshot && active !== "versions" &&
+            <button className="btn primary" type="button" onClick={() => { setTab("versions"); document.getElementById("estimate-tab-versions")?.focus(); }}>Upload new version</button>}
+          {(estimate.workbookSnapshot || estimate.urlState === "present") &&
+            <a className="btn" href={calculatorUrl} target="_blank" rel="noopener noreferrer">{estimate.urlState === "present" ? "Open in Azure" : "Azure Pricing Calculator"}</a>}
         </div>
       </header>
       {error ? <p role="alert" className="warn">{error}</p> : null}
@@ -456,12 +537,13 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
           <h2>Line items</h2>
           {Boolean(estimate.version.assumptions?.refresh) ? <p>{estimate.version.changeNote}</p>
             : <p className="muted">{aiQuote ? "Saved Azure OpenAI token costs." : "Imported Azure costs."} Each saved version keeps its own figures.</p>}
-          {canEdit && !current && <p><Link href={`/estimates/${id}`}>Open the latest version</Link> to refresh Azure pricing.</p>}
+          {estimate.workbookSnapshot && <p className="muted">This Excel export is a snapshot. To change prices, export a new workbook from Azure Pricing Calculator.</p>}
+          {canEdit && !current && !estimate.pricingHidden && <p><Link href={`/estimates/${id}`}>Open the latest version</Link> to add a new version.</p>}
           {aiQuote && !estimate.pricingHidden && <details><summary>AI workload assumptions</summary>
             <dl>{Object.entries(estimate.version.assumptions ?? {}).filter(([key]) => key !== "refresh").map(([key, value]) =>
               <div key={key}><dt className="muted">{key}</dt><dd>{String(value)}</dd></div>)}</dl>
           </details>}
-          {estimate.version.summaryOnly ? <p className="muted">Summary only. Upload an itemized workbook on the Versions tab to refresh Azure pricing.</p> : null}
+          {estimate.version.summaryOnly ? <p className="muted">This version contains totals only.</p> : null}
           {typeof estimate.version.assumptions?.notes === "string" && estimate.version.assumptions.notes ? <p>{estimate.version.assumptions.notes}</p> : null}
           <EstimateLineTable lines={estimate.lines} currency={currency} monthlyTotal={estimate.pricingHidden ? null : estimate.version.monthlyTotal} upfrontTotal={estimate.pricingHidden ? null : upfrontValue} />
           <div className="costing-bar">
@@ -490,39 +572,46 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
           </div>
           {estimate.version.uploadedAt ? <p className="muted">Uploaded {display.dateTime(estimate.version.uploadedAt)}</p> : null}
           {estimate.version.changeNote ? <p>Change note: {estimate.version.changeNote}</p> : null}
-          <h2>Compare versions</h2>
-          <p className="muted small" id="version-comparison-help">Select a baseline first, then the revision. For example, compare v1 with v2 to see what changed after adding storage.</p>
-          <form className="btn-row" onSubmit={(event) => void compare(event)}>
-            <select className="text-input" value={left} onChange={(event) => setLeft(event.target.value)} aria-label="Earlier version" aria-describedby="version-comparison-help">{estimate.versions.map((item) => <option key={item} value={item}>v{item}</option>)}</select>
-            <select className="text-input" value={right} onChange={(event) => setRight(event.target.value)} aria-label="Later version" aria-describedby="version-comparison-help">{estimate.versions.map((item) => <option key={item} value={item}>v{item}</option>)}</select>
-            <button className="btn" type="submit">Compare</button>
-          </form>
-          {comparisonText ? <pre className="estimate-diff">{comparisonText}</pre> : null}
-          {canEdit ? (
+          {estimate.versions.length > 1 && !estimate.pricingHidden && <>
+            <h2>Compare versions</h2>
+            <p className="muted small" id="version-comparison-help">Select a baseline first, then the revision. For example, compare v1 with v2 to see what changed after adding storage.</p>
+            <form className="btn-row" onSubmit={(event) => void compare(event)}>
+              <select className="text-input" value={left} onChange={(event) => setLeft(event.target.value)} aria-label="Earlier version" aria-describedby="version-comparison-help">{estimate.versions.map((item) => <option key={item} value={item}>v{item}</option>)}</select>
+              <select className="text-input" value={right} onChange={(event) => setRight(event.target.value)} aria-label="Later version" aria-describedby="version-comparison-help">{estimate.versions.map((item) => <option key={item} value={item}>v{item}</option>)}</select>
+              <button className="btn" type="submit">Compare</button>
+            </form>
+            {comparisonText ? <pre className="estimate-diff">{comparisonText}</pre> : null}
+          </>}
+          {canEdit && !current && !estimate.pricingHidden && <Link href={`/estimates/${id}?upload=1`}>Add a workbook to the latest version</Link>}
+          {canUpload ? (
             <>
               <h2>Upload a new version</h2>
-              <form data-cost-section className="stack" onSubmit={(event) => void uploadVersion(event, false)}>
+              <p>Excel exports are snapshots. Update your estimate in <a href={calculatorUrl} target="_blank" rel="noopener noreferrer">Azure Pricing Calculator</a>, export a new .xlsx file, then preview the changes here.</p>
+              <fieldset data-cost-section className="stack" disabled={uploading} style={{ padding: 0, margin: 0, border: 0, minWidth: 0 }} aria-label="Revised export">
                 <CostHelpToggle />
                 <CostField label="Revised workbook" help="Use the updated Azure Pricing Calculator export for this estimate."
                   example="checkout-v2.xlsx">
                   <input key={fileKey} className="text-input" type="file" accept=".xlsx" disabled={uploading}
                     onChange={(event) => selectVersionFile(event.target.files?.[0])} />
                 </CostField>
-                {mapping && upload?.estimateId === id && <LineMapper mapping={mapping} value={columnMap} onChange={setColumnMap} />}
+                {mapping && upload?.estimateId === id && <LineMapper mapping={mapping} value={columnMap} onChange={next => { setPreview(null); setColumnMap(next); }} />}
                 <CostField label="Costing URL for the new version" help="Each version needs its own link. Use Share in Azure Pricing Calculator."
                   example="A shared link can start with https://azure.com/e/">
-                  <input className="text-input" value={versionUrl} onChange={(event) => setVersionUrl(event.target.value)} />
+                  <input className="text-input" value={versionUrl} onChange={(event) => { setPreview(null); setVersionUrl(event.target.value); }} />
                 </CostField>
                 <CostField label="Change note" help="Explain why the estimate changed."
                   example="Added two VMs for the production rollout.">
                   <input className="text-input" value={changeNote} onChange={(event) => setChangeNote(event.target.value)} />
                 </CostField>
+                {preview && <WorkbookPreview saved={estimate.version} proposed={preview} />}
+                {uploading && <p role="status">Processing workbook…</p>}
                 <div className="btn-row">
-                  <button className="btn primary" type="submit" disabled={uploading || upload?.estimateId !== id}>Save version</button>
-                  <button className="btn" type="button" disabled={uploading || upload?.estimateId !== id} onClick={(event) => void uploadVersion(event, true)}>Save as private copy</button>
-                  {upload && <button className="btn" type="button" disabled={uploading} onClick={() => selectVersionFile()}>Cancel upload</button>}
+                  {!preview && <button className="btn primary" type="button" disabled={upload?.estimateId !== id} onClick={() => void uploadVersion("preview")}>Preview changes</button>}
+                  <button className={preview ? "btn primary" : "btn"} type="button" disabled={!preview} onClick={() => void uploadVersion("save")}>Save version</button>
+                  <button className="btn" type="button" disabled={!preview} onClick={() => void uploadVersion("copy")}>Save as private copy</button>
+                  {upload && <button className="btn" type="button" onClick={() => selectVersionFile()}>Cancel upload</button>}
                 </div>
-              </form>
+              </fieldset>
             </>
           ) : null}
         </section>

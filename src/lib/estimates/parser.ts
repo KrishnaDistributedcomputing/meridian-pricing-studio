@@ -42,7 +42,11 @@ export async function parseUpload(fileName: string, bytes: Uint8Array, columnMap
     if (/[^\t\r\n\x20-\x7e\u00a0-\uffff]/.test(text)) {
       return { ok: false, code: "unsupported", error: "Upload an .xlsx workbook, a UTF-8 CSV file, or a JSON export." };
     }
-    if (fileName.toLowerCase().endsWith(".json") || /^[\s]*[\[{]/.test(text)) return parseJsonUpload(text, fileName);
+    if (fileName.toLowerCase().endsWith(".json") || /^[\s]*[\[{]/.test(text)) {
+      const parsed = parseJsonUpload(text, fileName);
+      if (parsed.ok && parsed.kind === "single") parsed.estimate.assumptions.inputFormat = "json";
+      return parsed;
+    }
     return parseBulkTable(parseDelimited(text, ","), "csv");
   }
   try {
@@ -54,7 +58,9 @@ export async function parseUpload(fileName: string, bytes: Uint8Array, columnMap
       const bulk = sheets.find((sheet) => sheet.rows.slice(0, 30).some((row) => isBulkHeader(row)));
       if (bulk) return parseBulkTable(bulk.rows, "xlsx");
     }
-    return parseCalculatorWorkbook(fileName, sheets, columnMap ?? null);
+    const parsed = parseCalculatorWorkbook(fileName, sheets, columnMap ?? null);
+    if (parsed.ok && parsed.kind === "single") parsed.estimate.assumptions.inputFormat = "xlsx";
+    return parsed;
   } catch (error) {
     if (error instanceof WorkbookLimitError) {
       return { ok: false, code: "unsupported", error: "This workbook is too large to read once unpacked. Remove extra sheets or export it again from Azure Pricing Calculator." };

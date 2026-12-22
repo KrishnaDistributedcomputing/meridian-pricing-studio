@@ -15,7 +15,9 @@ type Saved = { id: string; name: string; extra?: number };
 export function UploadCostingButton({
   emphasis = "primary",
   onSaved,
+  defaultCustomer = "",
 }: {
+  defaultCustomer?: string;
   emphasis?: "primary" | "quiet";
   onSaved?: (saved: Saved) => void;
 }) {
@@ -46,7 +48,7 @@ export function UploadCostingButton({
     setFile(null);
     setUrl("");
     setEnvironment("");
-    setTags(NO_TAGS);
+    setTags({ ...NO_TAGS, customer: defaultCustomer });
     setNotes("");
     setNegotiated(false);
     setError("");
@@ -65,6 +67,8 @@ export function UploadCostingButton({
   function choose(next?: File) {
     if (!next) return;
     setFile(next);
+    setLineMap(null);
+    setColumnMap({});
     setError("");
     if (!nameEdited) setName(next.name.replace(/\.(xlsx|xls|csv|json)$/i, ""));
   }
@@ -111,7 +115,7 @@ export function UploadCostingButton({
         const rows = (preview.rows as { rowNumber: number; status: string; fields: Record<string, string> }[]).map((row) => ({
           rowNumber: row.rowNumber,
           selected: row.status === "valid",
-          fields: { ...row.fields, ...(url.trim() && !row.fields.CostingURL ? { CostingURL: url.trim() } : {}) },
+          fields: { ...row.fields, ...(tags.customer.trim() && !row.fields.Customer ? { Customer: tags.customer.trim() } : {}), ...(url.trim() && !row.fields.CostingURL ? { CostingURL: url.trim() } : {}) },
         }));
         const bulkResponse = await fetch("/api/estimates/bulk", {
           method: "POST",
@@ -185,7 +189,7 @@ export function UploadCostingButton({
                   Choose file
                   <input className="visually-hidden" type="file" accept=".xlsx,.xls,.csv,.json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,application/json" onChange={(event) => choose(event.target.files?.[0])} />
                 </label>
-                <p className="muted">.xlsx, .csv, or .json. The original bytes are stored with a SHA-256 checksum. Save older .xls files as .xlsx first.</p>
+                <p className="muted">Choose .xlsx, .csv or .json. Excel exports keep their original prices. Use Versions to upload a revised workbook.</p>
               </div>
               <CostField label="Azure Pricing Calculator URL" help="Copy the link from Share in Azure Pricing Calculator. It must open this estimate."
                 example="A shared estimate link can start with https://azure.com/e/">

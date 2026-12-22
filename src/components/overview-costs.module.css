@@ -1,0 +1,20 @@
+.heading.heading { align-items: center; margin-bottom: 0; }
+.picker { flex: 0 1 300px; max-width: 100%; }
+.picker select { width: 100%; min-height: 42px; }
+.section { min-width: 0; }
+.bar { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 10px; }
+.bar h2 { font-weight: 650; }
+.section .bar :global(.btn) { min-height: 40px; height: auto; padding: 8px 14px; }
+.section .list { margin-top: 12px; }
+.section .list li { align-items: center; padding-block: 14px; gap: 6px 18px; border-top: 1px solid var(--line); }
+.name { min-width: 0; overflow-wrap: anywhere; }
+.name a { display: inline-block; padding-block: 3px; max-width: 100%; }
+.price { text-align: right; line-height: 1.4; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.price strong { font-size: 1rem; font-weight: 650; }
+.list small { display: block; font-size: 13px; color: var(--muted); }
+@media (max-width: 640px) {
+  .picker { flex-basis: 100%; }
+  .section .list li { flex-direction: column; align-items: stretch; }
+  .price { text-align: left; }
+  .section .bar :global(.btn) { min-height: 44px; }
+}
