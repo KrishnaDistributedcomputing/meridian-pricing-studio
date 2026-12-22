@@ -626,6 +626,7 @@ describe("refreshing existing estimates", () => {
     const bytes = await singleWorkbook();
     const estimate = await mustSingle(bytes);
     expect(estimate.assumptions.inputFormat).toBe("xlsx");
+    estimate.customer = "Northwind";
     const saved = await saveSingle(db, "owner", { estimate, fileName: "original.xlsx", mimeType: XLSX_MIME, bytes });
     if (!saved.ok) throw new Error(saved.error);
     const original = await snapshot(raw, saved.id);
@@ -642,6 +643,8 @@ describe("refreshing existing estimates", () => {
     }
     try {
       await verifySnapshot(saved.id);
+      expect(await listEstimates(db, "owner", { tab: "all", customer: "  NORTHWIND " })).toMatchObject([{ id: saved.id }]);
+      expect(await listEstimates(db, "owner", { tab: "all", customer: "Contoso" })).toEqual([]);
       // Workbooks imported before the format marker was introduced retain their original file.
       await raw.query("update saved_estimate_versions set assumptions = '{}'::jsonb where estimate_id = $1", [saved.id]);
       await verifySnapshot(saved.id);

@@ -735,7 +735,7 @@ export async function listEstimates(
   for (const [column, value] of [["customer", filter.customer], ["business_unit", filter.businessUnit], ["department", filter.department]] as const) {
     if (!value) continue;
     params.push(value);
-    where += ` and lower(trim(e.${column})) = lower(trim(${params.length}))`;
+    where += ` and lower(trim(e.${column})) = lower(trim($${params.length}))`;
   }
   if (filter.ownerId) {
     params.push(filter.ownerId);
