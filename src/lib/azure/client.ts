@@ -1,5 +1,7 @@
 import "server-only";
 
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { sql } from "../db";
 import { releaseRates, SIX_HOURS, type PublicRates } from "./release-cache";
@@ -42,6 +44,7 @@ export type PriceQuery = {
 
 type CacheEntry = { expires: number; staleUntil: number; items: RetailItem[]; fetchedAt: string };
 
+const hasRelease = existsSync(join(process.cwd(), ".retail-cache"));
 const memory = new Map<string, CacheEntry>();
 const inFlight = new Map<string,Promise<RetailResult>>();
 let pauseUntil = 0;
@@ -90,7 +93,7 @@ export async function queryPrices(query: PriceQuery): Promise<RetailResult> {
     if(currency!=="USD") throw new Error("Release pricing only supports USD");
     const saved=pack.get(key);
     if(saved) return {...saved,source:"cache"};
-    const items=await fetchLive(query.filter,currency,maxPages,true);
+    const items=await fetchLive(query.filter,currency,maxPages,query.requireComplete);
     const fetchedAt=new Date().toISOString();
     if(items.length) pack.set(key,{items,fetchedAt});
     return {items,fetchedAt,source:"live"};
@@ -126,13 +129,14 @@ export async function queryPrices(query: PriceQuery): Promise<RetailResult> {
     return cached(dbHit, "cache");
   }
 
-  const release=await releaseRates(key,ttlMs,Date.now());
+  const release=hasRelease ? await releaseRates(key,ttlMs,Date.now()) : undefined;
   if(release && (!dbHit || Date.parse(dbHit.fetchedAt)<Date.parse(release.fetchedAt))){
     const current=cached(release,"cache");
     if(current.items.length){
       const remaining=Math.min(ttlMs,SIX_HOURS)-(Date.now()-Date.parse(release.fetchedAt));
       if(remaining>0){
         remember(key,current.items,release.fetchedAt,remaining);
+        await writeDbCache(key,current.items,Math.min(ttlMs,SIX_HOURS),release.fetchedAt);
         return current;
       }
     }
@@ -203,6 +207,7 @@ async function fetchPageAttempt(url: string, attempt: number): Promise<{ items: 
       headers: { accept: "application/json", "user-agent": "meridian-pricing-studio" },
       cache: "no-store",
     });
+    if(collection.getStore() && !response.ok) console.warn("Retail price service",response.status,response.headers.get("retry-after"));
     noteRateLimit(response, attempt);
     if ((response.status === 429 || response.status >= 500) && attempt < 4) {
       // The next attempt checks the full cooldown against its remaining budget.
@@ -302,14 +307,15 @@ async function readDbCache(key: string): Promise<{ items: RetailItem[]; fetchedA
   }
 }
 
-async function writeDbCache(key: string, items: RetailItem[], ttlMs: number) {
+async function writeDbCache(key: string, items: RetailItem[], ttlMs: number, fetchedAt = new Date().toISOString()) {
   try {
-    const freshUntil = new Date(Date.now() + ttlMs).toISOString();
+    const freshUntil = new Date(Date.parse(fetchedAt) + ttlMs).toISOString();
     await sql(
       `insert into price_cache (cache_key, payload, fetched_at, fresh_until)
-       values ($1, $2, now(), $3)
-       on conflict (cache_key) do update set payload = excluded.payload, fetched_at = now(), fresh_until = excluded.fresh_until`,
-      [key, JSON.stringify(items), freshUntil],
+       values ($1, $2, $4, $3)
+       on conflict (cache_key) do update set payload = excluded.payload, fetched_at = excluded.fetched_at, fresh_until = excluded.fresh_until
+       where price_cache.fetched_at <= excluded.fetched_at`,
+      [key, JSON.stringify(items), freshUntil, fetchedAt],
     );
   } catch {
     // The in-memory cache still serves this process when the table is unavailable.

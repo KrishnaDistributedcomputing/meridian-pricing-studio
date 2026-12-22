@@ -3,6 +3,7 @@ import { createServer } from "vite";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve,join } from "node:path";
 import { gzipSync } from "node:zlib";
+if(process.argv.includes("--if-vercel") && !process.env.VERCEL)process.exit(0);
 const directory=resolve(".retail-cache");
 await mkdir(directory,{recursive:true});
 const server=await createServer({
@@ -22,9 +23,11 @@ try{
   const rates=new Map(),written=new Set();
   let regions=0,defaults=0,alternatives=0;
   const deadline=Date.now()+315000;
+  let modelId="";
   async function attempt(fn) {
     try {return await fn();} catch(error){
       const seconds=retailRetrySeconds(error);
+      console.warn("Retail lookup incomplete",modelId,seconds??"-",String(error).slice(0,200));
       if(seconds && seconds<120 && Date.now()+seconds*1000<deadline){
         await new Promise(resolve=>setTimeout(resolve,(seconds+1)*1000));
         return fn().catch(()=>undefined);
@@ -44,6 +47,7 @@ try{
     const coverage=new Map();
     for(const model of costModels){
       if(Date.now()>deadline)break;
+      modelId=model.id;
       const data=await attempt(()=>regionalCoverage(model));
       if(data){coverage.set(model.id,data);regions++;}
       const result=await attempt(()=>priceModel(model,model.inputs.map(i=>i.initial)));
@@ -52,6 +56,7 @@ try{
     }
     for(const model of costModels){
       if(Date.now()>deadline)break;
+      modelId=model.id;
       const data=coverage.get(model.id);
       if(!data) continue;
       // The reported Midwest location, with eligible US and Europe alternatives.

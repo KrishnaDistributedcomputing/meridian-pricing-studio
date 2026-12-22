@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "prebuild": "node scripts/prepare-retail.mjs --if-vercel",
     "build": "next build && node scripts/migrate.mjs",
     "start": "next start",
     "test": "vitest run",

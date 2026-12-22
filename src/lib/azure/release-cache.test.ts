@@ -18,8 +18,3 @@ it("checks the exact lookup, original clock and currency on an Azure release cac
   read.mockResolvedValue(Buffer.from("broken"));
   expect(await releaseRates(key,SIX_HOURS,date)).toBeUndefined();
 });
-it("identifies the public release platform and reads regional defaults",async()=>{
-  const r=await fetch("https://pricing.azuretools.wiki/architectures/tenant-gateway",{signal:AbortSignal.timeout(30000)});
-  console.log("[release]",r.status,r.headers.get("server"),r.headers.has("x-vercel-id"));
-  expect(r.ok).toBe(true);
-});
