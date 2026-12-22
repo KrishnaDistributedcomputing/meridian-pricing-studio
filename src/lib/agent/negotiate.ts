@@ -121,7 +121,7 @@ const budgetNote = `Markdown covers ${costModels.reduce((sum, model) => sum + pu
 const modelNote = `Open one of ${costModels.length} Azure cost models without signing in. Choose an Azure region and adjust the quantities and review monthly, annual and upfront costs in USD. Meridian can reuse rates from Microsoft’s Azure Retail Prices API for up to six hours. Refresh prices for a new lookup.`;
 const shareNote = "Sign in and choose Save quote to keep a private quote. Choose Share quote and confirm to create a read-only link. Anyone with the link can see later changes until you revoke it or it expires after 90 days. A public model URL opens the starting assumptions.";
 const modelLink = (title: string, id: string) => mdLink(title, "/?model=" + encodeURIComponent(id) + "#cost-models");
-const refreshNote = "On an eligible saved estimate, choose Refresh Azure pricing. Review the old and proposed monthly, annual and upfront amounts. Unmatched lines keep their saved values. Confirm to save a new version, or cancel to keep the estimate unchanged. For negotiated rates, use a new agreement export. Confirming a refresh on an editable quote updates it in place.";
+const refreshNote = "Excel exports are snapshots. To update prices, export a new workbook from Azure Pricing Calculator with the correct agreement, then choose Upload new version in Calculator estimates. Review the changes before saving. Compare saved workbooks under Versions. Refresh Azure pricing is available for eligible Meridian quotes and structured JSON estimates only.";
 const sources = [
   `- [Microsoft Azure Retail Prices API](${LEARN.retailApi.href})`,
   `- [Microsoft Azure Pricing Calculator](${LEARN.calculator.href})`,

@@ -25,7 +25,7 @@ export default async function DocsHome() {
       <header className="docs-hero">
         <span className="kicker">Documentation</span>
         <h1>Everything about how Meridian works</h1>
-        <p>Learn how Meridian calculates Azure costs, explore the code or <Link href="/docs/cost-modeling#refresh-azure-pricing">refresh pricing on a saved estimate</Link>.</p>
+        <p>Learn how Meridian calculates Azure costs, explore the code or <Link href="/docs/cost-modeling#refresh-azure-pricing">compare workbook versions and update eligible quotes</Link>.</p>
         <div className="docs-hero-stats">
           <span><b>{docs.length}</b> guides</span>
           <span><b>{docs.reduce((sum, doc) => sum + doc.minutes, 0)}</b> minutes to read them all</span>

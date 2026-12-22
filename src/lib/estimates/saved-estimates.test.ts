@@ -605,16 +605,67 @@ async function snapshot(raw: PGlite, id: string) {
   return rows.rows.map((row) => `${row.currency}:${row.monthly_total}`);
 }
 
+async function refreshableInput() {
+  const fileName = "original.json";
+  const bytes = new TextEncoder().encode(JSON.stringify({
+    name: "Northwind", currency: "USD", monthlyTotal: "120.50", annualTotal: "1446.00",
+    upfrontTotal: "0", costingUrl: COSTING,
+    lines: ["App", "Backup"].map(label => ({
+      service: "Virtual Machines", label, region: "Canada Central", sku: "Standard_D4s_v5",
+      quantity: "2", usage: "730 Hours", monthlyCost: "60.25", upfrontCost: "0",
+    })),
+  }));
+  const parsed = await parseUpload(fileName, bytes);
+  if (!parsed.ok || parsed.kind !== "single") throw new Error(parsed.ok ? "expected one estimate" : parsed.error);
+  return { fileName, mimeType: "application/json", bytes, estimate: parsed.estimate };
+}
+
 describe("refreshing existing estimates", () => {
-  it("leaves the workbook untouched until confirmation, and only writes a reviewed, current version", async () => {
+  it("keeps new and legacy Excel imports and their scenario copies fixed without consulting retail prices", async () => {
     const { db, raw } = await harness();
     const bytes = await singleWorkbook();
     const estimate = await mustSingle(bytes);
+    expect(estimate.assumptions.inputFormat).toBe("xlsx");
+    estimate.customer = "Northwind";
+    const saved = await saveSingle(db, "owner", { estimate, fileName: "original.xlsx", mimeType: XLSX_MIME, bytes });
+    if (!saved.ok) throw new Error(saved.error);
+    const original = await snapshot(raw, saved.id);
+    const mock = vi.spyOn(retail, "matchRetailLines").mockResolvedValue([]);
+    const flags = { workbookSnapshot: true, refreshable: false };
+    const rejected = { ok: false, code: "workbook_snapshot" };
+    const confirm = { fingerprint: "0".repeat(64), checkedAt: new Date().toISOString() };
+    async function verifySnapshot(id: string) {
+      expect(await listEstimates(db, "owner", { tab: "all" })).toContainEqual(expect.objectContaining({ id, ...flags }));
+      expect(await openEstimate(db, "owner", id)).toMatchObject({ ok: true, ...flags });
+      expect(await refreshEstimate(db, "owner", id, 1)).toMatchObject(rejected);
+      expect(await refreshEstimate(db, "owner", id, 1, confirm)).toMatchObject(rejected);
+      expect(await snapshot(raw, id)).toEqual(original);
+    }
+    try {
+      await verifySnapshot(saved.id);
+      expect(await listEstimates(db, "owner", { tab: "all", customer: "  NORTHWIND " })).toMatchObject([{ id: saved.id }]);
+      expect(await listEstimates(db, "owner", { tab: "all", customer: "Contoso" })).toEqual([]);
+      // Workbooks imported before the format marker was introduced retain their original file.
+      await raw.query("update saved_estimate_versions set assumptions = '{}'::jsonb where estimate_id = $1", [saved.id]);
+      await verifySnapshot(saved.id);
+      const copy = await copyScenario(db, "owner", saved.id);
+      if (!copy.ok) throw new Error(copy.error);
+      await verifySnapshot(copy.id);
+      expect(mock).not.toHaveBeenCalled();
+      const file = await downloadVersion(db, "owner", saved.id);
+      expect(file.ok && sha(file.bytes)).toBe(sha(bytes));
+    } finally { mock.mockRestore(); }
+  });
+
+  it("keeps the original JSON untouched until confirmation, and only writes a reviewed, current version", async () => {
+    const { db, raw } = await harness();
+    const input = await refreshableInput();
+    const { bytes, estimate } = input;
     estimate.monthlyTotal = "122.50";
     estimate.annualTotal = "1475.00";
     estimate.upfrontTotal = "30";
     estimate.lines[0].originalSettings = { "Meter ID": "source meter" };
-    const saved = await saveSingle(db, "owner", { estimate, fileName: "original.xlsx", mimeType: XLSX_MIME, bytes });
+    const saved = await saveSingle(db, "owner", input);
     if (!saved.ok) throw new Error(saved.error);
     const original = await snapshot(raw, saved.id);
     const mock = vi.spyOn(retail, "matchRetailLines");
@@ -646,6 +697,7 @@ describe("refreshing existing estimates", () => {
       const first = await downloadVersion(db, "owner", saved.id, 1);
       expect(first.ok && first.sha256).toBe(sha(bytes));
       const opened = await openEstimate(db, "owner", saved.id);
+      expect(opened).toMatchObject({ ok: true, workbookSnapshot: false, refreshable: true });
       expect(opened.ok && opened.lines[0].originalSettings).toMatchObject({ "Meter ID": "source meter" });
       expect(opened.ok && opened.costingUrl).toBeNull();
       const second = await downloadVersion(db, "owner", saved.id, 2);
@@ -661,9 +713,8 @@ describe("refreshing existing estimates", () => {
 
   it("protects negotiated, view-only, summary-only, archived and other-organization records", async () => {
     const { db } = await harness();
-    const bytes = await singleWorkbook();
-    const estimate = await mustSingle(bytes);
-    const input = { estimate, fileName: "source.xlsx", mimeType: XLSX_MIME, bytes };
+    const input = await refreshableInput();
+    const { estimate } = input;
     const saved = await saveSingle(db, "owner", { ...input, negotiated: true });
     const summary = await saveSingle(db, "owner", { ...input, estimate: { ...estimate, lines: [], summaryOnly: true } });
     if (!saved.ok || !summary.ok) throw Error("Expected version 1");

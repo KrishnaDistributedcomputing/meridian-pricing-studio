@@ -1,0 +1,49 @@
+/* The document scrolls to design sections. The workspace menu stays in reach. */
+html:has(.architecture-shell), body:has(.architecture-shell) {
+  overflow-x: clip;
+  overflow-y: visible;
+}
+.app-shell.architecture-shell {
+  height: auto;
+  min-height: 100dvh;
+  max-height: none;
+  grid-template-rows: var(--header) 1fr auto;
+  overflow: visible;
+}
+.architecture-shell > .portal-bar { position: sticky; top: 0; z-index: 45; }
+.architecture-shell > .main { overflow: visible; }
+.architecture-shell > .main [id] { scroll-margin-top: calc(var(--header) + 16px); }
+.architecture-shortcuts { display: none; }
+@media (min-width: 992px) {
+  .architecture-shell > .sidebar {
+    top: var(--header);
+    align-self: start;
+    height: calc(100dvh - var(--header));
+    overscroll-behavior: contain;
+  }
+}
+@media (max-width: 991px) {
+  .architecture-shell:not(.nav-open) > .sidebar { visibility: hidden; }
+  .architecture-shortcuts {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-evenly;
+    gap: 0 6px;
+    padding: 0 8px;
+    background: var(--bg-elev);
+    border-bottom: 1px solid var(--line);
+  }
+  .architecture-shortcuts a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    font-weight: 600;
+    font-size: 13px;
+    color: color-mix(in srgb, var(--accent) 76%, var(--ink));
+  }
+  .architecture-shortcuts a[aria-current] { box-shadow: inset 0 -3px var(--accent); }
+}
+@media print {
+  .architecture-shell > .portal-bar { position: static; }
+  .architecture-shortcuts { display: none; }
+}

@@ -6,8 +6,8 @@
 
 1. Choose **Export** in Microsoft’s calculator. Select one itemized .xlsx workbook up to 2 MB with monthly and upfront totals.
 2. Select **Choose Excel export** in Meridian. Confirm the original currency if prompted. Check the service and support charges, then select **Use Calculator estimate**. Meridian adds no sample services, markups or retail rates.
-3. To refresh, export the revised estimate from Microsoft and select **Compare new export**. Review the monthly and upfront changes in the same currency before applying. A rejected file leaves the active estimate unchanged.
-4. **Download billing CSV** includes the service charges, currency and source. The workbook stays in the tab and is cleared on reload. Keep the CSV private. To save versions in a workspace, use [Calculator estimates](/estimates).
+3. To update costs, export the revised estimate from Microsoft and select **Compare new export**. Review the monthly and upfront changes in the same currency before applying. A rejected file leaves the active estimate unchanged.
+4. **Download billing CSV** includes the service charges, currency and source. The workbook stays in the tab and is cleared on reload. Keep the CSV private. To keep a history in your workspace, open [Calculator estimates](/estimates). Choose **Upload new version** for an existing workbook and compare the changes before saving. Revisit the two exports under **Versions**.
 
 ## Try the interactive product demo
 
@@ -27,7 +27,7 @@ The example has an optional USD pay-as-you-go comparison for application VMs and
 | Engine | Answers | Starts from | Code |
 | --- | --- | --- | --- |
 | Calculator estimates | What costs did we save? | Azure Pricing Calculator export and version history | `src/lib/estimates/` |
-| [Refresh Azure pricing](cost-modeling.md#refresh-azure-pricing) | Which charges would change at current retail rates? | Saved estimate or quote and the Azure Retail Prices API | `src/lib/estimates/`, `src/lib/sheets.ts` |
+| [Refresh Azure pricing](cost-modeling.md#refresh-azure-pricing) | Which charges would change at current retail rates? | Eligible Meridian quotes or structured JSON estimates and the Azure Retail Prices API | `src/lib/estimates/`, `src/lib/sheets.ts` |
 | Commitment planner | Pay as you go, reservation or savings plan for approved capacity? | Retail terms per VM size and region | `src/lib/commitment-plan.ts` |
 | Budget and forecast | Month-by-month spend while workloads move | Sheet cost, migration waves, budget | `src/lib/finops/forecast.ts`, `src/lib/finops/plan.ts` |
 | Growth over 1, 3 and 5 years | What today's monthly cost becomes as usage grows | Monthly and upfront cost | `src/lib/growth.ts` |
@@ -63,7 +63,7 @@ Check the displayed assumptions. In retail comparisons, uncovered meters retain 
 4. Azure Hybrid Benefit and Dev/Test rates, where chosen.
 5. The customer's agreement discount, then support.
 
-Meridian caches routine retail lookups. **Refresh Azure pricing** requests current prices for the comparison. Review any charges that kept their saved values before you confirm.
+Meridian caches routine retail lookups. On eligible quotes and structured JSON estimates, **Refresh Azure pricing** requests current prices for comparison. Check any charges that kept their saved values before you confirm. Excel exports retain their original prices.
 
 ## Choosing a region for an architecture
 

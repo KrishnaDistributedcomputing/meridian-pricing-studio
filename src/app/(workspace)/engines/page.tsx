@@ -15,7 +15,7 @@ const ENGINES: Engine[] = [
     name: "Calculator estimates",
     answers: "What did the original estimate include?",
     source: "Your Azure Pricing Calculator export",
-    how: ["Each upload preserves the original file and its prices.", "Preview current retail prices on eligible itemized estimates and save the result as a new version.", "For negotiated rates, upload a new export from the calculator with your agreement selected."],
+    how: ["Excel workbooks are snapshots. Each upload keeps its original prices.", "Export a new workbook from Azure Pricing Calculator with the correct agreement. Choose Upload new version to compare costs before saving.", "Compare saved workbooks under Versions."],
     where: { href: "/estimates", label: "Calculator estimates" },
   },
   {
@@ -35,8 +35,8 @@ const ENGINES: Engine[] = [
   {
     name: "Refresh Azure pricing",
     answers: "How would current retail rates change my costs?",
-    source: "Your saved costs and the Azure Retail Prices API",
-    how: ["Compare monthly, annual and upfront totals before saving.", "Review each line. Unmatched charges keep their saved amounts.", "Confirm to update a quote in place or save a new version of a calculator estimate."],
+    source: "Eligible Meridian quotes or structured JSON estimates and the Azure Retail Prices API",
+    how: ["Compare monthly, annual and upfront totals before saving.", "Review each line. Unmatched charges keep their saved amounts.", "Confirm to update an editable pricing sheet or save a new version of an eligible AI quote or JSON estimate. Excel exports require a new workbook."],
     where: { href: "/guide#refresh", label: "How to review a price refresh" },
   },
   {
@@ -100,7 +100,7 @@ export default function EnginesPage() {
         <div>
           <div className="kicker">How the numbers are made</div>
           <h1>Cost engines</h1>
-          <p>Use the <Link href="/guide#primary">original calculator export</Link> to check a customer estimate. Use <Link href="/guide#refresh">current retail rates</Link> to see how a change would affect the budget.</p>
+          <p>Use the <Link href="/guide#primary">original calculator export</Link> to check a customer estimate. Learn <Link href="/guide#refresh">how to compare a new export or review retail prices</Link>.</p>
         </div>
       </header>
       <ol className="engines-list">

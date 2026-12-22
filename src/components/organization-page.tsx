@@ -1,5 +1,6 @@
 "use client";
 
+import { WORKSPACE_HOME } from "@/lib/safe-next";
 import { useDisplayFormat } from "@/lib/display-client";
 import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useState } from "react";
@@ -353,7 +354,7 @@ export function OrganizationPage() {
               confirmLabel: "Leave",
               onConfirm: () => run("leave", async () => {
                 await api("/api/org/leave", { method: "POST" });
-                router.replace("/overview");
+                router.replace(WORKSPACE_HOME);
                 router.refresh();
               }),
             })}

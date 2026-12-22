@@ -97,7 +97,7 @@ const TOPICS = [
   { title: "Your estimates", items: [
     { id: "models", label: "Customize a quote" },
     { id: "primary", label: "Calculator exports" },
-    { id: "refresh", label: "Refresh Azure pricing" },
+    { id: "refresh", label: "Update saved costs" },
   ] },
   { title: "Reference", items: [
     { id: "source", label: "Price sources" },
@@ -419,16 +419,16 @@ export default function GuidePage() {
           <div className="guide-learn"><LearnChip link={LEARN.calculatorGuide} /><LearnChip link={LEARN.calculator} /></div>
         </Topic>
 
-        <Topic id="refresh" title="How do I refresh Azure pricing before saving?">
-          <p>Choose <b>Refresh Azure pricing</b> to preview current retail rates alongside the saved costs. Closing the preview leaves the saved prices unchanged.</p>
+        <Topic id="refresh" title="How do I update a saved estimate?">
+          <p><b>Excel workbooks are snapshots.</b> Meridian preserves each file and its original prices. To get current prices for an exported workbook, use a new export.</p>
           <ol>
-            <li>Open the latest active, itemized estimate in <Link href="/estimates">Calculator estimates</Link> with edit access.</li>
-            <li>Review the monthly, annual and upfront totals, then check individual charges. Each line Meridian cannot match keeps its saved amount.</li>
-            <li>Save the comparison as a new version if you accept the changes. Under <b>Versions</b> you can reopen the original upload and compare versions.</li>
+            <li>Open the estimate in Azure Pricing Calculator or rebuild it there. Check the region, currency and any pricing agreement, then export a new .xlsx file.</li>
+            <li>In <Link href="/estimates">Calculator estimates</Link>, choose <b>Upload new version</b> for the original estimate and select the new workbook.</li>
+            <li>Compare the costs before saving. Under <b>Versions</b>, compare saved versions or reopen the earlier upload.</li>
           </ol>
-          <h3>Why did some charges stay the same?</h3>
-          <p>A verified rate can be unchanged. A line that lacks enough information to identify its Azure meter keeps its earlier amount. Check the line status before using the total. Negotiated estimates require an updated calculator export.</p>
-          <p>See the <Link href="/docs/cost-modeling#refresh-azure-pricing">step-by-step refresh guide</Link>.</p>
+          <h3>When can I refresh Azure pricing?</h3>
+          <p>For eligible AI quotes saved in Meridian and structured JSON estimates, choose <b>Refresh Azure pricing</b> to preview current retail rates. Review each line before saving. Unmatched charges keep their saved values.</p>
+          <p>See the <Link href="/docs/cost-modeling#refresh-azure-pricing">step-by-step comparison guide</Link>.</p>
         </Topic>
 
         <Topic id="source" title="Where prices come from">

@@ -290,7 +290,7 @@ export async function checkEditor({page, origin, id, step}) {
   step("save pending edits before workspace navigation");
   await title.fill("Toronto final");
   await brand.click();
-  await expect(page).toHaveURL(origin + "/overview");
+  await expect(page).toHaveURL(origin + "/estimates");
   await page.goto(path);
   await expect(title).toHaveValue("Toronto final");
 }

@@ -38,8 +38,8 @@ full path to `activity.ts` for audit logging. Price lookups are rate limited per
 | `/api/vm-specs`, `/api/regions`, `/api/templates` | Search VM specs, list regions and sheet templates |
 | `/api/sheets`, `/sheets/import`, `/sheets/template`, `/sheets/:id/…` | List, create, import, save and share quotes. Preview price changes and confirm in-place updates. |
 | `/api/estimates/…` | Upload calculator estimates, preview retail prices and save versions. Manage line items, tags, access, comments and audit history. |
-| `POST /api/estimates/:id/refresh/preview` | Send `expectedVersion` to compare an editable current estimate with Azure retail rates. The estimate stays unchanged. |
-| `POST /api/estimates/:id/refresh/save` | Send `expectedVersion`, `checkedAt` and `fingerprint` from the preview within 15 minutes. The server checks the rates again and rejects a changed version or comparison with HTTP 409. |
+| `POST /api/estimates/:id/refresh/preview` | Send `expectedVersion` to compare an eligible current AI quote or structured JSON estimate with retail rates. Excel imports require a new workbook. |
+| `POST /api/estimates/:id/refresh/save` | For eligible AI or JSON previews only, send `expectedVersion`, `checkedAt` and `fingerprint` within 15 minutes. The server checks the rates again and rejects a changed version or comparison with HTTP 409. |
 | `POST /api/calculator/quote` | Price a batch of calculator items. |
 | `GET /api/calculator/customers` | List customers available for cost modeling. |
 | `GET` and `POST /api/calculator/canvases` | Read or save editable designs. |

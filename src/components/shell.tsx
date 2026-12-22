@@ -8,6 +8,8 @@ import { BrandName } from "./brand-name";
 import { PageExtras } from "./page-extras";
 import { Dialog } from "./ui";
 import "./estimate-review.css";
+import "./architecture-shell.css";
+import { WORKSPACE_HOME } from "@/lib/safe-next";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { forgetSession, loadSession, useOrgTerms } from "@/lib/session-client";
@@ -39,6 +41,7 @@ const TITLES: Record<string, string> = {
 };
 
 function pageTitle(pathname: string): string {
+  if (isNavActive(pathname, "/architectures")) return "Architecture library";
   if (isCalculator(pathname)) return "Cost modeling";
   if (pathname.startsWith("/s/")) return "Saved quote";
   if (pathname.startsWith("/estimates/")) return "Azure calculator estimate";
@@ -302,7 +305,8 @@ export function Shell({
   }
 
   const terms = useOrgTerms();
-  const costing = isNavActive(pathname, "/estimates") ? estimateNav(viewer?.role ?? null, viewer?.platformAdmin) : null;
+  const architecture = isNavActive(pathname, "/architectures");
+  const costing = pathname === "/overview" || isNavActive(pathname, "/estimates") ? estimateNav(viewer?.role ?? null, viewer?.platformAdmin) : null;
   const groups = costing?.primary ?? appNavGroups(viewer?.role ?? null);
   const accountLinks = accountNav(viewer?.role ?? null, viewer?.platformAdmin);
 
@@ -344,7 +348,7 @@ export function Shell({
   ) : null;
 
   return (
-    <div className={`app-shell${navOpen ? " nav-open" : ""}`}>
+    <div className={`app-shell${architecture ? " architecture-shell" : ""}${navOpen ? " nav-open" : ""}`}>
       <header className="portal-bar">
         <button
           type="button"
@@ -358,7 +362,7 @@ export function Shell({
             <path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
           </svg>
         </button>
-        <Link href="/overview" className="portal-brand">
+        <Link href={architecture && !viewer ? "/" : WORKSPACE_HOME} className="portal-brand">
           <svg className="mark" viewBox="0 0 32 32" aria-hidden="true">
             <rect width="32" height="32" rx="8" fill="var(--accent)" />
             <path d="M8 21.5c3.2-6.4 6.2-9.6 8-9.6s4.8 3.2 8 9.6" stroke="var(--accent-ink)" strokeWidth="2" fill="none" strokeLinecap="round" />
@@ -375,7 +379,7 @@ export function Shell({
           <input ref={searchRef} name="q" type="search" placeholder="Search Azure services" aria-label="Search services" aria-keyshortcuts="/" />
           <kbd aria-hidden="true">/</kbd>
         </form>
-        <span className="portal-meta">{isCalculator(pathname) ? "Modeling" : pathname === "/studio/changes" ? "Review" : costing ? "Saved estimates" : "Retail rates"}</span>
+        <span className="portal-meta">{isCalculator(pathname) ? "Modeling" : pathname === "/studio/changes" ? "Review" : pathname === "/overview" ? "Customer costs" : costing ? "Saved estimates" : "Retail rates"}</span>
         <div className="portal-account" ref={accountRef}>
           {viewer ? (
             <>
@@ -394,7 +398,7 @@ export function Shell({
               ) : null}
             </>
           ) : (
-            <Link className="portal-account-btn" href={pathname === "/feedback" ? "/login?next=%2Ffeedback" : isCalculator(pathname) ? (pathname === "/studio/calculator" ? "/calculator" : "#calculator-sign-in") : "/login"}>Sign in</Link>
+            <Link className="portal-account-btn" href={architecture ? "/login?next=" + encodeURIComponent(pathname) : pathname === "/feedback" ? "/login?next=%2Ffeedback" : isCalculator(pathname) ? (pathname === "/studio/calculator" ? "/calculator" : "#calculator-sign-in") : "/login"}>Sign in</Link>
           )}
         </div>
       </header>
@@ -435,7 +439,7 @@ export function Shell({
                   </Link>
                 ))}
               </nav>
-              <Link href="/" className="public-home">Public home</Link>
+              <Link href={viewer ? "/?home=public" : "/"} className="public-home">Public home</Link>
               {!viewer ? (
                 <button type="button" className="btn quiet" onClick={toggleTheme}>
                   {theme === "dark" ? "Light mode" : "Dark mode"}
@@ -455,6 +459,14 @@ export function Shell({
         </Dialog>
       )}
       <div className="main">
+        {architecture && (
+          <nav className="architecture-shortcuts" aria-label="Architecture shortcuts">
+            <Link href="/architectures" aria-current={pathname === "/architectures" ? "page" : undefined}>Library</Link>
+            <Link href={WORKSPACE_HOME}>Estimates</Link>
+            <Link href="/overview">Overview</Link>
+            <Link href="/calculator">Cost modeling</Link>
+          </nav>
+        )}
         {children}
         {viewer && !costing ? <PageExtras pathname={pathname} /> : null}
       </div>

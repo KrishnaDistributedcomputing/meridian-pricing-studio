@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { assertSameOrigin, rateLimit, userFromRequest } from "@/lib/auth";
 import { BodyError, readBoundedBody, readBoundedJson } from "@/lib/bounded-body";
+import { getCustomer } from "@/lib/customers";
 import { memberByUsername } from "@/lib/orgs";
 import { orgId, runInOrg } from "@/lib/tenant";
 import { withActivity } from "@/lib/activity";
@@ -70,6 +71,9 @@ async function handle(request: Request, ctx: Ctx) {
       const db = appDb();
       if (path.length === 0 && request.method === "GET") {
         const url = new URL(request.url);
+        const customerId = url.searchParams.get("customerId");
+        const customer = customerId ? await getCustomer(customerId) : null;
+        if (customerId && customer?.status !== "active") return json({ error: "Customer unavailable." }, 404);
         return json({
           estimates: await listEstimates(db, user.id, {
             tab: url.searchParams.get("tab") || "mine",
@@ -82,7 +86,7 @@ async function handle(request: Request, ctx: Ctx) {
             missingUrl: url.searchParams.get("missingUrl") === "1",
             from: url.searchParams.get("from") || undefined,
             to: url.searchParams.get("to") || undefined,
-            customer: url.searchParams.get("customer") || undefined,
+            customer: customer?.name || url.searchParams.get("customer") || undefined,
             businessUnit: url.searchParams.get("businessUnit") || undefined,
             department: url.searchParams.get("department") || undefined,
           }),
@@ -388,7 +392,7 @@ function withSheetFields(estimate: ParsedEstimate, form: FormData): ParsedEstima
   const name = String(form.get("name") ?? "").trim().slice(0, 180);
   const environment = String(form.get("environment") ?? "").trim().slice(0, 120);
   const notes = String(form.get("notes") ?? "").trim().slice(0, 500);
-  const tag = (key: string) => String(form.get(key) ?? "").trim().slice(0, 80);
+  const tag = (key: string) => String(form.get(key) ?? "").trim().slice(0, key === "customer" ? 140 : 80);
   return {
     ...estimate,
     name: name || estimate.name,

@@ -19,13 +19,13 @@ export const NEW_ESTIMATE: NavItem = {
  */
 export function appNavGroups(_role: AppRole): NavGroup[] {
   return [
-    { label: null, items: [{ href: "/overview", label: "Overview", hint: "The chosen customer's costs, estimates and next steps." }] },
+    { label: null, items: [{ href: "/overview", label: "Overview", hint: "Review uploaded costs and saved sheets by customer." }] },
     {
       label: "Estimates",
       items: [
         { href: "/architectures", label: "Architecture library", hint: "Trace Azure traffic flows, explore 3D examples and link costs to services." },
         { href: "/calculator", label: "Cost modeling", hint: "Model Azure Calculator exports, explore a 3D design and cost business outcomes." },
-        { href: "/estimates", label: "Calculator estimates", hint: "Keep Azure Pricing Calculator exports, preview eligible retail price changes and compare versions." },
+        { href: "/estimates", label: "Calculator estimates", hint: "Upload new exports from Azure Pricing Calculator and compare saved versions." },
         { href: "/studio/changes", label: "Change requests", hint: "Review the budget, scope and timeline of changes against a saved baseline." },
       ],
     },
@@ -76,7 +76,7 @@ export function accountNav(_role: AppRole, platformAdmin = false): NavItem[] {
 /** Keep the review sidebar short. Every other authorized link stays in More tools. */
 export function estimateNav(role: AppRole, platformAdmin = false) {
   const remaining = new Map([...appNav(role), ...accountNav(role, platformAdmin)].map(item => [item.href, item]));
-  remaining.set("/", { href: "/", label: "Public home" });
+  remaining.set("/", { href: "/", entry: "/?home=public", label: "Public home" });
   remaining.set("/settings#formats", { href: "/settings#formats", label: "Display formats" });
 
   function group(label: string, ...paths: string[]): NavGroup {

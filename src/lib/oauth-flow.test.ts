@@ -25,7 +25,7 @@ type CryptoJsonWebKey = import("node:crypto").JsonWebKeyInput["key"];
 describe("oauth flow", () => {
   it("builds a PKCE authorize URL and a sealed state cookie", () => {
     const pending = createPending("google", "https://evil.example");
-    expect(pending.next).toBe("/overview");
+    expect(pending.next).toBe("/estimates");
     expect(codeChallenge(pending.verifier)).toBe(createHash("sha256").update(pending.verifier).digest("base64url"));
     const opened = openPending(sealPending(pending));
     expect(opened?.state).toBe(pending.state);

@@ -6,7 +6,7 @@ import { pageMeta } from "@/lib/agent/site";
 export const metadata: Metadata = pageMeta({
   path: "/overview",
   title: "Customer overview — Meridian",
-  description: "Each customer's Azure run rate, quotes and calculator estimates, with one-click new estimates.",
+  description: "Review uploaded Azure costs and saved sheets for each customer.",
 });
 
 export default function OverviewPage() {

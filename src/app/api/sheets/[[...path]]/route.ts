@@ -36,7 +36,13 @@ const dispatch = organizationRoute("sheets", sheetsRoute);
 export { dispatch as GET, dispatch as POST, dispatch as PATCH, dispatch as DELETE };
 
 async function sheetsRoute(request: Request, user: SessionUser, slug: string) {
-  if (slug === "sheets" && request.method === "GET") return json({ sheets: await listSheets(user.id) });
+  if (slug === "sheets" && request.method === "GET") {
+    const customerId = new URL(request.url).searchParams.get("customerId");
+    if (!customerId) return json({ sheets: await listSheets(user.id) });
+    const customer = await getCustomer(customerId);
+    if (!customer || customer.status !== "active") return json({ error: "Customer unavailable." }, 404);
+    return json({ sheets: await listSheets(user.id, customer) });
+  }
   if (slug === "sheets" && request.method === "POST") {
     if (!(await checkPermission(user.id, "sheets:create", { resourceType: "workspace" }))) return json({ error: "You do not have permission to create a what-if sheet." }, 403);
     return create(request, user);

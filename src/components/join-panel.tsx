@@ -1,5 +1,6 @@
 "use client";
 
+import { WORKSPACE_HOME } from "@/lib/safe-next";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AuthPanel } from "./auth-panel";
@@ -28,7 +29,7 @@ export function JoinPanel({
           <h2>This invite isn&apos;t valid</h2>
           <p>It may have expired, been used already or been revoked. Invite links work once and last 14 days. Ask the person who invited you for a new link.</p>
         </header>
-        <a className="btn primary auth-submit" href={signedInAs ? "/studio" : "/login"}>{signedInAs ? "Go to your workspace" : "Sign in"}</a>
+        <a className="btn primary auth-submit" href={signedInAs ? WORKSPACE_HOME : "/login"}>{signedInAs ? "Go to your workspace" : "Sign in"}</a>
       </div>
     );
   }
@@ -46,7 +47,7 @@ export function JoinPanel({
       const response = await fetch(`/api/invites/${encodeURIComponent(token)}/accept`, { method: "POST" });
       const data = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) throw new Error(data.error || "The invite could not be accepted.");
-      router.replace("/studio");
+      router.replace(WORKSPACE_HOME);
       router.refresh();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "The invite could not be accepted.");

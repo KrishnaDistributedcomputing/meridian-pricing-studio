@@ -4,7 +4,8 @@ import { CATALOG_ENTRY, CATALOG_TITLE } from "@/lib/catalog-links";
 import { forgetSession, loadSession } from "@/lib/session-client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { WORKSPACE_HOME } from "@/lib/safe-next";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { AuthMode } from "./auth-panel";
 import { SiteFooter } from "./site-footer";
@@ -21,6 +22,7 @@ export function PublicChrome({
   children: React.ReactNode;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
   const [viewer, setViewer] = useState<Viewer>(null);
   const [theme, setTheme] = useState("light");
   const [menu, setMenu] = useState(false);
@@ -28,10 +30,17 @@ export function PublicChrome({
 
   useEffect(() => {
     setTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light");
+    let active = true;
     void loadSession().then((data) => {
+      if (!active) return;
       setViewer(data?.username ? { username: data.username, displayName: data.displayName || "" } : null);
+      // Only the bare domain opens the workspace. Keep public links and anchors usable.
+      if (data?.username && pathname === "/" && window.location.pathname === "/" && !window.location.hash && !window.location.search) {
+        router.replace(WORKSPACE_HOME);
+      }
     });
-  }, []);
+    return () => { active = false; };
+  }, [pathname, router]);
 
   function toggleTheme() {
     const next = theme === "dark" ? "light" : "dark";
@@ -54,7 +63,7 @@ export function PublicChrome({
     <div className={`public-site ${styles.site}`}>
       <header className="topbar">
         <div className="topbar-inner">
-          <Link href="/" className="brand">
+          <Link href={viewer ? WORKSPACE_HOME : "/"} className="brand">
             <svg className="mark" viewBox="0 0 24 24" aria-hidden="true">
               <rect width="24" height="24" rx="4" fill="#0078D4" />
               <path d="M5 16.5c2.4-4.6 4.6-7 7-7s4.6 2.4 7 7" stroke="#ffffff" strokeWidth="1.5" strokeLinecap="round" fill="none" />
@@ -88,7 +97,7 @@ export function PublicChrome({
                 </button>
                 {menu ? (
                   <div className="menu-pop" role="menu">
-                    <Link href="/studio" onClick={() => setMenu(false)}>Open Pricing Studio</Link>
+                    <Link href={WORKSPACE_HOME} onClick={() => setMenu(false)}>Calculator estimates</Link>
                     <Link href="/settings#formats" onClick={() => setMenu(false)}>Currency and formats</Link>
                     <Link href="/settings#password" onClick={() => setMenu(false)}>Change password</Link>
                     <button type="button" onClick={toggleTheme}>{theme === "dark" ? "Light mode" : "Dark mode"}</button>

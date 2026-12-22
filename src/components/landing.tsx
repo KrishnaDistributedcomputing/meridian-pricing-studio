@@ -45,7 +45,7 @@ function EstimateExample() {
     <figure className={s.comparison}>
       <figcaption><strong>Pricing review</strong><span>Example · USD</span></figcaption>
       <table>
-        <thead><tr><th scope="col">Cost</th><th scope="col">Saved</th><th scope="col">Proposed</th></tr></thead>
+        <thead><tr><th scope="col">Cost</th><th scope="col">Saved export</th><th scope="col">New export</th></tr></thead>
         <tbody>
           <tr><th scope="row">Monthly</th><td><Money value={1250} currency="USD" /></td><td><Money value={1195} currency="USD" /></td></tr>
           <tr><th scope="row">Annual</th><td><Money value={15000} currency="USD" /></td><td><Money value={14340} currency="USD" /></td></tr>
@@ -120,8 +120,8 @@ export function Landing() {
           <div>
             <span className={s.eyebrow}>Saved estimates</span>
             <h2 id="estimate-title">See what changed before you save.</h2>
-            <p>Refresh Azure pricing on a saved estimate. Compare the old and new amounts for each matched item, then review the monthly, annual and upfront totals.</p>
-            <p>Save a new version to keep the comparison on record, or cancel and leave the estimate untouched.</p>
+            <p>An Excel export is a snapshot. For current prices, update your estimate in Azure Pricing Calculator and export a new workbook.</p>
+            <p>Choose <strong>Upload new version</strong> in Calculator estimates to compare costs before saving. You can revisit both files under <strong>Versions</strong>.</p>
             <Link className={s.textLink} href="/estimates">Open saved estimates <Arrow /></Link>
           </div>
           <EstimateExample />

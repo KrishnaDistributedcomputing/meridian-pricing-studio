@@ -86,7 +86,7 @@ async function insertEstimate(
   await query(
     `insert into saved_estimates (id, owner_id, current_version, name, customer, project, tags, scenario_label, price_level, is_negotiated_pricing, org_id, business_unit, department)
      values ($1, $2, 1, $3, $4, $5, $6::text[], $7, $8, $9, $10, $11, $12)`,
-    [estimateId, actorId, estimate.name, tagText(estimate.customer), estimate.project, estimate.tags, estimate.scenario, estimate.priceLevel, extra.negotiated, orgId(), tagText(estimate.businessUnit), tagText(estimate.department)],
+    [estimateId, actorId, estimate.name, tagText(estimate.customer, 140), estimate.project, estimate.tags, estimate.scenario, estimate.priceLevel, extra.negotiated, orgId(), tagText(estimate.businessUnit), tagText(estimate.department)],
   );
   await insertVersion(query, {
     versionId,
@@ -280,6 +280,20 @@ export async function setCostingUrl(db: EstimateDb, actorId: string, estimateId:
   });
 }
 
+// Classify the visible version, never the estimate name, tags or the caller's
+// download rights. Native quotes also generate XLSX downloads, but their
+// pricing inputs are stored separately. Old imports predate source metadata.
+const VERSION_SOURCE = `case
+  when v.assumptions->>'inputFormat' = 'xlsx' then 'workbook'
+  when v.assumptions->>'Workload' is not null and v.assumptions->>'Model' is not null then 'ai'
+  when v.assumptions->>'refresh' is not null then 'quote'
+  when v.assumptions->>'inputFormat' = 'json' then 'upload'
+  when exists (
+    select 1 from saved_estimate_files f where f.version_id = v.id
+      and (lower(f.file_name) like '%.xlsx' or substring(f.file_bytes from 1 for 2) = decode('504b', 'hex'))
+  ) then 'workbook'
+  else 'upload' end`;
+
 export async function openEstimate(db: EstimateDb, actorId: string, estimateId: string, version?: number) {
   if (version != null && (!Number.isSafeInteger(version) || version < 1 || version > 2147483647)) {
     return { ok: false as const, code: "invalid", error: "Choose a valid estimate version." };
@@ -291,8 +305,9 @@ export async function openEstimate(db: EstimateDb, actorId: string, estimateId: 
   const versions = await db.query<Record<string, unknown>>(
     `select id, version_number, uploaded_at, original_pricing_date, currency,
             monthly_total::text as monthly_total, annual_total::text as annual_total, upfront_total::text as upfront_total,
-            agreement, scenario, support_plan, assumptions, change_note, summary_only
-     from saved_estimate_versions where estimate_id = $1 and version_number = $2`,
+            agreement, scenario, support_plan, assumptions, change_note, summary_only,
+            ${VERSION_SOURCE} as version_source
+     from saved_estimate_versions v where estimate_id = $1 and version_number = $2`,
     [estimateId, chosen],
   );
   const versionRow = versions[0];
@@ -330,6 +345,10 @@ export async function openEstimate(db: EstimateDb, actorId: string, estimateId: 
     updatedAt: iso(found.access.versions === "all" ? found.row.updated_at : versionRow.uploaded_at),
     role: found.access.role,
     pricingHidden: !prices,
+    workbookSnapshot: versionRow.version_source === "workbook",
+    refreshable: prices && found.row.status === "active" && found.access.role !== "viewer"
+      && chosen === found.latest && versionRow.version_source !== "workbook"
+      && !on(versionRow.summary_only) && lines.length > 0 && versionRow.monthly_total != null,
     urlState: !urlAllowed ? "hidden" : urls[0] ? "present" : "missing",
     costingUrl: urlAllowed ? urls[0]?.url ?? null : null,
     fileAvailable: Boolean(files[0]) && prices && found.access.canFile,
@@ -559,6 +578,8 @@ export async function copyScenario(db: EstimateDb, actorId: string, estimateId: 
     return { ok: false as const, code: "negotiated", error: "Negotiated prices are hidden, so this share cannot be copied." };
   }
   const estimate = { ...fromVersion(opened), name: `${opened.name} scenario` };
+  // Scenario copies have no original file. Carry the snapshot rule with them.
+  if (opened.workbookSnapshot) estimate.assumptions = { ...estimate.assumptions, inputFormat: "xlsx" };
   return db.transaction(async (query) => {
     const created = await insertEstimate(query, actorId, estimate, {
       negotiated: opened.negotiated,
@@ -574,8 +595,8 @@ export async function copyScenario(db: EstimateDb, actorId: string, estimateId: 
 }
 
 /** Tags are short labels; trimmed and capped so a pasted paragraph cannot become one. */
-function tagText(value: unknown): string {
-  return typeof value === "string" ? value.trim().replace(/\s+/g, " ").slice(0, 80) : "";
+function tagText(value: unknown, limit = 80): string {
+  return typeof value === "string" ? value.trim().replace(/\s+/g, " ").slice(0, limit) : "";
 }
 
 /**
@@ -592,7 +613,7 @@ export async function setEstimateTags(
     const found = await resolve(query, actorId, estimateId);
     if (!found || found.access.role === "viewer") return { ok: false as const, code: "denied", error: "You can view this import, not change it." };
     const next = {
-      customer: tags.customer === undefined ? found.row.customer : tagText(tags.customer),
+      customer: tags.customer === undefined ? found.row.customer : tagText(tags.customer, 140),
       businessUnit: tags.businessUnit === undefined ? found.row.business_unit ?? "" : tagText(tags.businessUnit),
       department: tags.department === undefined ? found.row.department ?? "" : tagText(tags.department),
     };
@@ -714,7 +735,7 @@ export async function listEstimates(
   for (const [column, value] of [["customer", filter.customer], ["business_unit", filter.businessUnit], ["department", filter.department]] as const) {
     if (!value) continue;
     params.push(value);
-    where += ` and lower(e.${column}) = lower($${params.length})`;
+    where += ` and lower(trim(e.${column})) = lower(trim($${params.length}))`;
   }
   if (filter.ownerId) {
     params.push(filter.ownerId);
@@ -748,6 +769,7 @@ export async function listEstimates(
   const rows = await db.query(
     `select e.id, e.name, e.customer, e.project, e.business_unit, e.department, e.tags, ${VISIBLE_SCENARIO} as scenario_label, e.price_level,
             e.status, ${VISIBLE_DATE} as updated_at, v.version_number as current_version, e.owner_id, e.is_negotiated_pricing,
+            ${VERSION_SOURCE} as version_source,
             v.currency, v.summary_only, v.monthly_total::text as monthly_total, v.annual_total::text as annual_total,
             v.upfront_total::text as upfront_total, ${CATEGORY_SQL} as category, link.url as costing_url,
             ${allowUrl} as allow_url, ${showPrices} as show_prices
@@ -782,7 +804,11 @@ export async function listEstimates(
       updatedAt: iso(row.updated_at),
       currentVersion: Number(row.current_version),
       ownerId: String(row.owner_id),
-      refreshable: owned && row.status === "active" && !on(row.summary_only),
+      source: row.version_source,
+      canUploadVersion: owned && row.status === "active",
+      workbookSnapshot: row.version_source === "workbook",
+      refreshable: owned && row.status === "active" && showPrices && row.version_source !== "workbook"
+        && !on(row.summary_only) && row.monthly_total != null,
       category: String(row.category ?? "General"),
       currency: showPrices ? String(row.currency) : "",
       monthlyTotal: showPrices ? textNum(row.monthly_total) : null,

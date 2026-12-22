@@ -142,7 +142,7 @@ async function sheetAccess(userParam: string, orgParam: string): Promise<{ permi
   };
 }
 
-export async function listSheets(userId: string): Promise<SheetSummary[]> {
+export async function listSheets(userId: string, customer?: { id: string; name: string }): Promise<SheetSummary[]> {
   const access = await sheetAccess("$1", "$2");
   const rows = await sql<{ id: string; name: string; document: string; created_at: string; updated_at: string; owner: string; permission: SheetAccess }>(
     `select s.id, s.name, s.document, s.created_at, s.updated_at, u.username as owner,
@@ -155,9 +155,13 @@ export async function listSheets(userId: string): Promise<SheetSummary[]> {
        join team_members tm on tm.team_id = ts.team_id
        where ts.sheet_id = s.id and tm.user_id = $1
      ) or ${access.extra})
+     ${customer ? `and (
+       s.document::jsonb->>'clientId' = $3 or
+       (nullif(s.document::jsonb->>'clientId', '') is null and lower(trim(s.document::jsonb->>'clientName')) = lower(trim($4)))
+     )` : ""}
      order by s.updated_at desc
      limit 200`,
-    [userId, orgId()],
+    customer ? [userId, orgId(), customer.id, customer.name] : [userId, orgId()],
   );
   const ids = rows.map((row) => row.id);
   const teamRows = ids.length
