@@ -35,3 +35,7 @@ jobs:
           path: extensions/visual-studio/bin/Release/Meridian.vsix
           if-no-files-found: error
           retention-days: 30
+      - name: Check the public ExpressRoute plan on Meridian
+        working-directory: extensions/visual-studio
+        shell: pwsh
+        run: ./obj/ClientTests.exe --live
