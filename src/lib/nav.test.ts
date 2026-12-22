@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NEW_ESTIMATE, accountNav, appNav, appNavGroups, isNavActive } from "./nav";
+import { NEW_ESTIMATE, accountNav, appNav, appNavGroups, estimateNav, isNavActive } from "./nav";
 
 describe("app navigation", () => {
   it("groups workspace pages by task and pins Admin and Settings to the bottom", () => {
@@ -19,6 +19,23 @@ describe("app navigation", () => {
     expect(accountNav("admin", false)).not.toContainEqual(expect.objectContaining(link));
     expect(accountNav("member", true)).toContainEqual(expect.objectContaining(link));
     expect(isNavActive("/azure-resources", link.href)).toBe(true);
+  });
+
+  it("keeps only pricing links in the estimate sidebar and moves each other destination to More tools", () => {
+    for (const role of ["member", "admin"] as const) {
+      for (const platformAdmin of [false, true]) {
+        const { primary, more } = estimateNav(role, platformAdmin);
+        const costs = primary.flatMap(group => group.items);
+        expect(costs.map(item => item.href)).toEqual([
+          "/estimates", "/overview", "/calculator", "/catalog", "/compare", "/ai", "/fabric", "/avd",
+        ]);
+        expect(costs.find(item => item.href === "/catalog")?.entry).toBe("/pricing-by-service");
+        const links = [...costs, ...more.flatMap(group => group.items)];
+        const original = [...appNav(role), ...accountNav(role, platformAdmin)];
+        expect(links.map(item => item.href).sort()).toEqual([...original.map(item => item.href), "/settings#formats", "/"].sort());
+        expect(links.some(item => item.href === "/azure-resources")).toBe(platformAdmin);
+      }
+    }
   });
 
   it("highlights the section a nested page belongs to", () => {

@@ -94,7 +94,13 @@ type AuditEvent = {
   actorName: string;
   createdAt: string;
 };
-type Tab = "items" | "versions" | "access" | "audit";
+const TABS = [
+  ["items", "Line items"],
+  ["versions", "Versions"],
+  ["analysis", "Analysis"],
+  ["manage", "Manage"],
+] as const;
+type Tab = typeof TABS[number][0];
 
 const EVENT_SORTERS: Sorters<AuditEvent> = {
   action: (event) => auditActionLabel(event.event),
@@ -121,6 +127,8 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
   const [teams, setTeams] = useState<Team[]>([]);
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [auditFilter, setAuditFilter] = useState("");
+  const [loadingAudit, setLoadingAudit] = useState(false);
+  const [showComments, setShowComments] = useState(false);
   const [tab, setTab] = useState<Tab>("items");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -149,7 +157,7 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
       await api(`/api/estimates/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(tagDraft) });
       setTagDraft(null);
       setNotice("Tags saved.");
-      await load();
+      await load(String(estimate?.version.versionNumber ?? ""));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not save the tags.");
     }
@@ -170,20 +178,22 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
   }
 
   async function loadAudit() {
-    const data = await api<{ events: AuditEvent[] }>(`/api/estimates/${encodeURIComponent(id)}/audit`);
-    setEvents(data.events);
+    if (loadingAudit) return;
+    setLoadingAudit(true);
+    try {
+      const data = await api<{ events: AuditEvent[] }>(`/api/estimates/${encodeURIComponent(id)}/audit`);
+      setEvents(data.events);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not load the audit trail.");
+    } finally {
+      setLoadingAudit(false);
+    }
   }
 
   useEffect(() => {
     void load().catch((reason: Error) => setError(reason.message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, version]);
-
-  useEffect(() => {
-    if (tab !== "audit") return;
-    void loadAudit().catch((reason: Error) => setError(reason.message));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, id]);
 
   async function copyCosting() {
     if (!estimate?.costingUrl) return;
@@ -364,6 +374,13 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
   // Headline figures: fall back to what the lines and the monthly total imply when the export left them out.
   const serviceLines = visibleServiceLines(estimate.lines);
   const monthlyValue = estimate.version.monthlyTotal;
+  const canAnalyze = !estimate.pricingHidden && monthlyValue != null;
+  const tabs = TABS.filter(([value]) => value !== "analysis" || canAnalyze);
+  const active = tab === "analysis" && !canAnalyze ? "items" : tab;
+  const panel = (value: Tab) => ({
+    role: "tabpanel", id: "estimate-panel-" + value, "aria-labelledby": "estimate-tab-" + value,
+    hidden: active !== value, tabIndex: 0,
+  });
   const annualValue = estimate.version.annualTotal ?? (monthlyValue != null && monthlyValue !== "" ? String(Number(monthlyValue) * 12) : null);
   const lineUpfront = serviceLines.map((line) => Number(line.upfrontCost ?? 0)).filter((value) => Number.isFinite(value));
   const upfrontValue = estimate.version.upfrontTotal ?? (monthlyValue != null ? String(lineUpfront.reduce((sum, value) => sum + value, 0)) : null);
@@ -404,23 +421,11 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
         </div>
         <div className="btn-row">
           {canRefresh && <button className="btn primary" type="button" onClick={() => { setNotice(""); setError(""); setReview(true); }}>Refresh Azure pricing</button>}
-          {canEdit ? <button className="btn" type="button" onClick={() => setTagDraft({ customer: estimate.customer, businessUnit: estimate.businessUnit, department: estimate.department })}>Tag</button> : null}
-          <button className="btn" type="button" onClick={() => void copyMeridian()}>Copy Meridian link</button>
-          {estimate.urlState === "present" && estimate.costingUrl ? <a className="btn" href={estimate.costingUrl} target="_blank" rel="noopener noreferrer">Open in Azure</a> : <button className="btn" type="button" disabled>Open in Azure</button>}
-          {estimate.fileAvailable || estimate.version.summaryOnly ? <a className="btn" href={`/api/estimates/${encodeURIComponent(id)}/download?v=${estimate.version.versionNumber}`}>Download</a> : null}
+          {estimate.urlState === "present" && estimate.costingUrl ? <a className="btn" href={estimate.costingUrl} target="_blank" rel="noopener noreferrer">Open in Azure</a> : null}
         </div>
       </header>
-      {error ? <p className="warn">{error}</p> : null}
-      {notice ? <p className="good">{notice}</p> : null}
-      {tagDraft ? (
-        <form className="card pad stack" onSubmit={(event) => { event.preventDefault(); void saveTags(); }}>
-          <TagFields terms={terms} value={tagDraft} onChange={setTagDraft} />
-          <div className="btn-row">
-            <button className="btn primary" type="submit">Save tags</button>
-            <button className="btn quiet" type="button" onClick={() => setTagDraft(null)}>Cancel</button>
-          </div>
-        </form>
-      ) : null}
+      {error ? <p role="alert" className="warn">{error}</p> : null}
+      {notice ? <p role="status" className="good">{notice}</p> : null}
       {estimate.status === "deleted" ? <p className="warn">Deleted. Private restore is available until {estimate.recoveryDeadlineAt ? display.dateTime(estimate.recoveryDeadlineAt) : "the recovery deadline"}.</p> : null}
       {estimate.pricingHidden ? <p className="warn">Negotiated prices are hidden for this share.</p> : null}
       <dl className="estimate-kpis">
@@ -430,24 +435,23 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
         <div><dt>Version</dt><dd>v{estimate.version.versionNumber} of {estimate.currentVersion}</dd></div>
         <div><dt>Pricing date</dt><dd>{pricingDate}</dd></div>
       </dl>
-      {!estimate.pricingHidden && monthlyValue != null && <CurrencyReview from={currency} rows={[
-        ["Monthly",monthlyValue], ["Annual",annualValue], ["Upfront",upfrontValue],
-        ...serviceLines.flatMap((line): [string,string | null][] => [[line.service + " / month",line.monthlyCost],[line.service + " upfront",line.upfrontCost]]),
-      ]}/>}
-      {!estimate.pricingHidden && monthlyValue != null ? <GrowthProjection monthly={Number(monthlyValue)} upfront={Number(upfrontValue) || 0} currency={currency} /> : null}
-      {!estimate.pricingHidden && monthlyValue != null ? <RoiCalculator azureMonthly={Number(monthlyValue)} azureUpfront={Number(upfrontValue) || 0} currency={currency} /> : null}
       <div className="estimate-tabs" role="tablist" aria-label="Estimate sections">
-        {([
-          ["items", "Line items"],
-          ["versions", "Versions"],
-          ["access", "Sharing & Access"],
-          ["audit", "Audit trail"],
-        ] as const).map(([value, label]) => (
-          <button key={value} type="button" role="tab" aria-selected={tab === value} className={tab === value ? "on" : ""} onClick={() => setTab(value)}>{label}</button>
+        {tabs.map(([value, label], index) => (
+          <button key={value} type="button" role="tab" id={"estimate-tab-" + value} aria-controls={"estimate-panel-" + value}
+            aria-selected={active === value} tabIndex={active === value ? 0 : -1} className={active === value ? "on" : ""}
+            onClick={() => setTab(value)} onKeyDown={event => {
+              const next = event.key === "ArrowRight" ? (index + 1) % tabs.length
+                : event.key === "ArrowLeft" ? (index + tabs.length - 1) % tabs.length
+                : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : -1;
+              if (next < 0) return;
+              event.preventDefault();
+              setTab(tabs[next][0]);
+              document.getElementById("estimate-tab-" + tabs[next][0])?.focus();
+            }}>{label}</button>
         ))}
       </div>
 
-      {tab === "items" ? (
+      <div {...panel("items")}>
         <section className="card pad stack">
           <h2>Line items</h2>
           {Boolean(estimate.version.assumptions?.refresh) ? <p>{estimate.version.changeNote}</p>
@@ -476,11 +480,9 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
             ) : null}
           </div>
         </section>
-      ) : null}
+      </div>
 
-      {tab === "items" ? <EstimateComments estimateId={estimate.id} version={estimate.version.versionNumber} /> : null}
-
-      {tab === "versions" ? (
+      <div {...panel("versions")}>
         <section className="card pad stack">
           <h2>Versions</h2>
           <div className="btn-row">
@@ -524,126 +526,149 @@ export function EstimateDetail({ id, version, refresh }: { id: string; version: 
             </>
           ) : null}
         </section>
-      ) : null}
+      </div>
 
-      {tab === "access" ? (
-        <section className="card pad stack">
-          {estimate.role === "owner" && estimate.status !== "deleted" ? (
-            <>
-              <h2>Share</h2>
-              <form className="stack" onSubmit={(event) => void shareAccess(event)}>
-                <div className="btn-row">
-                  <button type="button" className={`btn ${share.granteeType === "user" ? "primary" : ""}`} onClick={() => setShare({ ...share, granteeType: "user" })}>Person</button>
-                  <button type="button" className={`btn ${share.granteeType === "team" ? "primary" : ""}`} onClick={() => setShare({ ...share, granteeType: "team" })}>Team</button>
-                </div>
-                {share.granteeType === "user" ? <Field label="Username"><input className="text-input" value={share.username} onChange={(event) => setShare({ ...share, username: event.target.value })} /></Field> : (
-                  <Field label="Team">
-                    <select className="text-input" value={share.teamId} onChange={(event) => setShare({ ...share, teamId: event.target.value })}>
-                      <option value="">Choose a team</option>
-                      {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
+      {canAnalyze && <div {...panel("analysis")}>
+        <CurrencyReview from={currency} rows={[
+          ["Monthly", monthlyValue], ["Annual", annualValue], ["Upfront", upfrontValue],
+          ...serviceLines.flatMap((line): [string, string | null][] => [[line.service + " / month", line.monthlyCost], [line.service + " upfront", line.upfrontCost]]),
+        ]} />
+        <GrowthProjection monthly={Number(monthlyValue)} upfront={Number(upfrontValue) || 0} currency={currency} />
+        <RoiCalculator azureMonthly={Number(monthlyValue)} azureUpfront={Number(upfrontValue) || 0} currency={currency} />
+      </div>}
+
+      <div {...panel("manage")}>
+        <div className="estimate-manage stack">
+          <div className="btn-row">
+            {canEdit ? <button className="btn" type="button" onClick={() => setTagDraft({ customer: estimate.customer, businessUnit: estimate.businessUnit, department: estimate.department })}>Tag</button> : null}
+            <button className="btn" type="button" onClick={() => void copyMeridian()}>Copy Meridian link</button>
+            {!estimate.pricingHidden && (estimate.fileAvailable || estimate.version.summaryOnly) ? <a className="btn" href={`/api/estimates/${encodeURIComponent(id)}/download?v=${estimate.version.versionNumber}`}>Download</a> : null}
+            {canAnalyze && estimate.status !== "deleted" &&
+              <button className="btn" type="button" onClick={() => void act(`copy?v=${estimate.version.versionNumber}`)}>Copy as scenario</button>}
+          </div>
+          {canEdit && tagDraft ? (
+            <form className="card pad stack" onSubmit={(event) => { event.preventDefault(); void saveTags(); }}>
+              <TagFields terms={terms} value={tagDraft} onChange={setTagDraft} />
+              <div className="btn-row">
+                <button className="btn primary" type="submit">Save tags</button>
+                <button className="btn quiet" type="button" onClick={() => setTagDraft(null)}>Cancel</button>
+              </div>
+            </form>
+          ) : null}
+          <details className="card pad">
+            <summary>Sharing &amp; Access</summary>
+            {estimate.role === "owner" && estimate.status !== "deleted" ? (
+              <div className="stack">
+                <h2>Share</h2>
+                <form className="stack" onSubmit={(event) => void shareAccess(event)}>
+                  <div className="btn-row">
+                    <button type="button" className={`btn ${share.granteeType === "user" ? "primary" : ""}`} onClick={() => setShare({ ...share, granteeType: "user" })}>Person</button>
+                    <button type="button" className={`btn ${share.granteeType === "team" ? "primary" : ""}`} onClick={() => setShare({ ...share, granteeType: "team" })}>Team</button>
+                  </div>
+                  {share.granteeType === "user" ? <Field label="Username"><input className="text-input" value={share.username} onChange={(event) => setShare({ ...share, username: event.target.value })} /></Field> : (
+                    <Field label="Team">
+                      <select className="text-input" value={share.teamId} onChange={(event) => setShare({ ...share, teamId: event.target.value })}>
+                        <option value="">Choose a team</option>
+                        {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
+                      </select>
+                    </Field>
+                  )}
+                  <Field label="Role">
+                    <select className="text-input" value={share.role} onChange={(event) => setShare({ ...share, role: event.target.value, scope: event.target.value === "editor" ? "entire" : share.scope })}>
+                      <option value="viewer">Viewer</option>
+                      <option value="editor">Editor</option>
                     </select>
                   </Field>
-                )}
-                <Field label="Role">
-                  <select className="text-input" value={share.role} onChange={(event) => setShare({ ...share, role: event.target.value, scope: event.target.value === "editor" ? "entire" : share.scope })}>
-                    <option value="viewer">Viewer</option>
-                    <option value="editor">Editor</option>
-                  </select>
-                </Field>
-                <Field label="Scope">
-                  <select className="text-input" value={share.role === "editor" ? "entire" : share.scope} disabled={share.role === "editor"} onChange={(event) => setShare({ ...share, scope: event.target.value })}>
-                    <option value="version">This version</option>
-                    <option value="entire">Entire estimate</option>
-                  </select>
-                </Field>
-                <Field label="Expiry"><input className="text-input" type="date" value={share.expiresAt} onChange={(event) => setShare({ ...share, expiresAt: event.target.value })} /></Field>
-                <label className="check-line"><input type="checkbox" checked={share.canAccessUrl} onChange={(event) => setShare({ ...share, canAccessUrl: event.target.checked })} /> Allow Azure costing URL</label>
-                <label className="check-line"><input type="checkbox" checked={share.canDownloadFile} onChange={(event) => setShare({ ...share, canDownloadFile: event.target.checked })} /> Allow original file download</label>
-                <p className="warn">Downloaded files may contain links. Revoking Meridian access cannot recall an already-copied URL or a downloaded file.</p>
-                <label className="check-line"><input type="checkbox" checked={share.canViewNegotiated} onChange={(event) => setShare({ ...share, canViewNegotiated: event.target.checked })} /> Allow negotiated pricing</label>
-                <button className="btn primary" type="submit">Share</button>
-              </form>
-              <h2>Manage access</h2>
-              {grants.filter((grant) => !grant.revoked_at).length === 0 ? <p className="muted">No one else has access.</p> : grants.filter((grant) => !grant.revoked_at).map((grant) => (
-                <div key={grant.id} className="estimate-grant">
-                  <p>{grant.grantee_type} {grant.grantee_id} · {grant.role} · {grant.scope}{grant.pinned_version_number ? ` · v${grant.pinned_version_number}` : ""}{grant.expires_at ? ` · until ${display.dateTime(grant.expires_at)}` : ""}</p>
-                  <div className="btn-row">
-                    <button className="btn" type="button" onClick={() => void api(`/api/estimates/${encodeURIComponent(id)}/grants/${encodeURIComponent(grant.id)}`, { method: "PATCH", body: JSON.stringify({ canAccessUrl: !grant.can_access_url }) }).then(() => load(String(estimate.version.versionNumber)))}>URL {grant.can_access_url ? "on" : "off"}</button>
-                    <button className="btn" type="button" onClick={() => void api(`/api/estimates/${encodeURIComponent(id)}/grants/${encodeURIComponent(grant.id)}`, { method: "PATCH", body: JSON.stringify({ canDownloadFile: !grant.can_download_file }) }).then(() => load(String(estimate.version.versionNumber)))}>File {grant.can_download_file ? "on" : "off"}</button>
-                    <button className="btn quiet" type="button" onClick={() => confirm({
-                      title: "Revoke access",
-                      item: `${grant.grantee_type} ${grant.grantee_id}`,
-                      confirmLabel: "Revoke",
-                      detail: "This grant stops immediately. A costing URL already copied, or a file already downloaded, cannot be recalled.",
-                      onConfirm: () => revoke(grant.id),
-                    })}>Revoke</button>
+                  <Field label="Scope">
+                    <select className="text-input" value={share.role === "editor" ? "entire" : share.scope} disabled={share.role === "editor"} onChange={(event) => setShare({ ...share, scope: event.target.value })}>
+                      <option value="version">This version</option>
+                      <option value="entire">Entire estimate</option>
+                    </select>
+                  </Field>
+                  <Field label="Expiry"><input className="text-input" type="date" value={share.expiresAt} onChange={(event) => setShare({ ...share, expiresAt: event.target.value })} /></Field>
+                  <label className="check-line"><input type="checkbox" checked={share.canAccessUrl} onChange={(event) => setShare({ ...share, canAccessUrl: event.target.checked })} /> Allow Azure costing URL</label>
+                  <label className="check-line"><input type="checkbox" checked={share.canDownloadFile} onChange={(event) => setShare({ ...share, canDownloadFile: event.target.checked })} /> Allow original file download</label>
+                  <p className="warn">Downloaded files may contain links. Revoking Meridian access cannot recall an already-copied URL or a downloaded file.</p>
+                  <label className="check-line"><input type="checkbox" checked={share.canViewNegotiated} onChange={(event) => setShare({ ...share, canViewNegotiated: event.target.checked })} /> Allow negotiated pricing</label>
+                  <button className="btn primary" type="submit">Share</button>
+                </form>
+                <h2>Manage access</h2>
+                {grants.filter((grant) => !grant.revoked_at).length === 0 ? <p className="muted">No one else has access.</p> : grants.filter((grant) => !grant.revoked_at).map((grant) => (
+                  <div key={grant.id} className="estimate-grant">
+                    <p>{grant.grantee_type} {grant.grantee_id} · {grant.role} · {grant.scope}{grant.pinned_version_number ? ` · v${grant.pinned_version_number}` : ""}{grant.expires_at ? ` · until ${display.dateTime(grant.expires_at)}` : ""}</p>
+                    <div className="btn-row">
+                      <button className="btn" type="button" onClick={() => void api(`/api/estimates/${encodeURIComponent(id)}/grants/${encodeURIComponent(grant.id)}`, { method: "PATCH", body: JSON.stringify({ canAccessUrl: !grant.can_access_url }) }).then(() => load(String(estimate.version.versionNumber)))}>URL {grant.can_access_url ? "on" : "off"}</button>
+                      <button className="btn" type="button" onClick={() => void api(`/api/estimates/${encodeURIComponent(id)}/grants/${encodeURIComponent(grant.id)}`, { method: "PATCH", body: JSON.stringify({ canDownloadFile: !grant.can_download_file }) }).then(() => load(String(estimate.version.versionNumber)))}>File {grant.can_download_file ? "on" : "off"}</button>
+                      <button className="btn quiet" type="button" onClick={() => confirm({
+                        title: "Revoke access",
+                        item: `${grant.grantee_type} ${grant.grantee_id}`,
+                        confirmLabel: "Revoke",
+                        detail: "This grant stops immediately. A costing URL already copied, or a file already downloaded, cannot be recalled.",
+                        onConfirm: () => revoke(grant.id),
+                      })}>Revoke</button>
+                    </div>
                   </div>
+                ))}
+                <h2>Transfer ownership</h2>
+                <form className="btn-row" onSubmit={(event) => { event.preventDefault(); void act("transfer", { username: transfer }); }}>
+                  <input className="text-input" value={transfer} onChange={(event) => setTransfer(event.target.value)} placeholder="New owner username" aria-label="New owner" />
+                  <button className="btn" type="submit">Transfer ownership</button>
+                </form>
+                <div className="btn-row">
+                  {estimate.status === "active" ? <button className="btn" type="button" onClick={() => void act("archive")}>Archive</button> : null}
+                  {estimate.status === "archived" ? <button className="btn" type="button" onClick={() => void act("restore")}>Restore</button> : null}
+                  <button className="btn quiet" type="button" onClick={() => confirm({
+                    title: "Delete saved estimate",
+                    item: estimate.name,
+                    detail: `Every grant is revoked immediately. You can restore it privately until ${recovery}. After that deadline it is no longer recoverable here.`,
+                    onConfirm: () => act("delete"),
+                  })}>Delete</button>
                 </div>
-              ))}
-              <h2>Transfer ownership</h2>
-              <form className="btn-row" onSubmit={(event) => { event.preventDefault(); void act("transfer", { username: transfer }); }}>
-                <input className="text-input" value={transfer} onChange={(event) => setTransfer(event.target.value)} placeholder="New owner username" aria-label="New owner" />
-                <button className="btn" type="submit">Transfer ownership</button>
-              </form>
-              <div className="btn-row">
-                <button className="btn" type="button" onClick={() => void act(`copy?v=${estimate.version.versionNumber}`)}>Copy as scenario</button>
-                {estimate.status === "active" ? <button className="btn" type="button" onClick={() => void act("archive")}>Archive</button> : null}
-                {estimate.status === "archived" ? <button className="btn" type="button" onClick={() => void act("restore")}>Restore</button> : null}
-                <button className="btn quiet" type="button" onClick={() => confirm({
-                  title: "Delete saved estimate",
-                  item: estimate.name,
-                  detail: `Every grant is revoked immediately. You can restore it privately until ${recovery}. After that deadline it is no longer recoverable here.`,
-                  onConfirm: () => act("delete"),
-                })}>Delete</button>
               </div>
-            </>
-          ) : null}
-          {estimate.role === "owner" && estimate.status === "deleted" ? <button className="btn primary" type="button" onClick={() => void act("restore")}>Private restore</button> : null}
-          {estimate.role !== "owner" ? (
-            <>
-              <p className="muted">Only the owner can share, transfer, archive, or delete this estimate.</p>
-              <button className="btn" type="button" onClick={() => void act(`copy?v=${estimate.version.versionNumber}`)}>Copy as scenario</button>
-            </>
-          ) : null}
-        </section>
-      ) : null}
-
-      {tab === "audit" ? (
-        <section className="card pad stack">
-          <div className="btn-row">
-            <h2>Audit trail</h2>
-            <input className="text-input" value={auditFilter} onChange={(event) => setAuditFilter(event.target.value)} placeholder="Filter actions or people" aria-label="Filter audit trail" />
-            <button className="btn" type="button" onClick={() => void loadAudit().catch((reason: Error) => setError(reason.message))}>Refresh</button>
-          </div>
-          {filteredEvents.length === 0 ? <p className="muted">No audit events match this estimate.</p> : (
-            <div className="estimate-table-wrap">
-              <table className="estimate-table">
-                <thead>
-                  <tr>
-                    <SortTh table={eventTable} sortKey="action">Action</SortTh>
-                    <SortTh table={eventTable} sortKey="outcome">Outcome</SortTh>
-                    <SortTh table={eventTable} sortKey="person">Person</SortTh>
-                    <SortTh table={eventTable} sortKey="version" numeric>Version</SortTh>
-                    <SortTh table={eventTable} sortKey="when">When</SortTh>
-                  </tr>
-                </thead>
-                <tbody>
-                  {eventTable.rows.map((event) => (
-                    <tr key={event.id}>
-                      <td>{auditActionLabel(event.event)}</td>
-                      <td><span className={`outcome outcome-${auditOutcomeTone(event.outcome)}`}>{event.outcome}</span></td>
-                      <td>{event.actorName}</td>
-                      <td>{event.versionNumber == null ? "—" : <span className="pill">v{event.versionNumber}</span>}</td>
-                      <td>{display.dateTime(event.createdAt)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <Pager table={eventTable} label="events" />
+            ) : null}
+            {estimate.role === "owner" && estimate.status === "deleted" ? <button className="btn primary" type="button" onClick={() => void act("restore")}>Private restore</button> : null}
+            {estimate.role !== "owner" && <p className="muted">Only the owner can share, transfer, archive, or delete this estimate.</p>}
+          </details>
+          <details className="card pad" onToggle={event => { if (event.currentTarget.open) setShowComments(true); }}>
+            <summary>Comments</summary>
+            {showComments && <EstimateComments key={estimate.version.versionNumber} estimateId={estimate.id} version={estimate.version.versionNumber} />}
+          </details>
+          <details className="card pad" onToggle={event => { if (event.currentTarget.open) void loadAudit(); }}>
+            <summary>Audit trail</summary>
+            <div className="btn-row">
+              <input className="text-input" value={auditFilter} onChange={(event) => setAuditFilter(event.target.value)} placeholder="Filter actions or people" aria-label="Filter audit trail" />
+              <button className="btn" type="button" disabled={loadingAudit} onClick={() => void loadAudit()}>Refresh</button>
             </div>
-          )}
-        </section>
-      ) : null}
+            {loadingAudit ? <p role="status">Loading audit trail…</p> : filteredEvents.length === 0 ? <p className="muted">No audit events match this estimate.</p> : (
+              <div className="estimate-table-wrap">
+                <table className="estimate-table">
+                  <thead>
+                    <tr>
+                      <SortTh table={eventTable} sortKey="action">Action</SortTh>
+                      <SortTh table={eventTable} sortKey="outcome">Outcome</SortTh>
+                      <SortTh table={eventTable} sortKey="person">Person</SortTh>
+                      <SortTh table={eventTable} sortKey="version" numeric>Version</SortTh>
+                      <SortTh table={eventTable} sortKey="when">When</SortTh>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {eventTable.rows.map((event) => (
+                      <tr key={event.id}>
+                        <td>{auditActionLabel(event.event)}</td>
+                        <td><span className={`outcome outcome-${auditOutcomeTone(event.outcome)}`}>{event.outcome}</span></td>
+                        <td>{event.actorName}</td>
+                        <td>{event.versionNumber == null ? "—" : <span className="pill">v{event.versionNumber}</span>}</td>
+                        <td>{display.dateTime(event.createdAt)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <Pager table={eventTable} label="events" />
+              </div>
+            )}
+          </details>
+        </div>
+      </div>
     </div>
   );
 }

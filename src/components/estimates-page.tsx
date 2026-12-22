@@ -34,93 +34,143 @@ const IMPORT_SORTERS: Sorters<ListItem> = {
   updated: (item) => item.updatedAt,
 };
 
+const EMPTY_TAGS = { customer: "", businessUnit: "", department: "" };
+const SORT_LABELS = { name: "Name", monthly: "Monthly cost", upfront: "Upfront cost", updated: "Updated", category: "Category", tags: "Tags" };
+
 const TABS: Record<View, string> = { all: "all", active: "mine", archived: "archived" };
 
 export function EstimatesPage() {
   const [view, setView] = useState<View>("all");
   const [category, setCategory] = useState("");
-  const [tags, setTags] = useState({ customer: "", businessUnit: "", department: "" });
+  const [tags, setTags] = useState(EMPTY_TAGS);
+  const [query, setQuery] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [loading, setLoading] = useState(true);
   const { money, dateTime } = useDisplayFormat();
   const terms = useOrgTerms();
   const [items, setItems] = useState<ListItem[]>([]);
   const [error, setError] = useState("");
 
-  async function reload(next = view) {
-    const data = await api<{ estimates: ListItem[] }>(`/api/estimates?tab=${TABS[next]}`);
-    setItems(data.estimates);
-  }
-
   useEffect(() => {
-    void reload().catch((reason: Error) => setError(reason.message));
-    // The signed-in library loads once. View changes call reload directly.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    const controller = new AbortController();
+    void api<{ estimates: ListItem[] }>(`/api/estimates?tab=${TABS[view]}`, { signal: controller.signal })
+      .then(data => {
+        if (!controller.signal.aborted) setItems(data.estimates);
+      })
+      .catch((reason: Error) => {
+        if (!controller.signal.aborted) setError(reason.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [view, revision]);
 
+  const needle = query.trim().toLowerCase();
+  const filterCount = [category, ...Object.values(tags)].filter(Boolean).length;
   const categories = [...new Set(items.map((item) => item.category).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const options = (key: keyof typeof tags) => [...new Set(items.map((item) => item[key]).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const shown = useMemo(
-    () => items.filter((item) => (!category || item.category === category) && (Object.keys(tags) as (keyof typeof tags)[]).every((key) => !tags[key] || item[key] === tags[key])),
-    [items, category, tags],
+    () => items.filter(item =>
+      (!needle || [item.name, item.customer, item.businessUnit, item.department, item.category].some(value => value?.toLowerCase().includes(needle))) &&
+      (!category || item.category === category) &&
+      (Object.keys(tags) as (keyof typeof tags)[]).every(key => !tags[key] || item[key] === tags[key])),
+    [items, category, tags, needle],
   );
-  const importTable = useTable(shown, IMPORT_SORTERS, { initial: { key: "updated", dir: "desc" }, resetKey: `${view}|${category}|${tags.customer}|${tags.businessUnit}|${tags.department}` });
+  const importTable = useTable(shown, IMPORT_SORTERS, { initial: { key: "updated", dir: "desc" }, resetKey: `${view}|${needle}|${category}|${tags.customer}|${tags.businessUnit}|${tags.department}` });
   const tagFilters: { key: keyof typeof tags; label: string }[] = [
     { key: "customer", label: terms.record },
     ...terms.tags.map((key) => ({ key, label: key === "businessUnit" ? "Business unit" : "Department" })),
   ];
 
-  function chooseView(next: View) {
-    setView(next);
+  function clearFilters() {
+    setQuery("");
     setCategory("");
-    setError("");
-    void reload(next).catch((reason: Error) => setError(reason.message));
+    setTags(EMPTY_TAGS);
   }
 
+  function chooseView(next: View) {
+    clearFilters();
+    setError("");
+    setItems([]);
+    setLoading(true);
+    setView(next);
+    setRevision(value => value + 1);
+  }
+
+  const sort = importTable.sort;
   return (
-    <div className="page">
+    <div className="page estimate-library">
       <header className="page-head">
         <div>
           <div className="kicker">Estimates</div>
           <h1>Calculator estimates</h1>
-          <p>Open an Azure Calculator export or a saved AI quote. Refresh Azure pricing to compare costs before saving a new version. Original files and links stay with their versions.</p>
+          <p>Review saved Azure Calculator exports and AI quotes. Open an estimate to compare versions or preview new Azure prices.</p>
         </div>
-        <Link className="btn quiet" href="/settings#formats">Display formats</Link>
+        <UploadCostingButton emphasis="primary" onSaved={() => chooseView("all")} />
       </header>
-      {error ? <p className="warn">{error}</p> : null}
       <div className="estimate-toolbar">
+        <label className="field">
+          <span className="field-label">Find in this list</span>
+          <input className="text-input" type="search" placeholder="Name, category or tag" value={query} onChange={event => setQuery(event.target.value)} />
+        </label>
         <label className="field">
           <span className="field-label">View</span>
           <select className="text-input" aria-label="View" value={view} onChange={(event) => chooseView(event.target.value as View)}>
-            <option value="all">All</option>
-            <option value="active">Active</option>
+            <option value="all">All active</option>
+            <option value="active">My active</option>
             <option value="archived">Archived</option>
           </select>
         </label>
-        <label className="field">
-          <span className="field-label">Category</span>
-          <select className="text-input" aria-label="Category" value={category} onChange={(event) => setCategory(event.target.value)}>
-            <option value="">All categories</option>
-            {categories.map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
-        </label>
-        {tagFilters.map(({ key, label }) => options(key).length ? (
-          <label key={key} className="field">
-            <span className="field-label">{label}</span>
-            <select className="text-input" aria-label={label} value={tags[key]} onChange={(event) => setTags((current) => ({ ...current, [key]: event.target.value }))}>
-              <option value="">All</option>
-              {options(key).map((value) => <option key={value} value={value}>{value}</option>)}
+        <button type="button" className="btn" aria-expanded={filtersOpen} aria-controls="estimate-filters" onClick={() => setFiltersOpen(!filtersOpen)}>
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+            <path d="M2 5h16M5 10h10M8 15h4" />
+          </svg>
+          Filters{filterCount ? ` (${filterCount})` : ""}
+        </button>
+        {needle || filterCount ? <button type="button" className="text-btn" onClick={clearFilters}>Clear all</button> : null}
+      </div>
+      <div id="estimate-filters" hidden={!filtersOpen}>
+        <div className="estimate-filters">
+          <label className="field">
+            <span className="field-label">Category</span>
+            <select className="text-input" aria-label="Category" value={category} onChange={(event) => setCategory(event.target.value)}>
+              <option value="">All categories</option>
+              {categories.map((item) => <option key={item} value={item}>{item}</option>)}
             </select>
           </label>
-        ) : null)}
-        <UploadCostingButton emphasis="primary" onSaved={() => { void reload().catch((reason: Error) => setError(reason.message)); }} />
+          {tagFilters.map(({ key, label }) => options(key).length ? (
+            <label key={key} className="field">
+              <span className="field-label">{label}</span>
+              <select className="text-input" aria-label={label} value={tags[key]} onChange={(event) => setTags((current) => ({ ...current, [key]: event.target.value }))}>
+                <option value="">All</option>
+                {options(key).map((value) => <option key={value} value={value}>{value}</option>)}
+              </select>
+            </label>
+          ) : null)}
+          <label className="field">
+            <span className="field-label">Sort by</span>
+            <select className="text-input" value={sort?.key} onChange={event => {
+              const key = event.target.value;
+              importTable.toggle(key, ["monthly", "upfront", "updated"].includes(key));
+            }}>
+              {Object.entries(SORT_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+          </label>
+          {sort && <button type="button" className="btn" onClick={() => importTable.toggle(sort.key)}>
+            {sort.dir === "asc" ? "↑ Ascending" : "↓ Descending"}
+          </button>}
+        </div>
       </div>
-      {shown.length === 0 ? <p className="muted">No estimates in this view.</p> : (
+      {error ? <p className="warn" role="alert">{error} <button type="button" className="text-btn" onClick={() => chooseView(view)}>Retry</button></p>
+        : loading ? <p className="muted" role="status">Loading estimates…</p>
+        : shown.length === 0 ? <p className="muted" role="status">{needle || filterCount ? "No estimates match these filters." : "No estimates in this view."}</p> : (
         <div className="table-wrap">
-          <table className="data estimate-table">
+          <table className="data estimate-table" aria-label="Saved estimates">
             <thead>
               <tr>
-                <SortTh table={importTable} sortKey="name">Name</SortTh>
-                <SortTh table={importTable} sortKey="tags">Tagged</SortTh>
-                <SortTh table={importTable} sortKey="category">Category</SortTh>
+                <SortTh table={importTable} sortKey="name">Estimate</SortTh>
                 <SortTh table={importTable} sortKey="monthly" numeric>Monthly cost</SortTh>
                 <SortTh table={importTable} sortKey="upfront" numeric>Upfront cost</SortTh>
                 <SortTh table={importTable} sortKey="updated">Updated</SortTh>
@@ -130,15 +180,18 @@ export function EstimatesPage() {
             <tbody>
               {importTable.rows.map((item) => (
                 <tr key={item.id}>
-                  <td>{item.name}</td>
-                  <td>{[item.customer, item.businessUnit, item.department].filter(Boolean).join(" · ") || <span className="muted">Not tagged</span>}</td>
-                  <td>{item.category || "General"}</td>
-                  <td className="num">{money(item.monthlyTotal, item.currency)}</td>
-                  <td className="num">{money(item.upfrontTotal, item.currency)}</td>
-                  <td>{dateTime(item.updatedAt)}</td>
-                  <td><div className="btn-row"><Link className="btn quiet" href={`/estimates/${item.id}`}>View</Link>
-                    {item.refreshable && <Link className="btn quiet" href={`/estimates/${item.id}?refresh=${item.currentVersion}`}>Refresh Azure pricing</Link>}
-                  </div></td>
+                  <td className="estimate-name">
+                    <Link href={`/estimates/${item.id}`}>{item.name}</Link>
+                    <small>{[item.category || "General", item.customer, item.businessUnit, item.department].filter(Boolean).join(" · ")}</small>
+                  </td>
+                  <td className="num"><span>Monthly cost</span><strong>{money(item.monthlyTotal, item.currency)}</strong></td>
+                  <td className="num"><span>Upfront cost</span>{money(item.upfrontTotal, item.currency)}</td>
+                  <td className="estimate-updated"><span>Updated </span>{dateTime(item.updatedAt)}</td>
+                  <td className="estimate-actions">
+                    {item.refreshable
+                      ? <Link className="btn quiet" href={`/estimates/${item.id}?refresh=${item.currentVersion}`}>Refresh Azure pricing</Link>
+                      : <Link className="btn quiet" href={`/estimates/${item.id}`}>View estimate</Link>}
+                  </td>
                 </tr>
               ))}
             </tbody>
