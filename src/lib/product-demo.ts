@@ -107,8 +107,11 @@ export function demoQuote(v:Scenario, prices:DemoPrices, workbookMonthly:number|
 export function demoCsv(v: Scenario, prices: DemoPrices, workbookMonthly: number|null = null) {
   const q = demoQuote(v,prices,workbookMonthly);
   const rows = [
-    ["Meridian product demo", "Azure retail prices", "Canada Central", "USD before tax"],
-    ["Source","Microsoft Azure Retail Prices API", prices.source, prices.fetchedAt],
+    ["Meridian product demo", workbookMonthly == null ? "Azure retail prices" : "Mixed planning example", "Canada Central", "USD before tax"],
+    ...(workbookMonthly == null ? [["Source","Microsoft Azure Retail Prices API", prices.source, prices.fetchedAt]] : [
+      ["Application VMs and disks", "Azure Pricing Calculator export", "Fixed workbook subtotal"],
+      ["Other Azure meters", "Microsoft Azure Retail Prices API", prices.source, prices.fetchedAt],
+    ]),
     ["AI region",prices.aiRegion], ["AI rates per million tokens", "Input","Cached input","Output"],
     ...[mini.meters,mini.batch!].map((set,i)=>[i ? "Batch" : "Standard",prices.tokens[set.input],prices.tokens[set.cached!],prices.tokens[set.output!]]),
     ["AVD assumptions in CAD", "Licence / user", "Shared allowances / month", "Support / month", "Reserve %"],

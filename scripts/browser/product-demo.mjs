@@ -6,6 +6,8 @@ export async function checkProductDemo({page, step, live = false}) {
   const snapshot = JSON.parse(await readFile(new URL("../../src/lib/demo-retail-snapshot.json",import.meta.url),"utf8"));
   let served = snapshot;
   let down = true;
+  let lookups = 0;
+  page.on("request", req => { if (req.url().endsWith("/api/demo/prices")) lookups++; });
   if (!live) await page.route("**/api/demo/prices",route => {
     if (down) return route.fulfill({status:503,json:{error:"Offline"}});
     if (route.request().method() === "POST") served = {...snapshot, disk:16.75, source:"live"};
@@ -18,6 +20,49 @@ export async function checkProductDemo({page, step, live = false}) {
   const next = () => button("Next step").click();
   const pick = (name,n) => main.getByRole("combobox",{name,exact:true}).selectOption(String(n));
   const price = main.locator("[data-demo-total]");
+  step("Calculator is primary even before Azure retail is available");
+  const full = main.getByLabel("Azure Pricing Calculator workbook");
+  await expect(full).toBeVisible();
+  await expect(price).toHaveCount(0);
+  const upload = async (monthly, upfront, total = monthly + 29, currency = "CAD") => {
+    const book = new ExcelJS.Workbook();
+    const sheet = book.addWorksheet("Your Estimate");
+    sheet.addRows([["Currency",currency],["Service type","Region","Description","Estimated monthly cost","Estimated upfront cost"],
+      ["Microsoft Fabric","Canada Central","Trial capacity",monthly,upfront],
+      ["Support","","Developer",29,0],["Total","","",total,upfront]]);
+    await full.setInputFiles({name:"Private.xlsx",mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      buffer:Buffer.from(await book.xlsx.writeBuffer())});
+  };
+  await upload(200,500);
+  const current = main.getByRole("region",{name:"Current estimate",exact:true});
+  await button("Use Calculator estimate").click();
+  await expect(current).toContainText("CAD 229.00");
+  await expect(current).toContainText("CAD 500.00");
+  await upload(220,400,249,"USD");
+  await expect(main.getByRole("alert")).toContainText("currencies differ");
+  await expect(button("Apply new estimate")).toBeDisabled();
+  await button("Discard preview").click();
+  await upload(220,400,260);
+  await expect(main.getByRole("alert")).toContainText("current estimate is unchanged");
+  await expect(current).toContainText("CAD 229.00");
+  await upload(220,400);
+  await expect(main.getByRole("status")).toContainText("Monthly CAD 20.00");
+  await expect(current).toContainText("CAD 229.00");
+  await button("Apply new estimate").click();
+  await expect(current).toContainText("CAD 249.00");
+  await expect(current).toContainText("CAD 400.00");
+  const bill = page.waitForEvent("download");
+  await button("Download billing CSV").click();
+  const contents = await readFile(await(await bill).path(),"utf8");
+  expect(contents).toContain("Total,,,249,400");
+  expect(contents).not.toMatch(/AVD|retail|https:/i);
+  expect(page.url()).not.toMatch(/249|Private/);
+  expect(lookups).toBe(0);
+  await expect(button("Copy demo link")).toHaveCount(0);
+  expect(await main.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  await button("Remove estimate").click();
+  await button("Try retail example").click();
+  step("Separate retail walkthrough and optional VM-only workbook");
   if (!live) {
     await expect(main.getByRole("alert")).toContainText("Azure could not confirm");
     await expect(price).toHaveCount(0);

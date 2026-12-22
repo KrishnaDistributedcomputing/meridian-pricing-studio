@@ -51,7 +51,7 @@ export function DemoImport({ monthly, applied, onApply }: {
     <summary>Compare your Azure Pricing Calculator export</summary>
     <p>In <a href="https://azure.microsoft.com/pricing/calculator/" target="_blank" rel="noopener noreferrer">Azure Pricing Calculator ↗</a>, price the same Linux VMs and disks in Canada Central. Choose pay as you go and USD, then export to Excel.</p>
     <label className={s.file}>Calculator export (.xlsx, up to 2 MB)
-      <input type="file" accept=".xlsx" disabled={busy} onChange={e => {
+      <input type="file" accept=".xlsx" disabled={busy || applied} onChange={e => {
         const file = e.target.files?.[0];
         e.target.value = "";
         if (file) void read(file);
