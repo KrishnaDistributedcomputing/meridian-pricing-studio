@@ -6,6 +6,8 @@ Meridian is an independent pricing studio. It is not a Microsoft product. USD re
 
 ## Developer docs
 
+Use the [Meridian coding rules](AGENTS.md) to define acceptance criteria, verify changes and record evidence in the [pull request template](.github/pull_request_template.md).
+
 Architecture, data model, API, configuration and development guides are in [`docs/`](docs/README.md).
 
 ## Sign in

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { chromium, expect } from "@playwright/test";
+import { checkRegionalQuote } from "./regional-quote.mjs";
 import { checkCanvas } from "./canvas.mjs";
 import { checkEditor } from "./editor.mjs";
 import { checkContrast } from "./contrast.mjs";
@@ -124,6 +125,7 @@ try {
   browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH || undefined});
   for (viewport of [{width: 1360, height: 900}, {width: 390, height: 844}]) {
     await exercise(origin, async options => {
+      await checkRegionalQuote(options);
       await checkCanvas(options);
       await checkEditor(options);
     }, "design canvas and sheet workflow");

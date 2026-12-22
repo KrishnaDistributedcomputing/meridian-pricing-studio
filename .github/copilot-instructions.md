@@ -1,0 +1,1 @@
+Follow the [Meridian coding rules](../AGENTS.md) for this repository. Start with a user outcome and explicit pass criteria. Verify the affected workflow, add regression coverage for recurring errors and report observed results and any unverified checks. Leave consequential product and release decisions to the owner.
