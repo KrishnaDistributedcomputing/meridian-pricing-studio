@@ -27,6 +27,8 @@ namespace Meridian.VisualStudio
             await JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
             var commands = (IMenuCommandService)await GetServiceAsync(typeof(IMenuCommandService));
             var shell = (IVsUIShell)await GetServiceAsync(typeof(SVsUIShell));
+            if (commands == null || shell == null)
+                throw new InvalidOperationException("Visual Studio command services are unavailable.");
             commands.AddCommand(new MenuCommand((sender, args) => ShowPlanner(shell), OpenPlanner));
         }
 

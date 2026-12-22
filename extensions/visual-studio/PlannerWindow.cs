@@ -147,7 +147,7 @@ namespace Meridian.VisualStudio
 
             var footer = new StackPanel { Margin = new Thickness(20,10,20,12) };
             var links = new WrapPanel();
-            var agent = ActionButton("Ask _Meridian"), config = ActionButton("Copy MCP setup"), verify = ActionButton("Azure Pricing Calculator");
+            Button agent = ActionButton("Ask _Meridian"), config = ActionButton("Copy MCP setup"), verify = ActionButton("Azure Pricing Calculator");
             links.Children.Add(copy); links.Children.Add(agent); links.Children.Add(config); links.Children.Add(verify);
             footer.Children.Add(links);
             footer.Children.Add(Label("Only public workload inputs are sent. Verify the final estimate in Azure Pricing Calculator.",12,Slate));
@@ -165,9 +165,9 @@ namespace Meridian.VisualStudio
             currency.SelectionChanged += (s,e)=>ClearResult();
             circuits.SelectionChanged += (s,e)=>ClearResult();
             run.IsDefault = true;
-            run.Click += async (s,e)=>await Execute(false);
+            run.Click += GeneratePlan;
             cancel.Click += (s,e)=>active?.Cancel();
-            library.Click += async (s,e)=>await Execute(true);
+            library.Click += LoadDesigns;
             config.Click += (s,e)=>CopyText(Config,"MCP configuration copied. Merge the meridian entry into your solution’s .mcp.json.");
             open.Click += (s,e)=>{ if (Selected!=null) Launch(Portal+"/architectures/"+Uri.EscapeDataString(Selected.Id)); };
             agent.Click += (s,e)=>Launch(Portal+"/assistant"+(Selected==null?"":"?prompt="+Uri.EscapeDataString(Prompt())));
@@ -175,7 +175,7 @@ namespace Meridian.VisualStudio
             copy.Click += (s,e)=>{ if(report!=null) CopyText(Markdown(),"Report copied as Markdown."); };
             Closed += (s,e)=> { closing=true; active?.Cancel(); client.Dispose(); };
             ClearResult();
-            Loaded += async (s,e)=>await Execute(true);
+            Loaded += LoadDesigns;
         }
 
         static void Add(DockPanel panel, UIElement child, Dock side)
@@ -236,7 +236,9 @@ namespace Meridian.VisualStudio
             UpdateControls();
         }
 
-        async Task Execute(bool refresh)
+        async void LoadDesigns(object sender, RoutedEventArgs e) => await ExecuteAsync(true);
+        async void GeneratePlan(object sender, RoutedEventArgs e) => await ExecuteAsync(false);
+        async Task ExecuteAsync(bool refresh)
         {
             if(active!=null || closing || (!refresh && Selected==null)) return;
             var work=active=new CancellationTokenSource();
