@@ -152,7 +152,7 @@ function checksFor(model:CostModel) {
   return checks;
 }
 
-async function table(checks:Check[]) {
+async function table(checks:Check[],cacheOnly=false) {
   const clauses = [...new Set(checks.map(clause))];
   const reserved = new Set(checks.filter(c=>c.plan?.startsWith("ri-")).map(clause));
   // Keep each Azure URL bounded. Split long filters at a complete predicate.
@@ -171,7 +171,7 @@ async function table(checks:Check[]) {
   for (const group of groups) {
     const reservations=reserved.has(group[0]);
     const types=reservations ? "(priceType eq 'Consumption' or priceType eq 'Reservation')" : "priceType eq 'Consumption'";
-    const data = await queryPrices({currency:"USD",filter:types+" and ("+group.join(" or ")+")",maxPages:6,requireComplete:true});
+    const data = await queryPrices({currency:"USD",filter:types+" and ("+group.join(" or ")+")",maxPages:6,requireComplete:true,...(cacheOnly ? {cacheOnly:true} : {})});
     if (data.source === "stale" || !Number.isFinite(Date.parse(data.fetchedAt)) ||
         Date.now()-Date.parse(data.fetchedAt) >= 6*3600000)
       throw Error("Regional coverage needs fresh, complete prices.");
@@ -199,17 +199,31 @@ export async function regionalCoverage(model:CostModel):Promise<RegionalCoverage
   return result;
 }
 
-// The five gateway lines use the same bounded Azure lookup as the picker.
-// An optional control or absent meter still goes to its normal exact lookup.
-export async function gatewayPrices(model:CostModel,drafts:WorkDraft[]) {
-  const data = await table(checksFor(model));
-  const rates = new Map<WorkDraft,Result>();
+// The regional menu already downloaded the complete USD consumption tiers
+// for these charges. Reuse them only for the identical, published bill.
+// The gateway has a single bounded lookup. Other designs read cache only,
+// leaving a cold quote, manual review or unmatched charge on the exact path.
+export async function regionalPrices(model:CostModel,drafts:WorkDraft[]) {
+  const checks = checksFor(model);
+  const eligible = new Map<WorkDraft,Check>();
   for (const draft of drafts) {
-    if (draft.region !== model.region || model.meterSites[String(draft.role)] !== "primary") continue;
-    const check = rule(draft,"primary");
-    if (!check || (draft.kind !== "meter" && draft.kind !== "storage")) continue;
-    const items = candidates(check,data.items,model.region);
-    if (items.length) rates.set(draft,{...data,items});
+    const site=model.meterSites[String(draft.role)];
+    if(site!=="primary" && site!=="secondary") continue;
+    const region=site==="primary" ? model.region : model.secondaryRegion;
+    if(!region || draft.region!==region || modelOf(draft.model)!=="payg") continue;
+    if(draft.kind!=="storage" && (draft.kind!=="meter" || !draft.meterName ||
+      draft.sku || draft.skuIncludes || draft.meterId || draft.includeBaseCompute)) continue;
+    const check=rule(draft,site);
+    if(check?.meter && checks.some(item=>item.site===site && clause(item)===clause(check)))
+      eligible.set(draft,check);
+  }
+  const rates = new Map<WorkDraft,Result>();
+  if(!eligible.size) return rates;
+  const data = await table(checks,model.id!=="tenant-gateway");
+  for(const [draft,check] of eligible) {
+    const items = candidates(check,data.items,String(draft.region))
+      .filter(row=>!draft.skuEquals || row.skuName===draft.skuEquals);
+    if(items.length) rates.set(draft,{...data,items});
   }
   return rates;
 }

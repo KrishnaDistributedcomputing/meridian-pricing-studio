@@ -27,6 +27,14 @@ async function refresh() {
 }
 
 describe("Azure retail cooldowns and retries", () => {
+  it("never sends a cache-only region request to Microsoft or accepts it for a manual refresh",async()=>{
+    const {queryPrices,withLivePrices}=await import("./client");
+    const q={currency:"USD",filter:"serviceName eq 'Storage'",requireComplete:true,cacheOnly:true};
+    await expect(queryPrices(q)).rejects.toThrow("No fresh region list");
+    await expect(withLivePrices(()=>queryPrices(q))).rejects.toThrow("Manual review requires live prices");
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
   it("shares a simultaneous retail lookup but keeps a manual refresh independent",async()=>{
     const {queryPrices,withLivePrices}=await import("./client");
     upstream.mockResolvedValueOnce(ok(8)).mockResolvedValueOnce(ok(7));

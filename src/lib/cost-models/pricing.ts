@@ -5,7 +5,7 @@ import { billingBasisParts, billingBasisText } from "@/lib/pricing/basis";
 import { costLine, costSheet } from "@/lib/pricing/engine";
 import { blankDocument, MODEL_LABEL, type EstimateDocument } from "@/lib/pricing/types";
 import { sanitizeDocument, tagTemplateQuote } from "@/lib/sheets";
-import { gatewayPrices } from "./region-prices";
+import { regionalPrices } from "./region-prices";
 import { placementIssue } from "./region-guide";
 import { placeDrafts } from "./regions";
 import { regionLabel } from "@/lib/azure/regions";
@@ -28,7 +28,7 @@ export async function priceModel(model: CostModel, values: number[], name = mode
   const { drafts, labels } = modelDrafts(model.id, base);
   placeDrafts(costModels.find(item => item.id === model.id)!, model, drafts);
   if (model.withControls) addControls(model.region, values.slice(base.length), drafts, labels);
-  const regional = model.id === "tenant-gateway" ? await gatewayPrices(model,drafts).catch(()=>undefined) : undefined;
+  const regional = await regionalPrices(model,drafts).catch(()=>undefined);
   const { lines, warnings } = await quoteDrafts(drafts, "USD", 2, regional);
   const missing = drafts.flatMap((draft, i) => {
     const line = lines[i];

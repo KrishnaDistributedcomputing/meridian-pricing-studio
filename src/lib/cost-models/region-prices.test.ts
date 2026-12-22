@@ -113,3 +113,27 @@ it("checks VM disks and AKS fees even when node prices are present",async()=>{
   expect(filter).toContain("P20 LRS Disk");
   expect(lookup.mock.calls.every(([q])=>q.requireComplete)).toBe(true);
 });
+
+it("reuses matching consumption tiers on a relocated backup design without dropping distinct copies",async()=>{
+  const backup=locate(costModels.find(model=>model.id==="backup-archive")!,site)!;
+  const rows=[
+    rates[5],
+    {...rates[5],armRegionName:"eastus",retailPrice:7},
+    row("Storage","General Block Blob v2","Cool GRS","Cool GRS Data Stored","1 GB/Month",.03),
+    row("Storage","General Block Blob v2","Archive LRS","Archive LRS Data Stored","1 GB/Month",.001),
+    row("Key Vault","Key Vault","Standard","Operations","10K",.04),
+    row("Key Vault","Key Vault","Premium","Operations","10K",7),
+  ];
+  const lookup=vi.spyOn(retail,"queryPrices").mockResolvedValue({...live(rows),source:"cache"});
+  const {quote}=await priceModel(backup,[500,50,50]);
+  expect(quote.monthly).toBeCloseTo(760+500+1500+4);
+  expect(quote.source).toBe("cache");
+  expect(lookup.mock.calls.every(([q])=>q.cacheOnly && q.requireComplete)).toBe(true);
+  lookup.mockClear().mockImplementation(async q=>{
+    if(q.cacheOnly) throw Error("Cache miss");
+    return live(rows);
+  });
+  const direct=await priceModel(backup,[500,50,50]);
+  expect(direct.quote.monthly).toBeCloseTo(quote.monthly);
+  expect(lookup.mock.calls.some(([q])=>!q.cacheOnly)).toBe(true);
+});
