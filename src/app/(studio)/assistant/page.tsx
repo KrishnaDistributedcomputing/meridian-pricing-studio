@@ -3,6 +3,11 @@ import { Activity } from "./records";
 
 export const metadata = { title: "Ask Meridian · Azure planning" };
 
-export default async function AssistantPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
-  return (await searchParams).tab === "activity" ? <Activity /> : <Assistant />;
+export default async function AssistantPage({ searchParams }: {
+  searchParams: Promise<{ tab?: string; prompt?: string | string[] }>;
+}) {
+  const params=await searchParams;
+  // Deep links can populate a draft question. Only a deliberate submit starts a run.
+  const prompt=typeof params.prompt==="string" ? params.prompt.slice(0,1200) : "";
+  return params.tab === "activity" ? <Activity /> : <Assistant key={prompt} initialPrompt={prompt} />;
 }

@@ -13,7 +13,7 @@ const roboto = Roboto({ subsets: ["latin"], weight: ["400", "500", "700"], varia
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: { default: SITE_NAME, template: "%s" },
-  description: "Enterprise Azure what-if sheets priced from Microsoft's Retail Prices API. Compare pay as you go, reservations, and savings plans across regions.",
+  description: "Ask Meridian to draft Azure costs, architectures and deployment plans. Review Azure Pricing Calculator exports or connect an agent via MCP.",
   applicationName: "Meridian",
   openGraph: {
     type: "website",

@@ -6,6 +6,8 @@ const nextConfig: NextConfig = {
   // Let Node load ExcelJS. Its ZIP reader optionally loads an S3 client only for remote buckets.
   serverExternalPackages: ["exceljs", "@electric-sql/pglite", "pg", "nodemailer"],
   outputFileTracingIncludes: {
+    "/mcp/public": ["./.retail-cache/**/*"],
+    "/api/assistant": ["./.retail-cache/**/*"],
     "/api/cost-models": ["./.retail-cache/**/*"],
     "/api/cost-models/**": ["./.retail-cache/**/*"],
   },
@@ -20,6 +22,7 @@ const nextConfig: NextConfig = {
     const vary = [{ key: "Vary", value: "Accept" }];
     return [
       { source: "/", headers: vary },
+      { source: "/agents", headers: vary },
       { source: "/about", headers: vary },
       { source: "/contact", headers: vary },
       { source: "/privacy", headers: vary },

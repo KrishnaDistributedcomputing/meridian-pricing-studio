@@ -19,7 +19,8 @@ export const NEW_ESTIMATE: NavItem = {
  */
 export function appNavGroups(_role: AppRole): NavGroup[] {
   return [
-    { label: null, items: [{ href: "/overview", label: "Overview", hint: "Review uploaded costs and saved sheets by customer." }] },
+    { label: null, items: [{ href: "/overview", label: "Overview", hint: "Review uploaded costs and saved sheets by customer." },
+      { href: "/assistant", label: "Ask Meridian", hint: "Describe an Azure workload to draft costs, a design and a deployment plan." }] },
     {
       label: "Estimates",
       items: [
@@ -45,6 +46,7 @@ export function appNavGroups(_role: AppRole): NavGroup[] {
     {
       label: "Reference",
       items: [
+        { href: "/agents", label: "Connect an agent", hint: "Connect an MCP client and test the public planning tools." },
         { href: "/demo", label: "Product demo", hint: "Walk through a practice estimate from architecture to a shared quote." },
         { href: CATALOG_PATH, entry: CATALOG_ENTRY, label: CATALOG_TITLE, hint: "Compare Azure rates by region, unit and purchase option." },
         { href: "/compare", label: "Compare VM sizes", hint: "Compare two virtual machines, their specifications and regional rates." },
@@ -95,7 +97,7 @@ export function estimateNav(role: AppRole, platformAdmin = false) {
     group("Workload calculators", "/ai", "/fabric", "/avd"),
   ];
   const more = [
-    group("Planning", "/architectures", "/studio/changes", "/capacity"),
+    group("Planning", "/assistant", "/agents", "/architectures", "/studio/changes", "/capacity"),
     group("Guides & help", "/demo", "/engines", "/guide", "/docs", "/feedback", "/"),
     group("Workspace", "/customers", "/organization", "/audit", "/admin", "/azure-resources"),
     group("Preferences", "/settings", "/settings#formats"),

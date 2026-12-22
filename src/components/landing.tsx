@@ -66,11 +66,12 @@ export function Landing() {
           <div className={s.intro}>
             <span className={s.eyebrow}>Azure pricing &amp; FinOps studio</span>
             <h1 id="home-title">What will your <em>Azure</em> design cost?</h1>
-            <p>Choose from <a href="#cost-models">{costModels.length} cost models</a>, adjust Azure usage and share an itemized quote. Trace traffic across <Link href="/architectures">{costModels.length} animated architectures</Link> or import your Azure Pricing Calculator workbook.</p>
+            <p>Describe your workload. Meridian drafts an itemized estimate, an Azure design and a deployment plan. Explore <a href="#cost-models">{costModels.length} cost models</a> and <Link href="/architectures">{costModels.length} animated architectures</Link>.</p>
             <div className={s.actions}>
-              <Link className={s.primary} href="/calculator">Open calculator <Arrow /></Link>
-              <Link className={s.secondary} href="/demo"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2v12L14 8Z" fill="currentColor"/></svg>Try the demo</Link>
+              <Link className={s.primary} href="/assistant">Ask Meridian <Arrow /></Link>
+              <Link className={s.secondary} href="/calculator">Open calculator</Link>
             </div>
+            <p className={s.credit}><Link href="/agents">Connect an agent via MCP</Link> · <Link href="/demo">Try the demo</Link></p>
             <p className={s.credit}>List prices from <a href="https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices">Microsoft’s Azure Retail Prices API</a></p>
           </div>
           <LandingDiagram order={costModels.map(startingModel)} title={sample.title} nodes={sample.nodes} />

@@ -10,6 +10,7 @@ import { checkEditor } from "./editor.mjs";
 import { checkContrast } from "./contrast.mjs";
 import { checkArchitecture } from "./architectures.mjs";
 import { checkReview } from "./review.mjs";
+import { checkPublicMcp } from "./public-mcp.mjs";
 import { checkPlanning } from "./planning.mjs";
 import { checkImports } from "./imports.mjs";
 import { checkProductDemo, checkCostingDemo } from "./product-demo.mjs";
@@ -141,6 +142,7 @@ try {
       await checkCatalog(options);
     }, "version mapping and service pricing");
     if(sample || warm) await exercise(origin, opts=>checkCostingDemo({...opts,live:true}), "real release prices for costing demo", {guest:true});
+    await exercise(origin, checkPublicMcp, "public MCP and setup", {guest:true});
     await exercise(origin, checkProductDemo, "public interactive product tour", {guest:true});
     await exercise(origin, checkGuide, "Pricing guide and workspace navigation", {guest:true});
     await exercise(origin, checkFabric, "Fabric guided costing", {guest:true});

@@ -44,6 +44,15 @@ export function isMachinePath(pathname: string): boolean {
 export function markdownDocument(pathname: string): string | null {
   if (pathname === "/") return homeMarkdown();
   if (pathname === "/catalog" || pathname === CATALOG_ENTRY) return catalogMarkdown();
+  if (pathname === "/agents") return [
+    "# Connect an agent to Meridian", "",
+    "Use Streamable HTTP POST at " + SITE_URL + "/mcp/public without credentials. Never send customer data or private workbooks.",
+    "1. Find a design with architecture_search. Inspect its inputs and defaults with architecture_get.",
+    "2. Confirm region, currency and sizing. Call plan_workload with section set to summary, then request design or plan for details.",
+    "3. For standalone services, AVD, Fabric or AI, use engine_inputs and estimate_calculate. Check individual meters with rates_lookup.",
+    "Report missing prices and readiness blockers. Validate the final estimate in Azure Pricing Calculator. Public tools cannot save or deploy.",
+    "", mdLink("Setup and connection test", "/agents"), mdLink("Architecture library", "/architectures"), "",
+  ].join("\n");
   if (pathname === "/demo") return [
     "# Meridian interactive product demo", "",
     "Use your Azure Pricing Calculator Excel export as the primary source for a billing estimate. Check monthly and upfront totals, compare a new export and download a CSV in your browser. No sign-in is required. The separate retail example uses Microsoft list prices and sample assumptions.",
@@ -306,6 +315,9 @@ export function llmsTxt(): string {
     modelNote, "", budgetNote, "",
     "Microsoft’s Azure Retail Prices API supplies public list rates. Check the currency, region, SKU, pricing date and whether a price came from cache. Actual charges depend on usage, licensing, agreements, credits and taxes. The public rates exclude customer-specific discounts.",
     "",
+    "## Agent access", "",
+    "Streamable HTTP POST " + SITE_URL + "/mcp/public supports public costing, design and deployment planning. Use no credentials or customer data. Start with architecture_search and architecture_get, then plan_workload. Check exclusions and readiness before presenting a plan.",
+    mdLink("Connect an MCP agent", "/agents"), "",
     "## Public tools and explanations",
     "",
     mdLink("Home", "/"), ...costingLinks(),
