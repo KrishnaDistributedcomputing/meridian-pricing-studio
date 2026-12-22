@@ -30,6 +30,20 @@ describe("Calculator billing estimates", () => {
     expect(csv).not.toMatch(/AVD|retail|Reopen|https:/i);
   });
 
+  it("recognizes the standard service category, sparse support and licensing footer", () => {
+    const quote = parseBillingWorkbook([{name:"Your Estimate", formats:[], rows:[
+      ["Currency","USD"],
+      ["Service category","Service type","Custom name","Region","Description","Estimated monthly cost","Estimated upfront cost"],
+      ["Networking","Application Gateway","","East US","WAF v2","$325.87","$0.00"],
+      ["Support","Support","","","Developer","$29.00",""],
+      ["Licensing program","Microsoft Customer Agreement"],
+      ["Total","","","","","$354.87","$0.00"],
+    ]}]);
+    expect(quote.monthlyTotal).toBe("354.87");
+    expect(quote.agreement).toBe("Microsoft Customer Agreement");
+    expect(quote.lines[1]).toMatchObject({service:"Support", monthlyCost:"29.00",upfrontCost:"0"});
+  });
+
   it("compares two exports without replacing the original or converting currencies", () => {
     const current = billingEstimate(parseBillingWorkbook([example()]), "");
     const changed = example();

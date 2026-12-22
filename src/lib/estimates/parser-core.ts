@@ -409,7 +409,9 @@ export function parseBillingWorkbook(sheets: WorkbookSheet[]): ParsedEstimate {
     if (code) codes.push(code);
     if (kind === "total") continue;
     const monthlyCost = charge(m);
-    const upfrontCost = charge(u);
+    // The Calculator leaves the upfront field empty on monthly support plans.
+    // Reconciliation below still requires an explicit upfront total for the estimate.
+    const upfrontCost = kind === "support" && "blank" in parseAmount(u) ? "0" : charge(u);
     if (kind === "support") {
       estimate.lines.push({
         lineOrder: estimate.lines.length + 1, service: "Support", label: estimate.supportPlan,
