@@ -13,6 +13,9 @@ NEXT_OUTPUT=standalone npx next build
 out=.azure-dist/app
 rm -rf .azure-dist && mkdir -p "$out"
 cp -R .next/standalone/. "$out/"
+# Public rates only, generated before the Azure login. Missing rates retain the usual live lookup.
+timeout 360 node scripts/prepare-retail.mjs || echo "Retail warm-up incomplete. Live pricing remains enabled."
+[ ! -d .retail-cache ] || cp -R .retail-cache "$out/.retail-cache"
 rm -f "$out/.env" "$out"/.env.*
 mkdir -p "$out/.next" && cp -R .next/static "$out/.next/static"
 [ -d public ] && cp -R public "$out/public"

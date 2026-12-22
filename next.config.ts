@@ -5,6 +5,10 @@ const nextConfig: NextConfig = {
   ...(process.env.NEXT_OUTPUT === "standalone" ? { output: "standalone" as const } : {}),
   // Let Node load ExcelJS. Its ZIP reader optionally loads an S3 client only for remote buckets.
   serverExternalPackages: ["exceljs", "@electric-sql/pglite", "pg", "nodemailer"],
+  outputFileTracingIncludes: {
+    "/api/cost-models": ["./.retail-cache/**/*"],
+    "/api/cost-models/**": ["./.retail-cache/**/*"],
+  },
   poweredByHeader: false,
   async redirects() {
     return [{ source: "/architectures/fabric", destination: "/fabric", permanent: false }];
