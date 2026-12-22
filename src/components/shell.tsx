@@ -6,11 +6,13 @@ import { isCalculator } from "@/lib/calculator-links";
 import { SiteFooter } from "./site-footer";
 import { BrandName } from "./brand-name";
 import { PageExtras } from "./page-extras";
+import { Dialog } from "./ui";
+import "./estimate-review.css";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { forgetSession, loadSession, useOrgTerms } from "@/lib/session-client";
 import { OrgSwitcher, type ShellOrg } from "./org-switcher";
-import { NEW_ESTIMATE, accountNav, appNavGroups, isNavActive, type AppRole } from "@/lib/nav";
+import { NEW_ESTIMATE, accountNav, appNavGroups, estimateNav, isNavActive, type AppRole, type NavGroup } from "@/lib/nav";
 import { currentCustomer, onRecentChange, recentSheets, setActiveOrg, type RecentRef } from "@/lib/recent";
 
 const TITLES: Record<string, string> = {
@@ -192,8 +194,10 @@ export function Shell({
   const router = useRouter();
   const accountRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const navToggle = useRef<HTMLButtonElement>(null);
   const [theme, setTheme] = useState("light");
   const [navOpen, setNavOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [viewer, setViewer] = useState<{ username: string; role: AppRole; org: ShellOrg | null; platformAdmin: boolean } | null>(
     username ? { username, role: role === "admin" ? "admin" : "member", org: org ?? null, platformAdmin: Boolean(platformAdmin) } : null,
@@ -220,6 +224,7 @@ export function Shell({
   useEffect(() => {
     setNavOpen(false);
     setAccountOpen(false);
+    setToolsOpen(false);
   }, [pathname]);
 
   // One-click return to the customer and sheets this person was last working on.
@@ -251,8 +256,11 @@ export function Shell({
   // "/" jumps to search from anywhere that isn't already a text field; Escape closes open menus.
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
+      // Native dialogs handle their own Escape and restore the opening button.
+      if (event.target instanceof Element && event.target.closest("dialog")) return;
       if (event.key === "Escape") {
         setAccountOpen(false);
+        if (navToggle.current?.getAttribute("aria-expanded") === "true") navToggle.current.focus();
         setNavOpen(false);
         return;
       }
@@ -294,14 +302,53 @@ export function Shell({
   }
 
   const terms = useOrgTerms();
-  const groups = appNavGroups(viewer?.role ?? null);
+  const costing = isNavActive(pathname, "/estimates") ? estimateNav(viewer?.role ?? null, viewer?.platformAdmin) : null;
+  const groups = costing?.primary ?? appNavGroups(viewer?.role ?? null);
   const accountLinks = accountNav(viewer?.role ?? null, viewer?.platformAdmin);
+
+  function closeNavigation() {
+    setNavOpen(false);
+    setToolsOpen(false);
+  }
+
+  function renderGroups(sections: NavGroup[]) {
+    return sections.map((group, index) => (
+      <div key={group.label ?? index} className="nav-group" role="group" aria-label={group.label ?? undefined}>
+        {group.label ? <div className="nav-heading" aria-hidden="true">{group.label}</div> : null}
+        {group.items.map((link) => (
+          <Link key={link.href} href={link.entry ?? link.href} title={link.hint} aria-current={isNavActive(pathname, link.href) ? "page" : undefined} onClick={closeNavigation}>
+            <NavIcon href={link.href} />
+            {link.href === "/customers" ? terms.records : link.label}
+          </Link>
+        ))}
+      </div>
+    ));
+  }
+
+  const recentLinks = viewer && (recent.customer || recent.sheets.length) ? (
+    <nav className="nav nav-recent" aria-label="Jump back in">
+      <div className="nav-heading" aria-hidden="true">Jump back in</div>
+      {recent.customer ? (
+        <Link href={`/overview?customer=${encodeURIComponent(recent.customer.id)}`} title="This customer's costs and estimates" onClick={closeNavigation}>
+          <NavIcon href="/customers" />
+          <span className="nav-recent-name">{recent.customer.name}</span>
+        </Link>
+      ) : null}
+      {recent.sheets.map((sheet) => (
+        <Link key={sheet.id} href={`/s/${sheet.id}`} title={`Open ${sheet.name}`} aria-current={pathname === `/s/${sheet.id}` ? "page" : undefined} onClick={closeNavigation}>
+          <NavIcon href="/estimates" />
+          <span className="nav-recent-name">{sheet.name}</span>
+        </Link>
+      ))}
+    </nav>
+  ) : null;
 
   return (
     <div className={`app-shell${navOpen ? " nav-open" : ""}`}>
       <header className="portal-bar">
         <button
           type="button"
+          ref={navToggle}
           className="nav-toggle"
           aria-label={navOpen ? "Close navigation" : "Open navigation"}
           aria-expanded={navOpen}
@@ -328,7 +375,7 @@ export function Shell({
           <input ref={searchRef} name="q" type="search" placeholder="Search Azure services" aria-label="Search services" aria-keyshortcuts="/" />
           <kbd aria-hidden="true">/</kbd>
         </form>
-        <span className="portal-meta">{isCalculator(pathname) ? "Modeling" : pathname === "/studio/changes" ? "Review" : "Retail rates"}</span>
+        <span className="portal-meta">{isCalculator(pathname) ? "Modeling" : pathname === "/studio/changes" ? "Review" : costing ? "Saved estimates" : "Retail rates"}</span>
         <div className="portal-account" ref={accountRef}>
           {viewer ? (
             <>
@@ -352,7 +399,7 @@ export function Shell({
         </div>
       </header>
       {navOpen ? <button type="button" className="nav-scrim" aria-label="Close navigation" onClick={() => setNavOpen(false)} /> : null}
-      <aside className="sidebar">
+      <aside className={costing ? "sidebar estimate-sidebar" : "sidebar"}>
         {viewer?.org ? <OrgSwitcher org={viewer.org} onNavigate={() => setNavOpen(false)} /> : null}
         {viewer ? (
           <Link
@@ -367,55 +414,49 @@ export function Shell({
           </Link>
         ) : null}
         <nav className="nav" aria-label="Workspace">
-          {groups.map((group, index) => (
-            <div key={group.label ?? index} className="nav-group" role="group" aria-label={group.label ?? undefined}>
-              {group.label ? <div className="nav-heading" aria-hidden="true">{group.label}</div> : null}
-              {group.items.map((link) => (
-                <Link key={link.href} href={link.entry ?? link.href} title={link.hint} aria-current={isNavActive(pathname, link.href) ? "page" : undefined} onClick={() => setNavOpen(false)}>
-                  <NavIcon href={link.href} />
-                  {link.href === "/customers" ? terms.records : link.label}
-                </Link>
-              ))}
-            </div>
-          ))}
+          {renderGroups(groups)}
         </nav>
-        {viewer && (recent.customer || recent.sheets.length) ? (
-          <nav className="nav nav-recent" aria-label="Jump back in">
-            <div className="nav-heading" aria-hidden="true">Jump back in</div>
-            {recent.customer ? (
-              <Link href={`/overview?customer=${encodeURIComponent(recent.customer.id)}`} title="This customer's costs and estimates" onClick={() => setNavOpen(false)}>
-                <NavIcon href="/customers" />
-                <span className="nav-recent-name">{recent.customer.name}</span>
-              </Link>
-            ) : null}
-            {recent.sheets.map((sheet) => (
-              <Link key={sheet.id} href={`/s/${sheet.id}`} title={`Open ${sheet.name}`} aria-current={pathname === `/s/${sheet.id}` ? "page" : undefined} onClick={() => setNavOpen(false)}>
-                <NavIcon href="/estimates" />
-                <span className="nav-recent-name">{sheet.name}</span>
-              </Link>
-            ))}
-          </nav>
-        ) : null}
-        <div className="side-foot">
-          <nav className="nav nav-account" aria-label="Account">
-            {accountLinks.map((link) => (
-              <Link key={link.href} href={link.href} title={link.hint} aria-current={isNavActive(pathname, link.href) ? "page" : undefined} onClick={() => setNavOpen(false)}>
-                <NavIcon href={link.href} />
-                {link.href === "/customers" ? terms.records : link.label}
-              </Link>
-            ))}
-          </nav>
-          <Link href="/" className="public-home">Public home</Link>
-          {!viewer ? (
-            <button type="button" className="btn quiet" onClick={toggleTheme}>
-              {theme === "dark" ? "Light mode" : "Dark mode"}
-            </button>
-          ) : null}
-        </div>
+        {costing ? (
+          <button className="estimate-more" type="button" aria-haspopup="dialog" onClick={() => setToolsOpen(true)}>
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="currentColor" aria-hidden="true">
+              <circle cx="4" cy="10" r="1.6" /><circle cx="10" cy="10" r="1.6" /><circle cx="16" cy="10" r="1.6" />
+            </svg>
+            More tools
+          </button>
+        ) : (
+          <>
+            {recentLinks}
+            <div className="side-foot">
+              <nav className="nav nav-account" aria-label="Account">
+                {accountLinks.map((link) => (
+                  <Link key={link.href} href={link.href} title={link.hint} aria-current={isNavActive(pathname, link.href) ? "page" : undefined} onClick={() => setNavOpen(false)}>
+                    <NavIcon href={link.href} />
+                    {link.href === "/customers" ? terms.records : link.label}
+                  </Link>
+                ))}
+              </nav>
+              <Link href="/" className="public-home">Public home</Link>
+              {!viewer ? (
+                <button type="button" className="btn quiet" onClick={toggleTheme}>
+                  {theme === "dark" ? "Light mode" : "Dark mode"}
+                </button>
+              ) : null}
+            </div>
+          </>
+        )}
       </aside>
+      {costing && (
+        <Dialog title="More tools" open={toolsOpen} onClose={() => setToolsOpen(false)}>
+          <nav className="nav estimate-tool-grid" aria-label="More tools">
+            {renderGroups(costing.more)}
+          </nav>
+          {recentLinks}
+          {viewer && <PageExtras pathname={pathname} compact />}
+        </Dialog>
+      )}
       <div className="main">
         {children}
-        {viewer ? <PageExtras pathname={pathname} /> : null}
+        {viewer && !costing ? <PageExtras pathname={pathname} /> : null}
       </div>
       <SiteFooter variant="app" />
     </div>

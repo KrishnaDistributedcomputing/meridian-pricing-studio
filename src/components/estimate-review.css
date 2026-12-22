@@ -1,0 +1,90 @@
+/* Quoted costs stay in the sidebar. Auxiliary links live in the shared modal. */
+.estimate-sidebar .nav-heading { color: var(--muted); }
+.estimate-sidebar .nav a { white-space: normal; min-height: 40px; }
+.estimate-sidebar .nav a[aria-current="page"] { color: var(--accent-text); }
+.estimate-more {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--line);
+  padding: 10px;
+  color: var(--ink);
+  font-weight: 600;
+}
+.estimate-more:hover { background: var(--bg-hover); }
+.nav.estimate-tool-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr));
+  gap: 16px;
+  margin-block: 16px;
+}
+.estimate-tool-grid .nav-group { min-width: 0; margin: 0; }
+.estimate-tool-grid .nav-heading { color: var(--muted); }
+.estimate-tool-grid a { white-space: normal; overflow-wrap: anywhere; min-height: 40px; }
+.estimate-tool-grid ~ .page-extras { margin-top: 12px; padding: 12px 0 0; }
+.estimate-tool-grid ~ .page-extras .page-extras-row { padding: 0; }
+
+.estimate-library .page-head > div:first-child { flex: 1 1 420px; }
+.estimate-library .estimate-toolbar .field:first-child { flex: 1 1 220px; }
+.estimate-library .estimate-toolbar .field:nth-child(2) { width: 150px; }
+.estimate-library .estimate-toolbar .btn { margin-left: 0; }
+.estimate-library .estimate-toolbar .text-btn { min-height: 40px; }
+.estimate-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  background: var(--bg-elev);
+  border-radius: var(--radius);
+}
+.estimate-library .estimate-table td { white-space: normal; vertical-align: middle; padding: 12px 10px; overflow-wrap: anywhere; }
+.estimate-library td.estimate-name { width: 34%; }
+.estimate-library .estimate-name a { color: var(--accent-text); font-weight: 650; text-underline-offset: 3px; }
+.estimate-library .estimate-name small { display: block; color: var(--muted); margin-top: 4px; font-size: 12px; }
+.estimate-library .estimate-updated { color: var(--muted); font-size: 13px; }
+.estimate-library td.num span, .estimate-updated span { display: none; }
+.estimate-library .pager { padding: 10px; }
+.estimate-library .estimate-actions .btn { white-space: normal; text-align: center; }
+
+.estimate-detail .page-head h1, .estimate-detail .estimate-kpis dd { overflow-wrap: anywhere; }
+.estimate-detail .estimate-tabs { flex-wrap: wrap; }
+.estimate-detail .estimate-tabs button { min-height: 44px; }
+.estimate-detail .estimate-tabs button.on { color: var(--accent-text); border-color: var(--accent-text); }
+.estimate-manage > details.card { padding-block: 0; }
+.estimate-manage > details[open] { padding-bottom: 16px; }
+.estimate-manage > details > summary { min-height: 44px; padding-block: 12px; font-weight: 600; cursor: pointer; }
+.estimate-manage .comments.card { padding: 0; border: none; box-shadow: none; }
+.estimate-more:focus-visible, .estimate-manage summary:focus-visible, .estimate-detail .estimate-tabs button:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -2px;
+}
+@media (max-width: 991px) {
+  .app-shell:not(.nav-open) .estimate-sidebar { visibility: hidden; }
+  .estimate-tool-grid a, .estimate-sidebar .nav a { min-height: 44px; }
+}
+@media (max-width: 760px) {
+  .estimate-library .estimate-toolbar { gap: 8px; }
+  .estimate-library .estimate-toolbar .field:first-child { flex-basis: 100%; }
+  .estimate-library .estimate-toolbar .field:nth-child(2) { flex: 1 1 115px; }
+  .estimate-library .estimate-table, .estimate-library .estimate-table tbody { display: block; }
+  .estimate-library .estimate-table thead { display: none; }
+  .estimate-library .estimate-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    border-bottom: 1px solid var(--line);
+    padding: 16px;
+  }
+  .estimate-library .estimate-table td { width: auto; padding: 0; border: 0; text-align: left; }
+  .estimate-library td:not(.num) { grid-column: 1 / -1; }
+  .estimate-library td.num span { display: block; color: var(--muted); font-size: 12px; margin-bottom: 3px; }
+  .estimate-library .estimate-updated span { display: inline; }
+  .estimate-library .estimate-actions .btn { width: 100%; min-height: 44px; }
+  .estimate-detail .estimate-tabs button { flex: 1 0 auto; padding-inline: 6px; }
+}

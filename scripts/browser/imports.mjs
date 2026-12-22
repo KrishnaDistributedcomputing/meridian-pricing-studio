@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
 import { expect } from "@playwright/test";
+import { checkEstimateNavigation } from "./estimate-navigation.mjs";
 
 export async function checkImports({ page, origin, step }) {
   step("create isolated import");
@@ -11,7 +12,7 @@ export async function checkImports({ page, origin, step }) {
   expect(result.status()).toBe(201);
   const { id } = await result.json();
   const versions = async () => (await (await page.request.get("/api/estimates/" + id)).json()).versions;
-  await page.goto("/estimates/" + id);
+  await checkEstimateNavigation(page, id, step);
   await page.getByRole("tab", { name: "Versions" }).click();
   const workbook = new ExcelJS.Workbook();
   workbook.addWorksheet("Custom").addRows([["Mystery export"], ["Widget", "Place", "Fee"], ["Virtual Machines", "East US", "$10.00"]]);

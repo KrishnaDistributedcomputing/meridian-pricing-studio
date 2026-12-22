@@ -73,6 +73,38 @@ export function accountNav(_role: AppRole, platformAdmin = false): NavItem[] {
   ];
 }
 
+/** Keep the review sidebar short. Every other authorized link stays in More tools. */
+export function estimateNav(role: AppRole, platformAdmin = false) {
+  const remaining = new Map([...appNav(role), ...accountNav(role, platformAdmin)].map(item => [item.href, item]));
+  remaining.set("/", { href: "/", label: "Public home" });
+  remaining.set("/settings#formats", { href: "/settings#formats", label: "Display formats" });
+
+  function group(label: string, ...paths: string[]): NavGroup {
+    const items: NavItem[] = [];
+    for (const path of paths) {
+      const item = remaining.get(path);
+      if (item) items.push(item);
+      remaining.delete(path);
+    }
+    return { label, items };
+  }
+
+  const primary = [
+    group("Estimates", "/estimates", "/overview", "/calculator"),
+    group("Azure prices", CATALOG_PATH, "/compare"),
+    group("Workload calculators", "/ai", "/fabric", "/avd"),
+  ];
+  const more = [
+    group("Planning", "/architectures", "/studio/changes", "/capacity"),
+    group("Guides & help", "/demo", "/engines", "/guide", "/docs", "/feedback", "/"),
+    group("Workspace", "/customers", "/organization", "/audit", "/admin", "/azure-resources"),
+    group("Preferences", "/settings", "/settings#formats"),
+  ];
+  // New workspace tools stay accessible without expanding the costing sidebar.
+  if (remaining.size) more.push({ label: "Other tools", items: [...remaining.values()] });
+  return { primary, more };
+}
+
 export function isNavActive(pathname: string, href: string): boolean {
   if (href === "/calculator" && pathname === "/studio/calculator") return true;
   if (href === "/studio") return pathname === "/studio";

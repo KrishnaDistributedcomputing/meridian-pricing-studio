@@ -10,7 +10,7 @@ const FeedbackForm = dynamic(() => import("./feedback-form").then((entry) => ent
   loading: () => <p role="status">Loading form…</p>,
 });
 
-export function PageExtras({ pathname }: { pathname: string }) {
+export function PageExtras({ pathname, compact = false }: { pathname: string; compact?: boolean }) {
   const [open, setOpen] = useState(false);
   if (pathname === "/feedback") return null;
   const params = new URLSearchParams({ page: pathname });
@@ -21,7 +21,7 @@ export function PageExtras({ pathname }: { pathname: string }) {
       <div className="page-extras-row">
         <span className="muted">Have an idea or an issue with this page?</span>
         <div className="btn-row">
-          <Link href="/feedback" className="text-btn">Your feedback</Link>
+          {!compact && <Link href="/feedback" className="text-btn">Your feedback</Link>}
           <button type="button" className="btn quiet" onClick={() => setOpen(true)}>Send feedback</button>
         </div>
       </div>
