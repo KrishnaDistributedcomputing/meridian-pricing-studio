@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommandTable xmlns="http://schemas.microsoft.com/VisualStudio/2005-10-18/CommandTable">
+  <Extern href="stdidcmd.h" />
+  <Extern href="vsshlids.h" />
+  <Commands package="guidMeridianPackage">
+    <Groups>
+      <Group guid="guidMeridianCommandSet" id="PlannerGroup" priority="0x0600">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_MENU_TOOLS" />
+      </Group>
+    </Groups>
+    <Buttons>
+      <Button guid="guidMeridianCommandSet" id="OpenPlanner" priority="0x0100" type="Button">
+        <Parent guid="guidMeridianCommandSet" id="PlannerGroup" />
+        <Strings>
+          <ButtonText>Meridian Azure Planner</ButtonText>
+        </Strings>
+      </Button>
+    </Buttons>
+  </Commands>
+  <Symbols>
+    <GuidSymbol name="guidMeridianPackage" value="{f1f8f1bb-fc76-459a-b8ed-e4e9e8b05427}" />
+    <GuidSymbol name="guidMeridianCommandSet" value="{b8b8940b-3fa0-4628-8f5a-03450a178f45}">
+      <IDSymbol name="PlannerGroup" value="0x1020" />
+      <IDSymbol name="OpenPlanner" value="0x0100" />
+    </GuidSymbol>
+  </Symbols>
+</CommandTable>

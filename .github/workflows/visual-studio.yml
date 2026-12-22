@@ -1,0 +1,41 @@
+name: Visual Studio extension
+
+on:
+  pull_request:
+    paths:
+      - "extensions/visual-studio/**"
+      - ".github/workflows/visual-studio.yml"
+  push:
+    branches: [main]
+    paths:
+      - "extensions/visual-studio/**"
+      - ".github/workflows/visual-studio.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  vsix:
+    name: Build and test Meridian VSIX
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: microsoft/setup-msbuild@v3
+      - name: Build, run client tests and inspect the installer
+        working-directory: extensions/visual-studio
+        shell: pwsh
+        run: ./build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Meridian-VisualStudio
+          path: extensions/visual-studio/bin/Release/Meridian.vsix
+          if-no-files-found: error
+          retention-days: 30
+      - name: Check the public ExpressRoute plan on Meridian
+        working-directory: extensions/visual-studio
+        shell: pwsh
+        run: ./obj/ClientTests.exe --live
