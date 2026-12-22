@@ -144,7 +144,7 @@ export function FeedbackInbox() {
                   {item.expected ? <><dt>Expected</dt><dd>{item.expected}</dd></> : null}
                 </dl>
               ) : null}
-              {item.sheetId ? <p className={styles.meta}>From <Link href={`/s/${encodeURIComponent(item.sheetId)}`}>a what-if sheet</Link> (opens if you have access).</p> : item.page ? <p className={styles.meta}>From {item.page}</p> : null}
+              {item.sheetId ? <p className={styles.meta}>From <Link href={`/s/${encodeURIComponent(item.sheetId)}`}>a quote</Link> (opens if you have access).</p> : item.page ? <p className={styles.meta}>From {item.page}</p> : null}
               <div className="feedback-triage">
                 <input className="text-input" aria-label="Reply to the person who sent it" placeholder="Reply visible to the sender (optional)" maxLength={2000}
                   disabled={saving === item.id} value={notes[item.id] ?? item.adminNote} onChange={(event) => setNotes({ ...notes, [item.id]: event.target.value })} />

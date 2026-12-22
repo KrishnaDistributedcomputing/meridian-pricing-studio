@@ -5,7 +5,7 @@ import { pageMeta } from "@/lib/agent/site";
 export const metadata: Metadata = pageMeta({
   path: "/engines",
   title: "Cost engines — Meridian",
-  description: "How Meridian works out every figure: Azure calculator estimates, list-price sheets, commitments, forecasts, growth, return on investment and AI token costs.",
+  description: "How Meridian works out every figure: Azure calculator estimates, quotes, commitments, forecasts, growth, return on investment and AI token costs.",
 });
 
 type Engine = { name: string; answers: string; source: string; how: string[]; where: { href: string; label: string } };
@@ -33,17 +33,10 @@ const ENGINES: Engine[] = [
     where: { href: "/avd", label: "Calculate AVD costs" },
   },
   {
-    name: "What-if sheets",
-    answers: "What would this design cost, and which option is cheaper?",
-    source: "Microsoft Retail Prices API (list prices)",
-    how: ["Each line is matched to its retail meter in the chosen region.", "Hourly meters × 730 hours a month × quantity; usage meters × monthly usage.", "Then reservation, savings plan or Spot rates, Hybrid Benefit, Dev/Test and the customer's agreement discount."],
-    where: { href: "/sheets", label: "What-if sheets" },
-  },
-  {
     name: "Refresh Azure pricing",
     answers: "How would current retail rates change my costs?",
     source: "Your saved costs and the Azure Retail Prices API",
-    how: ["Compare monthly, annual and upfront totals before saving.", "Review each line. Unmatched charges keep their saved amounts.", "Confirm to update a what-if sheet in place or save a new version of a calculator estimate."],
+    how: ["Compare monthly, annual and upfront totals before saving.", "Review each line. Unmatched charges keep their saved amounts.", "Confirm to update a quote in place or save a new version of a calculator estimate."],
     where: { href: "/guide#refresh", label: "How to review a price refresh" },
   },
   {
@@ -56,16 +49,16 @@ const ENGINES: Engine[] = [
   {
     name: "Budget and forecast",
     answers: "What will we spend month by month while we move?",
-    source: "A sheet's cost, migration waves and budget",
+    source: "A quote’s cost, migration waves and budget",
     how: ["Each workload group starts in its wave month and ramps over its ramp months.", "Organic growth compounds monthly.", "Months at or above the alert share of the budget are flagged."],
-    where: { href: "/sheets", label: "In a sheet: Budget & forecast" },
+    where: { href: "/overview", label: "Open a quote for Budget & forecast" },
   },
   {
     name: "Growth over 1, 3 and 5 years",
     answers: "What does today's monthly cost become as usage grows?",
-    source: "A sheet's or estimate's monthly and upfront cost",
+    source: "A quote’s or estimate's monthly and upfront cost",
     how: ["Monthly cost grows by the yearly rate, compounded monthly, at today's prices.", "Shows total spend, the year's spend and the monthly cost at the end of each period."],
-    where: { href: "/sheets", label: "In a sheet: Budget & forecast" },
+    where: { href: "/overview", label: "Open a quote for Budget & forecast" },
   },
   {
     name: "Return on investment",
@@ -77,7 +70,7 @@ const ENGINES: Engine[] = [
       "Keeps hard savings apart from soft benefits, which count only at the confidence chosen.",
       "Gives payback, ROI, net present value at your cost of capital, and a range for Azure costing 20% more or less.",
     ],
-    where: { href: "/sheets", label: "In a sheet: Budget & forecast, or any calculator estimate" },
+    where: { href: "/estimates", label: "Open a calculator estimate" },
   },
   {
     name: "AI token costs",
@@ -94,9 +87,9 @@ const ENGINES: Engine[] = [
   {
     name: "Showback",
     answers: "Who is each part of the cost for?",
-    source: "A sheet's lines and their tags",
+    source: "A quote’s lines and their tags",
     how: ["Groups cost by customer, business unit, department, environment or team.", "Shared lines are pooled and spread in proportion, unless a line has its own team split."],
-    where: { href: "/sheets", label: "In a sheet: Showback" },
+    where: { href: "/overview", label: "Open a quote for Showback" },
   },
 ];
 

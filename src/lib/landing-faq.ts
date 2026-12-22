@@ -14,7 +14,7 @@ export const LANDING_FAQ = [
   },
   {
     question: "How do I customize and save an Azure cost model?",
-    answer: "Open a workload, check its regions and change the quantities. Review the monthly, annual and upfront charges, name the quote and select Save quote. Sign in to keep it in What-if sheets. Saving alone creates no public link.",
+    answer: "Open a workload, check its regions and change the quantities. Review the monthly, annual and upfront charges, name the quote and select Save quote. Sign in to save it privately. Saving alone creates no public link.",
   },
   {
     question: "Can I refresh an existing Azure Pricing Calculator estimate?",
@@ -26,7 +26,7 @@ export const LANDING_FAQ = [
   },
   {
     question: "How do I compare pay-as-you-go rates with reservations?",
-    answer: "Choose a VM size and region, then compare the available pay-as-you-go, reservation and savings plan rates. In a what-if sheet, adjust the hours you expect to run and check the monthly and upfront costs before choosing a term.",
+    answer: "Choose a VM size and region, then compare the available pay-as-you-go, reservation and savings plan rates. In a quote, adjust the hours you expect to run and check the monthly and upfront costs before choosing a term.",
   },
   {
     question: "What can I share with a customer?",

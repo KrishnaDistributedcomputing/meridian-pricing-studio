@@ -63,7 +63,7 @@ function fixture(draft, id) {
 export async function checkEditor({page, origin, id, step}) {
   const path = "/s/" + id;
   const api = origin + "/api/sheets/" + id;
-  const title = page.getByRole("textbox", {name: "What-if sheet", exact: true});
+  const title = page.getByRole("textbox", {name: "Saved quote", exact: true});
   const rows = page.locator("article[data-line]");
   const row = rows.first();
   const saved = page.locator(".sheet-actions [role=status]");
@@ -111,7 +111,7 @@ export async function checkEditor({page, origin, id, step}) {
   await page.keyboard.press("Escape");
   await expect(share).toBeFocused();
 
-  step("what-if service presets and inline help");
+  step("quote service presets and inline help");
   await add.click();
   const chooser = page.getByRole("dialog", {name: "Add to this BOM"});
   const select = label => chooser.getByRole("combobox", {name: label, exact: true});

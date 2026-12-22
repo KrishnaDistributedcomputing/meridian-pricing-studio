@@ -119,7 +119,7 @@ export function softwareNode() {
       "Azure OpenAI token cost modeling",
       "Azure Pricing Calculator imports and version comparisons",
       "Before and after pricing review",
-      "What-if sheets and read-only quotes",
+      "Private quotes and read-only sharing",
     ],
     image: SITE_URL + "/opengraph-image",
     inLanguage: "en",
@@ -186,7 +186,7 @@ export const GUIDE_FAQS = [
   },
   {
     question: "How many hours are in a Meridian month?",
-    answer: "The default is 730 hours, which is 24 times 365 divided by 12. A sheet can use a shorter duty cycle, such as 160 hours.",
+    answer: "The default is 730 hours, which is 24 times 365 divided by 12. An estimate can use a shorter duty cycle, such as 160 hours.",
   },
 ];
 

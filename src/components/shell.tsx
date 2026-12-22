@@ -18,7 +18,6 @@ const TITLES: Record<string, string> = {
   "/ai": "AI costs",
   "/engines": "Cost engines",
   "/activity": "Audit trail",
-  "/sheets": "What-if sheets",
   "/studio": "New estimate",
   "/studio/calculator": "Cost modeling",
   "/studio/changes": "Change requests",
@@ -39,7 +38,7 @@ const TITLES: Record<string, string> = {
 
 function pageTitle(pathname: string): string {
   if (isCalculator(pathname)) return "Cost modeling";
-  if (pathname.startsWith("/s/")) return "What-if sheet";
+  if (pathname.startsWith("/s/")) return "Saved quote";
   if (pathname.startsWith("/estimates/")) return "Azure calculator estimate";
   if (pathname.startsWith("/vm/")) return "VM size";
   if (pathname.startsWith("/compare")) return "Compare VM sizes";
@@ -65,7 +64,7 @@ function NavIcon({ href }: { href: string }) {
       </svg>
     );
   }
-  if (href === "/sheets" || href === "/studio/changes") {
+  if (href === "/studio/changes") {
     return (
       <svg viewBox="0 0 20 20" aria-hidden="true">
         <path d="M5 3.5h7l3 3V16.5H5z" {...common} />
@@ -391,7 +390,7 @@ export function Shell({
             ) : null}
             {recent.sheets.map((sheet) => (
               <Link key={sheet.id} href={`/s/${sheet.id}`} title={`Open ${sheet.name}`} aria-current={pathname === `/s/${sheet.id}` ? "page" : undefined} onClick={() => setNavOpen(false)}>
-                <NavIcon href="/sheets" />
+                <NavIcon href="/estimates" />
                 <span className="nav-recent-name">{sheet.name}</span>
               </Link>
             ))}

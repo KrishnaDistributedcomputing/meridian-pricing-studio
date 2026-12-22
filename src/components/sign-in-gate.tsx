@@ -29,15 +29,15 @@ export function gateFor(pathname: string): Gate {
     return {
       kicker: "Customer overview",
       title: "Sign in to see your customers' Azure costs",
-      detail: "Each customer's monthly run rate, what-if sheets and calculator estimates in one place.",
+      detail: "Each customer's monthly run rate, quotes and calculator estimates in one place.",
       points: ["Monthly, annual and 3-year totals per customer", "One click to a new estimate with the customer's terms", "Every customer ranked by run rate"],
     };
   }
-  if (pathname === "/sheets" || pathname.startsWith("/s/")) {
+  if (pathname.startsWith("/s/")) {
     return {
-      kicker: "What-if sheets",
-      title: "Sign in to open your what-if sheets",
-      detail: "What-if sheets are the estimates built in Meridian. They stay private to your organization unless you share them.",
+      kicker: "Saved quotes",
+      title: "Sign in to open your quote",
+      detail: "Your quote is private to your organization unless you share it.",
       points: ["Review Azure price changes before updating the sheet", "Share with a team or a read-only link", "Export for your customer"],
     };
   }

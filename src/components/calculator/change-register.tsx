@@ -254,7 +254,7 @@ export function ChangeRegister({ proposal, initialSheetId = "" }: Props) {
     void api<{ sheets: Sheet[] }>("/api/sheets", { signal }).then((data) => {
       if (!signal.aborted) setSheets(data.sheets);
     }).catch(() => {
-      if (!signal.aborted) setLoadError("Could not load your what-if sheets. Check your workspace access and try again.");
+      if (!signal.aborted) setLoadError("Could not load your quotes. Check your workspace access and try again.");
     }).finally(() => { if (!signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [refresh]);
@@ -330,9 +330,9 @@ export function ChangeRegister({ proposal, initialSheetId = "" }: Props) {
           setNotice(creating ? "Check the refreshed baseline before submitting." : "");
         }}>Refresh</button>
       </div>
-      <p>Choose a saved what-if sheet as your baseline. Compare costs and record decisions with the sheet owner.</p>
+      <p>Choose a saved quote as your baseline. Compare costs and record decisions with the sheet owner.</p>
       {(sheets.length > 0 || sheetId) && <div className={s.target}>
-        <CostField label="What-if sheet" help="Select the saved baseline whose costs you want to compare." example="Choose the approved production sheet to compare a proposed second zone.">
+        <CostField label="Saved quote" help="Select the saved baseline whose costs you want to compare." example="Choose the approved production sheet to compare a proposed second zone.">
           <select className="text-input" value={sheetId} disabled={busy || creating} onChange={(event) => select(event.target.value)}>
             <option value="">Choose a sheet</option>
             {sheetId && !model && <option value={sheetId}>{register?.sheetName || "Selected sheet"}</option>}
@@ -347,7 +347,7 @@ export function ChangeRegister({ proposal, initialSheetId = "" }: Props) {
       {(loading || reading) && <p role="status">Loading…</p>}
       {!loading && !loadError && !sheets.length && !sheetId && <div className={s.empty}>
         <Icon name="sheet" size={26} />
-        <div><h3>Create your first baseline</h3><p>Save a what-if sheet in Studio, then return here and refresh the list.</p></div>
+        <div><h3>Create your first baseline</h3><p>Save a quote in Studio, then return here and refresh the list.</p></div>
         <Link className="btn primary" href="/studio" target="_blank" rel="noopener noreferrer">Open Studio ↗</Link>
       </div>}
       {register && <>

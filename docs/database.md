@@ -15,7 +15,7 @@ The pricing context can live in a separate database (`PRICING_DATABASE_URL`, `sr
 | Accounts and sign-in | `users`, `sessions`, `oauth_identities`, `password_reset_tokens`, `auth_rate_limits` |
 | Organizations | `organizations`, `memberships` (incl. `weekly_report`), `org_invites` |
 | Roles | `rbac_roles`, `rbac_assignments`, `rbac_audit` |
-| What-if sheets | `sheets`, `sheet_shares`, `share_links` |
+| Saved quotes | `sheets`, `sheet_shares`, `share_links` |
 | Calculator estimates | `saved_estimates`, `saved_estimate_versions`, `saved_estimate_line_items`, `saved_estimate_files`, `saved_estimate_costing_urls`, `saved_estimate_grants`, `saved_estimate_comments`, `saved_estimate_audit` |
 | Teams | `teams`, `team_members`, `team_sheets`, `team_estimates` |
 | Customers | `customers` |

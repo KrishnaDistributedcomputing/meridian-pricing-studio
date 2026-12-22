@@ -7,7 +7,7 @@ Build a quote from an Azure workload, link an estimate to an animated design or 
 1. Open the [Azure cost models](/#cost-models) and select a workload. You can preview all 55 models without signing in. Check the regions, purchase terms and exclusions before changing quantities.
 2. Under **Customize workload**, adjust the quantities. For example, change the number of session hosts in the [Azure Virtual Desktop model](/?model=avd#cost-models). Check the monthly change against the starting estimate. Profile storage and log ingestion have their own controls.
 3. Check the unit rates and usage in **Monthly breakdown**. Review the monthly and annual totals and any upfront charges in USD. Meridian can reuse rates from Microsoft’s Azure Retail Prices API for up to six hours. Choose **Refresh prices** for a new lookup. If a rate is unavailable, retry before quoting.
-4. Name the quote and select **Save quote**. Sign in if prompted. Meridian checks the rates again. If a cost changes, review the new amount before saving. Find the result under [What-if sheets](/sheets). Your organization’s sheet access rules apply. Saving alone creates no public link.
+4. Name the quote and select **Save quote**. Sign in if prompted. Meridian checks the rates again. If a cost changes, review the new amount before saving. Find the saved quote in [Overview](/overview). Your organization’s access rules apply. Saving alone creates no public link.
 5. To give someone access, select **Share quote**, confirm **Create read-only link** and choose **Copy link**. Anyone with the link can view the sheet’s current amounts and download the line items, including later edits. The link expires after 90 days. Revoke it sooner from the sheet’s sharing controls.
 
 The homepage diagram and [architecture library](/architectures) start with a Dec 20–21, 2026 snapshot of Azure retail prices in USD covering 376 lines across 55 designs. The interactive pages request current rates. If a price lookup fails, check the source label and retry before relying on the estimate. Markdown retains the dated snapshot.
@@ -64,9 +64,9 @@ An editor with access to negotiated figures can preview public retail rates for 
 
 To update agreement prices, sign in to the [Azure Pricing Calculator](https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/pricing-calculator), select the relevant agreement and export the new estimate. Upload it under **Versions**. Meridian keeps the negotiated figures separate from public retail prices.
 
-### Does a refresh create a new what-if sheet?
+### Does a refresh create a new quote?
 
-No. In [What-if sheets](/sheets), **Refresh Azure pricing** previews the changes. Confirming updates the same sheet. To keep an independent baseline, clone the sheet first and refresh the copy.
+No. Open the saved quote from [Overview](/overview). **Refresh Azure pricing** previews the changes. Confirming updates that quote in place.
 
 ## Share the calculator
 
@@ -181,7 +181,7 @@ Select **Save** above the canvas. Enter a name and choose **Save canvas** for a 
 
 The design stores placements, network ranges, links and service sizing. Retail rates refresh on open. Reapply customer discounts and check the new price. For a workbook design, load the matching PAYG workbook before opening the design. Workbooks, customer terms and uploaded rates stay out of the design file. Use **Guide & export** for an Excel costing report with a Network diagram worksheet.
 
-On a what-if sheet, **Diagram** uses arrows to show how service costs add up to each group subtotal. These arrows represent cost allocation.
+On a quote, **Diagram** uses arrows to show how service costs add up to each group subtotal. These arrows represent cost allocation.
 
 ## Compare costs and discounts
 
@@ -209,7 +209,7 @@ Enter the confirmed monthly and upfront charges for each entire line in **Costin
 
 Choose **Change requests** within the cost model to bring along the proposed costs. With complete prices and matching currencies, the form uses the full-scale net PAYG amount. Including an outcome model also brings in its one-time setup cost. Review the monthly figure carefully if your proposal uses a commitment or a phased rollout.
 
-To start a separate review, open [Change requests](/studio/changes). In either case, choose a saved [what-if sheet](/sheets) as the baseline. A direct link follows the pattern `/studio/changes?sheetId=YOUR_SHEET_ID`. The sheet's access permissions still apply.
+To start a separate review, open [Change requests](/studio/changes). In either case, choose a saved quote as the baseline. A direct link follows the pattern `/studio/changes?sheetId=YOUR_SHEET_ID`. The sheet's access permissions still apply.
 
 1. As an editor, choose **New change request**. Describe the proposal, expected outcome, impact, alternatives, stakeholders and contract implications. Flag scope or critical path effects. Use positive days for delays and negative days for an earlier finish.
 2. Enter the proposed **full monthly and upfront costs** in the baseline currency. For example, an increase from 1,000 to 1,200 per month requires entering 1,200. Check the first-year variance, including the upfront payment. Choose **Submit request**. Share the sheet link with the owner separately. Submission sends no email.

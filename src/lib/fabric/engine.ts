@@ -1,3 +1,4 @@
+import { CURRENCIES, type CurrencyCode } from "../pricing/types";
 import { stableTotal } from "../money-precision";
 import { REGIONS, regionLabel, regionsByGeography } from "../azure/regions";
 import { fabricRegionReview } from "./regions";
@@ -11,7 +12,11 @@ export function incompleteFabricMessage(region: string) {
 // https://learn.microsoft.com/en-us/fabric/enterprise/plan-capacity
 export const SKUS = [2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192];
 export const PLANS = { payg: "Pay as you go", "ri-1": "1-year reservation", "ri-3": "3-year reservation" } as const;
+export function isFabricCurrency(value:unknown):value is CurrencyCode {
+  return CURRENCIES.some(code=>code===value);
+}
 export type FabricInput = {
+  currency?: CurrencyCode;
   region: string; cu: number; hours: number; plan: keyof typeof PLANS;
   hot: number; cool: number; cold: number; cache: number; bcdr: boolean; spark: number;
   authors: number; viewers: number; coveredAuthors: number; coveredViewers: number; pro: number; extra: number;
@@ -43,7 +48,7 @@ export function fabricQuoteScope(input: FabricInput) {
 export type FabricRateKey = "payg" | "ri1" | "ri3" | "hot" | "cool" | "cold" | "hotDr" | "coolDr" | "coldDr" | "cache" | "spark";
 // Every quote compares against the hourly pool. Other meters are required
 // only when the workload uses them. A missing price must never become zero.
-export type FabricRates = Record<FabricRateKey, number | null> & { payg: number; region: string; source: "live" | "cache"; pricedAt: string };
+export type FabricRates = Record<FabricRateKey, number | null> & { currency?: CurrencyCode; unitsPerUsd?: number; payg: number; region: string; source: "live" | "cache"; pricedAt: string };
 export const fabricRateLabels: Record<FabricRateKey,string> = {
   payg: PLANS.payg, ri1: PLANS["ri-1"], ri3: PLANS["ri-3"], spark: "Spark autoscale",
   hot: "hot storage", cool: "cool storage", cold: "cold storage", cache: "KQL cache",
@@ -100,12 +105,13 @@ export function fabricRegionFromUrl(query: URLSearchParams) {
 export const limits = {
   hours: 744, hot: 100_000_000, cool: 100_000_000, cold: 100_000_000, cache: 100_000_000,
   spark: 100_000, authors: 50_000, viewers: 50_000, coveredAuthors: 50_000, coveredViewers: 50_000,
-  pro: 1000, extra: 100_000_000,
+  pro: 1_000_000, extra: 100_000_000,
 };
 export function validFabricInput(s: unknown): s is FabricInput {
   if (!s || typeof s !== "object" || Array.isArray(s)) return false;
   const v = s as FabricInput;
-  return Object.keys(s).every(key => Object.hasOwn(pilot, key)) &&
+  return Object.keys(s).every(key => key==="currency" || Object.hasOwn(pilot, key)) &&
+    (v.currency===undefined || isFabricCurrency(v.currency)) &&
     isFabricRegion(v.region) && SKUS.includes(v.cu) && typeof v.plan === "string" && Object.hasOwn(PLANS, v.plan) &&
     typeof v.bcdr === "boolean" && (Object.keys(limits) as (keyof typeof limits)[]).every(key => {
       const value = v[key];
@@ -121,6 +127,9 @@ const n = (v: number) => decimal.format(v);
 // this charge. Only separately metered autoscale is added outside the pool.
 export function calculateFabric(i: FabricInput, r: FabricRates) {
   if (!validFabricInput(i) || i.region !== r.region) throw new Error("Check Fabric inputs and region.");
+  const currency=i.currency ?? "USD";
+  if(currency!==(r.currency ?? "USD")) throw new Error("Check Fabric rate currency.");
+  const unit = currency+" ";
   const price = (key: FabricRateKey) => {
     const value = r[key];
     if (!validFabricPrice(value)) throw new Error("Missing Fabric price for "+fabricRateLabels[key]+".");
@@ -141,9 +150,9 @@ export function calculateFabric(i: FabricInput, r: FabricRates) {
   const key = planKeys[i.plan];
   const capacityRate = price(key);
   const pool = add(key, "F" + i.cu + " shared capacity", i.cu, capacityRate,
-    n(i.cu) + " CU × " + (term ? "$" + n(capacityRate) + " ÷ " + term + " months" : n(i.hours) + " h × $" + n(r.payg) + "/CU-h"),
+    n(i.cu) + " CU × " + (term ? unit + n(capacityRate) + " ÷ " + term + " months" : n(i.hours) + " h × "+unit + n(r.payg) + "/CU-h"),
     term ? i.cu * capacityRate / term : alternatives.payg);
-  const spark = i.spark ? add("spark", "Spark autoscale", i.spark, price("spark"), n(i.spark) + " CU-h × $" + n(price("spark"))) : 0;
+  const spark = i.spark ? add("spark", "Spark autoscale", i.spark, price("spark"), n(i.spark) + " CU-h × "+unit + n(price("spark"))) : 0;
   let storage = 0, dr = 0;
   for (const tier of ["hot", "cool", "cold", "cache"] as const) {
     if (!i[tier]) continue;
@@ -152,18 +161,18 @@ export function calculateFabric(i: FabricInput, r: FabricRates) {
     const rate = price(id);
     const base = i[tier] * price(tier);
     const amount = add(id, "OneLake " + tier + (protect ? " · BCDR" : ""), i[tier], rate,
-      n(i[tier]) + " GB × $" + n(rate) + "/GB-month");
+      n(i[tier]) + " GB × "+unit + n(rate) + "/GB-month");
     storage += base;
     dr += amount - base;
   }
   const access = fabricAccess(i);
   const licenses = add("pro", "Power BI Pro", access.seats, i.pro, access.unpricedSeats
     ? n(access.seats) + " new seats excluded pending a price"
-    : n(access.seats) + " new seats × $" + n(i.pro) + "/month");
-  if (i.extra) add("extra", "External services", 1, i.extra, "Monthly budget · $" + n(i.extra));
+    : n(access.seats) + " new seats × "+unit + n(i.pro) + "/month");
+  if (i.extra) add("extra", "External services", 1, i.extra, "Monthly budget · "+unit + n(i.extra));
   const monthly = stableTotal(lines.reduce((sum, line) => sum + line.monthly, 0));
   return {
-    lines, monthly, annual: stableTotal(monthly * 12), capacity: pool + spark, storage, dr, licenses, ...access,
+    currency, lines, monthly, annual: stableTotal(monthly * 12), capacity: pool + spark, storage, dr, licenses, ...access,
     alternatives, commitment: term ? i.cu * capacityRate : 0, term, pool, spark,
   };
 }

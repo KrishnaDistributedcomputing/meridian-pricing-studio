@@ -101,7 +101,7 @@ export function BomTable({
                         confirm({
                           title: "Delete group",
                           item: group.label,
-                          detail: `All ${count} line ${count === 1 ? "item" : "items"} in this group are removed from the what-if sheet.`,
+                          detail: `All ${count} line ${count === 1 ? "item" : "items"} in this group are removed from the quote.`,
                           onConfirm: () => updateItems(items => items.filter(line => groupKey(line, mode) !== group.label)),
                         });
                       }}
@@ -133,7 +133,7 @@ export function BomTable({
                 onDelete={() => confirm({
                   title: "Delete line",
                   item: line.role || line.serviceName || "This line",
-                  detail: "It is removed from this what-if sheet. The sheet saves without it.",
+                  detail: "It is removed from this quote. The sheet saves without it.",
                   onConfirm: () => updateItems(items => items.filter(item => item.id !== line.id)),
                 })}
                 onDrop={(from) => move(from, index)}

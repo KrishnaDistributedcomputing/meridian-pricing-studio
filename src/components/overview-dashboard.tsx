@@ -252,14 +252,13 @@ function CustomerView({
         <div className="card kpi"><span>Upfront commitments</span><b>{money(home?.upfront ?? 0, customer.currency)}</b></div>
       </section>
       <p className="muted overview-note">
-        Across {home?.count ?? 0} pricing {home?.count === 1 ? "sheet" : "sheets"} in {customer.currency}, after the customer&apos;s agreement terms.
+        Across {home?.count ?? 0} {home?.count === 1 ? "quote" : "quotes"} in {customer.currency}, after the customer&apos;s agreement terms.
         {others.length ? ` Not included: ${others.map(([currency, row]) => `${row.count} in ${currency} (${money(row.monthly, currency)}/mo)`).join(", ")}.` : ""}
       </p>
 
       <section className="card pad">
         <div className="section-head">
-          <h2>What-if sheets</h2>
-          <Link href="/sheets">All sheets</Link>
+          <h2>Saved quotes</h2>
         </div>
         {[...totals.entries()].map(([code, amount]) => <CurrencyReview key={code} from={code} rows={[
           [code + " monthly",amount.monthly], ["Annual",amount.annual], ["Upfront",amount.upfront], ["3-year total",amount.tco3y],
@@ -270,7 +269,7 @@ function CustomerView({
             <table className="data overview-sheets">
               <thead>
                 <tr>
-                  <SortTh table={sheetTable} sortKey="name">Sheet</SortTh>
+                  <SortTh table={sheetTable} sortKey="name">Quote</SortTh>
                   <SortTh table={sheetTable} sortKey="lines" numeric>Lines</SortTh>
                   <SortTh table={sheetTable} sortKey="monthly" numeric>Monthly</SortTh>
                   <SortTh table={sheetTable} sortKey="annual" numeric>Annual</SortTh>
@@ -298,11 +297,11 @@ function CustomerView({
                 ))}
               </tbody>
             </table>
-            <Pager table={sheetTable} label="sheets" />
+            <Pager table={sheetTable} label="quotes" />
           </div>
         ) : (
           <div className="overview-empty">
-            <p>No what-if sheets for {customer.name} yet. A new estimate takes their agreement discount, currency and region automatically.</p>
+            <p>No quotes for {customer.name} yet. A new estimate takes their agreement discount, currency and region automatically.</p>
             <div className="btn-row">
               <button className="btn primary" type="button" disabled={busy} onClick={onNewEstimate}>New blank estimate</button>
               <Link className="btn quiet" href={`/studio?customer=${encodeURIComponent(customer.id)}`}>Start from a sample architecture</Link>
@@ -399,9 +398,9 @@ function PortfolioView({
         <>
           <section className="kpi-grid" aria-label="Portfolio totals">
             <div className="card kpi"><span>Active {words.recordsLower}</span><b>{customers.length}</b></div>
-            <div className="card kpi"><span>Linked sheets</span><b>{claimed.size}</b></div>
+            <div className="card kpi"><span>Linked quotes</span><b>{claimed.size}</b></div>
             <div className="card kpi"><span>Monthly run rate</span><b className="kpi-text">{monthlyTotals(all)}</b></div>
-            <div className="card kpi"><span>Sheets without a {words.recordLower}</span><b>{unlinked.length}</b></div>
+            <div className="card kpi"><span>Quotes without a {words.recordLower}</span><b>{unlinked.length}</b></div>
           </section>
           <section className="card pad">
             <div className="section-head"><h2>{words.records} by monthly run rate</h2></div>
@@ -411,7 +410,7 @@ function PortfolioView({
                   <tr>
                     <SortTh table={portfolio} sortKey="name">{words.record}</SortTh>
                     <SortTh table={portfolio} sortKey="agreement">Agreement</SortTh>
-                    <SortTh table={portfolio} sortKey="sheets" numeric>Sheets</SortTh>
+                    <SortTh table={portfolio} sortKey="sheets" numeric>Quotes</SortTh>
                     <SortTh table={portfolio} sortKey="monthly" numeric>Monthly run rate</SortTh>
                     <SortTh table={portfolio} sortKey="latest">Last change</SortTh>
                     <th><span className="sr-only">Open</span></th>
@@ -433,7 +432,13 @@ function PortfolioView({
               <Pager table={portfolio} label={words.recordsLower} />
             </div>
             {unlinked.length ? (
-              <p className="muted overview-note">{unlinked.length} {unlinked.length === 1 ? "sheet is" : "sheets are"} not linked to any {words.recordLower}. Open them from <Link href="/sheets">What-if sheets</Link> and choose one in Edit details so they count here.</p>
+              <details className="overview-note">
+                <summary>{unlinked.length} {unlinked.length === 1 ? "quote" : "quotes"} without a {words.recordLower}</summary>
+                <p>Open a quote and choose a {words.recordLower} in Edit details to include it in the totals.</p>
+                <ul className="recent-work">{unlinked.map(quote => <li key={quote.id}>
+                  <Link href={`/s/${quote.id}`}>{quote.name}</Link><span className="muted">{date(quote.updatedAt)}</span>
+                </li>)}</ul>
+              </details>
             ) : null}
           </section>
         </>
@@ -477,10 +482,11 @@ function StartGrid({ words, canManage }: { words: OrgTerms; canManage: boolean }
 /** The last few things touched, so returning is one click. */
 function RecentWork({ sheets, imports }: { sheets: Sheet[]; imports: CalculatorImport[] }) {
   const { date, dateTime } = useDisplayFormat();
+  const [expanded, setExpanded] = useState(false);
   const items = [
-    ...sheets.map((sheet) => ({ href: `/s/${sheet.id}`, name: sheet.name, kind: "What-if sheet", at: sheet.updatedAt })),
+    ...sheets.map((sheet) => ({ href: `/s/${sheet.id}`, name: sheet.name, kind: "Saved quote", at: sheet.updatedAt })),
     ...imports.map((item) => ({ href: `/estimates/${item.id}`, name: item.name, kind: "Azure calculator estimate", at: item.updatedAt ?? "" })),
-  ].sort((left, right) => right.at.localeCompare(left.at)).slice(0, 6);
+  ].sort((left, right) => right.at.localeCompare(left.at));
   if (!items.length) return null;
   const seen = new Set<string>();
   const repeated = new Set<string>();
@@ -491,9 +497,9 @@ function RecentWork({ sheets, imports }: { sheets: Sheet[]; imports: CalculatorI
   }
   return (
     <section className="card pad">
-      <div className="section-head"><h2>Recent work</h2><Link href="/sheets">All what-if sheets</Link></div>
+      <div className="section-head"><h2>Recent work</h2>{items.length > 6 && <button type="button" className="text-btn" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? "Show less" : "Show older work"}</button>}</div>
       <ul className="recent-work">
-        {items.map((item) => (
+        {items.slice(0, expanded ? items.length : 6).map((item) => (
           <li key={item.href}>
             <Link href={item.href}>{item.name}</Link>
             {/* Two items with the same name are told apart by the time they were last changed. */}

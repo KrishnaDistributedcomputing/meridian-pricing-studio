@@ -40,7 +40,7 @@ departments). `src/lib/org-terms.ts` turns that choice into the words the app us
 2. `src/lib/azure/resolve.ts` matches a sheet line to its meter and builds a price book (pay as you go, Spot, reservations, savings plans).
 3. `src/lib/pricing/engine.ts` costs the sheet: 730-hour month, pricing model, Hybrid Benefit, Dev/Test, agreement discount, support.
 4. FinOps engines in `src/lib/finops/` and the other engines (see [cost-engines.md](cost-engines.md)) work from that cost.
-5. Calculator estimates (`src/lib/estimates/`) preserve each uploaded file. A [retail refresh](cost-modeling.md#refresh-azure-pricing) creates a new version only after confirmation. A confirmed refresh on a what-if sheet updates it in place.
+5. Calculator estimates (`src/lib/estimates/`) preserve each uploaded file. A [retail refresh](cost-modeling.md#refresh-azure-pricing) creates a new version only after confirmation. A confirmed refresh on a quote updates it in place.
 
 Reference data (regions, zones, VM sizes) is kept in the database (`ref_*` tables) and snapshots in `src/lib/vm/*.json`
 and `src/lib/azure/zones.json`, refreshed by the scripts and workflows in [operations.md](operations.md).

@@ -17,8 +17,8 @@ export function fabricCsv(input: FabricInput, rates: FabricRates) {
   if (q.unpricedSeats) throw new Error(missingProPrice);
   const pricedAt = new Date(rates.pricedAt).toISOString().slice(0, 16).replace("T", " ") + " UTC";
   return toCsv([
-    ["Microsoft Fabric", regionLabel(input.region), "F" + input.cu, PLANS[input.plan], "USD", pricedAt],
-    ["Component", "Calculation", "Quantity", "Rate (USD)", "Monthly (USD)", "Annual run rate (USD)", "Source"],
+    ["Microsoft Fabric", regionLabel(input.region), "F" + input.cu, PLANS[input.plan], q.currency, pricedAt],
+    ["Component", "Calculation", "Quantity", `Rate (${q.currency})`, `Monthly (${q.currency})`, `Annual run rate (${q.currency})`, "Source"],
     ...q.lines.map(l => [l.label, l.formula, l.quantity, l.rate, detail(l.monthly), detail(l.monthly * 12),
       l.key === "extra" ? "Budget assumption" : l.key === "pro" ? "Seat assumption · " + proSource : "Azure retail · " + source]),
     ["Total", "", "", "", cents(q.monthly), cents(q.annual)],

@@ -81,7 +81,7 @@ export function EstimatesPage() {
         <div>
           <div className="kicker">Estimates</div>
           <h1>Calculator estimates</h1>
-          <p>Open an Azure Calculator export or a saved AI quote. Refresh Azure pricing to compare costs before saving a new version. Original files and links stay with their versions. For editable scenarios, use <Link href="/sheets">What-if sheets</Link>.</p>
+          <p>Open an Azure Calculator export or a saved AI quote. Refresh Azure pricing to compare costs before saving a new version. Original files and links stay with their versions.</p>
         </div>
         <Link className="btn quiet" href="/settings#formats">Display formats</Link>
       </header>

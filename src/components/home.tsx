@@ -159,7 +159,7 @@ function Studio({ customerId, templateId, initialCurrency, initialRegion }: {
     setError("");
     try {
       const document = {
-        name: customer ? `${customer.name} estimate` : "New what-if sheet",
+        name: customer ? `${customer.name} estimate` : "New quote",
         ...(customer ? { clientId: customer.id } : {}),
         currency, defaultRegion: region,
       };
@@ -203,7 +203,7 @@ function Studio({ customerId, templateId, initialCurrency, initialRegion }: {
           <div className="kicker">New estimate{customer ? ` · for ${customer.name}` : ""}</div>
           <h1>{customer ? `Start an estimate for ${customer.name}` : "Start a new estimate"}</h1>
           <p className="studio-intro">
-            Pick a sample architecture or a blank sheet. Either opens as a <Link href="/sheets">what-if sheet</Link>, priced live from Microsoft
+            Start with a sample architecture or a blank estimate. Meridian looks up Microsoft’s retail rates
             {customer ? ` in ${customer.name}'s currency and region, with their agreement terms.` : "."}
             {" "}Quote already built in Microsoft&apos;s calculator? <Link href="/estimates">Import it instead</Link>.
           </p>
@@ -260,18 +260,18 @@ function Studio({ customerId, templateId, initialCurrency, initialRegion }: {
           <div className="studio-summaries">
             <div>
               <div className="studio-kicker">
-                <h3>Last what-if sheet</h3>
-                <Link href="/sheets">View all</Link>
+                <h3>Latest quote</h3>
+                <Link href="/overview">Overview</Link>
               </div>
               {latest ? (
                 <>
                   <strong>{latest.name}</strong>
                   <p className="studio-meta">{regionLabel(latest.region)} · {money(latest.monthly, latest.currency)} / mo · {latest.items} {latest.items === 1 ? "line" : "lines"} · {dateTime(latest.updatedAt)}</p>
                   <Link className="btn quiet" href={`/s/${latest.id}`}>Resume</Link>
-                  {recentSheets.length ? <p className="studio-meta">{recentSheets.length} more recent {recentSheets.length === 1 ? "sheet" : "sheets"}</p> : null}
+                  {recentSheets.length ? <p className="studio-meta">{recentSheets.length} more recent {recentSheets.length === 1 ? "quote" : "quotes"}</p> : null}
                 </>
               ) : (
-                <p className="studio-meta">No what-if sheet yet. Create one or open a workload.</p>
+                <p className="studio-meta">No quote yet. Create one or open a workload.</p>
               )}
             </div>
             <div>

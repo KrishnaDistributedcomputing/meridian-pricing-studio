@@ -10,7 +10,7 @@ Every module, grouped by what it does. Tests sit next to the code as `*.test.ts`
 | Workspace shell | `(studio)/layout.tsx` | `shell` (sidebar, top bar), `org-switcher`, `more-menu`, `sign-in-gate`, `page-extras`, `page-activity` |
 | Overview | `overview` | `overview-dashboard`, `lifecycle-flow`, `cost-snapshot` |
 | Calculator estimates | `estimates`, `estimates/[id]` | `estimates-page`, `estimate-detail`, `estimate-lines`, `estimate-comments`, `upload-costing`, `line-mapper` |
-| What-if sheets | `studio`, `sheets`, `s/[id]`, `s/[id]/quote` | `home`, `sheets-page`, `editor`, `editor/bom-table`, `editor/bom-row`, `editor/sheet-totals`, `editor/*-dialog`, `sheet-mail-dialog`, `sheet-price-dialog`, `configurators`, `finops-panels`, `cost-diagram`, `growth-projection`, `roi-calculator`, `quote`, `sheet-teams`, `tag-fields`, `architecture-demo` |
+| Saved quotes | `studio`, `s/[id]`, `s/[id]/quote` | `home`, `editor`, `editor/bom-table`, `editor/bom-row`, `editor/sheet-totals`, `editor/*-dialog`, `sheet-mail-dialog`, `sheet-price-dialog`, `configurators`, `finops-panels`, `cost-diagram`, `growth-projection`, `roi-calculator`, `quote`, `sheet-teams`, `tag-fields`, `architecture-demo` |
 | Capacity | `capacity` | `capacity-page`, `vm-sku-select` |
 | AI and engines | `(workspace)/ai`, `(workspace)/engines` | `ai-costs` |
 | Reference | `catalog`, `guide`, `vm/[sku]`, `compare/[pair]` | `catalog`, `service-costing`, `vm-page`, `compare-page`, `shared-sizes` |
@@ -57,7 +57,7 @@ Every module, grouped by what it does. Tests sit next to the code as `*.test.ts`
 | --- | --- |
 | `estimates/parser.ts`, `ooxml.ts`, `money.ts` | Read the Azure calculator export (xlsx) and its amounts |
 | `estimates/store.ts`, `app-db.ts`, `url-validator.ts`, `line-display.ts`, `audit-labels.ts` | Store versions, grants, comments, audit |
-| `sheets.ts`, `export-bom.ts`, `templates.ts`, `template-categories.ts`, `demo/architectures.ts` | What-if sheets, CSV export, sample architectures |
+| `sheets.ts`, `export-bom.ts`, `templates.ts`, `template-categories.ts`, `demo/architectures.ts` | Saved quotes, CSV export, sample architectures |
 | `capacity.ts`, `capacity-core.ts` | Capacity requests, quotas and approvals |
 | `customers.ts`, `customer-terms.ts` | Central customer records and their terms on a sheet |
 | `teams.ts` | Teams and shared work |

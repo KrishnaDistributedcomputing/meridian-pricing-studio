@@ -74,7 +74,7 @@ export function GuidedDemo({ close }: { close: () => void }) {
         decision === "Defer" ? "Record an owner and a review date. Ask the team to confirm access controls and estimate the cost of continuing manual support." :
         decision === "Reject" ? "Document why the benefit does not justify the trade-off. Keep the existing baseline and communicate the alternative." :
         "Choose a practice decision. Nothing is saved to a real model."}</p>
-      <p>For a real review, finish the demo, load your Azure estimates and choose Change requests. Select a saved what-if sheet, record the impact and submit it for an owner decision.</p>
+      <p>For a real review, finish the demo, load your Azure estimates and choose Change requests. Select a saved quote, record the impact and submit it for an owner decision.</p>
     </div>}
     <div className={s.end}><button type="button" className={s.primary} onClick={() => index === steps.length - 1 ? close() : advance(index+1)}>
       {index === steps.length - 1 ? "Return to cost modeling" : "Continue to " + steps[index+1].title.toLowerCase() + " →"}</button></div>
