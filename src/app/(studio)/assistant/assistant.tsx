@@ -56,9 +56,10 @@ export function Assistant() {
         <h1>Ask Meridian</h1>
         <p>Build an estimate, trace each service through the design and prepare a deployment plan. Nothing deploys from here.</p>
       </div>
-      <Link href="/assistant?tab=activity" className="btn">Activity &amp; saved drafts</Link>
+      {setup && !setup.workspace.temporary && <Link href="/assistant?tab=activity" className="btn">Activity &amp; saved drafts</Link>}
     </header>
     {error ? <p role="alert" className={css.alert}>{error}</p> : !setup ? <p role="status">Loading your workspace…</p> : <>
+      {setup.workspace.temporary && <p className={css.note} role="status">Temporary draft · Private storage is unavailable. Download your results before leaving this page. Review and save are unavailable.</p>}
       <section className={"card " + css.card}>
         <div className={css.row}><h2>1 · Choose the scope</h2><span>{setup.workspace.name}</span></div>
         <div className={css.grid}>
@@ -183,7 +184,7 @@ function Configure({ workspace, architecture, customerId, lock }: Props) {
         };
       });
       const next = await generate({
-        context, model, task, environment: read("environment"), requirements: read("requirements"), baseline,
+        context, model, task, temporary:workspace.temporary, environment: read("environment"), requirements: read("requirements"), baseline,
         providerQuotes: quotes.length ? quotes : undefined,
         region: read("region"), secondaryRegion: read("secondaryRegion") || undefined, currency: read("currency"),
         rtoMinutes: number("rto"), rpoMinutes: number("rpo"),
@@ -270,9 +271,9 @@ function Configure({ workspace, architecture, customerId, lock }: Props) {
       <div className={css.actions}>
         <button type="submit" disabled={!!stage} className="btn primary">Generate draft</button>
         {stage && <button type="button" className="btn" onClick={() => controller.current?.abort()}>Cancel</button>}
-        <span role="status">{stage ? stage + "…" : "You’ll review the result before saving."}</span>
+        <span role="status">{stage ? stage + "…" : workspace.temporary?"Download this draft before leaving.":"You’ll review the result before saving."}</span>
       </div>
     </form>
-    {draft && <Results draft={draft} context={context} edit={() => setDraft(undefined)} />}
+    {draft && <Results draft={draft} context={workspace.temporary ? undefined : context} edit={() => setDraft(undefined)} />}
   </>;
 }

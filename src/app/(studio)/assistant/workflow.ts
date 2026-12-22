@@ -1,7 +1,7 @@
 /** Portal client. Pricing, authorization and review state are always server-owned. */
 export type Ref = { kind: string; id: string; version: number };
 export type Context = { workspaceId: string; customerId: string };
-export type Workspace = { workspaceId: string; name: string; defaultCurrency: string; defaultRegion: string | null };
+export type Workspace = { temporary?: boolean; workspaceId: string; name: string; defaultCurrency: string; defaultRegion: string | null };
 export type Customer = { customerId: string; displayName: string; currency: string; region: string | null };
 export type Architecture = { architectureId: string; title: string; purpose: string; catalogVersion: string };
 export type Model = {
@@ -71,6 +71,7 @@ export async function call<T>(name: string, args: object, signal?: AbortSignal):
 }
 
 type Request = {
+  temporary?: boolean;
   context: Context; model: Model; region: string; secondaryRegion?: string; currency: string;
   quantities: Record<string, number>; additionalControls?: Record<string, number>;
   providerQuotes?: { circuit: number; provider: string; peeringLocation: string; sourceId: string;
@@ -99,10 +100,16 @@ export async function generate(input: Request, signal: AbortSignal, progress: (s
   if (baseline?.visibility === "hidden") throw new Error("This baseline cannot be compared.");
   const { architectureId, catalogVersion } = model;
   progress("Checking Azure prices");
-  const estimate = await call<Estimate>("estimate_calculate", {
+  const payload = {
     ...context, engine: "architecture", architectureId, catalogVersion, currency, region, secondaryRegion,
     quantities, additionalControls, providerQuotes: input.providerQuotes,
-  }, signal);
+  };
+  if (input.temporary) return call<Draft>("preview_package", {
+    estimate:payload, task:input.task, requirements:input.requirements.trim() ? [input.requirements.trim()] : [],
+    rtoMinutes:input.rtoMinutes, rpoMinutes:input.rpoMinutes, environment:input.environment,
+    changeWindow:input.changeWindow, beforeRef:baseline?.ref,
+  },signal);
+  const estimate = await call<Estimate>("estimate_calculate",payload,signal);
   const estimateRef = estimate.estimateRef;
   const draft: Draft = { estimate, artifactRefs: [estimateRef] };
   if (baseline) {

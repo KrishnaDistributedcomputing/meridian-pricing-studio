@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { SqlQuery } from "../db";
 import { runInOrg } from "../tenant";
 import { allScopes, type Actor, type Data } from "./contract";
+import { installed, preview } from "./preview";
 import { invoke } from "./service";
 
 // Use a real isolated database and the production migration. The seams here
@@ -52,7 +53,7 @@ beforeAll(async () => {
     create table memberships (org_id text, user_id text);
     insert into organizations values ('w1','active'), ('w2','active');
     insert into memberships values ('w1','u1'), ('w2','u1');`);
-  await db.exec(await readFile("db/migrations/20261222_agent_planning.sql","utf8"));
+  await db.exec(await readFile("db/planning-migrations/20261222_agent_planning.sql","utf8"));
 });
 afterAll(async () => { await db?.close(); });
 
@@ -72,6 +73,18 @@ async function run(actor:Actor) {
 }
 
 describe("Private planning and review", () => {
+  it("supports a one-request portal preview without storing artifacts or accepting remote approval",async ()=>{
+    expect(await installed()).toBe(true);
+    const input={estimate:{workspaceId:"w1",customerId:"personal",...quote},task:"plan",environment:"test",requirements:["Two paths"]};
+    const result:Data=await runInOrg(portal.org,()=>preview(portal,"preview_package",input));
+    expect(result.temporary).toBe(true);
+    expect(result.plan.executionEnabled).toBe(false);
+    expect(result.runbook).toMatch(/rollback/i);
+    expect((await db.query("select id from agent_artifacts where customer='personal'")).rows).toHaveLength(0);
+    await expect(preview(remote,"preview_package",input)).rejects.toThrow();
+    await expect(preview(portal,"review_decide",{decision:"approved"})).rejects.toThrow();
+  });
+
   it("previews an incomplete package, waits for a portal decision and commits the exact private draft once",async () => {
     const {reviewId,recordId,designRef,request}=await run(remote);
     const action = {reviewId,decision:"approved",comment:"Keep as an incomplete draft."};

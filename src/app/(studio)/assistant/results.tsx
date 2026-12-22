@@ -69,6 +69,9 @@ function Evidence({ draft, inspect }: { draft: Draft; inspect: (component: strin
         {linked && <button type="button" className="btn" onClick={() => inspect(linked.componentId)}>Locate in design</button>}
       </details>;
     })}
+    <TextSection title="Cost evidence and Calculator checklist" text={JSON.stringify({currency:e.currency,region:e.region,
+      coverage:e.coverage, pricedSubtotal:e.pricedSubtotal, totals:e.totals, lines:e.lines, assumptions:e.assumptions,
+      exclusions:e.exclusions,warnings:e.warnings,comparison:c},null,2)} />
     <Notes title="Pricing assumptions" items={e.assumptions} />
     <Notes title="Exclusions" items={e.exclusions} />
     <p>Use these SKUs and quantities to build your customer estimate in the <a href="https://azure.microsoft.com/en-us/pricing/calculator/" target="_blank" rel="noopener noreferrer">Azure Pricing Calculator ↗</a>.

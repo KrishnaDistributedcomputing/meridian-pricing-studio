@@ -38,7 +38,7 @@ const regional = warm || process.argv.includes("--regional-live");
 async function start() {
   // Copy only build inputs. Leave local .env files, caches and databases behind.
   for (const file of ["node_modules", "package.json", "package-lock.json", "next.config.ts", "tsconfig.json",
-    "src", "docs", "scripts/hub-demo", "scripts/prepare-retail.mjs", "migrations", "db/migrations", "db/canvas-migrations", "db/pricing-migrations"]) {
+    "src", "docs", "scripts/hub-demo", "scripts/prepare-retail.mjs", "migrations", "db/migrations", "db/canvas-migrations", "db/planning-migrations", "db/pricing-migrations"]) {
     cpSync(file, join(cwd, file), {recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE});
   }
   cpSync("scripts/browser/offline.cjs", join(cwd, "offline.cjs"));

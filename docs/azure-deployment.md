@@ -72,3 +72,7 @@ The first command uses a local Bicep compiler on PATH or `BICEP_PATH`. It checks
 The isolated runner also applies the additive SQL in `db/canvas-migrations` using the application migration ledger and lock. Apply it before enabling private workspace saves. No database administration privileges are granted to the web process. The runtime role can read and insert designs and update their contents and revision. Organization and owner cannot be changed by an update.
 
 Core services and portable JSON files remain usable while a restricted host awaits installation of this optional storage module. The private list and save operations require the table and the scoped grants. Confirm that a signed-in user can save and reopen a design, another user cannot retrieve it and an outdated edit returns HTTP 409. The standard application and pricing migration checks remain mandatory.
+
+## Optional planning storage
+
+The isolated migration runner also installs the five tables under `db/planning-migrations`. Deploy the migration and `infra/azure/runtime.sql` from the same reviewed revision. Until both are present the signed-in planning page can generate a temporary package and download text. It cannot start reviews, save, reopen or run delegated MCP calls. Existing core startup checks stay in effect. Test all grants in staging before enabling delegated access. See [the planning runbook](meridian-planning.md).

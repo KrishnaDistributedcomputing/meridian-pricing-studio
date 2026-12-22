@@ -1,3 +1,4 @@
+import { installed } from "@/lib/mcp/preview";
 import { BodyError, readBoundedJson } from "@/lib/bounded-body";
 import { runInOrg } from "@/lib/tenant";
 import { rateLimit, clientKey } from "@/lib/auth";
@@ -17,6 +18,7 @@ export async function POST(request:Request) {
   try {
     if (!await rateLimit("mcp:"+clientKey(request),240,60)) return response({error:"Slow down."},429);
     const p=await authenticate(request,config);
+    if (!await installed()) return response({error:'Private planning storage is unavailable.'},503);
     const body=await readBoundedJson(request,256*1024);
     return await runInOrg(p.org,()=>rpc(p,request.headers,body,invoke));
   } catch(e) {
