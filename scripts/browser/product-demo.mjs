@@ -142,4 +142,89 @@ export async function checkProductDemo({page, step, live = false}) {
   await expect(main.getByText("Step 1 of 10")).toBeVisible();
   await expect(main.getByText(/Case app ·/)).toBeVisible();
   expect(await main.evaluate(el=>el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await checkCostingDemo({page,step,live});
+}
+
+export async function checkCostingDemo({page,step,live=false}) {
+  step("Architecture selection, regional rate checks and usage comparison");
+  let failOnce=true;
+  if(!live){
+    await page.route("**/api/cost-models/regions?*",route=>route.fulfill({json:{
+      id:"tenant-gateway",fetchedAt:new Date().toISOString(),primary:{canadaeast:["API Management Standard v2"]},secondary:{},
+      checks:{primary:["API Management Standard v2"],secondary:[]},
+    }}));
+    await page.route("**/api/cost-models",route=>{
+      if(failOnce){
+        failOnce=false;
+        return route.fulfill({status:503,json:{error:"Price check interrupted"}});
+      }
+      const {id,values,region}=route.request().postDataJSON();
+      const roles=["API Management Standard v2","GPT-5 mini input (120M)","GPT-5 mini output (30M)",
+        "Log Analytics ingestion (50 GB)","Usage exports, Cool LRS 100 GB"];
+      const lines=roles.map((role,i)=>({architectureRole:role,role:i===1 ? "Input tokens" : role,
+        region,service:role,detail:"Demo quantity",monthly:i===3 ? values[2] : 50,
+        commitment:"PAYG",usage:i===3 ? values[2]+" × USD 1" : "1 × USD 50"}));
+      const monthly=lines.reduce((sum,line)=>sum+line.monthly,0);
+      return route.fulfill({json:{id,quote:{id,values,lines,source:"live",pricedAt:new Date().toISOString(),
+        monthly,annual:12*monthly,upfront:0,fingerprint:"fixture"}}});
+    });
+  }
+  await page.goto("/demo#calculator");
+  const main=page.getByRole("main");
+  const click=name=>main.getByRole("button",{name,exact:true}).click();
+  const fits=async()=>expect(await main.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  await main.getByRole("link",{name:/Try the costing demo/}).click();
+  await expect(main.getByText("Step 1 of 5")).toBeVisible();
+  expect(page.url()).toContain("/demo#costing");
+  const picker=main.getByRole("combobox",{name:"Architecture",exact:true});
+  await expect(picker.locator("option")).toHaveCount(55);
+  await click("ExpressRoute");
+  await expect(picker).toHaveValue("expressroute");
+  await click("Virtual desktops");
+  await expect(picker).toHaveValue("avd");
+  await picker.selectOption("tenant-gateway");
+  await fits();
+  await click("Choose region →");
+  await expect(main.getByText(/Filtered using/)).toBeVisible({timeout:60000});
+  const region=main.getByRole("combobox",{name:"Azure region",exact:true});
+  if(!live) await expect(region.locator('option[value="canadaeast"]')).toHaveCount(0);
+  await region.selectOption("northcentralus");
+  await fits();
+  await click("Set usage →");
+  await click("Try this change");
+  await fits();
+  await click("Calculate and compare →");
+  if(!live){
+    await expect(main.getByRole("alert")).toContainText("Price check interrupted");
+    await expect(main.getByRole("button",{name:"Use your quote →",exact:true})).toBeDisabled();
+    await click("Retry pricing");
+  }
+  const comparison=main.getByRole("region",{name:"Monthly comparison"});
+  await expect(comparison).toBeVisible({timeout:95000});
+  if(!live) {
+    await expect(comparison).toContainText(/USD\s*250\.00/);
+    await expect(comparison).toContainText(/USD\s*300\.00/);
+    await expect(comparison).toContainText(/\+USD\s*50\.00/);
+  }
+  await main.locator("details summary").first().click();
+  await expect(main.locator("details[open]")).toContainText("northcentralus");
+  await fits();
+  await click("Use your quote →");
+  await fits();
+  const download=page.waitForEvent("download");
+  await click("Download comparison CSV");
+  const csv=await readFile(await(await download).path(),"utf8");
+  expect(csv).toContain("northcentralus");
+  expect(csv).toContain("50,100");
+  await click("Open quote editor →");
+  const editor=page.getByRole("dialog");
+  await expect(editor).toBeVisible({timeout:15000});
+  await expect(editor).toContainText("Your settings are restored");
+  await expect(editor.getByRole("combobox",{name:"Azure region",exact:true})).toHaveValue("northcentralus");
+  expect(page.url()).toContain("model=tenant-gateway&region=northcentralus");
+  await page.goto("/demo?model=expressroute&region=westeurope#costing");
+  await expect(picker).toHaveValue("expressroute");
+  await expect(main.getByRole("link",{name:/View architecture/})).toHaveAttribute("href","/architectures/expressroute?region=westeurope");
+  await main.getByRole("link",{name:"Import a Calculator estimate"}).click();
+  await expect(main.getByLabel("Azure Pricing Calculator workbook")).toBeVisible();
 }
