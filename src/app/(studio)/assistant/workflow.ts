@@ -101,11 +101,12 @@ export async function generate(input: Request, signal: AbortSignal, progress: (s
   const { architectureId, catalogVersion } = model;
   progress("Checking Azure prices");
   const payload = {
-    ...context, engine: "architecture", architectureId, catalogVersion, currency, region, secondaryRegion,
+    ...context, engine: "architecture", architectureId, catalogVersion, currency, region,
+    secondaryRegion: model.secondaryRegion ? secondaryRegion : undefined,
     quantities, additionalControls, providerQuotes: input.providerQuotes,
   };
   if (input.temporary) return call<Draft>("preview_package", {
-    estimate:payload, task:input.task, requirements:input.requirements.trim() ? [input.requirements.trim()] : [],
+    estimate:payload, task:input.task, secondaryRegion, requirements:input.requirements.trim() ? [input.requirements.trim()] : [],
     rtoMinutes:input.rtoMinutes, rpoMinutes:input.rpoMinutes, environment:input.environment,
     changeWindow:input.changeWindow, beforeRef:baseline?.ref,
   },signal);

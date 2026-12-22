@@ -67,6 +67,8 @@ it("reconciles exact amounts while preserving missing inputs and ambiguous match
   const r=checked("estimate_compare",compare(before,after));
   expect(r.change).toEqual({monthly:"-0.133",upfront:"0",annual:null});
   expect(r.lines[0].match).toBe("changed");
+  const unknown={...before,lines:[{...before.lines[0],purchaseOption:""}]};
+  expect(compare(unknown,unknown).change).toBeNull();
   expect(compare(before,{...after,currency:"USD"}).change).toBeNull();
   expect(compare(before,{...after,coverage:"partial"}).change).toBeNull();
   expect(compare(before,{...after,lines:[...after.lines,...after.lines]}).lines.every(x=>x.match==="unmatched")).toBe(true);

@@ -53,6 +53,7 @@ beforeAll(async () => {
     create table memberships (org_id text, user_id text);
     insert into organizations values ('w1','active'), ('w2','active');
     insert into memberships values ('w1','u1'), ('w2','u1');`);
+  expect(await installed()).toBe(false);
   await db.exec(await readFile("db/planning-migrations/20261222_agent_planning.sql","utf8"));
 });
 afterAll(async () => { await db?.close(); });
@@ -75,11 +76,12 @@ async function run(actor:Actor) {
 describe("Private planning and review", () => {
   it("supports a one-request portal preview without storing artifacts or accepting remote approval",async ()=>{
     expect(await installed()).toBe(true);
-    const input={estimate:{workspaceId:"w1",customerId:"personal",...quote},task:"plan",environment:"test",requirements:["Two paths"]};
+    const input={estimate:{workspaceId:"w1",customerId:"personal",...quote},task:"plan",environment:"test",secondaryRegion:"westus",requirements:["Two paths"]};
     const result:Data=await runInOrg(portal.org,()=>preview(portal,"preview_package",input));
     expect(result.temporary).toBe(true);
     expect(result.plan.executionEnabled).toBe(false);
     expect(result.runbook).toMatch(/rollback/i);
+    expect(result.narrative).toContain("westus");
     expect((await db.query("select id from agent_artifacts where customer='personal'")).rows).toHaveLength(0);
     await expect(preview(remote,"preview_package",input)).rejects.toThrow();
     await expect(preview(portal,"review_decide",{decision:"approved"})).rejects.toThrow();

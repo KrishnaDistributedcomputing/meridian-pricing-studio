@@ -41,13 +41,15 @@ describe("Ask Meridian portal workflow", () => {
   it("uses fixed references and never grants approval, saves or provisions while generating a draft", async () => {
     const calls = fake();
     const baseline = {title:"Snapshot",ref:ref("workbook"),visibility:"visible",currency:"USD"};
-    const draft = await generate({...request, baseline}, new AbortController().signal, () => {});
+    const draft = await generate({...request, baseline, secondaryRegion:"westus"}, new AbortController().signal, () => {});
     expect(calls.map(c => c.name)).toEqual([
       "estimate_calculate", "estimate_compare", "design_compose", "artifact_get", "artifact_get",
       "plan_compose", "artifact_get", "artifact_get", "readiness_check",
     ]);
     for (const c of calls) expect(c.arguments).toMatchObject(request.context);
     expect(calls[0].arguments).toMatchObject({currency: "CAD", catalogVersion: "v1", quantities: request.quantities});
+    expect(calls[0].arguments).not.toHaveProperty("secondaryRegion");
+    expect(calls[2].arguments.secondaryRegion).toBe("westus");
     expect(calls[1].arguments).toMatchObject({beforeRef: baseline.ref, afterRef: ref("estimate")});
     expect(calls[5].arguments).toMatchObject({designRef:ref("design"),estimateRef:ref("estimate"),environment:"pilot"});
     expect(draft.artifactRefs).toEqual(["estimate", "comparison", "design", "plan", "readiness"].map(ref));

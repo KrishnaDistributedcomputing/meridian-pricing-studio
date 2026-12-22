@@ -25,7 +25,10 @@ function compose(a: Data, e: Data, recordId: string): Artifact {
   if ((pinned && pinned !== id) || (e.engine === "fabric" && id !== "fabric") || (e.engine === "avd" && id !== "avd")) {
     throw new InputError("The estimate belongs to a different architecture. Recalculate the intended design.");
   }
-  const secondary = a.secondaryRegion ?? input(e, "secondaryRegion");
+  const pricedRegion = input(e, "secondaryRegion");
+  if (pricedRegion && a.secondaryRegion && pricedRegion !== a.secondaryRegion)
+    throw new InputError("Recalculate the estimate before changing the priced recovery region.");
+  const secondary = a.secondaryRegion ?? pricedRegion;
   if (secondary && (secondary === e.region || !REGIONS.some(r => r.id === secondary && r.id !== "global"))) {
     throw new InputError("Choose a distinct supported recovery region.");
   }
@@ -110,6 +113,7 @@ function compose(a: Data, e: Data, recordId: string): Artifact {
   if (edges.some(edge => !names.has(edge.from) || !names.has(edge.to))) throw new InputError("A design path references a missing component.");
   const flows = edges.map(({step, from, to, protocol, purpose, proposed}) =>
     ({ step, from, to, protocol, purpose: (proposed ? "Proposed · " : "") + purpose }));
+  if (secondary && !pricedRegion) gaps.push("The proposed recovery region " + secondary + " is a design target. Confirm eligibility and price the additional resources separately.");
   if (e.coverage !== "complete") gaps.push("Reconcile missing, unverified or restricted prices with the authorized source.");
   if (!native || Array.from(extras.keys()).some(k => k.startsWith("extra-"))) gaps.push("Map unassigned source lines to the selected architecture and confirm each allocation.");
   if (costMapping.some(m => ["unpriced","partial"].includes(m.coverage))) gaps.push("Resolve each unpriced or partially priced component before budget approval.");

@@ -22,6 +22,10 @@ export async function checkPlanning({ page, step }) {
   await page.locator('input[name="quantity_circuits"]').fill("2");
   await page.locator('select[name="currency"]').selectOption("USD");
   await page.locator('textarea[name="requirements"]').fill("Test two independent peering sites.");
+  await page.locator("summary").filter({ hasText: "Recovery objectives" }).click();
+  const region = await page.locator('select[name="region"]').inputValue();
+  const recovery = region === "westus" ? "eastus" : "westus";
+  await page.locator('select[name="secondaryRegion"]').selectOption(recovery);
   await fits();
 
   step("generate a provisional estimate, numbered network design and blocked runbook");
@@ -36,6 +40,7 @@ export async function checkPlanning({ page, step }) {
   await expect(button("Resume flow")).toBeVisible();
   await page.locator("summary").filter({ hasText: "Written architecture" }).click();
   await expect(page.locator("details[open]").filter({ hasText: "Written architecture" })).toContainText("Test two independent peering sites.");
+  await expect(page.locator("details[open]").filter({ hasText: "Written architecture" })).toContainText(recovery);
   await fits();
   await button("Deployment plan").click();
   await expect(title("Readiness checks")).toBeVisible();

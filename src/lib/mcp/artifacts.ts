@@ -24,7 +24,7 @@ export async function load(p:Actor,c:string,r:Ref):Promise<Artifact> {
     const raw=await source(p,c,r);
     const {result,title,createdAt}=raw;
     return {ref:r,result,recordId:"",title:title.slice(0,160),createdAt,summary:"Saved "+result.basis+" · "+result.currency,
-      sections:costSections(result),dependencies:[],scopes:["estimates.read"],stamps:{[key(r)]:raw.stamp}};
+      sections:{...costSections(result),summary:JSON.stringify({basis:result.basis,currency:result.currency,coverage:result.coverage,totals:result.totals})},dependencies:[],scopes:["estimates.read"],stamps:{[key(r)]:raw.stamp}};
   }
   const a=row.payload;
   if (!same(a.ref,r) || !a.scopes.every(s=>p.grants.includes(s))) throw deny();

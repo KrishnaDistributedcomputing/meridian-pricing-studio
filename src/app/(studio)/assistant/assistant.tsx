@@ -14,9 +14,9 @@ type Choice = { id: string; name: string; status: string };
 type Setup = { workspace: Workspace; customers: Choice[]; architectures: Architecture[] };
 const regions = regionsByGeography().filter(group => group.geography !== "Global");
 
-function Region({ name, label, initial }: { name: string; label: string; initial: string }) {
+function Region({ name, label, initial, optional = false }: { name: string; label: string; initial: string; optional?: boolean }) {
   return <label>{label}
-    <select name={name} required defaultValue={REGIONS.some(r => r.id === initial && r.id !== "global") ? initial : ""}>
+    <select name={name} required={!optional} defaultValue={REGIONS.some(r => r.id === initial && r.id !== "global") ? initial : ""}>
       <option value="">Choose a region</option>
       {regions.map(group => <optgroup key={group.geography} label={group.geography}>
         {group.regions.map(r => <option value={r.id} key={r.id}>{r.name}{r.access ? " · " + r.access : ""}</option>)}
@@ -260,6 +260,10 @@ function Configure({ workspace, architecture, customerId, lock }: Props) {
           </label>
           <details><summary>Recovery objectives{task === "plan" && " and change window"}</summary>
             <div className={css.grid}>
+              {architectureId === "expressroute" && !model.secondaryRegion && <div>
+                <Region name="secondaryRegion" label="Proposed recovery region (unpriced)" initial="" optional />
+                <small>For the design only. Price the recovery gateway, copies and compute separately.</small>
+              </div>}
               <label>Target recovery time (minutes)<input type="number" name="rto" min="0" max="1000000000" placeholder="120" /></label>
               <label>Maximum data loss (minutes)<input type="number" name="rpo" min="0" max="1000000000" placeholder="15" /></label>
               {task === "plan" && <><label>Start (UTC)<input type="datetime-local" name="start" /></label><label>End (UTC)<input type="datetime-local" name="end" /></label></>}

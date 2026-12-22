@@ -18,7 +18,7 @@ export function compare(a:Data,b:Data) {
   if (a.currency!==b.currency) issues.push("Currencies differ. Compare in one currency.");
   if ([a,b].some(r=>r.coverage!=="complete" || r.totals.monthly==null)) issues.push("One or more prices are incomplete.");
   const terms=(x:Data)=>[...new Set<string>(x.lines.map((l:Data)=>String(l.purchaseOption||"").trim().toLowerCase()))].sort().join("|");
-  if (terms(a)!==terms(b)) issues.push("Purchase terms differ or are missing.");
+  if ([a,b].some(r=>!r.lines.length || r.lines.some((l:Data)=>!String(l.purchaseOption??"").trim())) || terms(a)!==terms(b)) issues.push("Purchase terms differ or are missing.");
   const comparable=issues.length===0;
   const lines:Data[]=[];
   const groups=(list:Data[])=>{

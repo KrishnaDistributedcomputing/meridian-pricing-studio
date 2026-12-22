@@ -15,6 +15,11 @@ export async function installed() {
     has_table_privilege(c.oid,'select') and has_table_privilege(c.oid,'insert')
     and (relname not in ('agent_jobs','agent_artifacts') or has_table_privilege(c.oid,'delete'))
     and (case when relname in ('agent_jobs','agent_reviews') then has_column_privilege(c.oid,'status','update') else true end)
+    and (case when relname='agent_reviews' then has_column_privilege(c.oid,'decided_at','update') and
+      has_column_privilege(c.oid,'reason','update') else true end)
+    and (case when relname='agent_jobs' then has_column_privilege(c.oid,'args','update') and
+      has_column_privilege(c.oid,'result_ref','update') and has_column_privilege(c.oid,'lease','update') and
+      has_column_privilege(c.oid,'lease_until','update') else true end)
     and (case when relname='agent_artifacts' then has_column_privilege(c.oid,'expires_at','update') else true end)
   ) as ready from pg_class c where c.relnamespace='public'::regnamespace and relkind='r' and
     relname in ('agent_artifacts','agent_jobs','agent_reviews','agent_runs','agent_revisions')`);
@@ -47,7 +52,7 @@ export async function preview(p:Actor,name:string,a:Data) {
   }
   if (a.task==="estimate") return result;
   const d={...base,estimateRef,architectureId:e.architectureId,requirements:a.requirements,
-    ...(e.secondaryRegion && {secondaryRegion:e.secondaryRegion}),
+    ...((a.secondaryRegion ?? e.secondaryRegion) && {secondaryRegion:a.secondaryRegion ?? e.secondaryRegion}),
     ...(a.rtoMinutes!=null && {rtoMinutes:a.rtoMinutes}),...(a.rpoMinutes!=null && {rpoMinutes:a.rpoMinutes})};
   authorize(p,"design_compose",d);
   const design=designTool("design_compose",d,estimate,undefined,undefined,record);
