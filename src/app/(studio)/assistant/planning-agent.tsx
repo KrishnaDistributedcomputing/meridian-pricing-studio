@@ -137,7 +137,7 @@ export function PlanningAgent({workspace,architectures,customerId,initialPrompt,
       </div>}
       {!history.length && <small>This guided agent matches requests to {architectures.length} Azure designs. Template defaults fill missing quantities. Only the listed inputs affect pricing.</small>}
       {draft && <div className={css.prompts}>
-        {["What costs the most?", "What's missing?", "Change to CAD"].map((q,i)=><button type="button" disabled={pending} key={q}
+        {["What costs the most?", "What's missing?", scenario?.currency==="CAD" ? "Change to USD" : "Change to CAD"].map((q,i)=><button type="button" disabled={pending} key={q}
           onClick={()=>void run(i===0?"What is the largest cost driver?":q)}>{q}</button>)}
       </div>}
       {pending && <div role="status" className={css.progress}><span aria-hidden="true" />{stage}…</div>}

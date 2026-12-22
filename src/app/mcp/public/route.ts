@@ -29,7 +29,16 @@ function allowed(req: Request) {
   if (!origin || origin==="null") return false;
   if (origin==="https://pricing.azuretools.wiki" || origin===publicOrigin()) return true;
   const url=new URL(req.url);
-  return ["localhost","127.0.0.1","[::1]"].includes(url.hostname) && origin===url.origin;
+  // Next normalizes loopback requests to localhost. Browsers keep 127.0.0.1
+  // (or ::1) in Origin, so compare the actual local host and port as well.
+  const loopback=["localhost","127.0.0.1","[::1]"];
+  if (!loopback.includes(url.hostname)) return false;
+  if (origin === url.origin) return true;
+  try {
+    const client=new URL(origin);
+    return loopback.includes(client.hostname) && client.origin===origin &&
+      client.protocol===url.protocol && client.port===url.port && client.host===req.headers.get("host");
+  } catch { return false; }
 }
 
 function limitKey(req: Request) {

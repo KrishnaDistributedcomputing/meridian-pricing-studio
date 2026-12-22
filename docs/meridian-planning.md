@@ -11,7 +11,7 @@ The portal uses a domain-specific, rules-based planner. It matches requests to 5
 
 ## Connect an agent for public pricing and design
 
-Open [Connect an agent](https://pricing.azuretools.wiki/agents) for client configuration and a connection check. Use Streamable HTTP at `https://pricing.azuretools.wiki/mcp/public` without credentials. The test negotiates the protocol, lists tools and reads an ExpressRoute architecture. It does not confirm prices. To add Meridian in Codex, run `codex mcp add meridian --url https://pricing.azuretools.wiki/mcp/public`.
+Open [Connect an agent](https://pricing.azuretools.wiki/agents) for client configuration and a connection check. Use Streamable HTTP at `https://pricing.azuretools.wiki/mcp/public` without credentials. The test negotiates the protocol, lists tools and reads an ExpressRoute architecture. After the connection succeeds, select **Run sample plan** for two East US ExpressRoute circuits in USD. Inspect the priced subtotal, individual lines, excluded carrier quotes and proposed steps. This tests the portal connection. Also try a request in your own client. To add Meridian in Codex, run `codex mcp add meridian --url https://pricing.azuretools.wiki/mcp/public`.
 
 | Public tool | Example arguments | Use |
 |---|---|---|

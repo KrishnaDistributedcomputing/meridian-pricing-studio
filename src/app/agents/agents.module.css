@@ -85,3 +85,10 @@
   .card .row { justify-content: start; }
   .snippet { padding: 12px; }
 }
+
+.sample { margin-top: 16px; padding: 16px; border-radius: 10px; background: #081f39; color: #deecfa; font-size: .95em; }
+.sample strong { color: #adf7e1; }
+.sample [role], .sample summary, .sample p { margin-top: 10px; }
+.sample summary { color: #b6ecff; }
+.sample ol, .sample ul { padding-left: 22px; }
+.sample li { margin-top: 8px; }

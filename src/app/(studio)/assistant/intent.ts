@@ -108,13 +108,19 @@ export function resolveScenario(raw:string,model:Model,customer:Customer,last?:S
   const previous=last?.model.architectureId===model.architectureId ? last : undefined;
   const words=raw.toLowerCase().replace(/(\d),(?=\d{3}\b)/g,"$1").replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten)\b/g,w=>String(count[w])).replace(/\s+/g," ");
   const warnings:string[]=[];
-  const places=[...new Set((words.match(regionToken)??[]).map(r=>locations.get(r)!))];
+  const matched=Array.from(words.matchAll(regionToken));
+  const places=[...new Set(matched.map(m=>locations.get(m[0])!))];
+  // A recovery site can be named first. Respect an explicit label before
+  // falling back to the order of locations in the request.
+  const role=matched.map(m=>words.slice(0,m.index).match(/\b(primary|secondary|dr|recovery|failover|standby|replica)(?: (?:site|region|location))?(?: (?:is|in|to|at))?[\s:=]*$/)?.[1]);
+  if (places.length===2 && matched.length===2 &&
+      (role[1]==="primary" || (role[0] && role[0]!=="primary"))) places.reverse();
   const currencies=[...new Set((words.match(currencyToken)??[]).map(c=>c.toUpperCase()))];
   const env=words.match(/\b(production|prod|pilot|development|dev|test)\b/)?.[1];
   const task=/\b(?:estimate|cost|costing|price|pricing|quote) only\b/.test(words)?"estimate":
     /\bdesign only\b/.test(words)?"design":/\b(?:full plan|deployment plan|runbook)\b/.test(words)?"plan":undefined;
   const rto=minutes(words,"rto|recovery time"),rpo=minutes(words,"rpo|recovery point");
-  const recoveryOnly=places.length===1 && /\b(?:recovery region|secondary(?: region)?|dr (?:in|to)|failover (?:in|to))\b/.test(words);
+  const recoveryOnly=places.length===1 && (Boolean(role[0] && role[0]!=="primary") || /\b(?:recovery region|secondary(?: region)?|dr (?:in|to)|failover (?:in|to))\b/.test(words));
   const region=(!recoveryOnly && places.length>0?places[0]:undefined) ?? previous?.region ?? (regions.some(r=>r.id===customer.region)?customer.region!:model.primaryRegion);
   const secondaryRegion=(recoveryOnly?places[0]:places[1])??previous?.secondaryRegion??model.secondaryRegion??undefined;
   const currency=currencies[0]??previous?.currency??customer.currency;
@@ -143,11 +149,30 @@ export function resolveScenario(raw:string,model:Model,customer:Customer,last?:S
   };
   if ([scenario.rtoMinutes,scenario.rpoMinutes].some(t=>t!=null && (!Number.isInteger(t) || t<0 || t>1e9))) warnings.push("Enter valid whole minutes for the recovery objectives.");
   if (!overrides.length && /\d/.test(stripped.replace(/\b(?:rto|rpo|recovery time|recovery point)\s*(?:is|of|=|:|to)?\s*\d+(?:\.\d+)?\s*(?:hours?|hrs?|h|days?|d|minutes?|mins?|m)?\b/g,""))) warnings.push("I could not match that sizing to a price field. Check the quantities below before calculating.");
+  if(overrides.length && /\b\d+(?:\.\d+)?\s*(?:gbps|mbps|tbps|vcpu|vcpus)\b/.test(words))
+    warnings.push("Confirm the network bandwidth and VM sizes separately. Only the listed quantities affect this estimate.");
   const parsed=Boolean(places.length || currencies.length || overrides.length || env || task || rto!=null || rpo!=null);
   if(previous && !parsed) warnings.push("I couldn't identify a change. Try a region, currency, quantity or recovery target.");
   return {scenario,warnings,overrides};
 }
 export function guidance(draft:Draft,query:string) {
+  // A question that also changes the quote needs another run.
+  if (query.match(regionToken) || query.match(currencyToken) || /\d/.test(query)) return;
+  if (/\b(?:what|show|how much|give|tell|summarize)\b/i.test(query) &&
+      /\b(?:total|price|budget|monthly cost|how much)\b/i.test(query) &&
+      !/\b(?:missing|blocked|incomplete|largest|highest|most|unpriced)\b/i.test(query)) {
+    const e=draft.estimate;
+    const complete=e.coverage==="complete";
+    const value=complete?e.totals.monthly:e.pricedSubtotal;
+    if(!value || Number(value)<=0) return "There is no verified positive monthly amount. Check missing prices and exclusions.";
+    const amount=e.currency+" "+value;
+    return complete?"The planning estimate is "+amount+" per month. Validate it in Azure Pricing Calculator.":
+      "The priced subtotal is "+amount+" per month. A complete total is unavailable. Check missing charges.";
+  }
+  if (draft.plan && /\b(?:next step|where do (?:we|i) start|what(?:'s| is) next|first step)\b/i.test(query)) {
+    const step=draft.plan.steps[0];
+    if (step) return [draft.plan.blockers[0],step.phase+" · "+step.ownerRole+".",step.task,step.acceptance].filter(Boolean).join(" ");
+  }
   if (/\b(?:why|what|which|explain|show)\b/i.test(query) && /\b(?:blocked|blocker|missing|incomplete|readiness|unpriced)\b/i.test(query)) {
     const gaps=[...draft.estimate.warnings,...(draft.plan?.blockers??[]),...(draft.design?.openQuestions??[])];
     return gaps.length?gaps.slice(0,3).join(" "):"No open pricing gaps were reported for this scope. Check the exclusions before using the estimate.";

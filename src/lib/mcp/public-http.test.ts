@@ -68,6 +68,14 @@ describe("Public MCP endpoint", () => {
     expect((await send(rpc("tools/list"))).status).toBe(503);
   });
 
+  it("accepts normalized loopback only on the local listener with a matching host and port", () => {
+    const origin="http://127.0.0.1:3021";
+    const probe=(target:string,host:string) => GET(new Request(target, {headers:{origin,host}})).status;
+    expect(probe("http://localhost:3021/mcp/public","127.0.0.1:3021")).toBe(405);
+    expect(probe("http://localhost:3021/mcp/public","127.0.0.1:3022")).toBe(403);
+    expect(probe(url,"127.0.0.1:3021")).toBe(403);
+  });
+
   it("limits rate-intensive calls separately, before invoking any engines", async () => {
     vi.mocked(rateLimit).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     const reply = await send(rpc("tools/call", { name: "plan_workload" }));

@@ -2,10 +2,23 @@ import { expect } from "@playwright/test";
 
 export async function checkPublicMcp({ page, origin, step }) {
   step("connect without a session and read ExpressRoute from the public MCP endpoint");
+  // Report only a fixed protocol stage and HTTP status, never a request or response body.
+  const phases = ["initialize", "initialized", "tool discovery", "reference design", "sample summary", "complete plan"];
+  let index = 0;
+  page.on("response", reply => {
+    if (reply.url() === origin + "/mcp/public" && reply.request().method() === "POST") {
+      step("public MCP " + (phases[index++] ?? "request") + " HTTP " + reply.status());
+    }
+  });
   await page.goto("/agents");
   await expect(page.getByRole("heading", { name: "Connect your agent", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Test connection", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "Connection verified." })).toBeVisible({ timeout: 30000 });
+  await page.getByRole("button", { name: "Run sample plan", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Sample plan ready" })).toBeVisible({ timeout: 60000 });
+  await page.getByText(/Review [0-9]+ cost lines and deployment steps/).click();
+  await expect(page.getByText(/Carrier quotes are missing/)).toBeVisible();
+  step("switch client instructions and check mobile sizing");
   for (const client of ["Codex", "Claude Code", "VS Code"]) {
     await page.getByRole("button", { name: client, exact: true }).click();
     await expect(page.locator("main pre").first()).toContainText("https://pricing.azuretools.wiki/mcp/public");

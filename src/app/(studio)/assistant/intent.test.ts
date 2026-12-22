@@ -59,6 +59,16 @@ describe("Guided planning requests",()=>{
     assert.ok(pair.warnings.join(" ").includes("separate estimate"));
   });
 
+  it("honors a recovery region named first and handles partial totals without repricing",()=>{
+    const request=resolveScenario("ExpressRoute with secondary in West US and primary in East US",er,customer);
+    assert.equal(request.scenario.region,"eastus");
+    assert.equal(request.scenario.secondaryRegion,"westus");
+    const draft={estimate:{currency:"USD",coverage:"partial",pricedSubtotal:"50",totals:{monthly:null}}} as unknown as Draft;
+    assert.match(guidance(draft,"What is the monthly total?")??"",/subtotal.*USD 50.*unavailable/);
+    assert.equal(guidance(draft,"What is the price in CAD?"),undefined);
+    assert.ok(resolveScenario("ExpressRoute in East US with two circuits and 5 Gbps",er,customer).warnings.length);
+  });
+
   it("normalizes actual API calls into the template unit and rejects an off-step request",()=>{
     const planned=resolveScenario("Serverless API in West Europe for 5,000,000 calls in EUR",api,customer);
     assert.equal(planned.scenario.quantities.callsMillions,5);
