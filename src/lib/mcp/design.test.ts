@@ -20,7 +20,7 @@ function compose(id: string, estimate=fixture(id)) {
   const args = {...base,architectureId:id};
   const {result,sections} = designTool("design_compose",args,estimate,undefined,undefined,record);
   checked("design_compose",result);
-  const design = {...result,topologyData:JSON.parse(sections.topology)};
+  const design:Data = {...result,topologyData:JSON.parse(sections.topology)};
   const p = {...args,designRef:design.designRef,environment:"production"};
   const plan = designTool("plan_compose",p,estimate,design,undefined,record);
   checked("plan_compose",plan.result);

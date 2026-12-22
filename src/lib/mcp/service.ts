@@ -94,6 +94,7 @@ export async function invoke(p:Actor,name:string,a:Data,fromPortal=false):Promis
       await sql("delete from agent_jobs where expires_at<=now()");
     }
     result=interactive?await portal(p,name,a):checked(name,await execute(p,name,a));
+    if (!result) throw new InputError("No result returned.",503);
     return result;
   } finally {
     if (!(name==="revision_commit" && result) && name!=="activity_list") {

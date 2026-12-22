@@ -10,6 +10,7 @@ import { checkEditor } from "./editor.mjs";
 import { checkContrast } from "./contrast.mjs";
 import { checkArchitecture } from "./architectures.mjs";
 import { checkReview } from "./review.mjs";
+import { checkPlanning } from "./planning.mjs";
 import { checkImports } from "./imports.mjs";
 import { checkProductDemo, checkCostingDemo } from "./product-demo.mjs";
 import { checkEstimateWorkflow } from "./estimate-workflow.mjs";
@@ -135,6 +136,7 @@ try {
     // Reuse the signed-in fixture. Two viewports already exercise all eight
     // registrations allowed in the test server's registration window.
     await exercise(origin, async options => {
+      await checkPlanning(options);
       await checkImports(options);
       await checkCatalog(options);
     }, "version mapping and service pricing");

@@ -18,7 +18,7 @@ vi.mock("../db", () => ({
 vi.mock("../auth", () => ({rateLimit:async () => true}));
 vi.mock("../rbac", () => ({checkPermission:async () => true}));
 vi.mock("./sources", () => ({
-  customer:async (_:Actor,id:string) => ({id,updatedAt:"2026-01-01T00:00:00Z"}),
+  customer:async (_:Actor,id:string) => ({id,name:"Fixture customer",updatedAt:"2026-01-01T00:00:00Z"}),
   source:async () => { throw new Error("No external records in this fixture."); },
   offset:(cursor:string|undefined) => Number(cursor ?? 0),
 }));
@@ -38,7 +38,7 @@ vi.mock("./pricing", () => ({
   },
 }));
 
-const remote:Actor = {org:"w1",user:"u1",name:"Test",currency:"USD",grants:allScopes,client:"approved-client"};
+const remote:Actor = {org:"w1",user:"u1",name:"Test",currency:"USD",grants:allScopes,client:"oauth:approved-client"};
 const portal:Actor = {...remote, client:"portal"};
 const quote = {architectureId:"expressroute",engine:"architecture",region:"eastus",currency:"USD",
   quantities:{circuits:2,outboundGB:2000,logGB:20,inboundGB:100,storageGB:1000,billingZone:1}};
@@ -81,7 +81,7 @@ describe("Private planning and review", () => {
     await expect(call(portal,"review_decide",action)).rejects.toThrow();
     await expect(call(remote,"revision_commit",save)).rejects.toThrow();
     await expect(call(remote,"review_prepare",{...request,artifactRefs:[designRef]})).rejects.toThrow();
-    const page=await call(remote,"artifact_get",{artifactRef:designRef,section:"topology"});
+    const page=await call(remote,"artifact_get",{artifactRef:designRef,section:"topology",maxCharacters:50000});
     expect(JSON.parse(page.content).targets.rpoMinutes).toBe(15);
     const details=await call(portal,"review_read",{reviewId},true);
     expect(details.artifacts).toHaveLength(4);
