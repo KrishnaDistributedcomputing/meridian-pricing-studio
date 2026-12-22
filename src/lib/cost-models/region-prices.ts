@@ -154,18 +154,22 @@ function checksFor(model:CostModel) {
 
 async function table(checks:Check[]) {
   const clauses = [...new Set(checks.map(clause))];
+  const reserved = new Set(checks.filter(c=>c.plan?.startsWith("ri-")).map(clause));
   // Keep each Azure URL bounded. Split long filters at a complete predicate.
   const groups:string[][] = [];
   for (const part of clauses) {
     const last = groups.at(-1);
-    if (!last || last.length >= 7 || last.join(" or ").length + part.length > 1100) groups.push([part]);
+    const complex=(part:string)=>part.includes("contains(") || part.includes("armSkuName");
+    if (!last || last.length>=5 || last.join(" or ").length+part.length>800 ||
+        reserved.has(last[0])!==reserved.has(part) || complex(last[0])!==complex(part) ||
+        (complex(part) && (last.length>=2 || last[0].includes("contains(")!==part.includes("contains(")))) groups.push([part]);
     else last.push(part);
   }
   const rows:RetailItem[] = [];
   let source:Result["source"] = "live";
   let fetchedAt = "";
   for (const group of groups) {
-    const reservations=checks.some(c=>c.plan?.startsWith("ri-") && group.includes(clause(c)));
+    const reservations=reserved.has(group[0]);
     const types=reservations ? "(priceType eq 'Consumption' or priceType eq 'Reservation')" : "priceType eq 'Consumption'";
     const data = await queryPrices({currency:"USD",filter:types+" and ("+group.join(" or ")+")",maxPages:6,requireComplete:true});
     if (data.source === "stale" || !Number.isFinite(Date.parse(data.fetchedAt)) ||

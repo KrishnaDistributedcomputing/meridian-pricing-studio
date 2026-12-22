@@ -1,4 +1,6 @@
 import {it,expect,vi} from "vitest";
+import {BATCH_SIZE} from "./types";
+import {retailRetrySeconds} from "../azure/client";
 import {costModels} from "./catalog";
 import {priceModel} from "./pricing";
 import {regionalCoverage} from "./region-prices";
@@ -7,12 +9,18 @@ import {excludedServices} from "./region-guide";
 import {REGIONS} from "../azure/regions";
 
 vi.mock("../db",()=>({sql:vi.fn(async()=>[])}));
-it("checks primary and standby filters against uncached Azure retail lookups",async()=>{
+it.runIf(process.env.npm_lifecycle_event==="test:live:retail")("checks primary and standby filters against uncached Azure retail lookups",async()=>{
   const errors:string[]=[];
   for(const model of costModels) {
     const {id,region,secondaryRegion}=model;
     try {
-      const data=await regionalCoverage(model);
+      const data=await regionalCoverage(model).catch(async e=>{
+        const seconds=retailRetrySeconds(e);
+        if(!seconds || seconds>180) throw e;
+        console.log("[retry]",id,seconds);
+        await new Promise(resolve=>setTimeout(resolve,1000*(seconds+1)));
+        return regionalCoverage(model);
+      });
       const available=REGIONS.filter(r=>r.id!=="global" && !r.access && !excludedServices(id,r.id).length && !data.primary[r.id]).map(r=>r.id);
       const other=["northcentralus","eastus","canadaeast","westeurope","eastus2","westus3",...available]
         .find(r=>available.includes(r) && r!==region && r!==secondaryRegion);
@@ -28,3 +36,38 @@ it("checks primary and standby filters against uncached Azure retail lookups",as
   }
   expect(errors).toEqual([]);
 },590000);
+
+it("compares each public default with a separate Microsoft retail pricing run",async()=>{
+  const errors:string[]=[];
+  const origin="https://pricing.azuretools.wiki";
+  for(let start=0;start<costModels.length;start+=BATCH_SIZE){
+    const batch=Math.floor(start/BATCH_SIZE);
+    const response=await fetch(origin+"/api/cost-models?batch="+batch,{signal:AbortSignal.timeout(60000)});
+    expect(response.status,"public pricing batch "+batch).toBe(200);
+    const payload=await response.json() as {results:{id:string;quote?:import("./types").ModelQuote;error?:string}[]};
+    for(const model of costModels.slice(start,start+BATCH_SIZE)){
+      const entry=payload.results.find(v=>v.id===model.id);
+      const published=entry?.quote;
+      if(!published){
+        console.log("[compare]",JSON.stringify([model.id,entry?.error??"no public response"]));
+        errors.push(model.id);continue;
+      }
+      try{
+        const {quote:now}=await priceModel(model,model.inputs.map(i=>i.initial));
+        const issues=now.lines.filter(line=>{
+          const page=published.lines.find(l=>l.architectureRole===line.architectureRole);
+          return !page || page.region!==line.region || page.commitment!==line.commitment ||
+            Math.abs(page.monthly-line.monthly)>=0.005 || JSON.stringify(page.usageParts)!==JSON.stringify(line.usageParts);
+        }).map(l=>l.role);
+        if(issues.length || published.lines.length!==now.lines.length ||
+          Math.abs(now.monthly-published.monthly)>=0.005 || Math.abs(now.annual-published.annual)>=0.005 ||
+          Math.abs(now.upfront-published.upfront)>=0.005) errors.push(model.id);
+        console.log("[compare]",JSON.stringify([model.id,published.monthly,now.monthly,now.lines.length,issues]));
+      }catch(e){
+        console.log("[compare]",JSON.stringify([model.id,String(e).slice(0,280)]));
+        errors.push(model.id);
+      }
+    }
+  }
+  expect(errors).toEqual([]);
+},610000);
