@@ -12,6 +12,7 @@ import { checkArchitecture } from "./architectures.mjs";
 import { checkReview } from "./review.mjs";
 import { checkImports } from "./imports.mjs";
 import { checkProductDemo, checkCostingDemo } from "./product-demo.mjs";
+import { checkEstimateWorkflow } from "./estimate-workflow.mjs";
 import { checkGuide } from "./guide.mjs";
 import { checkFabric } from "./fabric.mjs";
 import { checkAvd } from "./avd.mjs";
@@ -126,6 +127,7 @@ try {
       await checkCanvas(options);
       await checkEditor(options);
     }, "design canvas and sheet workflow");
+    await exercise(origin, checkEstimateWorkflow, "Studio costing workflow");
     await exercise(origin, checkContrast, "contrast and AI presets");
     await exercise(origin, checkReview, "email and platform usage");
     // Reuse the signed-in fixture. Two viewports already exercise all eight

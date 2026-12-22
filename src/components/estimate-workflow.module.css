@@ -1,0 +1,43 @@
+.workflow {
+  container-type: inline-size;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg-elev);
+  margin-bottom: 18px;
+  color: var(--ink);
+}
+.workflow ol { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); margin: 0; padding: 0; list-style: none; }
+.workflow li { --tone: var(--accent-text); display: flex; flex-direction: column; position: relative; padding: clamp(18px,2.1cqw,30px); min-width: 0; }
+.workflow li + li { border-left: 1px solid var(--line); }
+.workflow li:nth-child(2) { --tone: #087868; }
+.workflow li:nth-child(3) { --tone: #6851b4; }
+:global([data-theme="dark"]) .workflow li:nth-child(2){ --tone: #60dfcc; }
+:global([data-theme="dark"]) .workflow li:nth-child(3){ --tone: #c4aaff; }
+.workflow li + li::before {
+  content:""; position:absolute; width:14px; height:14px; left:-8px; top:40px;
+  border-right:1px solid var(--line-strong); border-top:1px solid var(--line-strong);
+  background:var(--bg-elev); transform:rotate(45deg);
+}
+.picture { display:flex; align-items:center; gap:14px; color:var(--tone); font-weight:700; font-size:12px; letter-spacing:.09em; text-transform:uppercase; }
+.disc { fill:var(--bg-elev); }
+.workflow li h2 { font-size:clamp(17px, 1.65cqw, 21px); letter-spacing:-.02em; line-height:1.25; margin:13px 0 6px; font-weight:640; }
+.workflow li p { color:var(--muted); font-size:14px; line-height:1.52; margin:0 0 14px; }
+.workflow select { width:100%; min-width:0; margin-bottom:10px; min-height:40px; }
+.actions { display:flex; gap:8px 14px; flex-wrap:wrap; align-items:center; margin-top:auto; }
+.actions :global(.btn) { min-height:40px; font-size:14px; white-space:normal; text-align:center; }
+.actions a:not(:global(.btn)) { font-size:14px; font-weight:600; color:var(--accent-text); text-underline-offset:3px; padding:8px 0; }
+.actions small { color:var(--muted); }
+@container (max-width: 805px) {
+  .workflow ol { grid-template-columns:minmax(0,1fr); }
+  .workflow li { padding:18px 16px 18px 76px; }
+  .workflow li + li { border-left:none; border-top:1px solid var(--line); }
+  .workflow li + li::before { left:30px; top:-8px; transform:rotate(135deg); }
+  .picture svg { position:absolute; left:14px; top:20px; width:46px; height:38px; }
+  .workflow li h2 { margin-top:5px; }
+  .workflow select { font-size:16px; }
+  .actions :global(.btn) { min-height:44px; }
+}
+@container (max-width: 330px) {
+  .workflow li { padding:16px; }
+  .picture svg { position:static; width:38px; height:33px; }
+}

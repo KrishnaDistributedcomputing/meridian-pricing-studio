@@ -1,0 +1,76 @@
+.panel {
+  --inset: clamp(14px, 2vw, 22px);
+  min-width: 0;
+  container-type: inline-size;
+  scroll-margin-top: calc(var(--header) + 12px);
+  background: var(--bg-elev);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+}
+
+.panel h2, .panel h3, .panel p, .list, .meters { margin: 0; }
+.panel h2 { font-size: 1.28em; margin-bottom: 5px; }
+.panel h3 { font-size: 1.08em; }
+.panel h3 span { color: var(--accent-text); }
+.panel p, .formula { color: var(--muted); }
+.panel a, .panel button { white-space: normal; min-height: 36px; height: auto; line-height: 1.25; padding-block: 7px; }
+
+.header, .toolbar, .summary, .footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+}
+
+.header, .footer { padding: var(--inset); }
+.header > div, .footer p { flex: 1 1 35ch; min-width: 0; max-width: 75ch; }
+.toolbar { background: var(--accent-soft); padding: 13px var(--inset); }
+.summary { justify-content: start; gap: 4px 14px; font-variant-numeric: tabular-nums; }
+.summary strong { font-size: 1.1em; color: var(--accent-text); }
+.note, .status:not(:empty), .panel .warning { padding: 10px var(--inset); }
+.panel .warning, .flag { color: var(--ink); background: var(--warn-soft); }
+.flag { width: fit-content; padding: 3px 8px; border-radius: 4px; font-size: .91em; }
+.status { color: var(--accent-text); }
+
+.list { list-style: none; padding: 0; }
+.entry {
+  display: grid;
+  grid-template-columns: 2em minmax(0, 1fr) fit-content(33%);
+  gap: 10px 14px;
+  padding: var(--inset);
+  border-top: 1px solid var(--line);
+}
+
+.index {
+  display: grid;
+  place-items: center;
+  align-self: start;
+  min-height: 2em;
+  border-radius: 50%;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  font-weight: 700;
+}
+
+.amount, .info { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.amount { text-align: right; font-variant-numeric: tabular-nums; }
+.amount strong { color: var(--accent-text); }
+.entry[data-unpriced="true"] .amount strong { color: var(--ink); }
+.meters { padding-left: 1.25em; }
+.meters li::marker { color: var(--accent-text); }
+.meters li + li { margin-top: 5px; }
+.formula summary { color: var(--accent-text); cursor: pointer; font-weight: 600; padding-block: 4px; }
+.formula p { font-variant-numeric: tabular-nums; }
+.footer { border-top: 1px solid var(--line); }
+
+@container (max-width: 660px) {
+  .entry { grid-template-columns: 2em minmax(0, 1fr); column-gap: 10px; }
+  .amount { grid-column: 2; text-align: left; }
+  .header, .footer, .toolbar { align-items: stretch; flex-direction: column; }
+  .header > div, .footer p { flex-basis: auto; }
+  .toolbar button { flex: 1 1 130px; }
+}

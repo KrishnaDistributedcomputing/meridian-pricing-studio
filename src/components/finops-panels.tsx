@@ -19,7 +19,7 @@ import { CostField, CostHelpToggle } from "./cost-field";
 import { budgetAmounts, growthPresets, PlanNumber } from "./plan-number";
 import styles from "./finance-guide.module.css";
 
-export type FinopsView = "bom" | "optimize" | "forecast" | "showback" | "readiness" | "diagram";
+export type FinopsView = "bom" | "checklist" | "optimize" | "forecast" | "showback" | "readiness" | "diagram";
 
 type PanelProps = {
   doc: EstimateDocument;
@@ -68,7 +68,8 @@ export function FinopsTabs({ value, onChange, recs, score }: { value: FinopsView
         onChange={onChange}
         options={[
           { value: "bom", label: "Bill of materials" },
-          { value: "diagram", label: "Diagram" },
+          { value: "checklist", label: "SKU checklist" },
+          { value: "diagram", label: "Generate diagram" },
           { value: "optimize", label: recs ? `Optimize (${recs})` : "Optimize" },
           { value: "forecast", label: "Budget & forecast" },
           { value: "showback", label: "Showback" },
