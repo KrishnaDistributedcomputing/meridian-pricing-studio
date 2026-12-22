@@ -33,31 +33,7 @@ function extended(parts:Part[]) {
 it.runIf(process.env.npm_lifecycle_event==="test:live:architectures")("checks all public pages, regional menus, links and quotes using real network responses",async()=>{
   const {chromium}=await import("playwright");
   const launch=()=>chromium.launch({timeout:12000});
-  const browser=await launch();
   const failures:string[]=[];
-  const ctx=await browser.newContext({viewport:{width:1360,height:900}});
-  const calculator=async()=>{
-    if(staging) return;
-    const p=await ctx.newPage();
-    try{
-      await p.goto("https://azure.microsoft.com/en-us/pricing/calculator/",{waitUntil:"domcontentloaded",timeout:30000});
-      await pause(6500);
-      const text=await p.locator("body").innerText();
-      console.log("[calculator]",text.replace(/\s+/g," ").slice(0,1500));
-      console.log("[fields]",await p.locator("input:visible").evaluateAll(nodes=>JSON.stringify(nodes.slice(0,10).map(n=>[n.id,n.getAttribute("placeholder")]))));
-      await p.getByPlaceholder("Search products").first().fill("Virtual Machines");
-      await pause(1000);
-      const machine=p.getByText("Add to estimate",{exact:true}).first();
-      console.log("[product]",await machine.count());
-      if(await machine.isVisible()){
-        await machine.click({timeout:4000});
-        await pause(3500);
-        console.log("[vm]",(await p.locator("body").innerText()).replace(/\s+/g," ").split("Estimate").slice(1).join(" ").slice(0,1800));
-        console.log("[vmfields]",await p.locator("select:visible, input:visible").evaluateAll(nodes=>JSON.stringify(nodes.slice(-42).map(n=>[n.id,n.getAttribute("aria-label"),(n as HTMLInputElement).value]))));
-      }
-    }catch(e){console.log("[calculator]",String(e).split("\n")[0]);}finally{await p.close();}
-  };
-  const probe=calculator();
   let index=0,nextStart=0;
   async function worker(){
     while(index<costModels.length){
@@ -67,9 +43,7 @@ it.runIf(process.env.npm_lifecycle_event==="test:live:architectures")("checks al
       nextStart=start+2500;
       await pause(start-Date.now());
       const isolated=await launch();
-      const page=await isolated.newPage();
-      await page.setViewportSize({width:i%2 ? 390:1360,height:900});
-      await page.emulateMedia({reducedMotion:"reduce"});
+      const page=await isolated.newPage({viewport:{width:i%2 ? 390:1360,height:900},reducedMotion:"reduce"});
       page.setDefaultTimeout(7000);
       const report:Record<string,unknown>={id};
       const issues:string[]=[];
@@ -83,6 +57,7 @@ it.runIf(process.env.npm_lifecycle_event==="test:live:architectures")("checks al
           const reply=await page.waitForResponse(r=>r.url().startsWith(origin+fragment),{timeout:24000}).catch(()=>null);
           if(!reply) return;
           report[key]=[reply.status(),Date.now()-time];
+          if(!reply.ok()) return {status:reply.status(),body:{}};
           return {status:reply.status(),body:await reply.json().catch(()=>({}))};
         };
         const batch=watch("/api/cost-models?batch=");
@@ -161,9 +136,7 @@ it.runIf(process.env.npm_lifecycle_event==="test:live:architectures")("checks al
       }
     }
   }
-  try {
-    await Promise.all([worker(),worker(),worker(),worker(),worker(),probe]);
-    expect(index).toBe(55);
-    expect(failures).toEqual([]);
-  }finally{await browser.close();}
+  await Promise.all(Array.from({length:5},()=>worker()));
+  expect(index).toBe(costModels.length);
+  expect(failures).toEqual([]);
 },545000);
