@@ -29,6 +29,7 @@ let browser, server;
 let stage = "isolated production build", viewport;
 const results = [];
 
+const regional = process.argv.includes("--regional-live");
 async function start() {
   // Copy only build inputs. Leave local .env files, caches and databases behind.
   for (const file of ["node_modules", "package.json", "package-lock.json", "next.config.ts", "tsconfig.json",
@@ -38,8 +39,12 @@ async function start() {
   cpSync("scripts/browser/offline.cjs", join(cwd, "offline.cjs"));
   cpSync("scripts/browser/fonts.cjs", join(cwd, "fonts.cjs"));
   execFileSync(process.execPath, [next, "build"], {cwd, env, stdio: "inherit"});
+  const runtime={...env};
+  // Only an explicitly requested regional run uses the live public Azure price service.
+  // The build and the ordinary browser suite remain offline with disposable data.
+  if(regional) delete runtime.NODE_OPTIONS;
   server = spawn(process.execPath, [next, "start", "-H", "127.0.0.1", "-p", "0"],
-    {cwd, env, stdio: ["ignore", "pipe", "inherit"]});
+    {cwd, env:runtime, stdio: ["ignore", "pipe", "inherit"]});
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("Next did not start")), 30000);
     server.once("exit", () => { clearTimeout(timer); reject(new Error("Next stopped")); });
@@ -99,6 +104,14 @@ async function exercise(origin, check, name, {guest = false} = {}) {
 
 try {
   const origin = await start();
+  if(regional) {
+    stage="staged architecture pricing";
+    const audit=spawn("npm",["run","test:live:architectures"],{
+      env:{...process.env,MERIDIAN_STAGED_ORIGIN:origin},stdio:"inherit",
+    });
+    const [code]=await once(audit,"exit");
+    if(code!==0) throw Error("Staged architecture check failed");
+  }
   stage = "launch Chromium";
   browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH || undefined});
   for (viewport of [{width: 1360, height: 900}, {width: 390, height: 844}]) {

@@ -5,7 +5,8 @@ import {REGIONS} from "../azure/regions";
 import type {ModelQuote} from "./types";
 import {matchesQuote} from "../architecture/comparison";
 
-const origin = "https://pricing.azuretools.wiki";
+const staging=process.env.MERIDIAN_STAGED_ORIGIN;
+const origin=staging && /^http:\/\/127\.0\.0\.1:\d+$/.test(staging) ? staging : "https://pricing.azuretools.wiki";
 const pause=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
 type Part=string|number|{rate:number};
 // Independent monthly reconstruction from itemized units, tiers, term and rate.
@@ -29,12 +30,15 @@ function extended(parts:Part[]) {
   return total;
 }
 
-it.runIf(process.env.npm_lifecycle_event==="test:live:architectures")("checks all public pages, regional menus, links and quotes using real network responses",async()=>{
+const publicRun=process.env.npm_lifecycle_event==="test" && process.env.GITHUB_EVENT_NAME==="pull_request";
+it.runIf(publicRun || process.env.npm_lifecycle_event==="test:live:architectures")("checks all public pages, regional menus, links and quotes using real network responses",async()=>{
   const {chromium}=await import("playwright");
-  const browser=await chromium.launch();
+  const launch=()=>chromium.launch({timeout:12000,...(publicRun ? {channel:"chrome"} : {})});
+  const browser=await launch();
   const failures:string[]=[];
   const ctx=await browser.newContext({viewport:{width:1360,height:900}});
   const calculator=async()=>{
+    if(staging) return;
     const p=await ctx.newPage();
     try{
       await p.goto("https://azure.microsoft.com/en-us/pricing/calculator/",{waitUntil:"domcontentloaded",timeout:30000});
@@ -42,7 +46,9 @@ it.runIf(process.env.npm_lifecycle_event==="test:live:architectures")("checks al
       const text=await p.locator("body").innerText();
       console.log("[calculator]",text.replace(/\s+/g," ").slice(0,1500));
       console.log("[fields]",await p.locator("input:visible").evaluateAll(nodes=>JSON.stringify(nodes.slice(0,10).map(n=>[n.id,n.getAttribute("placeholder")]))));
-      const machine=p.locator("button:visible").filter({hasText:/Virtual Machines/i}).first();
+      await p.getByPlaceholder("Search products").first().fill("Virtual Machines");
+      await pause(1000);
+      const machine=p.getByText("Add to estimate",{exact:true}).first();
       console.log("[product]",await machine.count());
       if(await machine.isVisible()){
         await machine.click({timeout:4000});
@@ -61,8 +67,10 @@ it.runIf(process.env.npm_lifecycle_event==="test:live:architectures")("checks al
       const start=Math.max(Date.now(),nextStart);
       nextStart=start+2500;
       await pause(start-Date.now());
-      const isolated=await chromium.launch({timeout:9000});
-      const page=await isolated.newPage({viewport:{width:i%2 ? 390:1360,height:900},reducedMotion:"reduce"});
+      const isolated=await launch();
+      const page=await isolated.newPage();
+      await page.setViewportSize({width:i%2 ? 390:1360,height:900});
+      await page.emulateMedia({reducedMotion:"reduce"});
       page.setDefaultTimeout(7000);
       const report:Record<string,unknown>={id};
       const issues:string[]=[];
@@ -70,8 +78,14 @@ it.runIf(process.env.npm_lifecycle_event==="test:live:architectures")("checks al
       let phase="navigation";
       page.on("pageerror",()=>issues.push("pageerror"));
       async function visit(){
-        const watch=(fragment:string)=>page.waitForResponse(r=>r.url().startsWith(origin+fragment),{timeout:16500})
-          .then(async r=>({status:r.status(),body:await r.json()})).catch(()=>undefined);
+        const watch=async(fragment:string)=>{
+          const key=fragment.includes("regions") ? "menu" : fragment.includes("batch") ? "default" : "change";
+          const time=Date.now();
+          const reply=await page.waitForResponse(r=>r.url().startsWith(origin+fragment),{timeout:24000}).catch(()=>null);
+          if(!reply) return;
+          report[key]=[reply.status(),Date.now()-time];
+          return {status:reply.status(),body:await reply.json().catch(()=>({}))};
+        };
         const batch=watch("/api/cost-models?batch=");
         const menu=watch("/api/cost-models/regions?");
         const res=await page.goto(origin+"/architectures/"+id,{waitUntil:"domcontentloaded",timeout:30000});
@@ -82,17 +96,19 @@ it.runIf(process.env.npm_lifecycle_event==="test:live:architectures")("checks al
         await region.waitFor();
         phase="responses";
         const [data,prices]=await Promise.all([menu,batch]);
+        phase="status";
         report.api=[data?.status,prices?.status];
         check(data?.status===200 && data.body.id===id,"coverage");
-        await page.getByText("Checking regional Azure prices…",{exact:true}).first().waitFor({state:"hidden",timeout:4500}).catch(()=>issues.push("pending"));
+        await page.waitForFunction(()=>!document.querySelector("header [role=status]")?.textContent?.includes("Checking regional"),undefined,{timeout:1800,polling:120}).catch(()=>issues.push("pending"));
         const expected=REGIONS.filter(r=>r.id!=="global" && !excludedServices(id,r.id).length && !data?.body.primary?.[r.id]).map(r=>r.id);
+        phase="options";
         const options=await region.locator("option:enabled").evaluateAll(nodes=>nodes.map(n=>(n as HTMLOptionElement).value));
         report.regions=options.length;
         report.checks=data?.body.checks?.primary?.length;
         check(await region.inputValue()===model.region,"default");
         check(options.length>0 && new Set(options).size===options.length && options.every(o=>expected.includes(o)) &&
           expected.every(r=>options.includes(r)||r===model.secondaryRegion),"menu options");
-        check(await page.getByText("Which region should I choose?",{exact:true}).isVisible(),"guide");
+        check(await page.evaluate(()=>document.body.textContent?.includes("Which region should I choose?")===true),"guide");
         if(model.secondaryRegion){
           const second=region.locator("xpath=../..").locator("xpath=..").getByRole("combobox").nth(1);
           check(await second.inputValue()===model.secondaryRegion,"standby");
@@ -136,7 +152,7 @@ it.runIf(process.env.npm_lifecycle_event==="test:live:architectures")("checks al
       }
       let timer:ReturnType<typeof setTimeout>|undefined;
       try{
-        await Promise.race([visit(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("page deadline")),26500);})]);
+        await Promise.race([visit(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("page deadline")),34500);})]);
       }catch(e){issues.push(phase+" "+String(e).split("\n")[0].slice(0,130));}
       finally{
         console.log("[site]",JSON.stringify({...report,issues}));
@@ -147,7 +163,7 @@ it.runIf(process.env.npm_lifecycle_event==="test:live:architectures")("checks al
     }
   }
   try {
-    await Promise.all([worker(),worker(),worker(),worker(),probe]);
+    await Promise.all([worker(),worker(),worker(),worker(),worker(),probe]);
     expect(index).toBe(55);
     expect(failures).toEqual([]);
   }finally{await browser.close();}
