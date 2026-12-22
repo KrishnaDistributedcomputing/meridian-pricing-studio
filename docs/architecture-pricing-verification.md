@@ -12,6 +12,22 @@ These are public USD estimates observed during the December 2026 release checks.
 
 The dropdown count is the number of enabled primary choices at test time. The test checks the displayed options against service restrictions and coverage responses. It changes one primary region per design, retains any separate secondary location, and checks the URL, monthly and annual figures and itemized charges. Verify subscription access, zone support and available quota before deployment. Counts can change as services and prices change. The two included VPN connections in the landing zone add no extra connection charge.
 
+## Guided costing and release checks
+
+Start the [five-step demo](https://pricing.azuretools.wiki/demo#costing) or open the [shared AI gateway in North Central US](https://pricing.azuretools.wiki/demo?model=tenant-gateway&region=northcentralus#costing). Selecting a different architecture resets its input values. Each suggested change is the workload’s own operating scenario. Starting and edited quantities use the same locations. To save, continue to the quote editor, review the recalculated quote and sign in. Use a Calculator export for the primary billing estimate.
+
+The [desktop and mobile check](https://github.com/KrishnaDistributedcomputing/meridian-pricing-studio/actions/runs/50985997831/job/157405063452) ran the public gateway demo against real prices. A separate isolated run captured Microsoft’s public gateway rates, disabled outbound price calls and exercised the same regional comparison on a new production build. Both runs checked the CSV, region handoff and navigation back to Calculator import.
+
+After installing dependencies and Chromium, use these commands to repeat the checks.
+
+- `npm run test:browser` runs the offline suite, including failed quotes, retry, CSV comparison and editor handoff with fixtures.
+- `npm run test:live:costing` uses the public site with Chromium at both widths. It never saves or shares an estimate.
+- `npm run test:warm:demo` checks the AI gateway using only newly captured public rates in an isolated build.
+- `npm run test:warm:architectures` requires complete preparation for all designs and verifies the isolated build with outbound pricing disabled.
+- `npm run test:live:architectures` checks all public pages, region menus, totals and changes in Chromium.
+
+Production builds can prepare public USD queries before deployment. This is best effort. Microsoft throttling can leave a partial set. Missing entries still use the regular price lookup. A release entry must match the exact query, currency and freshness window. The six-hour limit runs from retrieval, including any time spent building and deploying. Manual price reviews bypass this cache. If Microsoft cannot verify all required charges, keep the quote unavailable and retry later.
+
 ## Monthly quotes in USD
 
 | Design | Default / second site | Lines | Default USD | Choices | Alternate | Alternate USD |

@@ -9,7 +9,7 @@
     "start": "next start",
     "test": "vitest run",
     "test:live": "node scripts/live-prices.mjs && vitest run src/lib/cost-models/regional-live.test.ts",
-    "test:browser": "node scripts/browser/run.mjs --warm-demo && npm run test:live:costing",
+    "test:browser": "node scripts/browser/run.mjs",
     "test:warm:demo": "node scripts/browser/run.mjs --warm-demo",
     "test:live:costing": "node scripts/browser/live-costing.mjs",
     "test:warm:architectures": "node scripts/browser/run.mjs --regional-warm",
