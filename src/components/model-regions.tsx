@@ -61,7 +61,11 @@ export function ModelRegions({model, reference, verified, disabled, change}: {
   }
   function select(selected:string,secondary=false) {
     const label = secondary ? destination : "Azure region";
-    const blocked = new Map(locations.map(r=>[r.id,reasons(r.id,secondary)]).filter(([,why])=>why.length) as [string,string[]][]);
+    const blocked = new Map<string,string[]>();
+    for (const location of locations) {
+      const why = reasons(location.id,secondary);
+      if (why.length) blocked.set(location.id,why);
+    }
     const invalid = blocked.get(selected);
     const collision = (next:string) => secondary ? next===region :
       next===secondaryRegion && reasons(region,true).length>0;
@@ -111,8 +115,10 @@ export function ModelRegions({model, reference, verified, disabled, change}: {
         {" "}This design needs API Management Standard v2 and GPT-5 mini in the same region.</> :
         id==="expressroute" ? "Choose the Azure region hosting your virtual network gateway. For a Canada Central gateway and Toronto handoff, select Canada Central here and Zone 1 for the handoff." :
         <>Choose a region near your users and data that meets your residency rules.
-          {secondaryRegion && <> Use a distinct location for the {destination.toLowerCase()}. Check network latency and transfer fees between sites.</>}
-          {!!model.assumptions.length && !reasons(reference.region).length && <> The example runs in {regionById(reference.region).name}.</>}</>}
+          {secondaryRegion && <> Use a distinct location for the {destination.toLowerCase()}. Check network latency and transfer fees between sites.
+            {!reasons(region).length && !reasons(secondaryRegion,true).length &&
+              <> You selected {regionById(region).name} for the main workload and {regionById(secondaryRegion).name} for “{destination}”.</>}</>}
+          {!secondaryRegion && !reasons(reference.region).length && <> The example runs in {regionById(reference.region).name}.</>}</>}
       {requirements.some(item=>item.name.includes("Global Standard")) && <> Global Standard may process prompts outside the selected region. Check your data residency requirements.</>}
       <div role="status">{pending ? "Checking regional Azure prices…" :
         !data ? <>Regional price check unavailable. Select a region to check it directly. <button type="button" onClick={retry}>Retry region check</button></> :

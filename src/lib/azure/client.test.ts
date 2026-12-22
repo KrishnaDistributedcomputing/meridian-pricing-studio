@@ -27,6 +27,15 @@ async function refresh() {
 }
 
 describe("Azure retail cooldowns and retries", () => {
+  it("retries an empty regional response on the next request instead of caching it for hours",async()=>{
+    const {queryPrices} = await import("./client");
+    upstream.mockResolvedValueOnce(ok(8)).mockResolvedValueOnce(ok(7));
+    const query = {filter:"armRegionName eq 'northcentralus' and serviceName eq 'API Management'",currency:"USD"};
+    await queryPrices(query);
+    await queryPrices(query);
+    expect(upstream).toHaveBeenCalledTimes(2);
+  });
+
   it("uses remaining calls, then honours an exhausted window for the full requested period", async () => {
     upstream.mockResolvedValueOnce(ok(2)).mockResolvedValueOnce(ok(1)).mockResolvedValueOnce(ok(0)).mockResolvedValueOnce(ok(9));
     for (let i = 0; i < 3; i++) expect((await refresh()).status).toBe(200);
