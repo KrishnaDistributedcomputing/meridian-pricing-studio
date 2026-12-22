@@ -161,7 +161,7 @@ export function ModelExplorer({ models, children }: { models: Scenario[]; childr
   return <div className={s.container}>
     <div className={s.intro}>
       <div><h2 id="cost-models-heading">{models.length} Azure cost models</h2>
-        <p>Choose a workload to change regions, adjust quantities and share a quote. Starting prices use Microsoft’s Azure retail rates in USD.</p>
+        <p>Choose a workload to change regions, adjust quantities and share a quote. Starting prices use Microsoft’s Azure retail rates in USD. <a href="/demo#costing">Try the costing demo →</a></p>
       </div>
       <a href="/architectures">All architectures →</a>
     </div>
