@@ -12,19 +12,19 @@ export const maxDuration = 90;
 
 // Only public defaults can be shared across visitors. Coalesce concurrent page
 // loads without storing personalized inputs, documents or failed prices.
-const pending = new Map<number, Promise<ModelResult[]>>();
-function defaults(start: number) {
-  const existing = pending.get(start);
+const pending = new Map<string, Promise<ModelResult>>();
+function oneDefault(model: typeof costModels[number]) {
+  const existing = pending.get(model.id);
   if (existing) return existing;
-  const work = Promise.all(costModels.slice(start, start + BATCH_SIZE).map(async (model): Promise<ModelResult> => {
+  const work = (async ():Promise<ModelResult> => {
     try {
       const { quote } = await priceModel(model, model.inputs.map(input => input.initial));
       return { id: model.id, quote };
     } catch (error) {
       return { id: model.id, error: error instanceof IncompleteRates ? error.message : unavailable };
     }
-  })).finally(() => pending.delete(start));
-  pending.set(start, work);
+  })().finally(() => pending.delete(model.id));
+  pending.set(model.id, work);
   return work;
 }
 
@@ -32,15 +32,20 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const batch = params.get("batch") ?? "0";
   const start = Number(batch) * BATCH_SIZE;
+  const id=params.get("id");
+  const group=costModels.slice(start,start+BATCH_SIZE);
+  const selected=id===null ? group : group.filter(model=>model.id===id);
   if (!/^(0|[1-9]\d*)$/.test(batch) || start >= costModels.length ||
-      [...params.keys()].some(key => key !== "batch") || params.getAll("batch").length > 1) {
+      [...params.keys()].some(key => key !== "batch" && key !== "id") || params.getAll("batch").length > 1 ||
+      !selected.length || params.getAll("id").length>1 || (id!==null && !params.has("batch"))) {
     return respond({ error: "Choose a valid group of cost models." }, 400);
   }
   try {
     if (!(await rateLimit(`models:defaults:${clientKey(request)}`, 60, 60))) {
       return respond({ error: RETAIL_LIMITS.lookup.message }, 429);
     }
-    const results = await defaults(start);
+    // Detail pages need one design. Landing cards retain the batched response.
+    const results = await Promise.all(selected.map(oneDefault));
     // Do not extend the six-hour retail cache or cache partial outages.
     const oldest = Math.min(...results.map(result => result.quote ? Date.parse(result.quote.pricedAt) : 0));
     const lifetime = Math.min(300, Math.floor((oldest + 6 * 60 * 60 * 1000 - Date.now()) / 1000));

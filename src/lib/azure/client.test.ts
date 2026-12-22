@@ -27,6 +27,16 @@ async function refresh() {
 }
 
 describe("Azure retail cooldowns and retries", () => {
+  it("shares a simultaneous retail lookup but keeps a manual refresh independent",async()=>{
+    const {queryPrices,withLivePrices}=await import("./client");
+    upstream.mockResolvedValueOnce(ok(8)).mockResolvedValueOnce(ok(7));
+    const query={currency:"USD",filter:"serviceName eq 'Storage'"};
+    const result=Promise.all([queryPrices(query),queryPrices(query),withLivePrices(()=>queryPrices(query))]);
+    await vi.runAllTimersAsync();
+    expect((await result).length).toBe(3);
+    expect(upstream).toHaveBeenCalledTimes(2);
+  });
+
   it("retries an empty regional response on the next request instead of caching it for hours",async()=>{
     const {queryPrices} = await import("./client");
     upstream.mockResolvedValueOnce(ok(8)).mockResolvedValueOnce(ok(7));

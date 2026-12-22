@@ -42,6 +42,7 @@ export type PriceQuery = {
 type CacheEntry = { expires: number; staleUntil: number; items: RetailItem[]; fetchedAt: string };
 
 const memory = new Map<string, CacheEntry>();
+const inFlight = new Map<string,Promise<RetailResult>>();
 let pauseUntil = 0;
 let active = 0;
 const waiters: Array<() => void> = [];
@@ -109,14 +110,24 @@ export async function queryPrices(query: PriceQuery): Promise<RetailResult> {
   }
 
   try {
-    const picked = await fetchLive(query.filter, currency, maxPages, query.requireComplete);
-    const fetchedAt = new Date().toISOString();
-    // An empty response cannot certify unavailability for the full cache window.
-    if (picked.length) {
-      remember(key, picked, fetchedAt, ttlMs);
-      await writeDbCache(key, picked, ttlMs);
+    // Only ordinary cache misses share work. A manual refresh stays isolated
+    // in its own scope and retains the original hard deadline.
+    const requestKey=key+"|ttl="+ttlMs;
+    let work=inFlight.get(requestKey);
+    if(!work) {
+      work=(async ():Promise<RetailResult>=>{
+        const picked = await fetchLive(query.filter, currency, maxPages, query.requireComplete);
+        const fetchedAt = new Date().toISOString();
+        // An empty response cannot certify unavailability for the full cache window.
+        if (picked.length) {
+          remember(key, picked, fetchedAt, ttlMs);
+          await writeDbCache(key, picked, ttlMs);
+        }
+        return { items: picked, source: "live", fetchedAt };
+      })().finally(()=>inFlight.delete(requestKey));
+      inFlight.set(requestKey,work);
     }
-    return { items: picked, source: "live", fetchedAt };
+    return await work;
   } catch (error) {
     if (hit && hit.staleUntil > now) return cached(hit, "stale");
     if (dbHit && Date.parse(dbHit.fetchedAt) + 7 * 24 * 60 * 60 * 1000 > now) return cached(dbHit, "stale");

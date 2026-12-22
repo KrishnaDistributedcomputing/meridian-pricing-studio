@@ -416,8 +416,8 @@ function ModelDetails({ model: reference, draft, profile, baseline: initial, upd
                 change={value => reprice(fields.map((v, j) => i === j ? value : v))} />
             )}
           </div>
-          <button className={s.secondary} type="button" disabled={locked || !valid || (!quote && !priceError)} onClick={() => reprice([...fields], true)}>
-            Refresh prices
+          <button className={s.secondary} type="button" disabled={locked || !valid || (!quote && !priceError)} onClick={() => reprice([...fields], !priceError || refresh)}>
+            {priceError && !refresh ? "Retry missing prices" : "Refresh prices"}
           </button>
           {quote && <p className={s.stamp}>Oldest rate fetched {dateTime(quote.pricedAt)}. {stale ? "Prices are over six hours old. Refresh prices before saving." : quote.source === "cache" ? "Cached for up to 6 hours." : "Checked directly with Azure."}</p>}
           <h4>Assumptions</h4>

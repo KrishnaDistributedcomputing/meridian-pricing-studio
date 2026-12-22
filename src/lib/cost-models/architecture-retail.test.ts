@@ -9,7 +9,7 @@ import {excludedServices} from "./region-guide";
 import {REGIONS} from "../azure/regions";
 
 vi.mock("../db",()=>({sql:vi.fn(async()=>[])}));
-it("checks primary and standby filters against uncached Azure retail lookups",async()=>{
+it.runIf(process.env.npm_lifecycle_event==="test:live:retail")("checks primary and standby filters against uncached Azure retail lookups",async()=>{
   const errors:string[]=[];
   for(const model of costModels) {
     const {id,region,secondaryRegion}=model;
