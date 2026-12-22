@@ -110,7 +110,10 @@ export function EstimatesPage() {
           <h1>Calculator estimates</h1>
           <p>Excel exports keep their original prices. To update costs, export a new workbook from Azure Pricing Calculator and upload it as a new version.</p>
         </div>
-        <UploadCostingButton emphasis="primary" onSaved={() => chooseView("all")} />
+        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+          <Link className="btn" href="/assistant">Ask Meridian</Link>
+          <UploadCostingButton emphasis="primary" onSaved={() => chooseView("all")} />
+        </div>
       </header>
       <div className="estimate-toolbar">
         <label className="field">

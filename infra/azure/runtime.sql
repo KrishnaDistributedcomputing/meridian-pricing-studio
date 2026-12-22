@@ -44,6 +44,12 @@ grant select, insert, update on auth_rate_limits, password_reset_tokens, feed_ca
 grant select, insert, update (name, document, revision, updated_at)
   on calculator_canvases to meridian_runtime;
 
+-- Private planning. Review inputs, saved revisions and audit rows are immutable.
+grant select, insert on agent_revisions, agent_runs to meridian_runtime;
+grant select, insert, update (status, decided_at, reason) on agent_reviews to meridian_runtime;
+grant select, insert, delete, update (expires_at) on agent_artifacts to meridian_runtime;
+grant select, insert, delete, update (args, status, result_ref, lease, lease_until) on agent_jobs to meridian_runtime;
+
 -- User deletion reassigns audit attribution. It never rewrites the event payload.
 grant select, insert, update (actor_id) on saved_estimate_audit, rbac_audit to meridian_runtime;
 

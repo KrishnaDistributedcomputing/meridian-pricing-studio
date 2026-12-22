@@ -10,7 +10,7 @@ describe("Azure runtime permissions", () => {
     db = new PGlite();
     policy = await readFile("infra/azure/runtime.sql", "utf8");
     await db.exec("create table schema_migrations(name text primary key); create table pricing_schema_migrations(name text primary key)");
-    for (const dir of ["migrations", "db/migrations", "db/canvas-migrations", "db/pricing-migrations"]) {
+    for (const dir of ["migrations", "db/migrations", "db/canvas-migrations", "db/planning-migrations", "db/pricing-migrations"]) {
       for (const file of (await readdir(dir)).filter(name => name.endsWith(".sql")).sort()) {
         await db.exec(await readFile(dir + "/" + file, "utf8"));
       }
@@ -56,7 +56,8 @@ describe("Azure runtime permissions", () => {
     for (const statement of [
       "create table public.illegal(id int)", "create schema illegal", "create role illegal", "alter table users add column illegal int",
       "delete from schema_migrations", "insert into pricing_schema_migrations values ('bad')", "truncate feedback",
-      "delete from calculator_canvases", "update calculator_canvases set owner_id = 'u'", "update calculator_canvases set org_id = 'org-default'",
+      "delete from agent_runs", "delete from agent_revisions", "update agent_reviews set base=99",
+      "update agent_artifacts set payload='{}'", "update agent_jobs set actor='u'", "delete from calculator_canvases", "update calculator_canvases set owner_id = 'u'", "update calculator_canvases set org_id = 'org-default'",
       "delete from rbac_audit", "update saved_estimate_audit set event='bad'", "update ref_regions set name='bad'",
       "select setval('price_refresh_runs_id_seq', 10)",
     ]) await expect(db.query(statement)).rejects.toMatchObject({code: "42501"});

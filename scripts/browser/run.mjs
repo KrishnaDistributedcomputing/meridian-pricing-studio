@@ -10,6 +10,7 @@ import { checkEditor } from "./editor.mjs";
 import { checkContrast } from "./contrast.mjs";
 import { checkArchitecture } from "./architectures.mjs";
 import { checkReview } from "./review.mjs";
+import { checkPlanning } from "./planning.mjs";
 import { checkImports } from "./imports.mjs";
 import { checkProductDemo, checkCostingDemo } from "./product-demo.mjs";
 import { checkEstimateWorkflow } from "./estimate-workflow.mjs";
@@ -37,7 +38,7 @@ const regional = warm || process.argv.includes("--regional-live");
 async function start() {
   // Copy only build inputs. Leave local .env files, caches and databases behind.
   for (const file of ["node_modules", "package.json", "package-lock.json", "next.config.ts", "tsconfig.json",
-    "src", "docs", "scripts/hub-demo", "scripts/prepare-retail.mjs", "migrations", "db/migrations", "db/canvas-migrations", "db/pricing-migrations"]) {
+    "src", "docs", "scripts/hub-demo", "scripts/prepare-retail.mjs", "migrations", "db/migrations", "db/canvas-migrations", "db/planning-migrations", "db/pricing-migrations"]) {
     cpSync(file, join(cwd, file), {recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE});
   }
   cpSync("scripts/browser/offline.cjs", join(cwd, "offline.cjs"));
@@ -135,6 +136,7 @@ try {
     // Reuse the signed-in fixture. Two viewports already exercise all eight
     // registrations allowed in the test server's registration window.
     await exercise(origin, async options => {
+      await checkPlanning(options);
       await checkImports(options);
       await checkCatalog(options);
     }, "version mapping and service pricing");

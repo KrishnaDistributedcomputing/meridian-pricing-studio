@@ -38,7 +38,7 @@ async function migrationFiles(): Promise<{ name: string; path: string }[]> {
       .filter((file) => file.endsWith(".sql"))
       .sort()
       .map((file) => ({ name: file, path: `${dir}/${file}` }));
-  return [...(await listed("migrations")), ...(await listed("db/migrations")), ...(await listed("db/canvas-migrations"))];
+  return [...(await listed("migrations")), ...(await listed("db/migrations")), ...(await listed("db/canvas-migrations")), ...(await listed("db/planning-migrations"))];
 }
 
 async function startLocal(): Promise<PGlite> {
