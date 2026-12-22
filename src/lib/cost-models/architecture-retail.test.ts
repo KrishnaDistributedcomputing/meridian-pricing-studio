@@ -9,7 +9,7 @@ import {excludedServices} from "./region-guide";
 import {REGIONS} from "../azure/regions";
 
 vi.mock("../db",()=>({sql:vi.fn(async()=>[])}));
-it.runIf(process.env.npm_lifecycle_event==="test:live:retail")("checks primary and standby filters against uncached Azure retail lookups",async()=>{
+it("checks primary and standby filters against uncached Azure retail lookups",async()=>{
   const errors:string[]=[];
   for(const model of costModels) {
     const {id,region,secondaryRegion}=model;
@@ -37,7 +37,7 @@ it.runIf(process.env.npm_lifecycle_event==="test:live:retail")("checks primary a
   expect(errors).toEqual([]);
 },590000);
 
-it("compares each public default with a separate Microsoft retail pricing run",async()=>{
+it.runIf(process.env.npm_lifecycle_event==="test:live:retail")("compares each public default with a separate Microsoft retail pricing run",async()=>{
   const errors:string[]=[];
   const origin="https://pricing.azuretools.wiki";
   for(let start=0;start<costModels.length;start+=BATCH_SIZE){

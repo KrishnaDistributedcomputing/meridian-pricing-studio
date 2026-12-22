@@ -38,18 +38,17 @@ it.runIf(process.env.npm_lifecycle_event==="test:live:architectures")("checks al
     const p=await ctx.newPage();
     try{
       await p.goto("https://azure.microsoft.com/en-us/pricing/calculator/",{waitUntil:"domcontentloaded",timeout:30000});
-      await pause(7500);
-      console.log("[calculator]",await p.title(),p.frames().map(f=>f.url().split("?")[0].slice(0,90)).slice(0,6));
-      for (const frame of p.frames().slice(0,3)) {
-        const content=await frame.locator("body").innerText({timeout:3000}).catch(()=>"");
-        console.log("[calculator]",content.replace(/\s+/g," ").slice(-1750));
-        const machine=frame.getByText("Virtual Machines",{exact:true}).first();
-        if(await machine.isVisible()){
-          await machine.click({timeout:5000});
-          await pause(3500);
-          console.log("[calculator]",(await frame.locator("body").innerText()).replace(/\s+/g," ").slice(-2600));
-          console.log("[calculator] controls",await frame.locator("select, input:visible").evaluateAll(nodes=>JSON.stringify(nodes.slice(-38).map(n=>[n.id,n.getAttribute("aria-label"),(n as HTMLInputElement).value]))));
-        }
+      await pause(6500);
+      const text=await p.locator("body").innerText();
+      console.log("[calculator]",text.replace(/\s+/g," ").slice(0,1500));
+      console.log("[fields]",await p.locator("input:visible").evaluateAll(nodes=>JSON.stringify(nodes.slice(0,10).map(n=>[n.id,n.getAttribute("placeholder")]))));
+      const machine=p.locator("button:visible").filter({hasText:/Virtual Machines/i}).first();
+      console.log("[product]",await machine.count());
+      if(await machine.isVisible()){
+        await machine.click({timeout:4000});
+        await pause(3500);
+        console.log("[vm]",(await p.locator("body").innerText()).replace(/\s+/g," ").split("Estimate").slice(1).join(" ").slice(0,1800));
+        console.log("[vmfields]",await p.locator("select:visible, input:visible").evaluateAll(nodes=>JSON.stringify(nodes.slice(-42).map(n=>[n.id,n.getAttribute("aria-label"),(n as HTMLInputElement).value]))));
       }
     }catch(e){console.log("[calculator]",String(e).split("\n")[0]);}finally{await p.close();}
   };
@@ -60,17 +59,18 @@ it.runIf(process.env.npm_lifecycle_event==="test:live:architectures")("checks al
       const i=index++;
       const model=costModels[i], id=model.id;
       const start=Math.max(Date.now(),nextStart);
-      nextStart=start+1900;
+      nextStart=start+2500;
       await pause(start-Date.now());
-      const page=await ctx.newPage();
-      page.setDefaultTimeout(22000);
+      const isolated=await chromium.launch({timeout:9000});
+      const page=await isolated.newPage({viewport:{width:i%2 ? 390:1360,height:900},reducedMotion:"reduce"});
+      page.setDefaultTimeout(7000);
       const report:Record<string,unknown>={id};
       const issues:string[]=[];
       const check=(good:boolean,label:string)=>{if(!good) issues.push(label);};
       let phase="navigation";
       page.on("pageerror",()=>issues.push("pageerror"));
-      try{
-        const watch=(fragment:string)=>page.waitForResponse(r=>r.url().startsWith(origin+fragment),{timeout:40000})
+      async function visit(){
+        const watch=(fragment:string)=>page.waitForResponse(r=>r.url().startsWith(origin+fragment),{timeout:16500})
           .then(async r=>({status:r.status(),body:await r.json()})).catch(()=>undefined);
         const batch=watch("/api/cost-models?batch=");
         const menu=watch("/api/cost-models/regions?");
@@ -80,6 +80,7 @@ it.runIf(process.env.npm_lifecycle_event==="test:live:architectures")("checks al
         phase="dropdown";
         const region=page.getByRole("combobox",{name:"Azure region",exact:true});
         await region.waitFor();
+        phase="responses";
         const [data,prices]=await Promise.all([menu,batch]);
         report.api=[data?.status,prices?.status];
         check(data?.status===200 && data.body.id===id,"coverage");
@@ -122,26 +123,31 @@ it.runIf(process.env.npm_lifecycle_event==="test:live:architectures")("checks al
           report.other=other;
           const post=watch("/api/cost-models");
           await region.selectOption(other);
-          const priced=await post;
+          phase="regional price";const priced=await post;
           report.repriced=priced?.body.quote?.monthly??priced?.body.error;
           check(new URL(page.url()).searchParams.get("region")===other,"link");
           check(await region.inputValue()===other,"selection");
           if(priced?.body.quote) check(matchesQuote(priced.body.quote,{...model,region:other},model.inputs.map(i=>i.initial)),"relocated roles");
           await dom(priced?.body.quote);
         }else issues.push("no alternate");
-        await page.setViewportSize({width:390,height:844});
+        phase="width";
         await pause(120);
         check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"mobile overflow");
+      }
+      let timer:ReturnType<typeof setTimeout>|undefined;
+      try{
+        await Promise.race([visit(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("page deadline")),26500);})]);
       }catch(e){issues.push(phase+" "+String(e).split("\n")[0].slice(0,130));}
       finally{
         console.log("[site]",JSON.stringify({...report,issues}));
         if(issues.length)failures.push(id);
-        await page.close();
+        clearTimeout(timer);
+        await Promise.race([isolated.close().catch(()=>{}),pause(900)]);
       }
     }
   }
   try {
-    await Promise.all([worker(),worker(),worker(),probe]);
+    await Promise.all([worker(),worker(),worker(),worker(),probe]);
     expect(index).toBe(55);
     expect(failures).toEqual([]);
   }finally{await browser.close();}
