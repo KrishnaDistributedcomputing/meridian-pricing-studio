@@ -15,11 +15,12 @@ import { formatPercent } from "@/lib/format";
 import type { EstimateDocument, FinopsPlan, MigrationWave, SheetCost } from "@/lib/pricing/types";
 import { Pager, SortTh, useTable, type Sorters } from "./data-table";
 import { Segmented } from "./ui";
+import tabs from "./estimate-views.module.css";
 import { CostField, CostHelpToggle } from "./cost-field";
 import { budgetAmounts, growthPresets, PlanNumber } from "./plan-number";
 import styles from "./finance-guide.module.css";
 
-export type FinopsView = "bom" | "optimize" | "forecast" | "showback" | "readiness" | "diagram";
+export type FinopsView = "bom" | "checklist" | "optimize" | "forecast" | "showback" | "readiness" | "diagram";
 
 type PanelProps = {
   doc: EstimateDocument;
@@ -61,14 +62,15 @@ export function useFinops(doc: EstimateDocument, cost: SheetCost) {
 
 export function FinopsTabs({ value, onChange, recs, score }: { value: FinopsView; onChange: (view: FinopsView) => void; recs: number; score: number }) {
   return (
-    <div className="finops-tabs">
+    <div className={`finops-tabs ${tabs.views}`}>
       <Segmented
         label="Sheet view"
         value={value}
         onChange={onChange}
         options={[
           { value: "bom", label: "Bill of materials" },
-          { value: "diagram", label: "Diagram" },
+          { value: "checklist", label: "SKU checklist" },
+          { value: "diagram", label: "Generate diagram" },
           { value: "optimize", label: recs ? `Optimize (${recs})` : "Optimize" },
           { value: "forecast", label: "Budget & forecast" },
           { value: "showback", label: "Showback" },

@@ -14,7 +14,9 @@ import { api } from "./api";
 import { useConfirm } from "./confirm-dialog";
 import { MoreMenu } from "./more-menu";
 import { SheetArchitecture } from "./architecture-catalog";
-import { CostDiagram } from "./cost-diagram";
+import { QuoteArchitecture } from "./quote-architecture";
+import { CalculatorHandoff } from "./calculator-handoff";
+import { DiagramOptions } from "./diagram-options";
 import { AddPanel } from "./configurators";
 import { Dialog } from "./ui";
 import { FinopsTabs, ForecastPanel, OptimizePanel, ReadinessPanel, ShowbackPanel, useFinops, type FinopsView } from "./finops-panels";
@@ -25,11 +27,11 @@ import { MailDialog } from "./sheet-mail-dialog";
 import { SheetPriceDialog, type SavedSheet } from "./sheet-price-dialog";
 import { CloneDialog } from "./editor/clone-dialog";
 
-export function Editor({ id }: { id: string }) {
-  return <SheetEditor key={id} id={id} />;
+export function Editor({ id, initialView = "bom" }: { id: string; initialView?:FinopsView }) {
+  return <SheetEditor key={id} id={id} initialView={initialView} />;
 }
 
-function SheetEditor({ id }: { id: string }) {
+function SheetEditor({ id, initialView }: { id: string; initialView:FinopsView }) {
   const router = useRouter();
   const [doc, setDoc] = useState<EstimateDocument | null>(null);
   const [permission, setPermission] = useState("view");
@@ -42,7 +44,7 @@ function SheetEditor({ id }: { id: string }) {
   const [previewSheet, setPreviewSheet] = useState<SavedSheet | null>(null);
   const { confirm, dialog } = useConfirm();
   const [adding, setAdding] = useState(false);
-  const [view, setView] = useState<FinopsView>("bom");
+  const [view, setView] = useState<FinopsView>(initialView);
   const invalid = useRef(new Map<string, Partial<Record<NumberField, string>>>());
   const latest = useRef<EstimateDocument | null>(null);
   const lastSaved = useRef<SavedSheet | null>(null);
@@ -220,11 +222,7 @@ function SheetEditor({ id }: { id: string }) {
               {saveError ? "Retry save" : "Save now"}
             </button>
           )}
-          {doc.architectureId && (
-            <button type="button" className="btn primary" onClick={() => setView(view === "diagram" ? "bom" : "diagram")}>
-              {view === "diagram" ? "View costs" : "View architecture"}
-            </button>
-          )}
+
           {!readOnly && (
             <button type="button" className="btn" onClick={() => setPreviewSheet(lastSaved.current)}
               disabled={!doc.items.length || busy || dirty}
@@ -273,14 +271,21 @@ function SheetEditor({ id }: { id: string }) {
 
       <section>
         <FinopsTabs value={view} onChange={setView} recs={finops.recs.length} score={finops.readiness.score} />
+        {view === "bom" && <p className="muted">Preliminary estimate · Review each service below, then use the <button type="button" className="text-btn" onClick={()=>setView("checklist")}>SKU checklist for Azure Pricing Calculator</button> to confirm pricing.</p>}
+        {view === "checklist" && <CalculatorHandoff doc={doc} cost={cost} invalid={invalid.current.size>0 || busy} onDiagram={()=>setView("diagram")} />}
         {view === "optimize" ? <OptimizePanel doc={doc} cost={cost} readOnly={readOnly} update={update} finops={finops} /> : null}
         {view === "forecast" ? <ForecastPanel doc={doc} cost={cost} readOnly={readOnly} update={update} finops={finops} /> : null}
         {view === "showback" ? <ShowbackPanel doc={doc} cost={cost} readOnly={readOnly} update={update} /> : null}
         {view === "readiness" ? <ReadinessPanel finops={finops} /> : null}
         {view === "diagram" ? (
           <>
-            {doc.architectureId && <SheetArchitecture doc={doc} cost={cost} />}
-            <CostDiagram doc={doc} cost={cost} />
+            <QuoteArchitecture doc={doc} cost={cost} />
+            {!readOnly && <DiagramOptions doc={doc} busy={busy || invalid.current.size>0} add={add} open={()=>setAdding(true)} />}
+            {doc.architectureId && <details open>
+              <summary>Reference architecture and traffic flow</summary>
+              <p>The reference design shows the original service paths. The diagram above reflects the lines in this estimate.</p>
+              <SheetArchitecture doc={doc} cost={cost} />
+            </details>}
           </>
         ) : null}
         <BomTable

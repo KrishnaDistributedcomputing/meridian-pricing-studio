@@ -1,0 +1,17 @@
+.views { container-type:inline-size; }
+.views.views :global(.segmented) {
+  width:100%; display:flex; flex-wrap:wrap; overflow:visible;
+  border-radius:12px; padding:4px; gap:4px;
+}
+.views.views :global(.segmented) button {
+  flex:1 0 auto; font-size:13px; border-radius:8px; padding:9px 10px;
+}
+.views.views :global(.segmented) button:nth-child(-n+3) { color:var(--accent-text); font-weight:620; }
+@container (max-width: 920px) {
+  .views.views :global(.segmented) button { flex:1 1 21%; min-height:42px; white-space:normal; }
+  .views.views :global(.segmented) button:nth-child(-n+3) { flex-basis:30%; }
+}
+@container (max-width: 510px) {
+  .views.views :global(.segmented) button { padding:7px 3px; font-size:12px; min-width:0; overflow-wrap:anywhere; }
+  .views.views :global(.segmented) button:nth-child(n+4) { flex-basis:45%; }
+}

@@ -10,6 +10,11 @@ import { CostField } from "./cost-field";
 import { useDisplayFormat, useFormatProfile } from "@/lib/display-client";
 import { TEMPLATE_CATEGORIES, type TemplateCategory } from "@/lib/template-categories";
 import { api } from "./api";
+import { Dialog } from "./ui";
+import { AddPanel } from "./configurators";
+import { EstimateWorkflow } from "./estimate-workflow";
+import { describeCurrentLine } from "@/lib/describe";
+import type { WorkDraft, QuoteResult } from "@/lib/azure/resolve";
 
 type SheetCard = {
   id: string;
@@ -79,6 +84,9 @@ function Studio({ customerId, templateId, initialCurrency, initialRegion }: {
   const waiting = customerId ? !customer : !pickedCurrency && profile?.status === "loading";
   const blocked = waiting || !!busy;
   const [revealUrl, setRevealUrl] = useState("");
+  const [picking, setPicking] = useState(false);
+  const [selection, choose] = useState("");
+  const [pricingError, setPricingError] = useState("");
 
   async function reload() {
     const [sheetData, templateData, estimateData] = await Promise.all([
@@ -119,7 +127,7 @@ function Studio({ customerId, templateId, initialCurrency, initialRegion }: {
     void openTemplate(templateId);
   }, [templateId, waiting]);
 
-  async function openTemplate(id: string) {
+  async function openTemplate(id: string, diagram = false) {
     if (blocked) return;
     setBusy(id);
     setError("");
@@ -128,12 +136,45 @@ function Studio({ customerId, templateId, initialCurrency, initialRegion }: {
         method: "POST",
         body: JSON.stringify({ templateId: id, currency, ...(region ? { region } : {}), ...(customer ? { clientId: customer.id } : {}) }),
       });
-      router.push(`/s/${data.sheet.id}`);
+      router.push(`/s/${data.sheet.id}` + (diagram ? "?view=diagram" : ""));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not price that template.");
     } finally {
       setBusy("");
     }
+  }
+
+  async function startWithServices(drafts: WorkDraft[]) {
+    if (blocked || !region || !drafts.length) return;
+    setBusy("services");
+    setPricingError("");
+    try {
+      const quote = await api<QuoteResult>("/api/prices/quote", {
+        method:"POST", body:JSON.stringify({currency, drafts:drafts.map(draft=>({...draft, region:draft.region || region}))}),
+      });
+      if (quote.lines.length !== drafts.length || quote.lines.some(line=>line.pricedCurrency !== currency)) {
+        throw new Error("We couldn’t match every selection to this currency. Check the region and try again.");
+      }
+      const items = quote.lines.map(describeCurrentLine);
+      const document = {
+        name: (customer ? customer.name + " · " : "") + items[0].serviceName + " estimate",
+        ...(customer ? { clientId: customer.id } : {}),
+        currency, defaultRegion:region, unitsPerUsd:quote.unitsPerUsd, fxSource:quote.fxSource, items,
+      };
+      const result = await api<{sheet:{id:string}}>("/api/sheets", {
+        method:"POST", body:JSON.stringify({document}),
+      });
+      setPicking(false);
+      router.push("/s/" + result.sheet.id);
+    } catch (reason) {
+      setPricingError(reason instanceof Error ? reason.message : "Unable to start the estimate. Review your selections.");
+    } finally { setBusy(""); }
+  }
+
+  function generateDiagram(value:string) {
+    const [kind, id] = value.split(":");
+    if (kind === "quote" && sheets.some(sheet=>sheet.id===id)) router.push("/s/"+encodeURIComponent(id)+"?view=diagram");
+    if (kind === "template" && templates.some(template=>template.id===id)) void openTemplate(id,true);
   }
 
   async function importJson(file?: File) {
@@ -152,7 +193,7 @@ function Studio({ customerId, templateId, initialCurrency, initialRegion }: {
     if (blocked) return;
     if (!region) {
       document.getElementById("studio-region")?.focus();
-      setError("Choose an Azure region for your blank sheet.");
+      setError("Select a region to start a blank estimate.");
       return;
     }
     setBusy("blank");
@@ -168,7 +209,7 @@ function Studio({ customerId, templateId, initialCurrency, initialRegion }: {
       });
       router.push(`/s/${data.sheet.id}`);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not create a sheet.");
+      setError(reason instanceof Error ? reason.message : "Could not create an estimate.");
     } finally {
       setBusy("");
     }
@@ -202,28 +243,50 @@ function Studio({ customerId, templateId, initialCurrency, initialRegion }: {
         <div>
           <div className="kicker">New estimate{customer ? ` · for ${customer.name}` : ""}</div>
           <h1>{customer ? `Start an estimate for ${customer.name}` : "Start a new estimate"}</h1>
-          <p className="studio-intro">
-            Start with a sample architecture or a blank estimate. Meridian looks up Microsoft’s retail rates
-            {customer ? ` in ${customer.name}'s currency and region, with their agreement terms.` : "."}
-            {" "}Quote already built in Microsoft&apos;s calculator? <Link href="/estimates">Import it instead</Link>.
-          </p>
+          <p className="studio-intro">Start with a service or a workload. Use the same region and currency when you review prices with Microsoft.</p>
         </div>
         <div className="btn-row">
-          <Link className="btn quiet" href={customerId ? `/studio/calculator?customer=${customerId}` : "/calculator"}>Model Azure costs</Link>
+          <Link className="btn quiet" href={customerId ? `/studio/calculator?customer=${customerId}` : "/calculator"}>Open design canvas</Link>
           <label className="btn quiet">
-            Import JSON
+            Import Meridian JSON
             <input type="file" accept="application/json" hidden onChange={(event) => void importJson(event.target.files?.[0])} />
           </label>
           {customer ? <Link className="btn quiet" href="/studio">Not for {customer.name}</Link> : null}
         </div>
       </header>
+      <EstimateWorkflow blocked={blocked} selection={selection} choose={choose} onDiagram={generateDiagram}
+        onStart={()=>{setPricingError(""); setPicking(true);}} groups={[
+          { label:"Saved quotes", type:"quote", choices:sheets.filter(sheet=>sheet.items>0) },
+          ...TEMPLATE_CATEGORIES.map(c=>({ label:c.label, type:"template" as const, choices:templates.filter(t=>t.category===c.id) })),
+        ]} />
+      <Dialog title="Choose Azure services" open={picking} onClose={()=>{if (!busy) setPicking(false);}}>
+        <p>Choose your first service to start a private estimate. Add more services from the bill of materials.</p>
+        <div className="btn-row">
+          <label className="field">Estimate region
+            <select className="text-input" disabled={!!customer || !!busy} value={region} onChange={e=>{setRegion(e.target.value);setPricingError("");}}>
+              <option value="">Select an Azure region</option>
+              {groups.map(g=><optgroup key={g.geography} label={g.geography}>
+                {g.regions.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}
+              </optgroup>)}
+            </select>
+          </label>
+          <label className="field">Estimate currency
+            <select className="text-input" disabled={!!customer || !!busy} value={currency} onChange={e=>{setCurrency(e.target.value);setPricingError("");}}>
+              {CURRENCIES.map(code=><option key={code}>{code}</option>)}
+            </select>
+          </label>
+        </div>
+        {pricingError && <p className="warn" role="alert">{pricingError}</p>}
+        {busy === "services" && <p role="status">Checking regional prices and creating your estimate…</p>}
+        {region && <AddPanel key={region+currency} region={region} currency={currency} busy={!!busy} onAdd={drafts=>void startWithServices(drafts)}/>}
+      </Dialog>
       {customerId && !customer ? (
         customerError ? <p className="warn" role="alert">{customerError} <Link href="/customers">Customers</Link> · <Link href="/studio">Start without a customer</Link></p>
           : <p role="status">Loading customer pricing…</p>
       ) : (
         <div className="card pad btn-row" style={{ alignItems: "flex-start", marginBottom: 16, gap: 16 }}>
           <div style={{ flex: "1 1 260px", minWidth: 0 }}>
-            <CostField id="studio-region" label="Azure region" help={customer ? "The linked customer sets the region." : "Choose a location for a blank sheet or keep each template’s own region."}
+            <CostField id="studio-region" label="Azure region" help={customer ? "The linked customer sets the region." : "Choose the service location or use the workload’s default region."}
               example="West Europe for resources in the Netherlands.">
               <select className="text-input" value={region} disabled={!!customer || !!busy} onChange={e => { setRegion(e.target.value); setError(""); }}>
                 <option value="">Use template region</option>
@@ -235,7 +298,7 @@ function Studio({ customerId, templateId, initialCurrency, initialRegion }: {
             </CostField>
           </div>
           <div style={{ flex: "1 1 210px", minWidth: 0 }}>
-            <CostField label="Currency" help={customer ? "The linked customer sets the currency." : "Price new sheets and templates in this currency. Imports retain their own prices."}
+            <CostField label="Currency" help={customer ? "The linked customer sets the currency." : "Price new estimates in this currency. Imports retain their own prices."}
               example="EUR for a quote in euros.">
               <select className="text-input" value={currency} disabled={!!customer || !!busy} onChange={e => setCurrency(e.target.value)}>
                 {CURRENCIES.map(code => <option key={code}>{code}</option>)}
@@ -243,7 +306,7 @@ function Studio({ customerId, templateId, initialCurrency, initialRegion }: {
             </CostField>
           </div>
           <button className="btn primary" type="button" disabled={blocked} style={{ alignSelf: "center" }} onClick={() => void blank()}>
-            {busy === "blank" ? "Creating…" : "Blank sheet"}
+            {busy === "blank" ? "Creating…" : "Blank estimate"}
           </button>
         </div>
       )}
@@ -266,7 +329,7 @@ function Studio({ customerId, templateId, initialCurrency, initialRegion }: {
               {latest ? (
                 <>
                   <strong>{latest.name}</strong>
-                  <p className="studio-meta">{regionLabel(latest.region)} · {money(latest.monthly, latest.currency)} / mo · {latest.items} {latest.items === 1 ? "line" : "lines"} · {dateTime(latest.updatedAt)}</p>
+                  <p className="studio-meta">{regionLabel(latest.region)} · {latest.monthly > 0 ? money(latest.monthly, latest.currency) + " / mo" : "No priced total"} · {latest.items} {latest.items === 1 ? "line" : "lines"} · {dateTime(latest.updatedAt)}</p>
                   <Link className="btn quiet" href={`/s/${latest.id}`}>Resume</Link>
                   {recentSheets.length ? <p className="studio-meta">{recentSheets.length} more recent {recentSheets.length === 1 ? "quote" : "quotes"}</p> : null}
                 </>
@@ -295,7 +358,7 @@ function Studio({ customerId, templateId, initialCurrency, initialRegion }: {
             </div>
           </div>
         </section>
-        <section className="card studio-templates" aria-label="Workload templates">
+        <section id="workloads" tabIndex={-1} className="card studio-templates" aria-label="Workload templates">
           <div className="studio-kicker">
             <h2>Workloads</h2>
             <Link href={customerId ? `/studio/calculator?design=private-app&customer=${customerId}` : "/calculator/private-app"}>Explore architecture costs ↗</Link>
