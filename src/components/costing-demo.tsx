@@ -13,13 +13,21 @@ import { QuoteFormula, QuoteTime } from "./quote-display";
 import s from "./product-demo.module.css";
 import c from "./costing-demo.module.css";
 
+import type { Runbook } from "@/lib/architecture/runbooks/types";
+export type GuidedModel = CostModel & {scenario:Runbook["scenario"]};
+
 const stages = ["Architecture", "Region", "Usage", "Compare costs", "Use your quote"];
 const titles = ["What are you building?", "Where will it run?", "How much will you use?", "What changed your bill?", "Take your estimate with you"];
 const nextLabels = ["Choose region", "Set usage", "Calculate and compare", "Use your quote"];
 const format = new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",currencyDisplay:"code"});
 const money = (amount:number) => amount > 0 && amount < .005 ? "< USD 0.01" : format.format(amount);
 const defaults = (m:CostModel) => m.inputs.map(input=>String(input.initial));
-const defaultModel = (models:CostModel[]) => models.find(m=>m.id==="tenant-gateway") ?? models[0];
+function defaultModel(models:GuidedModel[]) {
+  const params=new URLSearchParams(typeof window==="undefined" ? "" : window.location.search);
+  const base=models.find(m=>m.id===params.get("model"));
+  if(!base) return models.find(m=>m.id==="tenant-gateway") ?? models[0];
+  return locate(base,params.get("region")??undefined,params.get("secondaryRegion")??undefined) ?? base;
+}
 const sixHours = 6 * 3600000;
 type Pair = {base:ModelQuote; current:ModelQuote};
 
@@ -86,7 +94,7 @@ function Comparison({pair,model}:{pair:Pair;model:CostModel}) {
   </>;
 }
 
-export function CostingDemo({models}:{models:CostModel[]}) {
+export function CostingDemo({models}:{models:GuidedModel[]}) {
   const [step,setStep]=useState(0);
   const [model,setModel]=useState(()=>defaultModel(models));
   const reference=models.find(m=>m.id===model.id)!;
@@ -101,12 +109,10 @@ export function CostingDemo({models}:{models:CostModel[]}) {
   const query=locationQuery(reference,model);
   const design="/architectures/"+model.id+query;
   const groups=Array.from(new Set(models.map(m=>m.category)));
-  const sample=model.inputs.findIndex(i=>i.initial+i.step<=i.max);
-  const example=sample<0 ? null : model.inputs[sample];
-  const target=example && Math.min(example.initial+Math.max(1,Math.floor(example.initial/example.step))*example.step,
-    example.initial+Math.floor((example.max-example.initial)/example.step)*example.step);
+  const {index:sample,value:target,name,rationale}=model.scenario;
+  const example=model.inputs[sample];
 
-  function select(next:CostModel) {
+  function select(next:GuidedModel) {
     setModel(next);
     setFields(defaults(next));
     setPair(undefined);
@@ -170,7 +176,7 @@ export function CostingDemo({models}:{models:CostModel[]}) {
         <h1>Build an Azure cost estimate</h1>
         <p>Choose a design, try a change and see which services drive your bill.</p>
       </div>
-      <a href="#calculator" className="btn">Import a Calculator estimate</a>
+      <a href="/demo#calculator" className="btn">Import a Calculator estimate</a>
     </header>
     <div className={s.layout}>
       <nav aria-label="Costing steps" className={s.rail}>
@@ -189,7 +195,7 @@ export function CostingDemo({models}:{models:CostModel[]}) {
         {step>0 && <div className={c.context}>{model.title} · {regionLabel(model.region)}
           {model.secondaryRegion && " / "+regionLabel(model.secondaryRegion)}</div>}
         {step===0 && <>
-          <p>Try the shared AI gateway or choose another of the {models.length} architecture cost models.</p>
+          <p>Choose from {models.length} portal designs. Each one includes a suggested change you can price.</p>
           <div className={c.picks}>
             {["tenant-gateway","avd","expressroute"].map((id,i)=>
               <button key={id} aria-pressed={model.id===id} onClick={()=>select(models.find(m=>m.id===id)!)}>
@@ -222,6 +228,7 @@ export function CostingDemo({models}:{models:CostModel[]}) {
         {step===2 && <>
           <p>Change a quantity to test its impact. Keep the other fields at their starting values for a direct comparison.</p>
           {example && target!=null && <div className={c.example}>
+            <div><b>{name}</b><p>{rationale}</p></div>
             <p><b>{example.label}</b> · {example.initial.toLocaleString("en-US")} → {target.toLocaleString("en-US")}</p>
             <button className="btn" onClick={()=>setFields(fields.map((v,i)=>i===sample ? String(target) : v))}>Try this change</button>
           </div>}
@@ -251,7 +258,7 @@ export function CostingDemo({models}:{models:CostModel[]}) {
           <h3>Check the billing estimate</h3>
           <p>Use the same services, regions, usage and commitment terms in Microsoft’s Azure Pricing Calculator. Export its Excel estimate and import it here as your primary billing estimate. Your retail comparison stays separate.</p>
           <div className={s.caption}><a href="https://azure.microsoft.com/en-us/pricing/calculator/" target="_blank" rel="noopener noreferrer">Open Azure Pricing Calculator ↗</a>
-            <a href="#calculator">Import Calculator workbook</a></div>
+            <a href="/demo#calculator">Import Calculator workbook</a></div>
         </>}
         <footer className={s.controls}>
           <button className="btn" disabled={!step} onClick={()=>go(step-1)}>Back</button>

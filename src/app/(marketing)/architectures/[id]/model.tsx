@@ -247,6 +247,7 @@ export function Model({ profileData, network, nodes, lines, model: reference, ba
       <p><strong>Scope and exclusions</strong> · {model.assumptions[1]}</p>
       {usage && <p>At this volume, {usage.callsM.toLocaleString(settings.locale)}M calls generate {usage.eventsM.toLocaleString(settings.locale)}M events and {usage.gbSeconds.toLocaleString(settings.locale)} GB-seconds of execution time per month. The calculator and public design link start with the {defaultApiProfile.name} profile.</p>}
       {display && total > 0 && <p><strong>Largest component</strong> · {largest.label} · {usd(largest.monthly!)} per month ({(100 * largest.monthly! / total).toFixed(1)}% of the total).</p>}
+      <a className={s.link} href={"/demo?model="+model.id+query.replace("?", "&")+"#costing"}>Try the costing demo for this design →</a>
       <a className={s.link} href="#scenario">Edit quantities and price optional controls ↓</a>
     </section>
     <section>

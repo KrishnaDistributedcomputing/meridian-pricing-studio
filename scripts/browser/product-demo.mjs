@@ -162,8 +162,8 @@ export async function checkCostingDemo({page,step,live=false}) {
       const roles=["API Management Standard v2","GPT-5 mini input (120M)","GPT-5 mini output (30M)",
         "Log Analytics ingestion (50 GB)","Usage exports, Cool LRS 100 GB"];
       const lines=roles.map((role,i)=>({architectureRole:role,role:i===1 ? "Input tokens" : role,
-        region,service:role,detail:"Demo quantity",monthly:i===1 ? values[0]/4 : 50,
-        commitment:"PAYG",usage:i===1 ? values[0]+" × USD 0.25" : "1 × USD 50"}));
+        region,service:role,detail:"Demo quantity",monthly:i===3 ? values[2] : 50,
+        commitment:"PAYG",usage:i===3 ? values[2]+" × USD 1" : "1 × USD 50"}));
       const monthly=lines.reduce((sum,line)=>sum+line.monthly,0);
       return route.fulfill({json:{id,quote:{id,values,lines,source:"live",pricedAt:new Date().toISOString(),
         monthly,annual:12*monthly,upfront:0,fingerprint:"fixture"}}});
@@ -202,9 +202,9 @@ export async function checkCostingDemo({page,step,live=false}) {
   const comparison=main.getByRole("region",{name:"Monthly comparison"});
   await expect(comparison).toBeVisible({timeout:95000});
   if(!live) {
-    await expect(comparison).toContainText(/USD\s*230\.00/);
-    await expect(comparison).toContainText(/USD\s*260\.00/);
-    await expect(comparison).toContainText(/\+USD\s*30\.00/);
+    await expect(comparison).toContainText(/USD\s*250\.00/);
+    await expect(comparison).toContainText(/USD\s*300\.00/);
+    await expect(comparison).toContainText(/\+USD\s*50\.00/);
   }
   await main.locator("details summary").first().click();
   await expect(main.locator("details[open]")).toContainText("northcentralus");
@@ -215,11 +215,16 @@ export async function checkCostingDemo({page,step,live=false}) {
   await click("Download comparison CSV");
   const csv=await readFile(await(await download).path(),"utf8");
   expect(csv).toContain("northcentralus");
-  expect(csv).toContain("120,240");
+  expect(csv).toContain("50,100");
   await click("Open quote editor →");
   const editor=page.getByRole("dialog");
   await expect(editor).toBeVisible({timeout:15000});
   await expect(editor).toContainText("Your settings are restored");
   await expect(editor.getByRole("combobox",{name:"Azure region",exact:true})).toHaveValue("northcentralus");
   expect(page.url()).toContain("model=tenant-gateway&region=northcentralus");
+  await page.goto("/demo?model=expressroute&region=westeurope#costing");
+  await expect(picker).toHaveValue("expressroute");
+  await expect(main.getByRole("link",{name:/View architecture/})).toHaveAttribute("href","/architectures/expressroute?region=westeurope");
+  await main.getByRole("link",{name:"Import a Calculator estimate"}).click();
+  await expect(main.getByLabel("Azure Pricing Calculator workbook")).toBeVisible();
 }

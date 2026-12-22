@@ -11,7 +11,7 @@ import snapshot from "@/lib/demo-retail-snapshot.json";
 import { DemoImport } from "./demo-import";
 import { BillingDemo } from "./billing-demo";
 import dynamic from "next/dynamic";
-import type { CostModel } from "@/lib/cost-models/types";
+import type { GuidedModel } from "./costing-demo";
 const CostingDemo=dynamic(()=>import("./costing-demo").then(m=>m.CostingDemo));
 import { CostField } from "./cost-field";
 import { Icon } from "./calculator/icons";
@@ -60,7 +60,7 @@ function PracticeMap({ q }: { q: ReturnType<typeof demoQuote> }) {
   </div>;
 }
 
-export function ProductDemo({models}:{models:CostModel[]}) {
+export function ProductDemo({models}:{models:GuidedModel[]}) {
   // Loading the Calculator view never requests retail prices or exposes a private estimate.
   const [tour, setTour] = useState<"billing"|"retail"|"costing">("billing");
   useEffect(() => {

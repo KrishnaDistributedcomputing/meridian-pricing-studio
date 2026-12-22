@@ -1,3 +1,4 @@
+import { runbook } from "@/lib/architecture/runbooks";
 import { costModels } from "@/lib/cost-models/catalog";
 import { ProductDemo } from "@/components/product-demo";
 import { pageMeta } from "@/lib/agent/site";
@@ -8,5 +9,5 @@ export const metadata = pageMeta({
 });
 
 export default function DemoPage() {
-  return <ProductDemo models={costModels}/>;
+  return <ProductDemo models={costModels.map(model=>({...model,scenario:runbook(model.id).scenario}))}/>;
 }
