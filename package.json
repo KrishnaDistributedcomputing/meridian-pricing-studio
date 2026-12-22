@@ -8,7 +8,8 @@
     "start": "next start",
     "test": "vitest run",
     "test:live": "node scripts/live-prices.mjs && vitest run src/lib/cost-models/regional-live.test.ts",
-    "test:browser": "node scripts/browser/run.mjs",
+    "test:browser": "npm run test:live:architectures && node scripts/browser/run.mjs",
+    "test:live:architectures": "vitest run src/lib/cost-models/architecture-browser.test.ts",
     "typecheck": "tsc --noEmit",
     "demo:hub": "node scripts/hub-demo/build.mjs"
   },
