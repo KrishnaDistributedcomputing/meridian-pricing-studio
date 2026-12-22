@@ -65,3 +65,15 @@ Check the displayed assumptions. In retail comparisons, uncovered meters retain 
 5. The customer's agreement discount, then support.
 
 Meridian caches routine retail lookups. **Refresh Azure pricing** requests current prices for the comparison. Review any charges that kept their saved values before you confirm.
+
+## Choosing a region for an architecture
+
+Start with the location of the application and the users it serves. Confirm data residency, access, available zones, capacity and quota. For a second site, check the transfer cost and failover requirements separately.
+
+The [shared AI gateway](https://pricing.azuretools.wiki/architectures/tenant-gateway?region=northcentralus) needs both [API Management Standard v2](https://learn.microsoft.com/en-us/azure/api-management/api-management-region-availability) and [GPT-5 mini Global Standard](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure-region-availability?pivots=standard). North Central US is a candidate for Midwest users. Canada East is a candidate for Canadian resources. Global Standard inference may run outside the chosen region. The gateway includes one unit for 730 hours. API operations and model tokens are different units.
+
+The architecture and quote editor filter the published locations against the design’s regional meters. Open the filtered list to see missing services. Shared links keep their selection. Choose a suggested alternative to recalculate with the same quantities. A lookup failure leaves the documented choices available for retry. The complete quote verifies all charges, including optional controls. These retail checks do not alter a customer’s Azure Pricing Calculator export.
+
+Review the published availability lists in `src/lib/cost-models/region-guide.ts` when a model, SKU or deployment option changes. The pricing endpoint accepts a published design ID and never accepts arbitrary Azure queries.
+
+Run `npm run test:live` to check current Microsoft gateway prices in North Central US, East US and Canada East alongside the VM checks. The regular test suite uses deterministic fixtures and can run offline.

@@ -133,6 +133,7 @@ export function Model({ profileData, network, nodes, lines, model: reference, ba
         }
       } else result = (await fetchBatch(batch)).find(item => item.id === id);
       if (controller.signal.aborted) return;
+      if (result?.error) {setError(result.error);return;}
       const next=result?.quote;
       if (!matchesQuote(next,model,values,lines.map(l=>l.role))) throw new Error("Incomplete rates");
       setQuote(next);
@@ -185,7 +186,7 @@ export function Model({ profileData, network, nodes, lines, model: reference, ba
       <div className={s.intro}>
         <h1>{model.title}</h1>
         <p>{model.purpose}</p>
-        <ModelRegions model={model} change={relocate}/>
+        <ModelRegions model={model} reference={reference} verified={!!quote} change={relocate}/>
         {(regional || error) && <button className={s.link} type="button" onClick={()=>relocate(reference)}>Restore example regions</button>}
         {error && <p role="alert">{error}</p>}
         <div className={s.actions}>

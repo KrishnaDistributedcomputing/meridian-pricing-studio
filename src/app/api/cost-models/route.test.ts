@@ -56,6 +56,17 @@ describe("landing cost model routes", () => {
   });
   afterEach(() => { vi.restoreAllMocks(); });
 
+  it("rejects an incompatible gateway region on preview and save before any pricing or writes",async()=>{
+    const gateway = costModels.find(item=>item.id==="tenant-gateway")!;
+    const input = {id:gateway.id,region:"canadacentral",values:gateway.inputs.map(i=>i.initial)};
+    for (const response of [await POST(post(input)),await save(post({...input,name:"Review",expected:"old"}))]) {
+      expect(response.status).toBe(422);
+      expect((await response.json()).error).toContain("GPT-5 mini");
+    }
+    expect(pricing.priceModel).not.toHaveBeenCalled();
+    expect(sheets.createSheet).not.toHaveBeenCalled();
+  });
+
   it("exposes only anonymous defaults in the shared cache, in catalog order", async () => {
     const ids: string[] = [];
     for (let start = 0; start < costModels.length; start += BATCH_SIZE) {

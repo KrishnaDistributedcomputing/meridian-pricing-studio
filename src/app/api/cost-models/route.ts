@@ -20,8 +20,8 @@ function defaults(start: number) {
     try {
       const { quote } = await priceModel(model, model.inputs.map(input => input.initial));
       return { id: model.id, quote };
-    } catch {
-      return { id: model.id, error: unavailable };
+    } catch (error) {
+      return { id: model.id, error: error instanceof IncompleteRates ? error.message : unavailable };
     }
   })).finally(() => pending.delete(start));
   pending.set(start, work);

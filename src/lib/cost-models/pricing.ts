@@ -5,6 +5,8 @@ import { billingBasisParts, billingBasisText } from "@/lib/pricing/basis";
 import { costLine, costSheet } from "@/lib/pricing/engine";
 import { blankDocument, MODEL_LABEL, type EstimateDocument } from "@/lib/pricing/types";
 import { sanitizeDocument, tagTemplateQuote } from "@/lib/sheets";
+import { gatewayPrices } from "./region-prices";
+import { placementIssue } from "./region-guide";
 import { placeDrafts } from "./regions";
 import { regionLabel } from "@/lib/azure/regions";
 import { costModels, modelDrafts } from "./catalog";
@@ -20,11 +22,14 @@ export class IncompleteRates extends Error {}
 export async function priceModel(model: CostModel, values: number[], name = model.title):
   Promise<{ quote: ModelQuote; document: EstimateDocument }> {
   if (!validValues(model, values)) throw new Error("Invalid workload quantities.");
+  const issue = placementIssue(model);
+  if (issue) throw new IncompleteRates(issue);
   const base = model.withControls ? values.slice(0, -controlInputs.length) : values;
   const { drafts, labels } = modelDrafts(model.id, base);
   placeDrafts(costModels.find(item => item.id === model.id)!, model, drafts);
   if (model.withControls) addControls(model.region, values.slice(base.length), drafts, labels);
-  const { lines } = await quoteDrafts(drafts, "USD", 2);
+  const regional = model.id === "tenant-gateway" ? await gatewayPrices(model,drafts).catch(()=>undefined) : undefined;
+  const { lines, warnings } = await quoteDrafts(drafts, "USD", 2, regional);
   const missing = drafts.flatMap((draft, i) => {
     const line = lines[i];
     return !line || !["live", "cache"].includes(line.priceSource) || !line.pricedAt || !Number.isFinite(Date.parse(line.pricedAt)) ||
@@ -32,8 +37,15 @@ export async function priceModel(model: CostModel, values: number[], name = mode
       line.pricedCurrency !== "USD" || line.region.toLowerCase() !== String(draft.region).toLowerCase()
       ? [labels[i] + " (" + regionLabel(String(draft.region).toLowerCase()) + ")"] : [];
   });
-  if (missing.length) throw new IncompleteRates("Could not verify current retail prices for " + missing.slice(0, 3).join(", ") +
-    (missing.length > 3 ? " and " + (missing.length - 3) + " more" : "") + ". Retry or choose a different region.");
+  if (missing.length) {
+    const pending = missing.slice(0,3).join(", ") + (missing.length > 3 ? " and " + (missing.length - 3) + " more" : "");
+    const transient = warnings?.some(w=>/timed out|timeout|rate limit|slow down|price request failed|stale Azure rate|service returned|live prices are unavailable/i.test(w));
+    const reference = costModels.find(item=>item.id===model.id)!;
+    const example = reference.region === model.region ? "" : " The example uses " + regionLabel(reference.region) + ".";
+    throw new IncompleteRates(transient
+      ? "Azure could not refresh retail prices for " + pending + ". Retry in a minute. Your selected region is unchanged."
+      : "No complete set of retail prices for " + pending + ". Review the region guide for alternatives or retry." + example);
+  }
   if (!lines.length || lines.length !== drafts.length) throw new Error("Incomplete retail prices.");
 
   // Keep stable architecture roles for attribution and the edited values for future repricing.

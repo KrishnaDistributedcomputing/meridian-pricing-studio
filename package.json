@@ -7,7 +7,7 @@
     "build": "next build && node scripts/migrate.mjs",
     "start": "next start",
     "test": "vitest run",
-    "test:live": "node scripts/live-prices.mjs",
+    "test:live": "node scripts/live-prices.mjs && vitest run src/lib/cost-models/regional-live.test.ts",
     "test:browser": "node scripts/browser/run.mjs",
     "typecheck": "tsc --noEmit",
     "demo:hub": "node scripts/hub-demo/build.mjs"

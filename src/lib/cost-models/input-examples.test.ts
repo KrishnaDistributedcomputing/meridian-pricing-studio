@@ -46,11 +46,15 @@ describe("architecture field examples", () => {
   });
 
   it("distinguishes the second site's role from an ExpressRoute handoff", () => {
-    const regions = (id: string) => renderToStaticMarkup(createElement(ModelRegions, { model: model(id), change: () => {} }));
+    const regions = (id: string) => renderToStaticMarkup(createElement(ModelRegions, { model: model(id), reference:model(id), verified:false, change: () => {} }));
     const dr = regions("canada-dr");
     expect(dr).toContain("Canada Central for the main workload and Canada East for “Standby region”");
-    const hint = dr.match(/<small id="([^"]+)"/)?.[1];
-    expect(dr.split('aria-describedby="' + hint + '"')).toHaveLength(3);
+    const hints = [...dr.matchAll(/aria-describedby="([^"]+)"/g)].map(m=>m[1].split(" "));
+    expect(hints).toHaveLength(2);
+    expect(hints[0][0]).not.toBe(hints[1][0]);
+    expect(hints[0][1]).toBe(hints[1][1]);
+    for (const id of hints.flat()) expect(dr).toContain('id="'+id+'"');
+    expect(regions("tenant-gateway")).toContain("North Central US (US Midwest)");
     expect(regions("expressroute")).toContain("Toronto handoff");
   });
 });
