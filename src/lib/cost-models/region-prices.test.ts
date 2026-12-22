@@ -88,3 +88,28 @@ it("checks each design from server-defined inputs and keeps primary and secondar
     }
   }
 });
+
+it.each([
+  ["hpc-batch","Standard_F16s_v2","spot"],
+  ["canada-dr","Standard_D8s_v5","reservation"],
+  ["three-tier","Standard_D4s_v5","savings"],
+])("uses the selected VM pricing option for %s",async(id,sku,term)=>{
+  const ordinary={...row("Virtual Machines","Virtual Machines","Compute","Compute","1 Hour",0.2),armSkuName:sku};
+  const other={...ordinary,armRegionName:"eastus"};
+  const selected=term==="reservation" ? {...other,type:"Reservation",reservationTerm:"1 Year",retailPrice:987} :
+    term==="spot" ? {...other,meterName:"Compute Spot",retailPrice:0.1} :
+    {...other,savingsPlan:[{term:"1 Year",unitPrice:0.16,retailPrice:0.16}]};
+  const lookup=vi.spyOn(retail,"queryPrices").mockResolvedValue(live([ordinary,selected]));
+  const result=await regionalCoverage(costModels.find(m=>m.id===id)!);
+  expect(result.primary[site]?.some(s=>s.includes(sku))).toBe(true);
+  expect(result.primary.eastus?.some(s=>s.includes(sku))??false).toBe(false);
+  if(term==="reservation") expect(lookup.mock.calls.some(([q])=>q.filter?.includes("'Reservation'"))).toBe(true);
+});
+it("checks VM disks and AKS fees even when node prices are present",async()=>{
+  const lookup=vi.spyOn(retail,"queryPrices").mockResolvedValue(live([]));
+  await regionalCoverage(costModels.find(m=>m.id==="aks-prod")!);
+  const filter=lookup.mock.calls.map(([q])=>q.filter).join(" ");
+  expect(filter).toContain("Standard Uptime SLA");
+  expect(filter).toContain("P20 LRS Disk");
+  expect(lookup.mock.calls.every(([q])=>q.requireComplete)).toBe(true);
+});

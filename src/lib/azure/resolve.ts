@@ -572,6 +572,20 @@ async function quoteCassandra(draft: WorkDraft, currency: string, context: Quote
   });
 }
 
+export function redisRates(regional: RetailItem[],ha: boolean) {
+  const isHa = (item: RetailItem) => /high availability|\bha\b/i.test(item.meterName);
+  const consumption = regional.filter(item => item.type === "Consumption");
+  const dedicated = ha && consumption.some(isHa);
+  const selected = consumption.filter(item => isHa(item) === dedicated);
+  const rates = retailTiers(selected);
+  const chosen = rates.length === 1 && rates[0].price > 0 ? selected[0] : undefined;
+  const book: PriceBook = chosen
+    ? { unit: "hour", payg: chosen.retailPrice, ...reservationTerms(matchReservation(chosen, regional)) }
+    : emptyBook();
+  const pair = ha && !dedicated;
+  return { book, pair, chosen };
+}
+
 async function quoteRedis(draft: WorkDraft, currency: string, context: QuoteContext): Promise<BomLine> {
   const region = regionOf(draft);
   const tier = text(draft.tier, "Balanced");
@@ -597,16 +611,7 @@ async function quoteRedis(draft: WorkDraft, currency: string, context: QuoteCont
   // (or one HA pair when a dedicated pair price exists).
   const regional = items.filter(item => item.serviceName === "Redis Cache" && item.armRegionName === region &&
     item.productName === product && item.skuName.toUpperCase() === sku && item.unitOfMeasure === "1 Hour");
-  const isHa = (item: RetailItem) => /high availability|\bha\b/i.test(item.meterName);
-  const consumption = regional.filter(item => item.type === "Consumption");
-  const dedicated = ha && consumption.some(isHa);
-  const selected = consumption.filter(item => isHa(item) === dedicated);
-  const rates = retailTiers(selected);
-  const chosen = rates.length === 1 && rates[0].price > 0 ? selected[0] : undefined;
-  const book: PriceBook = chosen
-    ? { unit: "hour", payg: chosen.retailPrice, ...reservationTerms(matchReservation(chosen, regional)) }
-    : emptyBook();
-  const pair = ha && !dedicated;
+  const {book,pair,chosen} = redisRates(regional,ha);
   return baseLine({
     kind: "redis",
     serviceName: "Azure Managed Redis",
@@ -1207,7 +1212,7 @@ function num(value: unknown, fallback: number): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-function modelOf(value: unknown): PricingModel {
+export function modelOf(value: unknown): PricingModel {
   const model = text(value, "payg");
   if (model === "ri-1m" || model === "ri-1" || model === "ri-3" || model === "sp-1" || model === "sp-3" || model === "spot" || model === "low" || model === "payg") return model;
   return "payg";

@@ -79,6 +79,17 @@ describe("Azure retail cooldowns and retries", () => {
     expect(upstream).toHaveBeenCalledTimes(6);
   });
 
+  it("never reuses a truncated price search as a complete region list",async()=>{
+    const {queryPrices,parseCacheKey}=await import("./client");
+    const page=()=>Response.json({Items:[],NextPageLink:"https://prices.azure.com/api/retail/prices?next=1"});
+    const q={filter:"serviceName eq 'Storage'",currency:"USD",maxPages:1,requireComplete:true};
+    expect(parseCacheKey("USD|1!|"+q.filter)).toEqual(q);
+    upstream.mockResolvedValueOnce(page());
+    const result=expect(queryPrices(q)).rejects.toThrow("Incomplete regional price list");
+    await vi.runAllTimersAsync();
+    await result;
+  });
+
   it("never retries a rejected filter or invalid next-page URL", async () => {
     upstream.mockResolvedValueOnce(new Response(null, { status: 400 }));
     expect((await refresh()).status).toBe(502);

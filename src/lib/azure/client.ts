@@ -36,6 +36,7 @@ export type PriceQuery = {
   currency: string;
   maxPages?: number;
   ttlMs?: number;
+  requireComplete?: boolean;
 };
 
 type CacheEntry = { expires: number; staleUntil: number; items: RetailItem[]; fetchedAt: string };
@@ -74,14 +75,14 @@ export async function queryPrices(query: PriceQuery): Promise<RetailResult> {
   const currency = query.currency || "USD";
   const maxPages = Math.min(query.maxPages ?? 4, 8);
   const ttlMs = query.ttlMs ?? 6 * 60 * 60 * 1000;
-  const key = `${currency}|${maxPages}|${query.filter ?? ""}`;
+  const key = `${currency}|${maxPages}${query.requireComplete ? "!" : ""}|${query.filter ?? ""}`;
   const now = Date.now();
   const refresh = refreshScope.getStore();
   if (refresh) {
     const existing = refresh.pending.get(key);
     if (existing) return existing;
     if (now >= refresh.deadline) throw new RetailError("Price review timed out", "timeout");
-    const live = fetchLive(query.filter, currency, maxPages).then(async (items) => {
+    const live = fetchLive(query.filter, currency, maxPages, query.requireComplete).then(async (items) => {
       const fetchedAt = new Date().toISOString();
       if (items.length) {
         remember(key, items, fetchedAt, ttlMs);
@@ -108,7 +109,7 @@ export async function queryPrices(query: PriceQuery): Promise<RetailResult> {
   }
 
   try {
-    const picked = await fetchLive(query.filter, currency, maxPages);
+    const picked = await fetchLive(query.filter, currency, maxPages, query.requireComplete);
     const fetchedAt = new Date().toISOString();
     // An empty response cannot certify unavailability for the full cache window.
     if (picked.length) {
@@ -124,12 +125,14 @@ export async function queryPrices(query: PriceQuery): Promise<RetailResult> {
   }
 }
 
-async function fetchLive(filter: string | undefined, currency: string, maxPages: number): Promise<RetailItem[]> {
+async function fetchLive(filter: string | undefined, currency: string, maxPages: number, requireComplete = false): Promise<RetailItem[]> {
   const items: RetailItem[] = [];
   let url = buildRetailUrl(filter, currency);
   let pages = 0;
   while (url && pages < maxPages) {
     const page = await fetchPage(url);
+    if (requireComplete && page.next && pages + 1 === maxPages)
+      throw new RetailError("Incomplete regional price list", "upstream");
     items.push(...page.items);
     url = page.next && pages + 1 < maxPages ? page.next : "";
     pages += 1;
@@ -315,14 +318,15 @@ const IN_USE_DAYS = 14;
 const PRUNE_DAYS = 30;
 
 /** Split a cache key back into the lookup it stands for: `${currency}|${maxPages}|${filter}`. */
-export function parseCacheKey(key: string): { currency: string; maxPages: number; filter: string } | null {
+export function parseCacheKey(key: string): { currency: string; maxPages: number; filter: string; requireComplete?: boolean } | null {
   const first = key.indexOf("|");
   const second = key.indexOf("|", first + 1);
   if (first < 1 || second < 0) return null;
   const currency = key.slice(0, first);
-  const maxPages = Number(key.slice(first + 1, second));
+  const requireComplete = key[second - 1] === "!";
+  const maxPages = Number(key.slice(first + 1, requireComplete ? second - 1 : second));
   if (!/^[A-Z]{3}$/.test(currency) || !Number.isInteger(maxPages) || maxPages < 1 || maxPages > 8) return null;
-  return { currency, maxPages, filter: key.slice(second + 1) };
+  return { currency, maxPages, filter: key.slice(second + 1), ...(requireComplete ? {requireComplete:true} : {}) };
 }
 
 /**
@@ -360,7 +364,7 @@ export async function refreshPriceCache(options: { budgetMs: number; limit?: num
         // Keep each lookup's own freshness window (a day for the catalog, six hours for quotes).
         const ttlMs = Math.min(Math.max(Date.parse(row.fresh_until) - Date.parse(row.fetched_at), 60 * 60 * 1000), 7 * 24 * 60 * 60 * 1000);
         try {
-          const items = await fetchLive(lookup.filter || undefined, lookup.currency, lookup.maxPages);
+          const items = await fetchLive(lookup.filter || undefined, lookup.currency, lookup.maxPages, lookup.requireComplete);
           if (!items.length) { tally.failed += 1; continue; }
           const payload = JSON.stringify(items);
           if (payload !== row.payload) tally.changed += 1;
