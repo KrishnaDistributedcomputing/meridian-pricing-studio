@@ -71,3 +71,31 @@ it.runIf(process.env.npm_lifecycle_event==="test:live:retail")("compares each pu
   }
   expect(errors).toEqual([]);
 },610000);
+
+it.runIf(process.env.GITHUB_EVENT_NAME==="pull_request")("checks single quote requests for the previously throttled batch entries",async()=>{
+  const {chromium}=await import("playwright");
+  const browser=await chromium.launch({channel:"chrome"});
+  const errors:string[]=[];
+  try{
+    const page=await browser.newPage();
+    await page.goto("https://pricing.azuretools.wiki/about",{waitUntil:"domcontentloaded"});
+    for(const id of ["ai-contact-center","enterprise-bom","ai-training","ai-content"]){
+      const model=costModels.find(m=>m.id===id)!;
+      const values=model.inputs.map(i=>i.initial);
+      const response=await page.evaluate(async payload=>{
+        const res=await fetch("/api/cost-models",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(90000)});
+        return res.json();
+      },{id,values,region:model.region});
+      const quote:import("./types").ModelQuote|undefined=response.quote;
+      const {quote:reference}=await priceModel(model,values);
+      const mismatches=reference.lines.filter(line=>{
+        const actual=quote?.lines.find(l=>l.architectureRole===line.architectureRole);
+        return !actual || Math.abs(actual.monthly-line.monthly)>=0.005 ||
+          JSON.stringify(line.usageParts)!==JSON.stringify(actual.usageParts);
+      });
+      if(!quote || mismatches.length || quote.lines.length!==reference.lines.length || Math.abs(quote.monthly-reference.monthly)>=0.005) errors.push(id);
+      console.log("[individual]",JSON.stringify(quote ? [id,quote.monthly,reference.monthly,reference.lines.length,mismatches.map(l=>l.role)] : [id,response.error]));
+    }
+  }finally{await browser.close();}
+  expect(errors).toEqual([]);
+},470000);

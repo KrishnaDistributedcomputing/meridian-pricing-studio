@@ -30,10 +30,9 @@ function extended(parts:Part[]) {
   return total;
 }
 
-const publicRun=process.env.npm_lifecycle_event==="test" && process.env.GITHUB_EVENT_NAME==="pull_request";
-it.runIf(publicRun || process.env.npm_lifecycle_event==="test:live:architectures")("checks all public pages, regional menus, links and quotes using real network responses",async()=>{
+it.runIf(process.env.npm_lifecycle_event==="test:live:architectures")("checks all public pages, regional menus, links and quotes using real network responses",async()=>{
   const {chromium}=await import("playwright");
-  const launch=()=>chromium.launch({timeout:12000,...(publicRun ? {channel:"chrome"} : {})});
+  const launch=()=>chromium.launch({timeout:12000});
   const browser=await launch();
   const failures:string[]=[];
   const ctx=await browser.newContext({viewport:{width:1360,height:900}});
