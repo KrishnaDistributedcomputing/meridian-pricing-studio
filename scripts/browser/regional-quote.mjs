@@ -54,28 +54,35 @@ export async function checkRegionalQuote({ page, step }) {
     await region.selectOption(value);
     await button("Save changes").click();
   };
-  await expect(line).toContainText("50.00/mo");
+  await expect(line).toContainText("USD 50.00/mo");
 
   step("Retail VM pricing • no old price while pending or missing");
   await changeRegion("canadaeast");
   await held();
   await expect(line).toContainText("Pricing…");
+  await expect(comparison).not.toContainText("USD 50.00");
   await expect(line).not.toContainText("/mo");
   await expect(comparison).toContainText("Looking up Azure retail prices");
   await release();
   await expect(line).toContainText("Price unavailable");
+  await expect(comparison).not.toContainText("USD 50.00");
   await expect(line).not.toContainText("/mo");
   await expect(comparison).toContainText("Some services are unpriced");
 
+  step("Retail VM pricing • a valid region clears the missing-rate warning");
+  await changeRegion("eastus");
+  await expect(line).toContainText("USD 60.00/mo");
+  await expect(comparison).not.toContainText("Some services are unpriced");
+
   step("Retail VM pricing • East US survives a late Canada Central refresh");
   await changeRegion("canadacentral");
-  await expect(line).toContainText("50.00/mo");
+  await expect(line).toContainText("USD 50.00/mo");
   await button("Refresh prices").click();
   await held();
   await changeRegion("eastus");
-  await expect(line).toContainText("60.00/mo");
+  await expect(line).toContainText("USD 60.00/mo");
   await release();
   await expect(line).toContainText("East US");
-  await expect(line).toContainText("60.00/mo");
+  await expect(line).toContainText("USD 60.00/mo");
   await expect(comparison).not.toContainText("Some services are unpriced");
 }
