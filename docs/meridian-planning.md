@@ -1,10 +1,38 @@
-# Meridian planning and delegated MCP access
+# Ask Meridian and connect an MCP agent
 
-Start at **Calculator estimates → Ask Meridian** (`/assistant`). Pick a customer or Personal draft, select a design, confirm the region, quantities and currency, then generate an estimate, a written design or the complete deployment plan. The browser calls the signed-in, same-origin `/api/assistant` service. No model key or external AI account is needed. A connected agent does its own reasoning and calls the same application functions over `/mcp`.
+## Use the portal
+
+1. Sign in and open [Ask Meridian](https://pricing.azuretools.wiki/assistant). Choose a customer or **Personal draft**. From a design in the architecture library, the sidebar entry prefills a request. Review it before you run it.
+2. Ask “Design ExpressRoute in East US with two circuits, RTO 120 minutes, RPO 15 minutes in USD.” Select **Run agent**. Resolve ambiguous choices and check template defaults. Only the structured fields control the price.
+3. Review line items, coverage, the numbered design, readiness, implementation steps and rollback. Ask “What costs the most?” or “What's missing?” to inspect the result. Try “Use one circuit” to regenerate with new sizing.
+4. Switch to **Enter manually** to edit individual fields or choose a comparison baseline. Download temporary drafts before leaving. If storage is enabled, review a package in Meridian before saving it privately.
+
+The portal uses a domain-specific, rules-based planner. It matches requests to 55 designs and calls the signed-in `/api/assistant` tools. No external model receives the conversation. Templates fill unspecified inputs. Verify sizing and locations before relying on a result. To use your own model, connect an MCP client.
+
+## Connect an agent for public pricing and design
+
+Open [Connect an agent](https://pricing.azuretools.wiki/agents) for client configuration and a connection check. Use Streamable HTTP at `https://pricing.azuretools.wiki/mcp/public` without credentials. The test negotiates the protocol, lists tools and reads an ExpressRoute architecture. It does not confirm prices. To add Meridian in Codex, run `codex mcp add meridian --url https://pricing.azuretools.wiki/mcp/public`.
+
+| Public tool | Example arguments | Use |
+|---|---|---|
+| `architecture_search` | `{"query":"ExpressRoute"}` | Find design IDs and available regions. Follow nextCursor to paginate. |
+| `architecture_get` | `{"architectureId":"expressroute"}` | Inspect components, assumptions, defaults and valid quantities. |
+| `engine_inputs` | `{"engine":"fabric"}` | Get required inputs for services, AI, AVD or Fabric. |
+| `rates_lookup` | `{"service":"Virtual Machines","sku":"Standard_D4s_v5","region":"eastus","currency":"USD"}` | Look for a public retail meter. An empty match needs investigation. |
+| `estimate_calculate` | `{"engine":"architecture","architectureId":"expressroute","region":"eastus","currency":"USD","quantities":{"circuits":2}}` | Prepare a provisional estimate. Up to five lines per standalone services request. |
+| `plan_workload` | `{"architectureId":"expressroute","region":"eastus","currency":"USD","quantities":{"circuits":2},"rtoMinutes":120,"rpoMinutes":15,"section":"summary"}` | Combine pricing with design, readiness and a proposed implementation plan. |
+
+Use `section` to request `summary`, `estimate`, `design`, `plan`, `readiness` or `all` (default). Each call recalculates. Use one full response when all sections must share a price basis. Read defaults, coverage and warnings. Missing carrier quotes can block a full ExpressRoute budget. Preserve missing amounts in downstream tools.
+
+Only use public workload details. Omit names, credentials, workbooks and private IDs. The public endpoint cannot access a workspace, persist drafts, grant approval or make Azure changes. Browser cookies confer no access. The endpoint rejects Authorization headers. It requires the standard portal rate-limit store. No private planning tables or OAuth settings are required. Send one JSON-RPC request per POST, up to 32 KiB. Limits per client are 100 requests per minute including up to 12 calls to rate, estimate and plan tools combined. On HTTP 429, respect Retry-After. Set `MERIDIAN_PUBLIC_MCP_DISABLED=true` to disable just this endpoint.
+
+## Portal and private access
+
+The authenticated `/mcp` endpoint is separate. A connection to the public endpoint grants no private access.
 
 | Mode | Requirements | Expected result |
 |---|---|---|
-| Temporary portal | Existing signed-in member with estimate creation rights. Private planning tables or grants are missing. | Preview and download text before leaving. No review, private save or remote tools. |
+| Temporary portal | Existing signed-in member with estimate creation rights. Private planning tables or grants are missing. | Preview and download text before leaving. No review, private save or delegated tools. |
 | Private portal | Install the planning module and runtime grants. | Prepare private review, open the review link, confirm the package and approve or reject. Save once and reopen from Activity & saved drafts. |
 | Delegated client | Private storage plus an approved authorization server and explicit bindings. | Authorized subset of 18 tools. The same human reviews in Meridian. Only the requesting client can submit the approved T16 save. |
 
@@ -50,4 +78,4 @@ Require an active token, numeric future `exp`, matching `iss`, `aud` containing 
 
 ## Stop or recover
 
-Disable remote access via `MERIDIAN_MCP_ENABLED=false` or remove an affected binding. For a full stop use `MERIDIAN_PLANNING_DISABLED=true` and restart the host. Keep the additive tables, restore the reviewed application release if needed and allow outstanding approvals to expire before resuming. Recheck access, data integrity and an idempotent save in staging. Do not restore or replay human decisions as a deployment authorization.
+Disable delegated access via `MERIDIAN_MCP_ENABLED=false` or remove an affected binding. For a full stop use `MERIDIAN_PLANNING_DISABLED=true` and restart the host. Keep the additive tables, restore the reviewed application release if needed and allow outstanding approvals to expire before resuming. Recheck access, data integrity and an idempotent save in staging. Do not restore or replay human decisions as a deployment authorization.

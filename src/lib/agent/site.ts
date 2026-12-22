@@ -208,7 +208,7 @@ export function sitemapEntries(): { url: string; lastModified?: string }[] {
   const updated = ["/", "/fabric", "/avd", "/guide", "/engines", "/catalog", "/architectures", "/contact", "/docs", "/docs/cost-modeling", "/docs/api", "/docs/api-routes",
     ...costModels.map(({ id }) => "/architectures/" + id)];
   const other = [
-    "/about", "/privacy", "/ai", "/demo",
+    "/about", "/privacy", "/ai", "/demo", "/agents",
     ...DOCS.map(({ slug }) => "/docs/" + slug).filter(path => !updated.includes(path)),
     ...POPULAR_VM_SKUS.map(sku => "/vm/" + encodeURIComponent(sku)),
     ...POPULAR_COMPARE_PAIRS.map(pair => "/compare/" + encodeURIComponent(pair)),

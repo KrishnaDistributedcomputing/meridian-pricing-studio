@@ -24,6 +24,16 @@ const STUDIO: Gate = {
 
 /** What each signed-in page is for, so a signed-out visitor knows what they are signing in to. */
 export function gateFor(pathname: string): Gate {
+  if (pathname === "/assistant") return {
+    kicker: "Ask Meridian",
+    title: "Sign in to plan an Azure workload",
+    detail: "Describe a workload, check the agent’s assumptions and refine the result in your workspace.",
+    points: [
+      "Check line items, regional prices and missing costs",
+      "Trace the network and security paths",
+      "Review the proposed deployment steps and recovery checks",
+    ],
+  };
   if (pathname === "/studio" || pathname.startsWith("/studio/")) return STUDIO;
   if (pathname === "/overview") {
     return {
@@ -98,6 +108,7 @@ export function SignInGate() {
       <section className="gate-open" aria-labelledby="gate-open">
         <h2 id="gate-open">Open without an account</h2>
         <div className="gate-links">
+          {pathname === "/assistant" && <Link href="/agents" className="card pad"><strong>Connect an agent</strong><span>Test the public MCP tools without signing in.</span></Link>}
           <Link href={CATALOG_ENTRY} className="card pad"><strong>{CATALOG_TITLE}</strong><span>Compare Azure rates by region, unit and purchase option.</span></Link>
           <Link href="/guide" className="card pad"><strong>Pricing guide</strong><span>How Azure charges, reservations and savings plans.</span></Link>
           <Link href="/compare/Standard_D4s_v5-vs-Standard_D8s_v5" className="card pad"><strong>Compare VM sizes</strong><span>Two sizes side by side, with every price option.</span></Link>

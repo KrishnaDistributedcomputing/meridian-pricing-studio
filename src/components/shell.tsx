@@ -18,6 +18,8 @@ import { NEW_ESTIMATE, accountNav, appNavGroups, estimateNav, isNavActive, type 
 import { currentCustomer, onRecentChange, recentSheets, setActiveOrg, type RecentRef } from "@/lib/recent";
 
 const TITLES: Record<string, string> = {
+  "/assistant": "Ask Meridian",
+  "/agents": "Connect an agent",
   "/overview": "Overview",
   "/ai": "AI costs",
   "/engines": "Cost engines",
@@ -53,6 +55,12 @@ function pageTitle(pathname: string): string {
 
 function NavIcon({ href }: { href: string }) {
   const common = { fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+  if (href === "/assistant") return <svg viewBox="0 0 20 20" aria-hidden="true">
+    <path d="M4 3h12q2 0 2 2v8q0 2-2 2H9l-5 3v-3q-2 0-2-2V5q0-2 2-2ZM6 7h8M6 11h5" {...common} />
+  </svg>;
+  if (href === "/agents") return <svg viewBox="0 0 20 20" aria-hidden="true">
+    <path d="M6 4v4m8-4v4M4 8h12v2a6 6 0 0 1-12 0Zm6 8v2" {...common} />
+  </svg>;
   if (href === "/demo") return <svg viewBox="0 0 20 20" aria-hidden="true">
     <circle cx="10" cy="10" r="7.5" {...common} /><path d="M8 6.5v7l5.5-3.5z" {...common} />
   </svg>;
@@ -306,6 +314,8 @@ export function Shell({
 
   const terms = useOrgTerms();
   const architecture = isNavActive(pathname, "/architectures");
+  const designId = pathname.match(/^\/architectures\/([a-z0-9-]{1,64})$/)?.[1];
+  const ask = designId ? "/assistant?prompt=" + encodeURIComponent("Design " + designId) : "/assistant";
   const costing = pathname === "/overview" || isNavActive(pathname, "/estimates") ? estimateNav(viewer?.role ?? null, viewer?.platformAdmin) : null;
   const groups = costing?.primary ?? appNavGroups(viewer?.role ?? null);
   const accountLinks = accountNav(viewer?.role ?? null, viewer?.platformAdmin);
@@ -320,7 +330,7 @@ export function Shell({
       <div key={group.label ?? index} className="nav-group" role="group" aria-label={group.label ?? undefined}>
         {group.label ? <div className="nav-heading" aria-hidden="true">{group.label}</div> : null}
         {group.items.map((link) => (
-          <Link key={link.href} href={link.entry ?? link.href} title={link.hint} aria-current={isNavActive(pathname, link.href) ? "page" : undefined} onClick={closeNavigation}>
+          <Link key={link.href} href={link.href === "/assistant" ? ask : (link.entry ?? link.href)} title={link.hint} aria-current={isNavActive(pathname, link.href) ? "page" : undefined} onClick={closeNavigation}>
             <NavIcon href={link.href} />
             {link.href === "/customers" ? terms.records : link.label}
           </Link>

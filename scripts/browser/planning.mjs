@@ -16,6 +16,24 @@ export async function checkPlanning({ page, step }) {
   await expect(page).toHaveURL(/\/assistant$/);
   await expect(title("Ask Meridian")).toBeVisible();
   await page.getByRole("combobox", { name: "Customer", exact: true }).selectOption("personal");
+  step("run a conversational ExpressRoute design and refine its sizing");
+  const prompt = page.getByRole("textbox", { name: "Planning request", exact: true });
+  await prompt.fill("Design ExpressRoute in East US with two circuits, RTO 120 minutes, RPO 15 minutes in USD");
+  await button("Run agent").click();
+  await expect(title("Azure line items")).toBeVisible({ timeout: 60000 });
+  await expect(page.getByText("2 circuits", { exact: true }).first()).toBeVisible();
+  await fits();
+  await prompt.fill("Use one circuit");
+  await button("Run agent").click();
+  await expect(page.getByText("1 circuit", { exact: true }).first()).toBeVisible();
+  await expect(title("Azure line items")).toBeVisible({ timeout: 60000 });
+  await expect(button("Run agent")).toBeDisabled();
+  await fits();
+
+  step("check the original manual workflow with an explicit customer");
+  await page.goto("/assistant");
+  await page.getByRole("combobox", { name: "Customer", exact: true }).selectOption("personal");
+  await button("Enter manually").click();
   const catalog = page.getByRole("combobox", { name: "Reference architecture" });
   await expect(catalog.locator("option")).toHaveCount(56);
   await catalog.selectOption("expressroute");

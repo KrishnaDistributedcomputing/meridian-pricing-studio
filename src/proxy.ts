@@ -7,7 +7,7 @@ import { isPrivatePath, SITE_URL } from "@/lib/agent/site";
 export function isPublicPath(pathname: string): boolean {
   return (
     isMachinePath(pathname) ||
-    ["/", "/demo", "/about", "/contact", "/privacy", "/guide", "/ai", "/engines", "/fabric", "/avd", CATALOG_PATH, CATALOG_ENTRY, "/compare", "/docs", "/architectures"].includes(pathname) ||
+    ["/", "/demo", "/agents", "/about", "/contact", "/privacy", "/guide", "/ai", "/engines", "/fabric", "/avd", CATALOG_PATH, CATALOG_ENTRY, "/compare", "/docs", "/architectures"].includes(pathname) ||
     ["/vm/", "/compare/", "/architectures/", "/docs/", "/markdown/"].some(prefix => pathname.startsWith(prefix))
   );
 }
