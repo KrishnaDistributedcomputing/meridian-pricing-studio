@@ -31,8 +31,11 @@ describe("Azure retail cooldowns and retries", () => {
     const {queryPrices} = await import("./client");
     upstream.mockResolvedValueOnce(ok(8)).mockResolvedValueOnce(ok(7));
     const query = {filter:"armRegionName eq 'northcentralus' and serviceName eq 'API Management'",currency:"USD"};
-    await queryPrices(query);
-    await queryPrices(query);
+    for (let attempt=0;attempt<2;attempt++) {
+      const lookup = queryPrices(query);
+      await vi.runAllTimersAsync();
+      expect((await lookup).source).toBe("live");
+    }
     expect(upstream).toHaveBeenCalledTimes(2);
   });
 

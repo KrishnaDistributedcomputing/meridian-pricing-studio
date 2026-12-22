@@ -70,3 +70,21 @@ it("does not blacklist all regions when Azure omits a meter or returns stale pri
   call.mockResolvedValue({...live(rates),source:"stale"});
   await expect(regionalCoverage(base)).rejects.toThrow(/fresh/);
 });
+
+it("checks each design from server-defined inputs and keeps primary and secondary SQL rates distinct",async()=>{
+  const sql = (size:string,armRegionName:string)=>({
+    ...row("SQL Database","SQL Database Single General Purpose - Compute Gen5",size+" vCore",size+" vCore","1 Hour",0.4),
+    armRegionName,
+  });
+  vi.spyOn(retail,"queryPrices").mockResolvedValue(live([sql("4","canadacentral"),sql("2","canadaeast")]));
+  for(const model of costModels) {
+    const coverage=await regionalCoverage(model);
+    expect(coverage.id).toBe(model.id);
+    if(model.id==="canada-dr") {
+      expect(coverage.primary.canadaeast).toContain("SQL Database · GP Gen5 4 vCore");
+      expect(coverage.secondary.canadacentral).toContain("SQL Database · GP Gen5 2 vCore");
+      expect(coverage.primary.canadacentral).toBeUndefined();
+      expect(coverage.secondary.canadaeast).toBeUndefined();
+    }
+  }
+});

@@ -75,3 +75,5 @@ The [shared AI gateway](https://pricing.azuretools.wiki/architectures/tenant-gat
 The architecture and quote editor filter the published locations against the design’s regional meters. Open the filtered list to see missing services. Shared links keep their selection. Choose a suggested alternative to recalculate with the same quantities. A lookup failure leaves the documented choices available for retry. The complete quote verifies all charges, including optional controls. These retail checks do not alter a customer’s Azure Pricing Calculator export.
 
 Review the published availability lists in `src/lib/cost-models/region-guide.ts` when a model, SKU or deployment option changes. The pricing endpoint accepts a published design ID and never accepts arbitrary Azure queries.
+
+Run `npm run test:live` to check current Microsoft gateway prices in North Central US, East US and Canada East alongside the VM checks. The regular test suite uses deterministic fixtures and can run offline.

@@ -295,7 +295,9 @@ export async function checkArchitecture({page, step}) {
   await page.getByRole("button",{name:"Try East US",exact:true}).click();
   await expect(region).toHaveValue("eastus");
   await expect(page).toHaveURL(/\/architectures\/tenant-gateway$/);
+  await page.route("**/api/cost-models/regions?*",route=>route.fulfill({status:503,json:{error:"Retry"}}),{times:1});
   await page.goto("/?model=tenant-gateway#cost-models");
+  await dialog.getByRole("button",{name:"Retry region check"}).click();
   const choiceRegion = dialog.getByRole("combobox",{name:"Azure region",exact:true});
   await expect(choiceRegion.locator('option[value="westus3"]')).toHaveCount(0);
   await choiceRegion.selectOption("northcentralus");

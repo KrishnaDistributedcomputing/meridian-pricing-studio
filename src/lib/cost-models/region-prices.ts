@@ -12,7 +12,7 @@ import type { RegionalCoverage } from "./region-guide";
 type Result = Awaited<ReturnType<typeof queryPrices>>;
 type Site = "primary" | "secondary";
 type Check = {
-  site: Site; label:string; service:string; meter:string; product?:string; sku?:string;
+  site: Site; label:string; service:string; meter:string; product?:string; productIncludes?:string; sku?:string;
   armSku?:string; unit?:RegExp; windows?:boolean; paid?:boolean;
 };
 
@@ -35,7 +35,14 @@ function rule(draft:WorkDraft, site:Site): Check | undefined {
     const name = String(draft.size) + " " + String(draft.redundancy ?? "LRS") + " Disk";
     return {site,label:name,service:"Storage",meter:name,product:DISK_PRODUCT[draft.series],unit:/^1\/Month$/,paid:true};
   }
-  if (draft.kind !== "meter" || !meter || !service) return;
+  if (draft.kind !== "meter" || !service) return;
+  if (!meter) {
+    if (service==="SQL Database" && draft.productIncludes==="General Purpose - Compute Gen5" && draft.skuEquals) {
+      return {site,label:"SQL Database · GP Gen5 "+String(draft.skuEquals),service,meter,productIncludes:draft.productIncludes,
+        sku:String(draft.skuEquals),unit:/^1[ /]Hour$/};
+    }
+    return;
+  }
   const apim = service === "API Management" && /^(Basic|Standard|Premium) v2 Unit$/.test(meter);
   const mini = service === "Foundry Models" && /^GPT 5 Mini (Inpt|outpt) Glbl 1M Tokens$/.test(meter);
   const logs = service === "Log Analytics" && meter === "Analytics Logs Data Ingestion";
@@ -44,6 +51,7 @@ function rule(draft:WorkDraft, site:Site): Check | undefined {
       mini ? (meter.includes("Inpt") ? "GPT-5 mini input" : "GPT-5 mini output") :
       logs ? "Log Analytics ingestion" : service + " · " + meter,
     product:apim ? "API Management" : mini ? "Azure OpenAI GPT5" : draft.productName ? String(draft.productName) : undefined,
+    productIncludes:draft.productIncludes ? String(draft.productIncludes) : undefined,
     sku:apim ? meter.slice(0,-5) : draft.skuEquals ? String(draft.skuEquals) : undefined,
     unit:apim ? /^1[ /]Hour$/ : mini ? /^1M$/ : logs ? /^1 GB$/ : undefined,
     paid:apim || mini || logs,
@@ -53,7 +61,9 @@ function rule(draft:WorkDraft, site:Site): Check | undefined {
 function clause(c:Check) {
   const eq = (field:string,value:string) => field + " eq '" + escapeOData(value) + "'";
   return "(" + [eq("serviceName",c.service), c.meter && eq("meterName",c.meter),
-    c.armSku && eq("armSkuName",c.armSku), c.product && eq("productName",c.product)]
+    c.armSku && eq("armSkuName",c.armSku), c.product && eq("productName",c.product),
+    c.productIncludes && "contains(productName, '"+escapeOData(c.productIncludes)+"')",
+    c.sku && !c.meter && eq("skuName",c.sku)]
     .filter(Boolean).join(" and ") + ")";
 }
 
@@ -61,6 +71,7 @@ function candidates(c:Check, rows:RetailItem[], region:string) {
   const matches = rows.filter(row => row.currencyCode === "USD" && row.type === "Consumption" &&
     row.armRegionName === region && row.serviceName === c.service &&
     (!c.meter || row.meterName === c.meter) && (!c.unit || c.unit.test(row.unitOfMeasure)) &&
+    (!c.productIncludes || row.productName.includes(c.productIncludes)) &&
     (!c.product || row.productName === c.product) && (!c.sku || row.skuName === c.sku || (!c.paid && row.armSkuName === c.sku)) &&
     (!c.armSku || (row.armSkuName === c.armSku && /windows/i.test(row.productName) === c.windows &&
       !/spot|low priority|promo/i.test(row.skuName + " " + row.meterName))) &&

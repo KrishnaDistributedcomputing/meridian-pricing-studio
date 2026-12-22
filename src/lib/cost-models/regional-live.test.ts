@@ -9,7 +9,7 @@ import {REGIONS} from "../azure/regions";
 vi.mock("../db",()=>({sql:vi.fn(async()=>[])}));
 
 // Public Azure prices only. No database, user workbook or subscription.
-it("prices the complete Shared AI gateway across three eligible regions using current Azure rates",async()=>{
+it.runIf(process.env.npm_lifecycle_event==="test:live" || process.env.MERIDIAN_LIVE_PRICES==="1")("prices the complete Shared AI gateway across three eligible regions using current Azure rates",async()=>{
   const base = costModels.find(m=>m.id==="tenant-gateway")!;
   const coverage = await regionalCoverage(base);
   const eligible = REGIONS.filter(r=>!excludedServices(base.id,r.id).length && !coverage.primary[r.id]);
