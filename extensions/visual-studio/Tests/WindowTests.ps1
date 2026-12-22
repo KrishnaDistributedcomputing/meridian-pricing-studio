@@ -21,8 +21,8 @@ try {
     }
     if ($run.IsEnabled) { throw "A design must be selected before requesting a plan." }
     $model = [Activator]::CreateInstance($assembly.GetType('Meridian.VisualStudio.Architecture', $true))
-    foreach ($item in ${ Id='expressroute'; Title='ExpressRoute'; Purpose='Check public connectivity' }.GetEnumerator()) {
-        $model.GetType().GetProperty($item.Key).SetValue($model,$item.Value)
+    foreach ($item in @{ Id='expressroute'; Title='ExpressRoute'; Purpose='Check public connectivity' }.GetEnumerator()) {
+        $model.GetType().GetProperty($item.Key).SetValue($model,[string]$item.Value)
     }
     $design = Get-PlannerField 'design'
     [void]$design.Items.Add($model)
