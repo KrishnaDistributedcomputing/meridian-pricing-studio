@@ -11,6 +11,7 @@ type Item = { id: string; at: string; actor: string; self: boolean; action: stri
 const AREAS: [string, string][] = [
   ["all", "Everything"],
   ["estimates", "Calculator estimates"],
+  ["sheets", "Saved quotes"],
   ["customers", "Customers"],
   ["capacity", "Capacity requests"],
   ["teams", "Teams"],

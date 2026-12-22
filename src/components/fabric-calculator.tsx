@@ -172,7 +172,7 @@ export function FabricCalculator() {
     if (!assumptions.current) {
       assumptions.current = { pro:input.pro / factor, extra:input.extra / factor };
     }
-    clear(); setLoading(true); setError(""); setRates(undefined);
+    clear(); setBefore(undefined); setLoading(true); setError(""); setRates(undefined);
     setCurrency(code);
     updateRegionUrl(region, code);
   }
@@ -222,6 +222,7 @@ export function FabricCalculator() {
       const data = await res.json() as Reply;
       if (res.status===409 && data.rates?.region === region && (data.rates.currency ?? "USD") === currency) {
         setPrevious(active);setRates(data.rates);
+        setFactor(data.rates.unitsPerUsd ?? 1);
         setNotice("Azure rates changed. Review the updated charges before saving again.");
         return;
       }

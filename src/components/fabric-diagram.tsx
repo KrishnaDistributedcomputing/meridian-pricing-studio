@@ -301,7 +301,7 @@ export function FabricDiagram({ sku, region, monthly, capacity, spark, storage, 
   return (
     <figure className={styles.figure} data-scenario={scenario}>
       <figcaption>
-        <div><strong>Microsoft Fabric</strong><span>{scenario && scenario + " · "}{sku} · {region} · {currency}/month</span>
+        <div><strong>Microsoft Fabric</strong><span>{scenario && scenario + " · "}{sku} · {region} · {currency + "/month"}</span>
           {!!unpricedSeats && <span>Subtotal excludes {unpricedSeats} unpriced Pro {unpricedSeats === 1 ? "seat" : "seats"}</span>}</div>
         <strong className={styles.total} aria-label={monthly == null ? "Total unavailable" : (unpricedSeats ? "Subtotal excluding Pro licenses, " : "") + money(monthly) + " per month"}>{money(monthly)}</strong>
       </figcaption>

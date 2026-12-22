@@ -14,9 +14,11 @@ describe("public pricing studio", () => {
   it("renders the product and links to the design library, tools and workspace without JavaScript", () => {
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     for (const target of ["/demo", "/fabric", "/avd", "#cost-models", "/calculator", "/studio", "/architectures", "/architectures/serverless-api", "/calculator/demo",
-      "/pricing-by-service", "/compare", "/ai", "/estimates", "/sheets", "/teams", "/capacity", "/guide", "/engines"]) {
+      "/pricing-by-service", "/compare", "/ai", "/estimates", "/teams", "/capacity", "/guide", "/engines"]) {
       expect(html).toContain(`href="${target}"`);
     }
+    expect(html).not.toContain('href="/sheets"');
+    expect(html).not.toContain("What-if sheets");
     expect(html).toContain(`${costModels.length} animated architectures`);
     expect(html).toContain('href="#cost-models">55 cost models</a>');
     expect(html).toContain("Share quote");

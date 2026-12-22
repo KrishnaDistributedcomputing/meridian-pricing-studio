@@ -38,7 +38,7 @@ export function gateFor(pathname: string): Gate {
       kicker: "Saved quotes",
       title: "Sign in to open your quote",
       detail: "Your quote is private to your organization unless you share it.",
-      points: ["Review Azure price changes before updating the sheet", "Share with a team or a read-only link", "Export for your customer"],
+      points: ["Review Azure price changes before updating the quote", "Share with a team or a read-only link", "Export for your customer"],
     };
   }
   if (pathname === "/estimates" || pathname.startsWith("/estimates/")) {
