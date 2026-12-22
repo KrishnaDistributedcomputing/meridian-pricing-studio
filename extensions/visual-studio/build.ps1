@@ -16,6 +16,8 @@ try {
     if ($LASTEXITCODE) { throw 'Client tests failed to compile.' }
     & .\obj\ClientTests.exe
     if ($LASTEXITCODE) { throw 'Offline contract tests failed.' }
+    & powershell.exe -NoProfile -NonInteractive -STA -File .\Tests\WindowTests.ps1
+    if ($LASTEXITCODE) { throw 'The planner window test failed.' }
     if ($Live) {
         & .\obj\ClientTests.exe --live
         if ($LASTEXITCODE) { throw 'The public MCP production check failed.' }
@@ -29,7 +31,7 @@ try {
             $entry = $archive.GetEntry($name)
             if (!$entry -or !$entry.Length) { throw "Missing required VSIX entry $name" }
         }
-        $reader = [System.IO.StreamReader]::new($archive.GetEntry('extension.vsixmanifest').OpenStream())
+        $reader = [System.IO.StreamReader]::new($archive.GetEntry('extension.vsixmanifest').Open())
         try { [xml]$manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }
         if ($manifest.PackageManifest.Metadata.Identity.Id -ne "Meridian.AzurePlanner") { throw "Unexpected VSIX identity" }
         if (!$manifest.SelectSingleNode("//*[local-name()='Asset'][@Type='Microsoft.VisualStudio.VsPackage']")) { throw "VSPackage registration missing" }

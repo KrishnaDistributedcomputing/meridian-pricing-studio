@@ -236,16 +236,16 @@ namespace Meridian.VisualStudio
             UpdateControls();
         }
 
-        async void LoadDesigns(object sender, RoutedEventArgs e) => await ExecuteAsync(true);
-        async void GeneratePlan(object sender, RoutedEventArgs e) => await ExecuteAsync(false);
+        void LoadDesigns(object sender, RoutedEventArgs e) { _ = ExecuteAsync(true); }
+        void GeneratePlan(object sender, RoutedEventArgs e) { _ = ExecuteAsync(false); }
         async Task ExecuteAsync(bool refresh)
         {
             if(active!=null || closing || (!refresh && Selected==null)) return;
             var work=active=new CancellationTokenSource();
-            ClearResult();
-            status.Text=refresh?"Retrieving the public library…":"Checking Azure rates and preparing a design and rollout…";
             try
             {
+                ClearResult();
+                status.Text=refresh?"Retrieving the public library…":"Checking Azure rates and preparing a design and rollout…";
                 if(refresh)
                 {
                     string prior=Selected?.Id ?? "expressroute";
