@@ -1,3 +1,4 @@
+import { placementIssue } from "@/lib/cost-models/region-guide";
 import { locate } from "@/lib/cost-models/regions";
 import { withControls } from "@/lib/cost-models/controls";
 import { BodyError, readBoundedJson } from "@/lib/bounded-body";
@@ -30,5 +31,7 @@ export async function readInput(request: Request, fields: string[]) {
   if (base && !regional) throw new BodyError("Choose valid, distinct Azure regions for this design.");
   const model = regional && input.controls ? withControls(regional) : regional;
   if (!model || !validValues(model, input.values)) throw new BodyError("Choose a cost model and valid quantities.");
+  const issue = placementIssue(model);
+  if (issue) throw new BodyError(issue, 422);
   return { model, values: input.values, input };
 }

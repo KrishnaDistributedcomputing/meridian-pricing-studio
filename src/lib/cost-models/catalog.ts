@@ -487,7 +487,7 @@ const scenarios: Scenario[] = [
   {
     id: "tenant-gateway", category: "AI",
     inputs: [input("GPT-5 mini input (million tokens)", 120, 20_000, 10), input("GPT-5 mini output (million tokens)", 30, 5000, 5), logs(50)],
-    assumption: "Aggregate token use across all tenants. API Management Standard v2 runs continuously and 100 GB of Cool storage holds the usage exports.",
+    assumption: "Aggregate token use across all tenants. One API Management Standard v2 unit runs for 730 hours. The first 50 million API operations per month are included. Add overage and scale-out units separately. The 100 GB of Cool storage holds usage exports.",
     apply(b, [inbound, outbound, gb]) {
       b.usage("GPT-5 mini input (120M)", inbound, `GPT-5 mini input (${inbound}M tokens)`);
       b.usage("GPT-5 mini output (30M)", outbound, `GPT-5 mini output (${outbound}M tokens)`);

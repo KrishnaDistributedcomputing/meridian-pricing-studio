@@ -1,27 +1,27 @@
-import { expect, it } from "vitest";
-import { buildRetailUrl } from "@/lib/azure/url";
-import type { RetailItem } from "@/lib/azure/client";
+import {expect,it,vi} from "vitest";
+import {costModels} from "./catalog";
+import {locate} from "./regions";
+import {priceModel} from "./pricing";
+import {regionalCoverage} from "./region-prices";
+import {excludedServices} from "./region-guide";
+import {REGIONS} from "../azure/regions";
 
-// Public pricing only. Never send a workbook, tenant or subscription identifier.
-it("checks Microsoft regional gateway meters against the North Central US report", async () => {
-  const base = "serviceName eq 'API Management' and meterName eq 'Standard v2 Unit'";
-  const basket = "(" + base + ") or (serviceName eq 'Foundry Models' and (meterName eq 'GPT 5 Mini Inpt Glbl 1M Tokens' or meterName eq 'GPT 5 Mini outpt Glbl 1M Tokens')) or (serviceName eq 'Log Analytics' and meterName eq 'Analytics Logs Data Ingestion') or (serviceName eq 'Storage' and productName eq 'General Block Blob v2' and meterName eq 'Cool LRS Data Stored')";
-  for (const [i, filter] of [base + " and armRegionName eq 'northcentralus'", basket, base,
-    "serviceName eq 'API Management' and armRegionName eq 'northcentralus'"].entries()) {
-    const url = new URL(buildRetailUrl(filter, "USD"));
-    if (i > 1) url.searchParams.delete("meterRegion");
-    const response = await fetch(url, {signal:AbortSignal.timeout(14000)});
-    console.log("[regional] status", i, response.status);
-    expect(response.ok).toBe(true);
-    const payload = await response.json() as {Items:RetailItem[]; NextPageLink?: string};
-    const rows = payload.Items.filter(r => r.type === "Consumption");
-    const compact = (r:RetailItem) => [r.armRegionName,r.productName,r.skuName,r.meterName,r.unitOfMeasure,r.tierMinimumUnits,r.retailPrice,r.isPrimaryMeterRegion];
-    console.log("[regional] details",i,rows.length,!!payload.NextPageLink,JSON.stringify(rows.filter(r =>
-      ["northcentralus", "eastus"].includes(r.armRegionName) && (i !== 3 || /v2/i.test(r.meterName))).map(compact)));
-    if (i===1) {
-      const meters = new Set(rows.map(r => r.meterName));
-      for (const meter of meters) console.log("[regional] coverage", meter, rows.filter(r => r.meterName === meter && r.retailPrice > 0).map(r=>r.armRegionName).join(","));
-      expect(meters.size).toBe(5);
-    }
+vi.mock("../db",()=>({sql:vi.fn(async()=>[])}));
+
+// Public Azure prices only. No database, user workbook or subscription.
+it("prices the complete Shared AI gateway across three eligible regions using current Azure rates",async()=>{
+  const base = costModels.find(m=>m.id==="tenant-gateway")!;
+  const coverage = await regionalCoverage(base);
+  const eligible = REGIONS.filter(r=>!excludedServices(base.id,r.id).length && !coverage.primary[r.id]);
+  console.log("[regional] gateway",JSON.stringify(coverage.checks),eligible.length);
+  expect(coverage.checks.primary).toHaveLength(5);
+  for(const site of ["northcentralus","eastus","canadaeast"]){
+    const model = locate(base,site)!;
+    expect(coverage.primary[site]).toBeUndefined();
+    const {quote} = await priceModel(model,model.inputs.map(i=>i.initial));
+    console.log("[regional]",site,quote.monthly,JSON.stringify(quote.lines.map(l=>[l.role,l.monthly])));
+    expect(quote.lines).toHaveLength(5);
+    expect(quote.lines.every(l=>l.region===site && l.monthly>0)).toBe(true);
+    expect(quote.monthly).toBeCloseTo(quote.lines.reduce((sum,line)=>sum+line.monthly,0),2);
   }
 },65000);

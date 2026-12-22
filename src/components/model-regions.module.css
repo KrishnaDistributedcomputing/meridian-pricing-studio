@@ -1,5 +1,16 @@
 .locations { display:flex; flex-wrap:wrap; gap:8px 14px; margin:18px 0; max-width:670px; }
-.locations label { flex:1 1 210px; max-width:320px; min-width:0; display:grid; gap:6px; font-size:14px; font-weight:620; color:var(--text); }
+.field { flex:1 1 240px; max-width:100%; min-width:0; }
+.locations label { min-width:0; display:grid; gap:6px; font-size:14px; font-weight:620; color:var(--text); }
 .locations select { min-height:42px; min-width:0; width:100%; padding:8px 10px; border:1px solid color-mix(in srgb,var(--copy) 42%,var(--surface)); border-radius:8px; background:var(--surface); color:var(--text); font-size:16px; font-weight:480; }
 .locations select:focus-visible { outline:2px solid var(--action); outline-offset:2px; }
-.locations small { flex-basis:100%; color:var(--copy); font-size:13px; line-height:1.5; }
+.locations { color:var(--copy); font-size:13px; line-height:1.55; overflow-wrap:anywhere; }
+.guide { flex-basis:100%; min-width:0; }
+.locations b { color:var(--text); }
+.locations details { margin:5px 0; }
+.locations ul { list-style:none; padding:0; margin:6px 0; max-height:210px; overflow:auto; }
+.locations li { padding:6px 2px; border-bottom:1px solid color-mix(in srgb,var(--copy) 18%,transparent); }
+.locations button, .locations summary, .locations a { color:var(--action); cursor:pointer; font:inherit; font-weight:600; }
+.locations button { display:inline-block; background:none; border:0; text-decoration:underline; padding:4px; }
+.locations button:disabled { opacity:.65; cursor:default; }
+.warning { margin:6px 0; border-left:3px solid #d18a32; padding-left:9px; color:var(--text); }
+.guide [role=status] { margin-top:5px; }

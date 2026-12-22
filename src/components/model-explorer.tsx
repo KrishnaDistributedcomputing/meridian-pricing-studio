@@ -403,7 +403,7 @@ function ModelDetails({ model: reference, draft, profile, baseline: initial, upd
             <button type="button" disabled={locked} onClick={() => reprice(defaults(model).map(String))}>Reset</button>
           </div>
           <p>{model.purpose}</p>
-          <ModelRegions model={model} disabled={locked} change={site=>reprice([...fields],false,site)}/>
+          <ModelRegions model={model} reference={reference} verified={!!quote && !stale} disabled={locked} change={site=>reprice([...fields],false,site)}/>
           {profiles.length > 0 && <div className={s.profiles} role="group" aria-label="Traffic profile">
             {profiles.map(item => <button key={item.id} type="button" aria-pressed={selected === item} disabled={locked}
               onClick={() => reprice(item.values.map(String))}>

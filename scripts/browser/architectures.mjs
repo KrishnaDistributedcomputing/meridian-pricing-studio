@@ -4,6 +4,12 @@ import { checkMotion } from "./flow.mjs";
 export async function checkArchitecture({page, step}) {
   step("Selected architecture and its operating controls");
   await page.route("**/api/cost-models?batch=*", route => route.fulfill({json: {results: []}}));
+  await page.route("**/api/cost-models/regions?*", route => {
+    const id = new URL(route.request().url()).searchParams.get("id");
+    return route.fulfill({json:{id,fetchedAt:new Date().toISOString(),secondary:{},
+      primary:id==="tenant-gateway" ? {westus3:["API Management Standard v2"]} : {},
+      checks:{primary:["API Management Standard v2"],secondary:[]}}});
+  });
   await page.goto("/architectures");
   const library = page.locator('section[aria-label="Architecture cost model"] figure');
   const explore = library.locator("figcaption").getByRole("link", {name:/Explore this architecture and its operating controls/});
@@ -274,4 +280,26 @@ export async function checkArchitecture({page, step}) {
   await expect(storage).toHaveValue("1000");
   expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+
+  step("Shared AI gateway regional selection and unavailable shared links");
+  await page.goto("/architectures/tenant-gateway?region=northcentralus");
+  const region = page.getByRole("combobox",{name:"Azure region",exact:true});
+  await expect(region).toHaveValue("northcentralus");
+  await expect(page.getByText("Which region should I choose?",{exact:true})).toBeVisible();
+  await expect(region.locator('option[value="canadacentral"]')).toHaveCount(0);
+  await expect(region.locator('option[value="westus3"]')).toHaveCount(0);
+  await region.selectOption("canadaeast");
+  await expect(page).toHaveURL(/region=canadaeast/);
+  await page.goto("/architectures/tenant-gateway?region=canadacentral");
+  await expect(region).toHaveValue("canadacentral");
+  await page.getByRole("button",{name:"Try East US",exact:true}).click();
+  await expect(region).toHaveValue("eastus");
+  await expect(page).toHaveURL(/\/architectures\/tenant-gateway$/);
+  await page.goto("/?model=tenant-gateway#cost-models");
+  const choiceRegion = dialog.getByRole("combobox",{name:"Azure region",exact:true});
+  await expect(choiceRegion.locator('option[value="westus3"]')).toHaveCount(0);
+  await choiceRegion.selectOption("northcentralus");
+  await expect(choiceRegion).toHaveValue("northcentralus");
+  await expect(page).toHaveURL(/region=northcentralus/);
+  expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
 }

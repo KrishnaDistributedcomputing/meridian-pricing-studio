@@ -49,9 +49,11 @@ const REFERENCE_VMS: Record<string, PriceBook> = {
 
 // Keep the oldest contributing rate timestamp and the least fresh source
 // across a composite line, including its storage and network charges.
-type QuoteContext = { warnings: string[]; source: "live" | "cache" | "stale"; fetchedAt?: string };
+type PriceRows = Awaited<ReturnType<typeof queryPrices>>;
+type QuoteContext = { warnings: string[]; source: "live" | "cache" | "stale"; fetchedAt?: string; regional?: PriceRows };
 
-export async function quoteDrafts(drafts: WorkDraft[], currency: string, workers: 1 | 2 = 1): Promise<QuoteResult> {
+export async function quoteDrafts(drafts: WorkDraft[], currency: string, workers: 1 | 2 = 1,
+  regional?: ReadonlyMap<WorkDraft, PriceRows>): Promise<QuoteResult> {
   const fx = await unitsPerUsd(currency);
   const warnings: string[] = [];
   const lines: BomLine[] = new Array(drafts.length);
@@ -62,7 +64,7 @@ export async function quoteDrafts(drafts: WorkDraft[], currency: string, workers
       cursor += 1;
       if (index >= drafts.length) return;
       try {
-        const context: QuoteContext = { warnings, source: "live" };
+        const context: QuoteContext = { warnings, source: "live", regional: regional?.get(drafts[index]) };
         const line = await quoteDraft(drafts[index], currency, context);
         if (line.priceSource === "live") line.priceSource = context.source;
         if (context.fetchedAt) line.pricedAt = context.fetchedAt;
@@ -699,7 +701,7 @@ async function quoteStorage(draft: WorkDraft, currency: string, context: QuoteCo
   const tier = text(draft.access, "Hot");
   const redundancy = blobRedundancy(draft.redundancy);
   const gb = num(draft.gb, 1000);
-  const items = await safeQuery(
+  const items = suppliedRates(context, currency) ?? await safeQuery(
     `serviceName eq 'Storage' and armRegionName eq '${escapeOData(region)}' and productName eq 'General Block Blob v2'`,
     currency,
     context,
@@ -732,6 +734,16 @@ async function quoteStorage(draft: WorkDraft, currency: string, context: QuoteCo
   });
 }
 
+// Only exact, server-selected meter or storage rows can be preloaded. Both
+// resolvers below still match the regional service, product and meter.
+function suppliedRates(context: QuoteContext, currency: string) {
+  const rates = context.regional;
+  if (!rates || rates.source === "stale") return;
+  context.source = rates.source;
+  context.fetchedAt = rates.fetchedAt;
+  return rates.items.filter(item => item.currencyCode === currency);
+}
+
 async function quoteMeter(draft: WorkDraft, currency: string, context: QuoteContext): Promise<BomLine> {
   const region = retailRegion(draft.region);
   const serviceName = text(draft.serviceName, "");
@@ -743,7 +755,8 @@ async function quoteMeter(draft: WorkDraft, currency: string, context: QuoteCont
     text(draft.skuEquals) ? `skuName eq '${escapeOData(text(draft.skuEquals))}'` : text(draft.sku) ? `contains(skuName, '${escapeOData(text(draft.sku))}')` : text(draft.skuIncludes) ? `contains(skuName, '${escapeOData(text(draft.skuIncludes))}')` : "",
     text(draft.meterId) ? `meterId eq '${escapeOData(text(draft.meterId))}'` : "",
   ].filter(Boolean);
-  const items = focusMeters(filters.length ? await safeQuery(filters.join(" and "), currency, context, 3) : [], draft);
+  const items = focusMeters(suppliedRates(context, currency) ??
+    (filters.length ? await safeQuery(filters.join(" and "), currency, context, 3) : []), draft);
   const usage = num(draft.usage, 1);
   const hours = num(draft.hoursPerMonth, HOURS_PER_MONTH);
   const quantity = num(draft.quantity, 1);
@@ -1082,6 +1095,11 @@ function focusMeters(items: RetailItem[], draft: WorkDraft): RetailItem[] {
     pool = pool.filter(item => item.meterName === "Analytics Logs Data Ingestion");
   }
   if (meterName) pool = pool.filter((item) => item.meterName === meterName);
+  if (service === "API Management" && /^(Basic|Standard|Premium) v2 Unit$/.test(meterName)) {
+    pool = pool.filter(row => row.productName === "API Management" && row.skuName === meterName.slice(0, -5) &&
+      row.type === "Consumption" && row.tierMinimumUnits === 0 && /^1[ /]Hour$/.test(row.unitOfMeasure) &&
+      Number.isFinite(row.retailPrice) && row.retailPrice > 0);
+  }
   if (skuEquals) pool = pool.filter((item) => item.skuName === skuEquals || item.armSkuName === skuEquals);
   if (new Set(pool.map(item => item.armRegionName)).size > 1) return [];
   return pool;

@@ -99,10 +99,10 @@ export async function queryPrices(query: PriceQuery): Promise<RetailResult> {
   });
   const hit = memory.get(key);
   // A catalogue search may have cached this filter longer than the quote permits.
-  if (hit && hit.expires > now && Date.parse(hit.fetchedAt) + ttlMs > now) return cached(hit, "cache");
+  if (hit?.items.length && hit.expires > now && Date.parse(hit.fetchedAt) + ttlMs > now) return cached(hit, "cache");
 
   const dbHit = await readDbCache(key);
-  if (dbHit && Date.parse(dbHit.freshUntil) > now && Date.parse(dbHit.fetchedAt) + ttlMs > now) {
+  if (dbHit?.items.length && Date.parse(dbHit.freshUntil) > now && Date.parse(dbHit.fetchedAt) + ttlMs > now) {
     remember(key, dbHit.items, dbHit.fetchedAt, Math.min(ttlMs, Date.parse(dbHit.freshUntil) - now));
     return cached(dbHit, "cache");
   }
@@ -110,8 +110,11 @@ export async function queryPrices(query: PriceQuery): Promise<RetailResult> {
   try {
     const picked = await fetchLive(query.filter, currency, maxPages);
     const fetchedAt = new Date().toISOString();
-    remember(key, picked, fetchedAt, ttlMs);
-    await writeDbCache(key, picked, ttlMs);
+    // An empty response cannot certify unavailability for the full cache window.
+    if (picked.length) {
+      remember(key, picked, fetchedAt, ttlMs);
+      await writeDbCache(key, picked, ttlMs);
+    }
     return { items: picked, source: "live", fetchedAt };
   } catch (error) {
     if (hit && hit.staleUntil > now) return cached(hit, "stale");
@@ -358,6 +361,7 @@ export async function refreshPriceCache(options: { budgetMs: number; limit?: num
         const ttlMs = Math.min(Math.max(Date.parse(row.fresh_until) - Date.parse(row.fetched_at), 60 * 60 * 1000), 7 * 24 * 60 * 60 * 1000);
         try {
           const items = await fetchLive(lookup.filter || undefined, lookup.currency, lookup.maxPages);
+          if (!items.length) { tally.failed += 1; continue; }
           const payload = JSON.stringify(items);
           if (payload !== row.payload) tally.changed += 1;
           remember(row.cache_key, items, new Date().toISOString(), ttlMs);
