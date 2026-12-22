@@ -17,7 +17,7 @@ import {
 import { Money } from "./ui";
 import styles from "./calculator-handoff.module.css";
 
-type Props = { doc: EstimateDocument; cost: ReturnType<typeof costSheet>; invalid: boolean };
+type Props = { doc: EstimateDocument; cost: ReturnType<typeof costSheet>; invalid: boolean; onDiagram:()=>void };
 
 type Entry = {
   service: string;
@@ -89,14 +89,14 @@ function checklist(doc: EstimateDocument, cost: Props["cost"]): Entry[] {
 // Normalize spreadsheet whitespace before toCsv escapes formula prefixes and quotes.
 function checklistCsv(rows: Entry[], currency: string, discount: number) {
   const headers = ["Line", "Service", "Role", "Region", "SKU or meter", "Configuration", "Billable components",
-    "Before agreement discount", "Currency", "Planning monthly", "Planning upfront", "Review", "Sheet discount on eligible charges"];
+    "Before agreement discount", "Currency", "Planning monthly", "Planning upfront", "Review", "Agreement discount on eligible charges"];
   return toCsv([headers, ...rows.map((row, i) => [
     i + 1, row.service, row.role, row.region, row.sku, row.spec, row.meters.join(" | "), row.basis,
     currency, row.monthly ?? "", row.upfront ?? "", row.scope, discount + "%",
   ].map(cell => typeof cell === "string" ? cell.replace(/[\u0000-\u001f\u007f\u200b-\u200f\ufeff]+/g, " ").trim() : cell))]);
 }
 
-export function CalculatorHandoff({ doc, cost, invalid }: Props) {
+export function CalculatorHandoff({ doc, cost, invalid, onDiagram }: Props) {
   const [message, setMessage] = useState("");
   const rows = checklist(doc, cost);
   const discount = clampEa(doc.eaDiscountPct);
@@ -149,12 +149,12 @@ export function CalculatorHandoff({ doc, cost, invalid }: Props) {
         </div>
       </div>
       <div role="status" className={styles.status}>{message}</div>
-      {invalid && <p className={styles.warning}>Correct invalid inputs before exporting. These figures use the last valid values.</p>}
+      {invalid && <p className={styles.warning}>Complete pricing and check any invalid inputs before exporting. These figures use the last valid values.</p>}
       {cost.unpricedCount > 0 && <p className={styles.warning}>
         {cost.unpricedCount} unpriced {cost.unpricedCount === 1 ? "item is" : "items are"} excluded from the estimate. Check the flagged entries in Azure.
       </p>}
       {discount > 0 && <p className={styles.note}>Amounts include a {discount}% agreement discount on eligible charges. The formulas show rates before this discount.</p>}
-      {!rows.length && <p className={styles.note}>Add services to the sheet to build a checklist.</p>}
+      {!rows.length && <p className={styles.note}>Add services to your estimate to build a checklist.</p>}
       <ol className={styles.list}>
         {rows.map((row, index) => (
           <li className={styles.entry} key={doc.items[index]?.id ?? "support"} data-unpriced={row.monthly === null}>
@@ -184,7 +184,10 @@ export function CalculatorHandoff({ doc, cost, invalid }: Props) {
       </ol>
       <footer className={styles.footer}>
         <p>Compare the monthly and upfront amounts in Azure. Export the Microsoft estimate as an Excel workbook, then upload it to Meridian.</p>
-        <Link className="btn" href="/estimates">Import calculator export</Link>
+        <div className="btn-row">
+          <Link className="btn" href="/estimates">Import calculator export</Link>
+          <button className="btn primary" type="button" onClick={onDiagram} disabled={blocked}>Generate diagram</button>
+        </div>
       </footer>
     </section>
   );

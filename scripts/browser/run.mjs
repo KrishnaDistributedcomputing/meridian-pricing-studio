@@ -127,8 +127,10 @@ try {
       await checkCanvas(options);
       await checkEditor(options);
     }, "design canvas and sheet workflow");
-    await exercise(origin, checkEstimateWorkflow, "Studio costing workflow");
-    await exercise(origin, checkContrast, "contrast and AI presets");
+    await exercise(origin, async options => {
+      await checkContrast(options);
+      await checkEstimateWorkflow(options);
+    }, "contrast, AI presets and Studio costing workflow");
     await exercise(origin, checkReview, "email and platform usage");
     // Reuse the signed-in fixture. Two viewports already exercise all eight
     // registrations allowed in the test server's registration window.

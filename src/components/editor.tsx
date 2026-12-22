@@ -272,7 +272,7 @@ function SheetEditor({ id, initialView }: { id: string; initialView:FinopsView }
       <section>
         <FinopsTabs value={view} onChange={setView} recs={finops.recs.length} score={finops.readiness.score} />
         {view === "bom" && <p className="muted">Preliminary estimate · Review each service below, then use the <button type="button" className="text-btn" onClick={()=>setView("checklist")}>SKU checklist for Azure Pricing Calculator</button> to confirm pricing.</p>}
-        {view === "checklist" && <CalculatorHandoff doc={doc} cost={cost} invalid={invalid.current.size>0 || busy}/>}
+        {view === "checklist" && <CalculatorHandoff doc={doc} cost={cost} invalid={invalid.current.size>0 || busy} onDiagram={()=>setView("diagram")} />}
         {view === "optimize" ? <OptimizePanel doc={doc} cost={cost} readOnly={readOnly} update={update} finops={finops} /> : null}
         {view === "forecast" ? <ForecastPanel doc={doc} cost={cost} readOnly={readOnly} update={update} finops={finops} /> : null}
         {view === "showback" ? <ShowbackPanel doc={doc} cost={cost} readOnly={readOnly} update={update} /> : null}
@@ -281,7 +281,7 @@ function SheetEditor({ id, initialView }: { id: string; initialView:FinopsView }
           <>
             <QuoteArchitecture doc={doc} cost={cost} />
             {!readOnly && <DiagramOptions doc={doc} busy={busy || invalid.current.size>0} add={add} open={()=>setAdding(true)} />}
-            {doc.architectureId && <details>
+            {doc.architectureId && <details open>
               <summary>Reference architecture and traffic flow</summary>
               <p>The reference design shows the original service paths. The diagram above reflects the lines in this estimate.</p>
               <SheetArchitecture doc={doc} cost={cost} />

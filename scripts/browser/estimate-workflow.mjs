@@ -50,6 +50,8 @@ export async function checkEstimateWorkflow({page, step}) {
   const csv=await readFile(await (await downloading).path(),"utf8");
   expect(csv).toContain("Analytics Logs Data Ingestion");
   expect(csv).toContain("CAD");
+  await panel.getByRole("button",{name:"Generate diagram"}).click();
+  await expect(page.locator("[data-quote-node]")).toHaveCount(1);
   step("Diagram from selected quote and opt-in supporting costs");
   await page.goto("/studio");
   const selection=page.getByRole("combobox",{name:"Architecture to diagram"});
