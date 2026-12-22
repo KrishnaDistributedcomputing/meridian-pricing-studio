@@ -130,6 +130,10 @@ export function BillingDemo({onTour}: {onTour: () => void}) {
         </div>
       </>}
     </section>
+    {!active && !candidate && !busy && <aside className={s.example}>
+      <div><h2>Build a quote step by step</h2><p>Choose an architecture, set its region and usage, then see what changes the bill.</p></div>
+      <a href="#costing" className="btn primary">Try the costing demo <Icon name="arrow"/></a>
+    </aside>}
     {!active && !candidate && <aside className={s.example}>
       <div><h2>Explore a retail example</h2><p>Try the 10-step support centre walkthrough with Microsoft retail prices and sample assumptions.</p></div>
       <button className="btn" type="button" disabled={busy} onClick={onTour}>Try retail example <Icon name="arrow"/></button>

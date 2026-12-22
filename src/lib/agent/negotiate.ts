@@ -48,7 +48,8 @@ export function markdownDocument(pathname: string): string | null {
     "# Meridian interactive product demo", "",
     "Use your Azure Pricing Calculator Excel export as the primary source for a billing estimate. Check monthly and upfront totals, compare a new export and download a CSV in your browser. No sign-in is required. The separate retail example uses Microsoft list prices and sample assumptions.",
     "Trace an application request, size virtual machines, compare a reservation, estimate AI summaries and Fabric reporting, size virtual desktops, simulate a zone failure, estimate cost per resolution, preview rate changes, then export a dated estimate or share quantities for repricing.",
-    "", mdLink("Start the interactive demo", "/demo"), mdLink("Open the architecture library", "/architectures"),
+    "For a guided quote, choose a workload, select its regions, change quantities, compare charges and open the quote editor to save or share.",
+    "", mdLink("Try the costing demo", "/demo#costing"), mdLink("Start the interactive demo", "/demo"), mdLink("Open the architecture library", "/architectures"),
     mdLink("Azure AI costs", "/ai"), ...costingLinks(), "",
   ].join("\n");
   if (pathname === "/ai") return aiMarkdown();

@@ -10,6 +10,9 @@ import type { DemoPrices } from "@/lib/demo-rates";
 import snapshot from "@/lib/demo-retail-snapshot.json";
 import { DemoImport } from "./demo-import";
 import { BillingDemo } from "./billing-demo";
+import dynamic from "next/dynamic";
+import type { GuidedModel } from "./costing-demo";
+const CostingDemo=dynamic(()=>import("./costing-demo").then(m=>m.CostingDemo));
 import { CostField } from "./cost-field";
 import { Icon } from "./calculator/icons";
 import s from "./product-demo.module.css";
@@ -57,22 +60,23 @@ function PracticeMap({ q }: { q: ReturnType<typeof demoQuote> }) {
   </div>;
 }
 
-export function ProductDemo() {
+export function ProductDemo({models}:{models:GuidedModel[]}) {
   // Loading the Calculator view never requests retail prices or exposes a private estimate.
-  const [tour, setTour] = useState(false);
+  const [tour, setTour] = useState<"billing"|"retail"|"costing">("billing");
   useEffect(() => {
     function followLink() {
       const hash = window.location.hash;
-      setTour(!!hash && hash !== "#calculator");
+      setTour(hash === "#costing" ? "costing" : hash && hash !== "#calculator" ? "retail" : "billing");
     }
     followLink();
     window.addEventListener("hashchange", followLink);
     return () => window.removeEventListener("hashchange", followLink);
   }, []);
-  if (!tour) return <BillingDemo onTour={() => setTour(true)}/>;
+  if (tour==="costing") return <CostingDemo models={models}/>;
+  if (tour==="billing") return <BillingDemo onTour={() => setTour("retail")}/>;
   return <RetailTour onBilling={()=>{
     window.history.replaceState(null, "", "#calculator");
-    setTour(false);
+    setTour("billing");
     window.scrollTo(0, 0);
   }}/>;
 }
