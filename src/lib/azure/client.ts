@@ -2,6 +2,7 @@ import "server-only";
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { sql } from "../db";
+import { releaseRates, SIX_HOURS, type PublicRates } from "./release-cache";
 import { assertRetailUrl, buildRetailUrl } from "./url";
 
 export type SavingsPlanRate = { unitPrice: number; retailPrice: number; term: string };
@@ -64,6 +65,12 @@ export function retailRetrySeconds(error: unknown): number | undefined {
 }
 
 type RetailResult = { items: RetailItem[]; source: "live" | "cache" | "stale"; fetchedAt: string };
+// A separate build process can collect anonymous public queries without a DB.
+// Never import an estimate, credentials or a customer's agreement into this scope.
+const collection=new AsyncLocalStorage<Map<string,PublicRates>>();
+export function collectRates<T>(rates:Map<string,PublicRates>,fn:()=>Promise<T>) {
+  return collection.run(rates,fn);
+}
 const refreshScope = new AsyncLocalStorage<{ pending: Map<string, Promise<RetailResult>>; deadline: number }>();
 
 /** Manual reviews bypass cached rates, but share identical lookups within that review.
@@ -78,6 +85,16 @@ export async function queryPrices(query: PriceQuery): Promise<RetailResult> {
   const ttlMs = query.ttlMs ?? 6 * 60 * 60 * 1000;
   const key = `${currency}|${maxPages}${query.requireComplete ? "!" : ""}|${query.filter ?? ""}`;
   const now = Date.now();
+  const pack=collection.getStore();
+  if(pack){
+    if(currency!=="USD") throw new Error("Release pricing only supports USD");
+    const saved=pack.get(key);
+    if(saved) return {...saved,source:"cache"};
+    const items=await fetchLive(query.filter,currency,maxPages,true);
+    const fetchedAt=new Date().toISOString();
+    if(items.length) pack.set(key,{items,fetchedAt});
+    return {items,fetchedAt,source:"live"};
+  }
   const refresh = refreshScope.getStore();
   if (refresh) {
     const existing = refresh.pending.get(key);
@@ -107,6 +124,18 @@ export async function queryPrices(query: PriceQuery): Promise<RetailResult> {
   if (dbHit?.items.length && Date.parse(dbHit.freshUntil) > now && Date.parse(dbHit.fetchedAt) + ttlMs > now) {
     remember(key, dbHit.items, dbHit.fetchedAt, Math.min(ttlMs, Date.parse(dbHit.freshUntil) - now));
     return cached(dbHit, "cache");
+  }
+
+  const release=await releaseRates(key,ttlMs,Date.now());
+  if(release && (!dbHit || Date.parse(dbHit.fetchedAt)<Date.parse(release.fetchedAt))){
+    const current=cached(release,"cache");
+    if(current.items.length){
+      const remaining=Math.min(ttlMs,SIX_HOURS)-(Date.now()-Date.parse(release.fetchedAt));
+      if(remaining>0){
+        remember(key,current.items,release.fetchedAt,remaining);
+        return current;
+      }
+    }
   }
 
   try {

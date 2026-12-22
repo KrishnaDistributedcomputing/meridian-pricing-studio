@@ -1,0 +1,70 @@
+// Reuse the application's exact Azure queries in an isolated build process.
+import { createServer } from "vite";
+import { mkdir, writeFile } from "node:fs/promises";
+import { resolve,join } from "node:path";
+import { gzipSync } from "node:zlib";
+const directory=resolve(".retail-cache");
+await mkdir(directory,{recursive:true});
+const server=await createServer({
+  configFile:false,envDir:false,appType:"custom",publicDir:false,
+  resolve:{alias:{"@":resolve("src"),"server-only":resolve("src/test/server-only-stub.ts")}},
+  server:{middlewareMode:true,watch:null,hmr:false},
+  optimizeDeps:{noDiscovery:true},
+});
+try{
+  const {collectRates,retailRetrySeconds}=await server.ssrLoadModule("/src/lib/azure/client.ts");
+  const {filename}=await server.ssrLoadModule("/src/lib/azure/release-cache.ts");
+  const {costModels}=await server.ssrLoadModule("/src/lib/cost-models/catalog.ts");
+  const {regionalCoverage}=await server.ssrLoadModule("/src/lib/cost-models/region-prices.ts");
+  const {excludedServices}=await server.ssrLoadModule("/src/lib/cost-models/region-guide.ts");
+  const {locate}=await server.ssrLoadModule("/src/lib/cost-models/regions.ts");
+  const {priceModel}=await server.ssrLoadModule("/src/lib/cost-models/pricing.ts");
+  const rates=new Map(),written=new Set();
+  let regions=0,defaults=0,alternatives=0;
+  const deadline=Date.now()+315000;
+  async function attempt(fn) {
+    try {return await fn();} catch(error){
+      const seconds=retailRetrySeconds(error);
+      if(seconds && seconds<120 && Date.now()+seconds*1000<deadline){
+        await new Promise(resolve=>setTimeout(resolve,(seconds+1)*1000));
+        return fn().catch(()=>undefined);
+      }
+      return undefined;
+    }
+  }
+  async function persist(){
+    for(const [key,entry] of rates){
+      if(written.has(key)) continue;
+      const payload=gzipSync(JSON.stringify({key,...entry}));
+      await writeFile(join(directory,filename(key)),payload);
+      written.add(key);
+    }
+  }
+  await collectRates(rates,async()=>{
+    const coverage=new Map();
+    for(const model of costModels){
+      if(Date.now()>deadline)break;
+      const data=await attempt(()=>regionalCoverage(model));
+      if(data){coverage.set(model.id,data);regions++;}
+      const result=await attempt(()=>priceModel(model,model.inputs.map(i=>i.initial)));
+      if(result?.quote.monthly>0) defaults++;
+      await persist();
+    }
+    for(const model of costModels){
+      if(Date.now()>deadline)break;
+      const data=coverage.get(model.id);
+      if(!data) continue;
+      // The reported Midwest location, with eligible US and Europe alternatives.
+      const location=["northcentralus","eastus","westeurope","canadaeast"].find(id=>
+        id!==model.region && id!==model.secondaryRegion && !excludedServices(model.id,id).length && !data.primary[id]);
+      const next=location && locate(model,location);
+      if(!next) continue;
+      const result=await attempt(()=>priceModel(next,model.inputs.map(i=>i.initial)));
+      if(result?.quote.monthly>0)alternatives++;
+      await persist();
+    }
+  });
+  console.log("Retail cache built",JSON.stringify({regions,defaults,alternatives,lookups:written.size}));
+  if(process.argv.includes("--verify") && [regions,defaults,alternatives].some(n=>n!==costModels.length))
+    throw Error("Incomplete live price check");
+}finally{await server.close();}

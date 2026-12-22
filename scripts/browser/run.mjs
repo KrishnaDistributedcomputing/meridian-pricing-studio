@@ -29,11 +29,12 @@ let browser, server;
 let stage = "isolated production build", viewport;
 const results = [];
 
-const regional = process.argv.includes("--regional-live");
+const warm=process.argv.includes("--regional-warm");
+const regional = warm || process.argv.includes("--regional-live");
 async function start() {
   // Copy only build inputs. Leave local .env files, caches and databases behind.
   for (const file of ["node_modules", "package.json", "package-lock.json", "next.config.ts", "tsconfig.json",
-    "src", "docs", "scripts/hub-demo", "migrations", "db/migrations", "db/canvas-migrations", "db/pricing-migrations"]) {
+    "src", "docs", "scripts/hub-demo", "scripts/prepare-retail.mjs", "migrations", "db/migrations", "db/canvas-migrations", "db/pricing-migrations"]) {
     cpSync(file, join(cwd, file), {recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE});
   }
   cpSync("scripts/browser/offline.cjs", join(cwd, "offline.cjs"));
@@ -42,7 +43,10 @@ async function start() {
   const runtime={...env};
   // Only an explicitly requested regional run uses the live public Azure price service.
   // The build and the ordinary browser suite remain offline with disposable data.
-  if(regional) delete runtime.NODE_OPTIONS;
+  if(warm){
+    const online={PATH:env.PATH,HOME:env.HOME,NODE_ENV:"production"};
+    execFileSync(process.execPath,["scripts/prepare-retail.mjs","--verify"],{cwd,env:online,stdio:"inherit",timeout:360000});
+  } else if(regional) delete runtime.NODE_OPTIONS;
   server = spawn(process.execPath, [next, "start", "-H", "127.0.0.1", "-p", "0"],
     {cwd, env:runtime, stdio: ["ignore", "pipe", "inherit"]});
   return new Promise((resolve, reject) => {
