@@ -152,7 +152,7 @@ function checksFor(model:CostModel) {
   return checks;
 }
 
-async function table(checks:Check[],cacheOnly=false) {
+async function table(checks:Check[],needed?:Set<string>) {
   const clauses = [...new Set(checks.map(clause))];
   const reserved = new Set(checks.filter(c=>c.plan?.startsWith("ri-")).map(clause));
   // Keep each Azure URL bounded. Split long filters at a complete predicate.
@@ -168,18 +168,26 @@ async function table(checks:Check[],cacheOnly=false) {
   const rows:RetailItem[] = [];
   let source:Result["source"] = "live";
   let fetchedAt = "";
+  const collected=new Set<string>();
   for (const group of groups) {
+    if(needed && !group.some(q=>needed.has(q))) continue;
     const reservations=reserved.has(group[0]);
     const types=reservations ? "(priceType eq 'Consumption' or priceType eq 'Reservation')" : "priceType eq 'Consumption'";
-    const data = await queryPrices({currency:"USD",filter:types+" and ("+group.join(" or ")+")",maxPages:6,requireComplete:true,...(cacheOnly ? {cacheOnly:true} : {})});
-    if (data.source === "stale" || !Number.isFinite(Date.parse(data.fetchedAt)) ||
-        Date.now()-Date.parse(data.fetchedAt) >= 6*3600000)
+    const request={currency:"USD",filter:types+" and ("+group.join(" or ")+")",maxPages:6,requireComplete:true};
+    // Never infer availability from an incomplete list. A quote can still use
+    // a different complete group, then request the missing charge directly.
+    const data=needed ? await queryPrices({...request,cacheOnly:true}).catch(()=>undefined) : await queryPrices(request);
+    if (!data || data.source === "stale" || !Number.isFinite(Date.parse(data.fetchedAt)) ||
+        Date.now()-Date.parse(data.fetchedAt) >= 6*3600000) {
+      if(needed) continue;
       throw Error("Regional coverage needs fresh, complete prices.");
+    }
+    group.forEach(q=>collected.add(q));
     if (data.source === "cache") source = "cache";
     if (!fetchedAt || data.fetchedAt < fetchedAt) fetchedAt = data.fetchedAt;
     rows.push(...data.items);
   }
-  return {items:rows,source,fetchedAt};
+  return {items:rows,source,fetchedAt,collected};
 }
 
 export async function regionalCoverage(model:CostModel):Promise<RegionalCoverage> {
@@ -219,8 +227,10 @@ export async function regionalPrices(model:CostModel,drafts:WorkDraft[]) {
   }
   const rates = new Map<WorkDraft,Result>();
   if(!eligible.size) return rates;
-  const data = await table(checks,model.id!=="tenant-gateway");
+  const needed=model.id==="tenant-gateway" ? undefined : new Set([...eligible.values()].map(clause));
+  const {collected,...data}=await table(checks,needed);
   for(const [draft,check] of eligible) {
+    if(!collected.has(clause(check))) continue;
     const items = candidates(check,data.items,String(draft.region))
       .filter(row=>!draft.skuEquals || row.skuName===draft.skuEquals);
     if(items.length) rates.set(draft,{...data,items});

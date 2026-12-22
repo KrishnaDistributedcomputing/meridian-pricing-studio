@@ -130,6 +130,15 @@ it("reuses matching consumption tiers on a relocated backup design without dropp
   expect(quote.source).toBe("cache");
   expect(lookup.mock.calls.every(([q])=>q.cacheOnly && q.requireComplete)).toBe(true);
   lookup.mockClear().mockImplementation(async q=>{
+    if(q.cacheOnly && q.filter?.includes("Key Vault")) throw Error("Group unavailable");
+    return live(rows);
+  });
+  const mixed=await priceModel(backup,[500,50,50]);
+  expect(mixed.quote.monthly).toBeCloseTo(quote.monthly);
+  const queries=lookup.mock.calls.filter(([q])=>!q.cacheOnly);
+  expect(queries).toHaveLength(1);
+  expect(queries[0][0].filter).toContain("Key Vault");
+  lookup.mockClear().mockImplementation(async q=>{
     if(q.cacheOnly) throw Error("Cache miss");
     return live(rows);
   });
