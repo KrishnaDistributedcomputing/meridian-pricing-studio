@@ -1,17 +1,20 @@
 import { useEffect, useRef } from "react";
 import Link from "next/link";
-import { serviceRates, workflowTarget, type ScenarioId } from "@/lib/meridian-workflow";
-import { topologies, type Connection, type Service } from "./meridian-topologies";
+import { scenarios, serviceRates, workflowTarget } from "@/lib/meridian-workflow";
+import type { Connection, ServiceInfo, Topology } from "./meridian-topologies";
 import styles from "./meridian-flow.module.css";
 
-export type Selection = Service | Connection;
+export type Selection = ServiceInfo | Connection;
 
-export function connectionName(nodes: Service[], route: Connection) {
+export function connectionName(nodes: ServiceInfo[], route: Connection) {
   return nodes.find(n => n.id === route.from)!.label + " → " + nodes.find(n => n.id === route.to)!.label;
 }
 
 // The circuit's peering zone and provider quote are independent of the gateway region.
-function serviceAction(id: ScenarioId, node: Service) {
+function serviceAction(model: string, node: ServiceInfo) {
+  if (node.action) return node.action;
+  const id = scenarios.find(item => item.id === model)?.id;
+  if (!id) return { href: "/architectures/" + model + "#costs", text: "Review charges" };
   switch (node.kind) {
     case "site":
     case "circuit": return { href: "/architectures/expressroute#provider-costs", text: "Review provider costs" };
@@ -22,13 +25,15 @@ function serviceAction(id: ScenarioId, node: Service) {
       ? { href: "/architectures/serverless-api#serverless-guide", text: "Review API sizing" }
       : { href: workflowTarget("estimate", id), text: "Open this public example" };
     default: {
-      const service = {
+      const services: Record<string, string> = {
         kubernetes: node.id === "system" ? "Azure Kubernetes Service" : "Virtual Machines",
         redis: "Redis Cache", disk: "Storage", sql: "SQL Database", gpu: "Virtual Machines", private: "Virtual Network",
         gateway: "ExpressRoute", vnet: "Virtual Network", hosts: "Virtual Machines",
         files: "Storage", blob: "Storage", logs: "Log Analytics", api: "API Management",
         functions: "Functions", cosmos: "Azure Cosmos DB", events: "Event Hubs",
-      }[node.kind];
+      };
+      const service = services[node.kind];
+      if (!service) return { href: workflowTarget("design", id), text: "Review the design" };
       const region = node.kind === "gpu" ? "eastus" : node.kind === "private" ? "global" :
         id === "canada-dr" && (node.id === "standby" || node.id === "secondary") ? "canadaeast" : undefined;
       const label = node.kind === "redis" ? "Managed Redis" : service;
@@ -38,7 +43,8 @@ function serviceAction(id: ScenarioId, node: Service) {
 }
 
 type InspectorProps = {
-  id: ScenarioId;
+  id: string;
+  graph: Topology;
   location: string;
   selection: Selection;
   onExplore: (item: Selection) => void;
@@ -47,14 +53,14 @@ type InspectorProps = {
   compact: boolean;
 };
 
-export function Inspector({ id, location, selection, onExplore, onDismiss, stepNumber, compact }: InspectorProps) {
+export function Inspector({ id, graph, location, selection, onExplore, onDismiss, stepNumber, compact }: InspectorProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const back = useRef<HTMLButtonElement>(null);
-  const { nodes, connections } = topologies[id];
+  const { nodes, connections } = graph;
   const service = "id" in selection;
   const title = service ? selection.label : connectionName(nodes, selection);
   const action = service ? serviceAction(id, selection) :
-    { href: workflowTarget("design", id), text: "Explore the full architecture" };
+    { href: "/architectures/" + id, text: "Explore the full architecture" };
   const related = service ? connections.filter(c => c.from === selection.id || c.to === selection.id) :
     [selection.from, selection.to].map(key => nodes.find(n => n.id === key)!);
 
@@ -82,7 +88,7 @@ export function Inspector({ id, location, selection, onExplore, onDismiss, stepN
         <div className={styles.cost}><strong>What to cost</strong>{selection.cost}</div>
       </div>
       <Link prefetch={false} className={styles.inspectLink} href={action.href}>{action.text} <span aria-hidden="true">→</span></Link>
-      <h3>{service ? "Trace a connection" : "Explore either component"}</h3>
+      {related.length > 0 && <h3>{service ? "Trace a connection" : "Explore either component"}</h3>}
       <div className={styles.related}>
         {related.map(item => (
           <button key={"id" in item ? item.id : item.from + "-" + item.to} type="button" onClick={() => onExplore(item)}>

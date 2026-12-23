@@ -1,11 +1,14 @@
 "use client";
 
-import { useId, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import Link from "next/link";
-import { azureCalculator, scenarios, workflow, workflowTarget } from "@/lib/meridian-workflow";
+import { azureCalculator, scenarios, workflow } from "@/lib/meridian-workflow";
+import { demoUrl, stepAction } from "@/lib/cost-models/walkthrough";
+import type { Walkthrough } from "./meridian-library";
+import { ArchitecturePicker } from "./architecture-picker";
 import { FlowIcon } from "./meridian-flow-icons";
 import { ServiceIcon } from "./meridian-service-icon";
-import { topologies, type Topology } from "./meridian-topologies";
+import type { Topology } from "./meridian-topologies";
 import { Inspector, connectionName, type Selection } from "./meridian-inspector";
 import styles from "./meridian-flow.module.css";
 
@@ -66,24 +69,62 @@ function Connections({ graph, selected, onSelect, compact, failover }: MapProps)
   );
 }
 
-export function MeridianFlow() {
+function updateLink(id: string, index: number, push = false) {
+  const url = new URL(window.location.href);
+  url.searchParams.set("model", id);
+  url.searchParams.set("step", workflow[index].id);
+  url.hash = "how-it-works";
+  if (push) history.pushState(null, "", url);
+  else history.replaceState(null, "", url);
+}
+
+export function MeridianFlow({ models }: { models: Walkthrough[] }) {
+  const first = models.find(model => model.id === "expressroute") ?? models[0];
   const [index, setIndex] = useState(0);
-  const [example, setExample] = useState(scenarios[0]);
+  const [example, setExample] = useState(first);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [paused, setPaused] = useState(false);
   const [failover, setFailover] = useState(false);
   const compact = useSyncExternalStore(subscribeToLayout, () => window.matchMedia(stacked).matches, () => false);
   const origin = useRef<Origin | null>(null);
   const toolbar = useRef<HTMLDivElement>(null);
+  const picker = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const step = workflow[index];
-  const graph = topologies[example.id];
+  const graph = example.graph;
+  const action = stepAction(step, example);
   const detailId = useId();
+
+  useEffect(() => {
+    function restore() {
+      const params = new URLSearchParams(window.location.search);
+      const model = models.find(m => m.id === params.get("model"));
+      setExample(model ?? first);
+      setIndex(model ? Math.max(0, workflow.findIndex(s => s.id === params.get("step"))) : 0);
+      setSelection(null);
+      setFailover(false);
+    }
+    restore();
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, [first, models]);
+
+  function selectWorkload(model: Walkthrough) {
+    setSelection(null);
+    setFailover(false);
+    setExample(model);
+    if (model.id !== example.id) updateLink(model.id, index, true);
+  }
 
   function inspect(item: Selection, source: Origin) {
     origin.current = source;
     setSelection(selection === item ? null : item);
+  }
+
+  function diagramControl() {
+    return toolbar.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
+      ?? picker.current?.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]');
   }
 
   function dismiss() {
@@ -93,12 +134,13 @@ export function MeridianFlow() {
       if (source?.getClientRects().length) {
         source.focus({ preventScroll: true });
         source.scrollIntoView({ block: "nearest" });
-      } else toolbar.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+      } else diagramControl()?.focus();
     });
   }
 
   function choose(n: number, reveal = false) {
     setIndex(n);
+    updateLink(example.id, n);
     setSelection(null);
     if (reveal) {
       requestAnimationFrame(() => {
@@ -109,29 +151,34 @@ export function MeridianFlow() {
   }
 
   function showDiagram() {
-    toolbar.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
-    toolbar.current?.scrollIntoView({ block: "start" });
+    diagramControl()?.focus({ preventScroll: true });
+    (example.featured ? toolbar : picker).current?.scrollIntoView({ block: "start" });
   }
 
   return (
     <section className={styles.flow} id="how-it-works" aria-labelledby="workflow-heading"
-      onKeyDown={event => { if (event.key === "Escape" && selection && !compact) dismiss(); }}>
+      onKeyDown={event => { if (event.key === "Escape" && selection && !compact && !picker.current?.contains(event.target as Node)) dismiss(); }}>
       <div className={styles.heading}>
         <div className={styles.kicker}>About Meridian</div>
         <h1 id="workflow-heading">How Meridian works</h1>
-        <p>Choose a workload. Select a service or arrow to see what to cost. Use the draft to build your sheet in{" "}
+        <p>Choose an architecture and select a service or arrow to see what to cost. Compare usage in the demo, then build your sheet in{" "}
           <a href={azureCalculator} target="_blank" rel="noopener noreferrer">Azure Pricing Calculator <span aria-hidden="true">↗</span></a>
           {" "}and upload the Excel export to Meridian.</p>
       </div>
+      <div className={styles.selector} ref={picker}>
+        <ArchitecturePicker models={models} current={example} onChoose={selectWorkload} />
+        <a className={styles.price} href={demoUrl(example.id)} target="_blank" rel="noopener noreferrer">
+          Walk through costing <span aria-hidden="true">↗</span>
+          <small>Compare usage in USD</small>
+        </a>
+      </div>
       <div className={styles.board}>
         <div className={styles.toolbar} ref={toolbar}>
+          <span className={styles.quick}>Quick picks</span>
           <div className={styles.scenarios} role="group" aria-label="Example workload">
             {scenarios.map(item => (
-              <button type="button" key={item.id} aria-pressed={example.id === item.id} onClick={() => {
-                setExample(item);
-                setFailover(false);
-                setSelection(null);
-              }}>{item.label}</button>
+              <button type="button" key={item.id} aria-pressed={example.id === item.id} onClick={() =>
+                selectWorkload(models.find(model => model.id === item.id)!)}>{item.label}</button>
             ))}
           </div>
           <button className={styles.jump} type="button" onClick={() => choose(index, true)}>
@@ -181,13 +228,25 @@ export function MeridianFlow() {
               );
             })}
           </div>
+          {!!graph.supporting?.length && (
+            <div className={styles.support} role="group" aria-label="Supporting services">
+              <span>Also included in costing</span>
+              {graph.supporting.map(item => (
+                <button key={item.id} type="button" aria-pressed={selection === item}
+                  onClick={event => inspect(item, event.currentTarget)}>
+                  {item.label} <span aria-hidden="true">+</span>
+                </button>
+              ))}
+            </div>
+          )}
           <div className={styles.legend}>
             <span aria-live="polite">{failover && graph.failover ? graph.failover.summary : graph.summary}</span>
-            <Link href={workflowTarget("design", example.id)}>View {example.label} architecture <span aria-hidden="true">→</span></Link>
+            <Link prefetch={false} href={"/architectures/" + example.id}>
+              {example.featured ? "View " + example.label + " architecture" : "View full architecture"} <span aria-hidden="true">→</span></Link>
           </div>
         </div>
         <div className={styles.details} id={detailId}>
-          {selection && <Inspector selection={selection} id={example.id} location={example.location}
+          {selection && <Inspector graph={graph} selection={selection} id={example.id} location={example.location}
             onDismiss={dismiss} onExplore={setSelection} stepNumber={index + 1} compact={compact} />}
           {(!selection || compact) && (
             <section className={styles.panel} ref={panel} tabIndex={-1} aria-label="Step details">
@@ -205,10 +264,10 @@ export function MeridianFlow() {
                 <div className={styles.note}><strong>{example.label}</strong>{example.notes[step.id][1]}</div>
               </div>
               <div className={styles.actions}>
-                <a href={workflowTarget(step.id, example.id)} className={step.id === "calculator" ? styles.launch : undefined}
+                <a href={action.href} className={step.id === "calculator" ? styles.launch : undefined}
                   target={step.id === "calculator" ? "_blank" : undefined}
                   rel={step.id === "calculator" ? "noopener noreferrer" : undefined}>
-                  {step.action} <span aria-hidden="true">↗</span>
+                  {action.text} <span aria-hidden="true">↗</span>
                 </a>
                 <div>
                   <button type="button" disabled={!index} onClick={() => choose(index - 1)}>Back</button>

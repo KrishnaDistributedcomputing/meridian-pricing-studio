@@ -1,5 +1,6 @@
 import Link from "next/link";
 import styles from "./meridian-flow.module.css";
+import { walkthroughs } from "./meridian-library";
 import { MeridianFlow } from "./meridian-flow";
 import { ABOUT_FAQS } from "@/lib/agent/site";
 import { SharedSizeLinks } from "./shared-sizes";
@@ -7,7 +8,7 @@ import { SharedSizeLinks } from "./shared-sizes";
 export function AboutPage() {
   return (
     <main>
-      <MeridianFlow />
+      <MeridianFlow models={walkthroughs} />
       <AboutDetails />
     </main>
   );

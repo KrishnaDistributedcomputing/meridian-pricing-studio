@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { matchesQuote } from "@/lib/architecture/comparison";
 import { regionLabel } from "@/lib/azure/regions";
 import { modelReturnKey, validInputs } from "@/lib/cost-models/controls";
+import { demoQuantities } from "@/lib/cost-models/walkthrough";
+import { groupedArchitectures } from "@/lib/cost-models/families";
 import { locate, locationQuery, placement } from "@/lib/cost-models/regions";
 import type { CostModel, ModelQuote, ModelResult } from "@/lib/cost-models/types";
 import { toCsv } from "@/lib/format";
@@ -98,7 +100,10 @@ export function CostingDemo({models}:{models:GuidedModel[]}) {
   const [step,setStep]=useState(0);
   const [model,setModel]=useState(()=>defaultModel(models));
   const reference=models.find(m=>m.id===model.id)!;
-  const [fields,setFields]=useState(()=>defaults(model));
+  const [fields,setFields]=useState(()=>demoQuantities(model, typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("sample") === "about"));
+  const changes = model.inputs.flatMap((input, i) => fields[i] === String(input.initial)
+    ? [] : [input.label + " " + fields[i]]);
   const [pair,setPair]=useState<Pair>();
   const [error,setError]=useState("");
   const [storageError,setStorageError]=useState(false);
@@ -108,7 +113,7 @@ export function CostingDemo({models}:{models:GuidedModel[]}) {
   const ready=step>=3 && valid;
   const query=locationQuery(reference,model);
   const design="/architectures/"+model.id+query;
-  const groups=Array.from(new Set(models.map(m=>m.category)));
+  const groups=groupedArchitectures(models);
   const {index:sample,value:target,name,rationale}=model.scenario;
   const example=model.inputs[sample];
 
@@ -204,8 +209,8 @@ export function CostingDemo({models}:{models:GuidedModel[]}) {
           </div>
           <label className={c.select}>Architecture
             <select className="text-input" value={model.id} onChange={e=>select(models.find(m=>m.id===e.target.value)!)}>
-              {groups.map(group=><optgroup key={group} label={group}>
-                {models.filter(m=>m.category===group).map(m=><option key={m.id} value={m.id}>{m.title}</option>)}
+              {groups.map(group=><optgroup key={group.id} label={group.label}>
+                {group.items.map(m=><option key={m.id} value={m.id}>{m.title}</option>)}
               </optgroup>)}
             </select>
           </label>
@@ -213,6 +218,8 @@ export function CostingDemo({models}:{models:GuidedModel[]}) {
             <span>{Object.keys(model.meterSites).length} charges · {model.inputs.length} adjustable inputs</span>
             <h3>{model.title}</h3>
             <p>{model.purpose}</p>
+            {changes.length > 0 && <p>Compare the starting quantities with your selection in USD. Adjust these values in Usage.</p>}
+            {changes.length > 0 && <strong>{changes.join(" · ")}</strong>}
             <div className={c.tags}>{Object.keys(model.meterSites).map(role=><span key={role}>{role}</span>)}</div>
           </div>
           <details className={c.scope}><summary>Starting assumptions and exclusions</summary>
@@ -266,6 +273,7 @@ export function CostingDemo({models}:{models:GuidedModel[]}) {
             <button className="btn primary" disabled={locked(step+1)} onClick={()=>go(step+1)}>{nextLabels[step]} →</button>}
         </footer>
         <div className={s.caption}><span>USD list prices · Agreement discounts and taxes excluded</span>
+          <a href={"/about?model="+encodeURIComponent(model.id)+"#how-it-works"} target="_blank" rel="noopener noreferrer">Explore the interactive diagram ↗</a>
           <a href={design} target="_blank" rel="noopener noreferrer">View architecture ↗</a>
         </div>
       </section>

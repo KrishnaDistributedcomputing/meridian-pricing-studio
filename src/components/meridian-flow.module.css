@@ -5,13 +5,30 @@
   scroll-margin-top: 80px;
   color: var(--ink);
 }
-.heading { margin-bottom: 24px; }
+.heading { margin-bottom: 18px; }
 .kicker, .progress { color: var(--accent-text); font-size: 13px; font-weight: 700; }
 .kicker { text-transform: uppercase; letter-spacing: .09em; }
 .heading h1 { font-size: clamp(30px, 4vw, 48px); font-weight: 700; letter-spacing: -.04em; margin: 6px 0; }
 .heading p, .explain { color: var(--muted); line-height: 1.6; margin: 0; font-size: 16px; }
 .heading p { max-width: 96ch; }
 .heading a { color: var(--accent-text); font-weight: 650; text-underline-offset: 3px; }
+.selector {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px;
+  background: var(--bg-elev); padding: 13px 16px; border: 1px solid var(--line); border-radius: 14px;
+  margin-bottom: 12px; scroll-margin-top: 80px;
+}
+.price {
+  display: block; border-radius: 9px; padding: 9px 19px; min-width: 208px;
+  background: #07685b; color: white; font-weight: 650; text-align: center; text-decoration: none;
+}
+.price small { display: block; font-size: 12px; font-weight: 450; color: #d4fff5; }
+.price:hover { background: #045349; }
+.price:focus-visible { outline: 3px solid var(--accent-text); outline-offset: 2px; }
+.quick { color: #c7d9ec; font-size: 13px; font-weight: 600; }
+.support { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 10px 16px; border-top: 1px solid #294966; }
+.support > span { font-size: 13px; color: #c7d9ec; margin-right: 4px; }
+.support button { padding: 6px 10px; font-size: 13px; background: #153454; border-color: #54789b; }
+.support button:hover, .support button[aria-pressed="true"] { color: #092543; background: #cbebff; }
 .board { display: grid; grid-template-columns: minmax(0, 1fr) minmax(335px, 33%); overflow: hidden; border-radius: 20px; border: 1px solid var(--line); box-shadow: 0 12px 36px #102b4e14; }
 .main { display: flex; flex-direction: column; color: white; background: #0b203a; min-width: 0; }
 .toolbar, .scenarios, .motion, .legend, .actions > div { display: flex; align-items: center; }
@@ -79,7 +96,7 @@
 .caption { font-size: 12px; color: #a7e3ff; font-weight: 500; margin-top: 3px; }
 .node strong, .caption { max-width: 100%; overflow-wrap: anywhere; }
 .legend { font-size: 13px; color: #d2e3f6; border-top: 1px solid #294966; padding: 14px 20px; gap: 16px; line-height: 1.45; }
-.legend > span { flex: 1; }
+.legend > span { flex: 1; overflow-wrap: anywhere; }
 .legend a {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   min-height: 44px; padding: 9px 12px; border: 1px solid #558bb5; border-radius: 8px;
@@ -169,12 +186,16 @@
 .question { border-bottom: 1px solid var(--line); }
 .question summary { font-weight: 600; cursor: pointer; padding: 14px 0; }
 .question summary:hover { color: var(--accent-text); }
+@media (max-width: 1170px) { .quick { display: none; } }
 @media (max-width: 1130px) {
   .toolbar { padding: 10px; }
   .scenarios { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 980px) {
   .board { grid-template-columns: minmax(0, 1fr); }
+  .price { width: 100%; padding: 10px 8px; }
+  .price small { display: inline; margin-left: 6px; }
+  .selector { gap: 10px; }
   .panel .toMap { display: inline-block; }
   .panel { padding: 22px; scroll-margin-top: 72px; }
   .panel dl { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
@@ -188,6 +209,9 @@
 @media (max-width: 650px) {
   .flow { width: calc(100% - 28px); }
   .board { border-radius: 14px; }
+  .selector { padding: 10px; }
+  .price small { display: block; margin: 1px 0 0; }
+  .support > span { width: 100%; }
   .toolbar { padding: 10px 8px; }
   .simulate span { flex-basis: 100%; }
   .simulate button { flex: 1; padding: 5px; }
@@ -202,6 +226,7 @@
   .node .number { width: 19px; height: 19px; }
   .node svg { width: 72px; }
   .node strong { font-size: 13px; }
+  .map .node { padding-top: 11px; }
   .legend { display: grid; font-size: 13px; gap: 10px; padding: 14px 18px; }
   .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 10px; }
   .steps button { grid-template-rows: auto auto; align-content: center; min-height: 64px; }

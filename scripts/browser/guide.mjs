@@ -73,6 +73,58 @@ export async function checkGuide({page, origin, step}) {
     }))).toBe(true);
     await page.setViewportSize(viewport);
   }
+  step("browse and search all eight architecture groups");
+  const browse = button("Browse all 55 architectures");
+  const library = graph.getByRole("dialog", {name:"Choose an architecture"});
+  const filter = library.getByRole("combobox", {name:"Workload group"});
+  const search = library.getByRole("searchbox");
+  const choices = library.locator("button[data-model]");
+  const pricing = graph.getByRole("link",{name:/Walk through costing/});
+  await browse.click();
+  await expect(choices).toHaveCount(55);
+  await expect(filter.locator("option")).toHaveCount(9);
+  const ids = await choices.evaluateAll(items => items.map(el=>el.dataset.model));
+  expect(new Set(ids).size).toBe(55);
+  await filter.selectOption("hybrid");
+  await expect(choices).toHaveCount(5);
+  await search.fill("express route");
+  await expect(choices).toHaveCount(1);
+  await search.fill("no such workload");
+  await expect(choices).toHaveCount(0);
+  await library.getByRole("button",{name:"Clear filters"}).click();
+  await expect(choices).toHaveCount(55);
+  await search.fill("Windows file services");
+  await expect(choices).toHaveCount(1);
+  await search.press("Enter");
+  await expect(graph.getByRole("group",{name:"Windows file services architecture"})).toBeVisible();
+  await nodes.nth(3).click();
+  await expect(panel.getByRole("link")).toHaveAttribute("href","/demo?model=file-services#costing");
+  await expect(page).toHaveURL(origin + "/about?model=file-services&step=estimate#how-it-works");
+  await page.reload();
+  await expect(panel.getByRole("link")).toHaveAttribute("href","/demo?model=file-services#costing");
+  await graph.getByRole("group",{name:"Supporting services"}).getByRole("button").first().click();
+  await expect(graph.getByText("What to cost",{exact:true})).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel).toContainText("Step 4 of 7");
+  for (const id of ids) {
+    step("open the " + id + " costing walkthrough");
+    await browse.click();
+    await library.locator('button[data-model="' + id + '"]').click();
+    await expect(pricing).toHaveAttribute("href", new RegExp("^/demo[?]model=" + id + "(&.*)?#costing$"));
+    await expect(graph.locator('a[href="/architectures/' + id + '"]').first()).toBeVisible();
+    await expect(panel).toContainText("Step 4 of 7");
+    expect(await graph.locator("[data-service]").evaluateAll(cards => cards.length >= 3 && cards.every(card =>
+      card.scrollHeight <= card.clientHeight + 2 && card.scrollWidth <= card.clientWidth + 2
+    ))).toBe(true);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  }
+  await browse.click();
+  await page.keyboard.press("Escape");
+  await expect(browse).toBeFocused();
+  await button("ExpressRoute").click();
+  await nodes.first().click();
+  await expect(pricing).toHaveAttribute("href","/demo?model=expressroute&sample=about#costing");
+
   step("About examples replace the service graph and component-specific pricing");
   // Label, planner ID, service count, route count, keyboard route, service, cost, Calculator note.
   const cases = [

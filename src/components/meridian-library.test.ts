@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+import { publicDesign } from "@/lib/architecture/public-design";
+import { costModels } from "@/lib/cost-models/catalog";
+import { validInputs } from "@/lib/cost-models/controls";
+import { groupedArchitectures } from "@/lib/cost-models/families";
+import { demoQuantities, demoUrl, stepAction } from "@/lib/cost-models/walkthrough";
+import { azureCalculator, workflow } from "@/lib/meridian-workflow";
+import { walkthroughs } from "./meridian-library";
+
+describe("architecture costing walkthroughs", () => {
+  it("groups the entire public catalog once without reordering the pricing batches", () => {
+    const ids = costModels.map(m => m.id);
+    const groups = groupedArchitectures(walkthroughs);
+    expect(groups.map(g => g.items.length)).toEqual([8, 5, 7, 5, 6, 10, 8, 6]);
+    expect(walkthroughs.map(m => m.id)).toEqual(ids);
+    expect(groups.flatMap(g => g.items.map(m => m.id)).sort()).toEqual([...ids].sort());
+    expect(new Set(ids).size).toEqual(55);
+    expect(groupedArchitectures([{id:"future"}, {id:"future"}])).toEqual([
+      {id:"other", label:"Other workloads", items:[{id:"future"}]},
+    ]);
+  });
+
+  it("preserves narrated quantities on the editable side of the comparison", () => {
+    const values = (id: string) => demoQuantities(costModels.find(m => m.id === id)!, true).map(Number);
+    expect(values("expressroute")[0]).toBe(2);
+    expect(values("serverless-api")[1]).toBe(5);
+    expect(values("avd").slice(0,2)).toEqual([20,2000]);
+    expect(values("aks-prod")).toEqual([6,4,2000]);
+    expect(demoUrl("aks-prod")).toContain("region=westeurope");
+    expect(values("ai-rag")).toEqual([1,3,4]);
+    expect(values("canada-dr")).toEqual([2,4,1000]);
+  });
+
+  it.each(costModels)("follows the selected $id billing scope through all seven steps", model => {
+    const item = walkthroughs.find(w => w.id === model.id)!;
+    const { nodes, supporting = [], connections } = item.graph;
+    expect(item.title).toBe(model.title);
+    expect(new Set([...nodes, ...supporting].map(n=>n.id)).size).toBe(nodes.length + supporting.length);
+    expect(connections.every(c => c.role && c.cost && c.wide && c.narrow)).toBe(true);
+    expect(workflow.every(step => item.notes[step.id].every(s => s.trim()))).toBe(true);
+    const links = workflow.map(step=>stepAction(step, item).href);
+    expect(links[1]).toBe("/architectures/" + model.id);
+    expect(links[4]).toBe(azureCalculator);
+    expect(links[5]).toBe("/estimates");
+    expect(demoUrl(model.id)).toMatch(new RegExp("^/demo[?]model=" + model.id + "(&.*)?#costing$"));
+    expect(validInputs(model, demoQuantities(model, true).map(Number))).toBe(true);
+    expect(demoQuantities(model, false)).toEqual(model.inputs.map(i=>String(i.initial)));
+    if (item.featured) return;
+    const { route, design } = publicDesign(model);
+    expect(links[0]).toBe("/?model=" + model.id + "#cost-models");
+    expect(links[2]).toBe("/architectures/" + model.id + "#costs");
+    expect(links[3]).toBe(demoUrl(model.id));
+    expect(links[6]).toBe("/architectures/" + model.id + "#recovery");
+    expect(nodes[0].label).toBe(route.source);
+    expect(connections).toHaveLength(route.steps.length);
+    expect([...nodes.slice(1), ...supporting].map(n => n.label).sort()).toEqual(design.nodes.map(n => n[0]).sort());
+    for (const [i, step] of route.steps.entries()) {
+      const caller = step.via === undefined ? nodes[i] :
+        step.via === "source" ? nodes[0] : nodes.find(n => n.label === design.nodes[step.via as number][0])!;
+      expect(connections[i].from).toBe(caller.id);
+      expect(connections[i].to).toBe(nodes[i+1].id);
+      expect(nodes[i+1].label).toBe(design.nodes[step.node][0]);
+    }
+    for (const node of [...nodes, ...supporting]) {
+      expect(node.cost).toBeTruthy();
+      expect(node.action?.href).toMatch(/^\/(architectures\/|pricing-by-service\?service=)/);
+      expect(node.action?.href).not.toContain("undefined");
+    }
+  });
+});
