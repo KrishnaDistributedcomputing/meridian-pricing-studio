@@ -1,7 +1,7 @@
 "use client";
 
 import { CATALOG_ENTRY, CATALOG_TITLE } from "@/lib/catalog-links";
-import { forgetSession, loadSession } from "@/lib/session-client";
+import { forgetSession, loadSession, sessionEvent } from "@/lib/session-client";
 
 import Link from "next/link";
 import { WORKSPACE_HOME } from "@/lib/safe-next";
@@ -30,17 +30,23 @@ export function PublicChrome({
 
   useEffect(() => {
     setTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light");
-    let active = true;
-    void loadSession().then((data) => {
-      if (!active) return;
-      setViewer(data?.username ? { username: data.username, displayName: data.displayName || "" } : null);
-      // Only the bare domain opens the workspace. Keep public links and anchors usable.
-      if (data?.username && pathname === "/" && window.location.pathname === "/" && !window.location.hash && !window.location.search) {
-        router.replace(WORKSPACE_HOME);
-      }
-    });
-    return () => { active = false; };
-  }, [pathname, router]);
+    // Reading a session only changes the header. A late response must never
+    // navigate away from a page or overwrite a more recent sign-in.
+    let revision = 0;
+    function refreshViewer() {
+      const current = ++revision;
+      void loadSession().then((data) => {
+        if (current !== revision) return;
+        setViewer(data?.username ? { username: data.username, displayName: data.displayName || "" } : null);
+      });
+    }
+    refreshViewer();
+    window.addEventListener(sessionEvent, refreshViewer);
+    return () => {
+      revision++;
+      window.removeEventListener(sessionEvent, refreshViewer);
+    };
+  }, [pathname]);
 
   function toggleTheme() {
     const next = theme === "dark" ? "light" : "dark";
@@ -63,7 +69,7 @@ export function PublicChrome({
     <div className={`public-site ${styles.site}`}>
       <header className="topbar">
         <div className="topbar-inner">
-          <Link href={viewer ? WORKSPACE_HOME : "/"} className="brand">
+          <Link href="/" className="brand" title="Meridian home" onClick={() => { setMenu(false); setNavOpen(false); }}>
             <svg className="mark" viewBox="0 0 24 24" aria-hidden="true">
               <rect width="24" height="24" rx="4" fill="#0078D4" />
               <path d="M5 16.5c2.4-4.6 4.6-7 7-7s4.6 2.4 7 7" stroke="#ffffff" strokeWidth="1.5" strokeLinecap="round" fill="none" />
@@ -82,6 +88,7 @@ export function PublicChrome({
             <Link href={CATALOG_ENTRY} onClick={() => setNavOpen(false)}>{CATALOG_TITLE}</Link>
             <Link href="/guide" onClick={() => setNavOpen(false)}>Pricing guide</Link>
             <Link href="/docs" onClick={() => setNavOpen(false)}>Docs</Link>
+            {viewer && <Link className={styles.mobileStart} href={WORKSPACE_HOME} onClick={() => setNavOpen(false)}>Saved estimates</Link>}
             <Link className={styles.mobileStart} href="/studio" onClick={() => setNavOpen(false)}>Start an estimate</Link>
           </nav>
           <div className="top-actions">
@@ -97,6 +104,7 @@ export function PublicChrome({
                 </button>
                 {menu ? (
                   <div className="menu-pop" role="menu">
+                    <Link href="/studio" onClick={() => setMenu(false)}>Start an estimate</Link>
                     <Link href={WORKSPACE_HOME} onClick={() => setMenu(false)}>Calculator estimates</Link>
                     <Link href="/settings#formats" onClick={() => setMenu(false)}>Currency and formats</Link>
                     <Link href="/settings#password" onClick={() => setMenu(false)}>Change password</Link>
@@ -108,7 +116,9 @@ export function PublicChrome({
             ) : (
               <Link className="text-btn" href="/login" onClick={(event) => { event.preventDefault(); onAuth("sign-in"); }}>Sign in</Link>
             )}
-            <Link className="btn primary home-cta" href="/studio">Start an estimate</Link>
+            <Link className="btn primary home-cta" href={viewer ? WORKSPACE_HOME : "/studio"}>
+              {viewer ? "Saved estimates" : "Start an estimate"}
+            </Link>
           </div>
         </div>
       </header>

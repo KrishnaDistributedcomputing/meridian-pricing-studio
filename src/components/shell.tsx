@@ -372,7 +372,7 @@ export function Shell({
             <path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
           </svg>
         </button>
-        <Link href={architecture && !viewer ? "/" : WORKSPACE_HOME} className="portal-brand">
+        <Link href="/" className="portal-brand" title="Meridian home" onClick={closeNavigation}>
           <svg className="mark" viewBox="0 0 32 32" aria-hidden="true">
             <rect width="32" height="32" rx="8" fill="var(--accent)" />
             <path d="M8 21.5c3.2-6.4 6.2-9.6 8-9.6s4.8 3.2 8 9.6" stroke="var(--accent-ink)" strokeWidth="2" fill="none" strokeLinecap="round" />
@@ -431,12 +431,20 @@ export function Shell({
           {renderGroups(groups)}
         </nav>
         {costing ? (
-          <button className="estimate-more" type="button" aria-haspopup="dialog" onClick={() => setToolsOpen(true)}>
-            <svg viewBox="0 0 20 20" width="18" height="18" fill="currentColor" aria-hidden="true">
-              <circle cx="4" cy="10" r="1.6" /><circle cx="10" cy="10" r="1.6" /><circle cx="16" cy="10" r="1.6" />
-            </svg>
-            More tools
-          </button>
+          <div className="estimate-shortcuts">
+            <Link href="/" className="estimate-home" onClick={closeNavigation}>
+              <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
+                <path d="m2 9 8-7 8 7M4 7.5V18h4v-6h4v6h4V7.5" />
+              </svg>
+              Home
+            </Link>
+            <button className="estimate-more" type="button" aria-haspopup="dialog" onClick={() => setToolsOpen(true)}>
+              <svg viewBox="0 0 20 20" width="18" height="18" fill="currentColor" aria-hidden="true">
+                <circle cx="4" cy="10" r="1.6" /><circle cx="10" cy="10" r="1.6" /><circle cx="16" cy="10" r="1.6" />
+              </svg>
+              More tools
+            </button>
+          </div>
         ) : (
           <>
             {recentLinks}
@@ -449,7 +457,7 @@ export function Shell({
                   </Link>
                 ))}
               </nav>
-              <Link href={viewer ? "/?home=public" : "/"} className="public-home">Public home</Link>
+              <Link href="/" className="public-home" onClick={closeNavigation}>Meridian home</Link>
               {!viewer ? (
                 <button type="button" className="btn quiet" onClick={toggleTheme}>
                   {theme === "dark" ? "Light mode" : "Dark mode"}

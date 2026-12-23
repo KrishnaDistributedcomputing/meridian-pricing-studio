@@ -2,19 +2,26 @@
 .estimate-sidebar .nav-heading { color: var(--muted); }
 .estimate-sidebar .nav a { white-space: normal; min-height: 40px; }
 .estimate-sidebar .nav a[aria-current="page"] { color: var(--accent-text); }
-.estimate-more {
+.estimate-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-top: 1px solid var(--line);
+}
+.estimate-home, .estimate-more {
   display: flex;
   align-items: center;
   gap: 10px;
   min-height: 44px;
   background: transparent;
   border: none;
-  border-top: 1px solid var(--line);
+  text-decoration: none;
+  font-size: 14px;
   padding: 10px;
   color: var(--ink);
   font-weight: 600;
 }
-.estimate-more:hover { background: var(--bg-hover); }
+.estimate-home:hover, .estimate-more:hover { background: var(--bg-hover); }
 .nav.estimate-tool-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr));

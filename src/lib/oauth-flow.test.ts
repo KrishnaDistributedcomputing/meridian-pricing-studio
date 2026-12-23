@@ -23,9 +23,18 @@ import {
 type CryptoJsonWebKey = import("node:crypto").JsonWebKeyInput["key"];
 
 describe("oauth flow", () => {
+  it("preserves the selected public page or explicit workspace destination after provider sign-in", () => {
+    for (const provider of ["google", "microsoft"] as const) {
+      for (const next of [null, "/", "/?model=expressroute#cost-models", "/estimates", "/assistant?example=avd"]) {
+        const pending = createPending(provider, next);
+        expect(openPending(sealPending(pending))?.next).toBe(next ?? "/");
+      }
+    }
+  });
+
   it("builds a PKCE authorize URL and a sealed state cookie", () => {
     const pending = createPending("google", "https://evil.example");
-    expect(pending.next).toBe("/estimates");
+    expect(pending.next).toBe("/");
     expect(codeChallenge(pending.verifier)).toBe(createHash("sha256").update(pending.verifier).digest("base64url"));
     const opened = openPending(sealPending(pending));
     expect(opened?.state).toBe(pending.state);

@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { passwordError, usernameError } from "@/lib/account-policy";
-import { safeNext } from "@/lib/safe-next";
+import { safeNext, WORKSPACE_HOME } from "@/lib/safe-next";
 import { forgetSession } from "@/lib/session-client";
 import { NewPasswordField, UsernameField } from "./credential-hints";
 import { usernameFromEmail } from "@/lib/signup";
@@ -16,6 +16,7 @@ export function AuthPanel({
   heading = true,
   sso,
   onMode,
+  onAuthenticated,
   invite,
 }: {
   initialMode?: AuthMode;
@@ -23,6 +24,8 @@ export function AuthPanel({
   heading?: boolean;
   sso?: string | null;
   onMode?: (mode: AuthMode) => void;
+  /** Inline public forms close in place so drafts, scroll position and filters survive. */
+  onAuthenticated?: () => void;
   /** Signing in or creating an account from an invite link joins that organization. */
   invite?: { token: string; orgName: string; role: string };
 }) {
@@ -117,7 +120,9 @@ export function AuthPanel({
         }
       }
       forgetSession();
-      router.replace(safeNext(invite ? undefined : next));
+      if (invite) router.replace(WORKSPACE_HOME);
+      else if (onAuthenticated) onAuthenticated();
+      else router.replace(safeNext(next));
       router.refresh();
     } catch (reason) {
       setError(reason instanceof TypeError

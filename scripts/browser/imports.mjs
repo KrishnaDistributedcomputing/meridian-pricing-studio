@@ -51,9 +51,42 @@ export async function checkImports({ page, origin, step }) {
   await expect(submit).toBeDisabled();
   expect(await versions()).toEqual([1, 2]);
 
-  step("workbooks keep their original prices and bytes");
+  step("open and reload the homepage after the signed-in session resolves");
+  const account = page.locator(".topbar .account-menu > button");
+  const mobile = page.viewportSize().width < 700;
+  async function expectHome() {
+    await expect(account).toBeVisible();
+    await expect(page.locator("#home-title")).toBeVisible();
+    await expect(page.locator(".topbar .brand")).toHaveAttribute("href", "/");
+    await expect(page).toHaveURL(origin + "/");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  }
   await page.goto("/");
+  await expectHome();
+  await page.reload();
+  await expectHome();
+
+  step("navigate deliberately between the homepage and the saved estimate list");
+  if (mobile) await page.getByRole("button", { name: "Open menu", exact: true }).click();
+  const saved = page.locator(mobile ? ".topbar .top-links.open" : ".topbar .top-actions")
+    .getByRole("link", { name: "Saved estimates", exact: true });
+  await expect(saved).toHaveAttribute("href", "/estimates");
+  step("verify the Saved estimates control is visible and unobstructed");
+  await expect(saved).toBeInViewport();
+  await expect.poll(() => saved.evaluate(link => {
+    const rect = link.getBoundingClientRect();
+    return link.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  })).toBe(true);
+  step("follow the Saved estimates control");
+  await saved.click();
   await expect(page).toHaveURL(origin + "/estimates");
+  if (mobile) await page.getByRole("button", { name: "Open navigation", exact: true }).click();
+  await page.locator(".estimate-sidebar").getByRole("link", { name: "Home", exact: true }).click();
+  await expectHome();
+  await page.getByRole("link", { name: "Open saved estimates" }).click();
+  await expect(page).toHaveURL(origin + "/estimates");
+
+  step("workbooks keep their original prices and bytes");
   const upload = page.locator(`a[href="/estimates/${id}?upload=1"]`);
   await expect(upload).toBeVisible();
   await expect(page.locator(`a[href^="/estimates/${id}?refresh="]`)).toHaveCount(0);
