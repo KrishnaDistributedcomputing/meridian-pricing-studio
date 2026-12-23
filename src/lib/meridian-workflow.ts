@@ -1,3 +1,7 @@
+import { CATALOG_ENTRY, catalogSelection } from "./catalog-links";
+
+export const azureCalculator = "https://azure.microsoft.com/en-us/pricing/calculator/";
+
 // Reuse this ordered explanation for the interactive graphic and the text-only page.
 export const workflow = [
   {
@@ -24,36 +28,37 @@ export const workflow = [
   {
     id: "estimate", name: "Draft estimate", title: "Check the cost breakdown",
     input: "Meter rates, usage and pricing tiers",
-    detail: "Review the line items, monthly charges and upfront commitments. Missing rates leave a subtotal. From here, pricing validation and deployment planning can proceed in parallel.",
-    output: "A planning estimate with exclusions",
+    detail: "Meridian generates a planning estimate. Resolve missing prices and review the SKU checklist. Next, use the services and quantities to build the customer costing sheet in Azure Pricing Calculator.",
+    output: "A draft with SKUs, quantities and exclusions",
     action: "Open this public example",
   },
   {
-    id: "calculator", name: "Azure Calculator", title: "Confirm the customer price",
-    input: "Reviewed SKUs, usage and agreement terms",
-    detail: "Recreate the selected services in Microsoft’s Azure Pricing Calculator. Check the region, licences, commitments and agreement pricing. Export the reviewed estimate to Excel.",
-    output: "An Azure Pricing Calculator workbook",
+    id: "calculator", name: "Costing sheet", title: "Build the costing sheet",
+    input: "The draft’s SKU checklist and customer terms",
+    detail: "In Azure Pricing Calculator, add each service manually. Match the SKU, region, quantity and usage. Set the currency and applicable licensing program. Check monthly and upfront costs, then select Export to download Excel.",
+    output: "The customer costing sheet in Excel (.xlsx)",
     action: "Open Azure Pricing Calculator",
   },
   {
-    id: "baseline", name: "Saved baseline", title: "Keep a versioned estimate",
+    id: "baseline", name: "Upload Excel", title: "Save the customer estimate",
     input: "The reviewed Excel export",
-    detail: "Upload the workbook to Calculator estimates. To update a price, export a fresh workbook, compare changes and save a new version. The invoice depends on actual use and contract terms.",
+    detail: "In Calculator estimates, select Upload calculator export. Choose the Excel file, review the totals and select Save costing sheet. For a price update, export a fresh workbook and compare it under Upload new version.",
     output: "A saved snapshot and version history",
     action: "Open Calculator estimates",
   },
   {
     id: "plan", name: "Deployment plan", title: "Review the proposed rollout",
-    input: "The design and estimate from step 4",
-    detail: "Use Ask Meridian or a connected agent to draft the rollout during pricing review. Assign owners, check capacity and agree on tests and rollback. Deployment requires a separate human decision.",
+    input: "The design and its costing assumptions",
+    detail: "Optionally, use Ask Meridian or a connected agent to draft the rollout. Assign owners, check capacity and agree on tests and rollback. Deployment requires a separate human decision.",
     output: "A runbook and readiness checks",
     action: "Review in Ask Meridian",
   },
 ] as const;
 
 export type StepId = (typeof workflow)[number]["id"];
+export type ScenarioId = "expressroute" | "avd" | "serverless-api";
 type Scenario = {
-  id: string; label: string; location: string;
+  id: ScenarioId; label: string; location: string;
   // Short label on the diagram and an example to inspect in the detail panel.
   notes: Record<StepId, [string, string]>;
 };
@@ -65,7 +70,7 @@ export const scenarios: Scenario[] = [
       design: ["Diverse paths", "Trace the on-premises routers through independent peering locations to Azure gateways. Check for a shared failure point."],
       rates: ["East US · USD", "Review circuit bandwidth, gateway hours and outbound traffic separately. Request a quote from each connectivity provider."],
       estimate: ["Carrier fees open", "The Azure subtotal excludes missing carrier charges. A second circuit does not automatically fund a second region."],
-      calculator: ["Circuit + gateway", "Match both circuits and the gateway SKU. Record provider access and installation fees separately."],
+      calculator: ["Circuit + gateway", "Add both ExpressRoute circuits and the East US gateway. Match bandwidth and data plan. Record carrier fees separately."],
       baseline: ["Excel versions", "Compare a two-circuit export with the previous design. Explain any change in gateway, bandwidth or upfront costs."],
       plan: ["Failover drill", "Withdraw the primary route in a controlled test. Verify the secondary path in both directions, then restore and retest the preferred route."],
     },
@@ -77,7 +82,7 @@ export const scenarios: Scenario[] = [
       design: ["Hosts + profiles", "Trace Entra sign-in, the gateway and broker, session hosts and the FSLogix profile share. Check isolation between user groups."],
       rates: ["Canada Central · CAD", "Check Canadian-dollar compute rates, disk units and profile storage charges for Canada Central. Verify licence eligibility separately."],
       estimate: ["Host hours", "Compare 20 hosts with a smaller pool. Reducing running hours changes compute charges while persistent disks and profiles still incur costs."],
-      calculator: ["VMs + storage", "Use the same host size, power schedule, disks and storage tier. Confirm whether the users already have eligible licences."],
+      calculator: ["VMs + storage", "Enter 20 hosts in Canada Central, their running hours, disks and 2,000 GB of profile storage. Check user licences and price in CAD."],
       baseline: ["Pool comparison", "Compare the new pool with the earlier export. Separate changes in host hours from changes in profile capacity."],
       plan: ["Sign-in test", "Pilot one host pool. Test sign-in, profile attachment and recovery after a host is drained. Keep a rollback path to the original pool."],
     },
@@ -89,19 +94,25 @@ export const scenarios: Scenario[] = [
       design: ["API → functions", "Trace requests through API Management to Azure Functions. Check event routing, storage access, secrets and telemetry."],
       rates: ["East US · USD", "Check the billing unit for requests, function execution, events and log ingestion. Confirm which free grants apply."],
       estimate: ["Usage tiers", "Compare five million calls with a higher volume. Look for changes in execution, throughput units, storage and log charges."],
-      calculator: ["Calls + events", "Enter the same monthly executions, duration, memory and event throughput. Check retained logs and outbound traffic."],
+      calculator: ["Calls + events", "Use five million calls per month. Match function execution time and memory, Event Hubs throughput, Cosmos DB capacity, storage and logs."],
       baseline: ["Volume changes", "Compare exports for the two traffic levels and identify which services account for the difference."],
       plan: ["Load test", "Deploy a test revision, replay a burst of requests, inspect failures and queue depth, then rehearse routing back to the previous revision."],
     },
   },
 ];
 
-export function workflowTarget(step: StepId, id: string) {
+const rateExamples: Record<ScenarioId, [string, string, string]> = {
+  expressroute: ["ExpressRoute", "eastus", "USD"],
+  avd: ["Virtual Machines", "canadacentral", "CAD"],
+  "serverless-api": ["Functions", "eastus", "USD"],
+};
+
+export function workflowTarget(step: StepId, id: ScenarioId) {
   switch (step) {
     case "design": return "/architectures/" + id;
-    case "rates": return "/pricing-by-service";
+    case "rates": return catalogSelection(CATALOG_ENTRY, "", ...rateExamples[id]);
     case "estimate": return "/agents?example=" + id + "#examples";
-    case "calculator": return "https://azure.microsoft.com/en-us/pricing/calculator/";
+    case "calculator": return azureCalculator;
     case "baseline": return "/estimates";
     default: return "/assistant?example=" + id;
   }

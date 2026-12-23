@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { planningExamples } from "@/app/(studio)/assistant/examples";
 import { scenarios, workflow, workflowTarget } from "@/lib/meridian-workflow";
+import { topologies } from "./meridian-topologies";
 import { AboutPage } from "./about-page";
 import { isPublicPath } from "@/proxy";
 
@@ -48,6 +49,34 @@ describe("about page", () => {
       expect(workflowTarget("baseline", id)).toBe("/estimates");
       expect(workflowTarget("plan", id)).toBe("/assistant?example=" + id);
     }
+  });
+
+  it("provides distinct connections, component costs and regional pricing for each workload", () => {
+    const expected = {
+      expressroute: ["site-a", "site-b", "a-gateway", "b-gateway", "gateway-hub"],
+      avd: ["users-identity", "users-broker", "hosts-broker", "hosts-profiles", "hosts-logs"],
+      "serverless-api": ["client-api", "api-function", "function-state", "function-events", "function-storage", "function-logs"],
+    };
+    for (const { id } of scenarios) {
+      const { nodes, connections } = topologies[id];
+      const ids = new Set(nodes.map(n => n.id));
+      expect(ids.size).toBe(nodes.length);
+      expect(nodes.every(n => n.role && n.cost)).toBe(true);
+      expect(connections.map(c => c.from + "-" + c.to)).toEqual(expected[id]);
+      expect(connections.every(c => ids.has(c.from) && ids.has(c.to) && c.wide && c.narrow)).toBe(true);
+      const sample = planningExamples.find(e => e.id === id)!;
+      const rates = new URL(workflowTarget("rates", id), "https://example.org").searchParams;
+      expect(rates.get("region")).toBe(sample.region);
+      expect(rates.get("currency")).toBe(sample.currency);
+      expect(rates.get("service")).toBe({expressroute:"ExpressRoute", avd:"Virtual Machines", "serverless-api":"Functions"}[id]);
+    }
+  });
+
+  it("makes the customer costing sheet the next step after the draft", () => {
+    expect(workflow[3].detail).toContain("customer costing sheet in Azure Pricing Calculator");
+    expect(workflow[4].detail).toContain("Export");
+    expect(workflow[5].detail).toContain("Upload calculator export");
+    expect(workflow[5].detail).toContain("Save costing sheet");
   });
 
   it("stays public, while the studio still requires a session", () => {

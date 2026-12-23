@@ -1,0 +1,156 @@
+import { useId } from "react";
+
+const palette = {
+  site: ["#8fd9ff", "#285aac"], circuit: ["#5cf5e4", "#037b90"],
+  gateway: ["#96caff", "#324fc9"], vnet: ["#a59cff", "#5435ac"],
+  users: ["#63e8ff", "#09669e"], entra: ["#78cfff", "#275bcb"],
+  broker: ["#a4dfff", "#2559bc"], hosts: ["#abafff", "#424bad"],
+  files: ["#ffdb84", "#ca6b1c"], client: ["#9ac5ff", "#295bb3"],
+  api: ["#6ce9f7", "#087d96"], functions: ["#ffdf84", "#e58e1e"],
+  events: ["#d1acff", "#754aca"], cosmos: ["#5df2cf", "#097e84"],
+  blob: ["#9ce9ff", "#1274a0"], logs: ["#88baff", "#2158a8"],
+} as const;
+
+export type ServiceKind = keyof typeof palette;
+
+export function ServiceIcon({ kind }: { kind: ServiceKind }) {
+  const uid = useId();
+  const [light, shade] = palette[kind];
+  const face = `url(#${uid}-face)`;
+  const white = "#f3fbff", ink = "#092542";
+  const cloud = <path d="M25 46a13 13 0 0 1 0-26 19 19 0 0 1 37-3 15 15 0 1 1 6 29Z"
+    fill={face} stroke={white} strokeWidth="1.8" />;
+
+  function glyph() {
+    switch (kind) {
+      case "site":
+        return <>
+          <path d="M21 49V12L42 3l16 6v40l-21 9Z" fill={shade} stroke={light} />
+          <path d="M21 12 42 3l16 6-21 9Z" fill={light} stroke={white} />
+          <path d="M37 18 58 9v40l-21 9Z" fill={face} stroke={white} />
+          {[24, 33, 42].map(y => <path key={y} d={`M26 ${y - 3}l5 2m12 0 9-4`} strokeWidth="3.5" />)}
+          <path d="M49 55V32l15-6 12 5v22l-15 6Z" fill={shade} stroke={light} />
+          <path d="M49 32l15-6 12 5-15 6Z" fill={light} />
+          <path d="m61 37 15-6v22l-15 6Z" fill={face} />
+          <path d="m66 42 5-2m-5 9 5-2" strokeWidth="3" />
+        </>;
+      case "circuit":
+        return <>
+          <path d="M25 35V21C25 5 48 5 48 21v10c0 16 23 16 23 0V18" stroke={shade} strokeWidth="9" />
+          <path d="M25 35V21C25 5 48 5 48 21v10c0 16 23 16 23 0V18" stroke={light} strokeWidth="4" />
+          <path d="M25 33v-9M48 20v5M71 27v-6" strokeWidth="4" />
+          {[[25, 40], [71, 12]].map(([x, y]) => <g key={x} transform={`translate(${x} ${y})`}>
+            <path d="M-14 0v10a14 7 0 0 0 28 0V0" fill={face} stroke={light} />
+            <ellipse rx="14" ry="7" fill={ink} /><path d="M-6 0H6M0-3v6" stroke={light} strokeWidth="2.5" />
+          </g>)}
+        </>;
+      case "gateway":
+        return <>{cloud}
+          <rect x="26" y="24" width="44" height="32" rx="8" fill={ink} stroke={light} />
+          <path d="M35 34h24l-5-5m5 5-5 5M61 46H37l5-5m-5 5 5 5" strokeWidth="3.5" />
+        </>;
+      case "vnet":
+        return <>
+          <path d="M18 31 48 10l30 21-30 21ZM48 10v42M18 31h60" stroke={light} strokeWidth="2.5" />
+          {[[18, 31], [48, 10], [78, 31], [48, 52], [48, 31]].map(([x, y]) =>
+            <circle key={x + "-" + y} cx={x} cy={y} r="7.5" fill={face} />)}
+        </>;
+      case "users":
+        return <>
+          <path d="M47 46v-6a15 15 0 0 1 30 0v6q-15 7-30 0Z" fill={shade} stroke={light} />
+          <circle cx="62" cy="16" r="10" fill={face} />
+          <path d="M16 53v-6a20 20 0 0 1 40 0v6q-20 10-40 0Z" fill={face} />
+          <circle cx="36" cy="17" r="12" fill={face} />
+        </>;
+      case "entra":
+        return <>
+          <path d="M48 3 75 14v12q0 20-27 35Q21 46 21 26V14Z" fill={face} strokeWidth="2" />
+          <path d="M48 6v51Q24 44 24 26V16Z" fill={shade} stroke="none" />
+          <path d="m36 30 8 8 17-18" strokeWidth="5" />
+        </>;
+      case "broker":
+        return <>{cloud}
+          <path d="M48 46v10m-12 1h24" strokeWidth="4" stroke={light} />
+          <rect x="26" y="17" width="44" height="30" rx="3" fill={ink} strokeWidth="2.5" />
+          <path d="M36 25h24v14H36Z" fill={face} stroke="none" />
+          <path d="M48 25v14m-12-7h24" stroke={ink} strokeWidth="2.4" />
+        </>;
+      case "hosts":
+        return <>{[14, 44].map((x, i) => <g key={x} transform={`translate(${x} ${i ? 19 : 10})`}>
+          <path d="M0 0 13-6l24 6-13 7Z" fill={light} />
+          <path d="M24 7 37 0v35l-13 7Z" fill={face} stroke={light} />
+          <path d="M0 0 24 7v35L0 35Z" fill={ink} stroke={light} />
+          {[8, 19, 30].map(y => <g key={y}>
+            <path d={`M5 ${y}l8 2`} strokeWidth="2.5" /><circle cx="19" cy={y + 3} r="2" stroke="none" fill="#65ffd9" />
+          </g>)}
+        </g>)}</>;
+      case "files":
+        return <>
+          <path d="M17 49V11l20-5 9 7 28-7v39L17 54Z" fill={shade} stroke={light} />
+          <path d="M23 47V21l46-9v34Z" fill={white} />
+          <path d="M17 55 26 29l55-10-8 28Z" fill={face} strokeWidth="2" />
+          <path d="m35 36 21-4" stroke={ink} strokeWidth="3" />
+        </>;
+      case "client":
+        return <>
+          <path d="M25 5 77 15v36L25 40Z" fill={face} strokeWidth="2" />
+          <path d="M30 11 72 19v25l-42-8Z" fill={ink} stroke="none" />
+          <path d="M25 40 77 51 60 61 8 50Z" fill={face} />
+          <path d="m43 19 15 12-8 1-4 7Z" fill={white} />
+          <path d="m27 46 30 6" stroke={ink} strokeWidth="3" />
+        </>;
+      case "api":
+        return <>
+          <path d="M48 3 76 17v30L48 61 20 47V17Z" fill={face} strokeWidth="2" />
+          <path d="m36 24-8 8 8 8m24-16 8 8-8 8m-8-21-8 26" strokeWidth="3.8" />
+        </>;
+      case "functions":
+        return <>
+          <path d="m27 21-13 12 13 12m42-24 13 12-13 12" stroke="#96d8ff" strokeWidth="5" />
+          <path d="M44 4h22L51 25h15L34 60l9-26H29Z" fill={face} strokeWidth="1.7" />
+        </>;
+      case "events":
+        return <>
+          <path d="M15 17h66v29H15Z" fill={shade} stroke={light} />
+          {[7, 17, 10, 26, 15, 20, 7].map((h, i) =>
+            <path key={i} d={`M${24 + i * 8} ${31 - h}v${h * 2}`} stroke={i % 2 ? light : white} strokeWidth="4" />)}
+        </>;
+      case "cosmos":
+        return <>
+          <circle cx="48" cy="32" r="25" fill={face} stroke={light} />
+          <path d="M68 17c25-4 17 8-15 21C17 53 1 49 24 33" strokeWidth="3.5" />
+          <path d="M20 6v12m-6-6h12m49 34v10m-5-5h10" strokeWidth="2.5" />
+        </>;
+      case "blob":
+        return <>
+          <path d="M23 14v34a25 10 0 0 0 50 0V14Z" fill={face} strokeWidth="2" />
+          <ellipse cx="48" cy="14" rx="25" ry="10" fill={shade} strokeWidth="2" />
+          <path d="M23 25a25 10 0 0 0 50 0M23 37a25 10 0 0 0 50 0" strokeWidth="2" />
+        </>;
+      case "logs":
+        return <>
+          <rect x="17" y="8" width="62" height="47" rx="6" fill={ink} stroke={light} strokeWidth="2" />
+          <path d="M27 45h43M31 37v-7m11 7V18m11 19V25m11 12V15" strokeWidth="4" />
+        </>;
+    }
+  }
+
+  return <svg viewBox="0 0 96 84" width="96" height="84" aria-hidden="true" focusable="false"
+    fill="none" stroke={white} strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
+    <defs>
+      <linearGradient id={uid + "-face"} x2=".55" y2="1">
+        <stop stopColor={light} /><stop offset="1" stopColor={shade} />
+      </linearGradient>
+      <linearGradient id={uid + "-floor"} x2=".4" y2=".9">
+        <stop stopColor={light} stopOpacity=".5" /><stop offset="1" stopColor={shade} stopOpacity=".15" />
+      </linearGradient>
+    </defs>
+    <g stroke={light}>
+      <path d="M5 54v8l43 19 43-19v-8Z" fill={ink} strokeOpacity=".55" />
+      <path d="m5 59 43 19 43-19" strokeWidth="2" />
+      <path d="m5 54 43-19 43 19-43 19Z" fill={ink} />
+      <path d="m10 54 38-16 38 16-38 16Z" stroke="none" fill={`url(#${uid}-floor)`} />
+    </g>
+    {glyph()}
+  </svg>;
+}

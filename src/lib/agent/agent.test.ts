@@ -146,6 +146,17 @@ describe("discovery files and schema", () => {
     expect(missing.status).toBe(404);
   });
 
+  it("explains the costing sheet handoff in the About guide", () => {
+    const page = gate("/about", "text/markdown", false);
+    if (page.action !== "markdown") throw new Error("Missing About guide");
+    expect(page.body).toContain("customer costing sheet in Azure Pricing Calculator");
+    expect(page.body).toContain("https://azure.microsoft.com/en-us/pricing/calculator/");
+    expect(page.body).toContain("Upload calculator export");
+    for (const id of ["expressroute", "avd", "serverless-api"]) {
+      expect(page.body).toContain("/architectures/" + id);
+    }
+  });
+
   it("lists every public design with its budget, assumptions and source", () => {
     const text = llmsTxt();
     const urls = sitemapEntries().map(entry => entry.url);

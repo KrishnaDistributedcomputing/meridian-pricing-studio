@@ -37,9 +37,9 @@ export async function checkGuide({page, origin, step}) {
   const graph = page.locator("#how-it-works");
   const nodes = graph.getByRole("group", {name: "Meridian workflow steps"}).getByRole("button");
   const panel = graph.getByRole("region", {name: "Step details"});
-  const button = name => graph.getByRole("button", { name });
+  const button = name => graph.getByRole("button", { name, exact: true });
   const motionStatus = graph.getByText("Reduced motion", {exact:true});
-  const stream = graph.locator("svg:visible g > path:nth-of-type(2)").first();
+  const stream = graph.locator("svg:visible g[data-route] > path:nth-of-type(2)").first();
   await expect(motionStatus).toBeVisible();
   await expect(stream).toHaveCSS("animation-name", "none");
   await expect(nodes).toHaveCount(7);
@@ -64,7 +64,41 @@ export async function checkGuide({page, origin, step}) {
     }))).toBe(true);
     await page.setViewportSize(viewport);
   }
+  step("About examples replace the service graph and component-specific pricing");
+  const cases = [
+    ["ExpressRoute", "expressroute", 5, "b-gateway", "b", "second circuit"],
+    ["Virtual Desktop", "avd", 6, "hosts-broker", "profiles", "2,000 GB of profiles"],
+    ["Serverless API", "serverless-api", 7, "function-events", "function", "executions, memory"],
+  ];
+  for (const [label, id, count, route, service, cost] of cases) {
+    await button(label).click();
+    const map = graph.getByRole("group", { name: label + " architecture", exact: true });
+    await expect(map).toBeVisible();
+    await expect(graph.locator("[data-service]")).toHaveCount(count);
+    await expect(map.locator('svg:visible [data-route="' + route + '"]')).toHaveCount(1);
+    await expect(graph.getByRole("link", {name: "View " + label + " architecture"})).toHaveAttribute("href", "/architectures/" + id);
+    await expect(panel).not.toContainText("What to cost");
+    const services = map.getByRole("button");
+    expect(await services.evaluateAll(items => items.every((el, i) => {
+      const a = el.getBoundingClientRect();
+      return a.left >= 0 && a.right <= innerWidth && el.scrollHeight <= el.clientHeight + 2 &&
+        el.scrollWidth <= el.clientWidth + 2 && items.slice(i + 1).every(other => {
+          const b = other.getBoundingClientRect();
+          return a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+        });
+    }))).toBe(true);
+    await map.locator('[data-service="' + service + '"]').click();
+    await expect(panel).toContainText("What to cost");
+    await expect(panel).toContainText(cost);
+    await expect(panel.getByRole("link")).toHaveAttribute("href", "/architectures/" + id);
+  }
+  step("move from a retail draft to the customer costing sheet and Excel upload");
+  await button("ExpressRoute").click();
   await nodes.nth(3).click();
+  await expect(panel).toContainText("customer costing sheet");
+  await panel.getByRole("button", {name: "Build costing sheet"}).click();
+  await expect(panel).toContainText("Add both ExpressRoute circuits");
+  await panel.getByRole("button", {name:"Back"}).click();
   await expect(panel).toContainText("carrier charges");
   await button("Virtual Desktop").click();
   await expect(panel).toContainText("Canada Central");
@@ -72,7 +106,10 @@ export async function checkGuide({page, origin, step}) {
   await nodes.nth(3).press("ArrowRight");
   await expect(nodes.nth(4)).toBeFocused();
   await expect(panel.getByRole("link")).toHaveAttribute("href", "https://azure.microsoft.com/en-us/pricing/calculator/");
-  await panel.getByRole("button", { name: /Next step/ }).click();
+  await expect(panel).toContainText("Enter 20 hosts in Canada Central");
+  await expect(panel.getByRole("link")).toHaveAttribute("target","_blank");
+  await panel.getByRole("button", { name: /Upload Excel/ }).click();
+  await expect(panel).toContainText("Save costing sheet");
   await expect(panel).toContainText("fresh workbook");
   await expect(panel.getByRole("link")).toHaveAttribute("href", "/estimates");
   await panel.getByRole("button", { name: /See plan/ }).click();
@@ -86,6 +123,7 @@ export async function checkGuide({page, origin, step}) {
   await expect(panel.getByRole("link")).toHaveAttribute("href", "/architectures/serverless-api");
   await nodes.nth(2).click();
   await expect(panel).toContainText("Retail Prices API");
+  await expect(panel.getByRole("link")).toHaveAttribute("href", "/pricing-by-service?service=Functions&region=eastus&currency=USD");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
 
   step("toggle animation and open a preselected public example without running it");
