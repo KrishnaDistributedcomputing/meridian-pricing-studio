@@ -1,4 +1,5 @@
 import Link from "next/link";
+import styles from "./meridian-flow.module.css";
 import { MeridianFlow } from "./meridian-flow";
 import { ABOUT_FAQS } from "@/lib/agent/site";
 import { SharedSizeLinks } from "./shared-sizes";
@@ -15,6 +16,12 @@ export function AboutPage() {
 function AboutDetails() {
   return (
     <article className="page guide about">
+      <nav aria-label="About page sections" className={styles.topics}>
+        <a href="#studio-tools">Studio tools</a>
+        <a href="#vm-sizes">VM sizes</a>
+        <a href="#pricing-method">How pricing works</a>
+        <a href="#questions">Questions</a>
+      </nav>
       <h2>Who it is built for</h2>
       <div className="about-grid">
         <article>
@@ -35,29 +42,32 @@ function AboutDetails() {
         </article>
       </div>
 
-      <h2>What the studio does</h2>
-      <div className="about-grid">
-        <article>
-          <h3>Project BOM Studio</h3>
-          <p>Unlimited lines across Azure service families. Dedicated forms cover virtual machines with bundled disks and egress, AKS, Managed Disks, Managed Cassandra, Managed Redis, and Storage. Every other service is added from live meter search.</p>
-        </article>
-        <article>
-          <h3>VM Explorer and comparisons</h3>
-          <p>
-            <Link href="/vm/Standard_D4s_v5">/vm/:sku</Link> shows vCPU, memory, temporary disk, NIC count, and a storage band beside live regional prices. Catalog figures and series-derived estimates are labeled differently. Shared, burstable, and constrained sizes are labeled on the page. Two sizes sit side by side at <Link href="/compare/Standard_D4s_v5-vs-Standard_D8s_v5">/compare</Link>.
-          </p>
-        </article>
-        <article>
-          <h3>Saved sheets and sharing</h3>
-          <p>Sheets live in Postgres. Clone one, print a quote, or export CSV and JSON. A read-only share link lasts 90 days and can be revoked sooner. Email uses your mail app, and a server mailbox only when one is configured.</p>
-        </article>
-        <article>
-          <h3>Updates and the costing library</h3>
-          <p>The newsroom reads Microsoft’s Azure service-update feed and the Azure Blog, and keeps a curated set of Microsoft Learn FinOps and pricing guides.</p>
-        </article>
+      <h2 id="studio-tools" className={styles.topic}>What the studio does</h2>
+      <div className={styles.tools}>
+        <Link href="/studio">
+          <h3>Build an estimate</h3>
+          <p>Choose Azure services, set quantities and review the draft bill of materials.</p>
+          <span>Open the studio →</span>
+        </Link>
+        <Link href="/compare/Standard_D4s_v5-vs-Standard_D8s_v5">
+          <h3>Compare VM sizes</h3>
+          <p>Check CPU, memory, disks and regional rates for two sizes side by side.</p>
+          <span>Compare D4s v5 and D8s v5 →</span>
+        </Link>
+        <Link href="/estimates">
+          <h3>Review customer costs</h3>
+          <p>Upload the Excel export from Azure Pricing Calculator and compare it with a previous version.</p>
+          <span>Open saved estimates →</span>
+        </Link>
+        <Link href="/guide">
+          <h3>Understand Azure pricing</h3>
+          <p>Check how usage, licences and commitments affect the cost of a workload.</p>
+          <span>Read the pricing guide →</span>
+        </Link>
       </div>
 
-      <h2>Which VM sizes are covered</h2>
+      <h2 id="vm-sizes" className={styles.topic}>Which VM sizes are covered</h2>
+      <p>Try the VM explorer with <Link href="/vm/Standard_D4s_v5">Standard_D4s_v5</Link> to check specifications and regional prices.</p>
       <p>
         Meridian prices every virtual machine name Microsoft publishes. The Retail Prices request uses that exact <code>armSkuName</code>. The directory in search is a map of common sizes, including the shared and burstable families below. It is not a shortlist that the API refuses to go beyond. Type any other published name and the explorer loads it with a live Retail Prices lookup.
       </p>
@@ -73,7 +83,7 @@ function AboutDetails() {
       </div>
       <SharedSizeLinks />
 
-      <h2>How a price is read</h2>
+      <h2 id="pricing-method" className={styles.topic}>How a price is read</h2>
       <p>
         Every retail number starts as a live query to Microsoft’s public Azure Retail Prices API:
       </p>
@@ -162,14 +172,15 @@ and armSkuName eq 'Standard_D4s_v5'`}</code>
       <p>
         Sheets are private to the account that owns them. Passwords are at least 12 characters. A reset link expires in 30 minutes and works once. Sign-in attempts are counted in Postgres, so the limit holds across servers. Administrators manage accounts. Anyone with a sheet can share it with another account, or issue a read-only link that expires after 90 days and can be revoked sooner.
       </p>
-      <h2>Questions</h2>
+      <h2 id="questions" className={styles.topic}>Questions</h2>
       {ABOUT_FAQS.map((item) => (
-        <section key={item.question}>
-          <h3>{item.question}</h3>
+        <details key={item.question} className={styles.question}>
+          <summary>{item.question}</summary>
           <p>{item.answer}</p>
-        </section>
+        </details>
       ))}
       <div className="link-row">
+        <a className="btn quiet" href="#how-it-works">Back to diagram ↑</a>
         <Link className="btn quiet" href="/">Home</Link>
         <Link className="btn quiet" href="/guide">Pricing guide</Link>
         <Link className="btn primary" href="/studio">Open the studio</Link>

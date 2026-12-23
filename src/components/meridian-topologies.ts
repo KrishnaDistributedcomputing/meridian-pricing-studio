@@ -12,16 +12,19 @@ export type Service = {
   narrow: [number, number];
 };
 
-type Connection = {
+export type Connection = {
   from: string;
   to: string;
   wide: string;
   narrow: string;
   color: string;
+  role: string;
+  cost: string;
 };
 
 export type Topology = {
   summary: string;
+  failover?: { summary: string; routes: string[] };
   mobileRows: number;
   nodes: Service[];
   connections: Connection[];
@@ -29,8 +32,8 @@ export type Topology = {
 
 // The desktop canvas is 800 × 400. Mobile uses two columns and 180 units per row.
 // The same endpoints drive the diagram, highlights and accessible connection list.
-function link(from: string, to: string, wide: string, narrow: string, color = "#72dcff"): Connection {
-  return { from, to, wide, narrow, color };
+function link(from: string, to: string, wide: string, narrow: string, role: string, cost: string, color = "#72dcff"): Connection {
+  return { from, to, wide, narrow, color, role, cost };
 }
 const purple = "#c3a7ff", mint = "#6cebd3", amber = "#ffca75";
 
@@ -56,11 +59,21 @@ export const topologies: Record<ScenarioId, Topology> = {
         cost: "Add any peering, security appliances and traffic processing used by the design." },
     ],
     connections: [
-      link("site", "a", "M100 128 V110 Q100 92 118 92 H212", "M200 160 V170 Q200 180 190 180 H110 Q100 180 100 190 V195", mint),
-      link("site", "b", "M100 272 V290 Q100 308 118 308 H212", "M200 160 V170 Q200 180 210 180 H290 Q300 180 300 190 V195", purple),
-      link("a", "gateway", "M382 92 H482 Q500 92 500 110 V122", "M100 340 C100 360 173 350 173 375", mint),
-      link("b", "gateway", "M382 308 H482 Q500 308 500 290 V278", "M300 340 C300 360 227 350 227 375", purple),
-      link("gateway", "hub", "M582 200 H612", "M200 520 V555"),
+      link("site", "a", "M100 128 V110 Q100 92 118 92 H212", "M200 160 V170 Q200 180 190 180 H110 Q100 180 100 190 V195",
+        "Your edge router sends traffic to Azure through the first peering site.",
+        "Ask the provider for local access and cross-connect fees at site A.", mint),
+      link("site", "b", "M100 272 V290 Q100 308 118 308 H212", "M200 160 V170 Q200 180 210 180 H290 Q300 180 300 190 V195",
+        "The second peering site gives your network another path if site A fails.",
+        "Get a separate quote for site B at the bandwidth needed during failover.", purple),
+      link("a", "gateway", "M382 92 H482 Q500 92 500 110 V122", "M100 340 C100 360 173 350 173 375",
+        "Circuit A carries traffic over private peering to the Azure gateway.",
+        "Check site A’s billing zone, circuit speed and data plan. Include outbound data if metered.", mint),
+      link("b", "gateway", "M382 308 H482 Q500 308 500 290 V278", "M300 340 C300 360 227 350 227 375",
+        "Circuit B reaches the same gateway through a different peering site.",
+        "Price circuit B in its own billing zone. Count the shared gateway only once.", purple),
+      link("gateway", "hub", "M582 200 H612", "M200 520 V555",
+        "The gateway forwards traffic into the hub for routing to private workloads.",
+        "Check gateway hours and capacity. Include any firewall processing or peering along the route."),
     ],
   },
   avd: {
@@ -87,11 +100,21 @@ export const topologies: Record<ScenarioId, Topology> = {
         cost: "Estimate log ingestion and any additional retention." },
     ],
     connections: [
-      link("users", "identity", "M120 164 V230", "M184 90 H210", purple),
-      link("users", "broker", "M202 92 H312", "M100 160 V195"),
-      link("hosts", "broker", "M598 92 H488", "M216 270 H190"),
-      link("hosts", "profiles", "M680 164 V230", "M300 340 V375", mint),
-      link("hosts", "logs", "M620 164 C575 224 400 172 400 230", "M260 340 Q260 360 240 360 H115 Q100 360 100 375", amber),
+      link("users", "identity", "M120 164 V230", "M184 90 H210",
+        "The desktop client asks Microsoft Entra ID to verify the user’s identity.",
+        "Check which users already have licences for the sign-in policies you require.", purple),
+      link("users", "broker", "M202 92 H312", "M100 160 V195",
+        "After sign-in, the client connects to the gateway to open the selected desktop.",
+        "Check each user’s desktop access rights before adding any per-user fees."),
+      link("hosts", "broker", "M598 92 H488", "M216 270 H190",
+        "The selected host opens an outbound connection to the gateway to join the user’s session.",
+        "Use concurrent sessions and the host schedule to estimate VM hours. Check outbound data transfer."),
+      link("hosts", "profiles", "M680 164 V230", "M300 340 V375",
+        "At sign-in, the host opens the user’s FSLogix profile on Azure Files.",
+        "Check profile size per user and peak read and write activity when many users sign in.", mint),
+      link("hosts", "logs", "M620 164 C575 224 400 172 400 230", "M260 340 Q260 360 240 360 H115 Q100 360 100 375",
+        "Hosts send session and performance data to Log Analytics for troubleshooting.",
+        "Estimate daily log volume across all running hosts and check retention charges.", amber),
     ],
   },
   "serverless-api": {
@@ -121,12 +144,136 @@ export const topologies: Record<ScenarioId, Topology> = {
         cost: "Allow for ingestion, sampling and log retention." },
     ],
     connections: [
-      link("client", "api", "M182 92 H212", "M184 90 H210"),
-      link("api", "function", "M382 92 H412", "M300 160 V195"),
-      link("function", "state", "M582 92 H612", "M216 270 H190", mint),
-      link("function", "events", "M554 164 C554 200 680 184 680 230", "M300 340 V375", purple),
-      link("function", "storage", "M500 164 C500 200 400 190 400 230", "M260 340 Q260 360 240 360 H115 Q100 360 100 375", mint),
-      link("function", "logs", "M446 164 Q446 190 420 190 H146 Q120 190 120 230", "M384 270 Q392 270 392 278 V522 Q392 540 374 540 H220 Q200 540 200 555", amber),
+      link("client", "api", "M182 92 H212", "M184 90 H210",
+        "Clients send HTTPS requests to API Management for validation and rate limiting.",
+        "Count monthly requests including retries. Check that the gateway tier can handle peak traffic."),
+      link("api", "function", "M382 92 H412", "M300 160 V195",
+        "The gateway forwards accepted requests to the function for processing.",
+        "Count executions including retries. Check average runtime and memory per execution."),
+      link("function", "state", "M582 92 H612", "M216 270 H190",
+        "The function saves the record and its pending event together in Cosmos DB.",
+        "Measure request units for both writes and check how much data you retain.", mint),
+      link("function", "events", "M554 164 C554 200 680 184 680 230", "M300 340 V375",
+        "After the database write succeeds, the function publishes the event to Event Hubs.",
+        "Check events per request, message size and peak events per second to size throughput.", purple),
+      link("function", "storage", "M500 164 C500 200 400 190 400 230", "M260 340 Q260 360 240 360 H115 Q100 360 100 375",
+        "The Functions runtime reads and writes blobs to coordinate running instances.",
+        "Estimate stored data and monthly read and write operations for the host storage account.", mint),
+      link("function", "logs", "M446 164 Q446 190 420 190 H146 Q120 190 120 230", "M384 270 Q392 270 392 278 V522 Q392 540 374 540 H220 Q200 540 200 555",
+        "The function sends traces and errors to Log Analytics so you can investigate failures.",
+        "Estimate daily data volume after sampling and choose how long to keep the logs.", amber),
+    ],
+  },
+  "aks-prod": {
+    summary: "Application pods handle requests and use Redis and persistent disks. A separate system pool provides cluster services such as DNS.",
+    mobileRows: 3,
+    nodes: [
+      { id: "client", kind: "client", label: "Service client", caption: "West Europe app", wide: [120, 92], narrow: [100, 90],
+        role: "Clients call the service in West Europe. The application checks each caller’s permissions.",
+        cost: "The draft includes 2,000 GB of internet egress. Price any ingress gateway separately." },
+      { id: "app", kind: "kubernetes", label: "Application pool", caption: "6 × D8s v5", wide: [400, 92], narrow: [100, 270],
+        role: "Six application nodes run the workload. Check that pods can move to healthy nodes during an upgrade.",
+        cost: "Price six D8s v5 nodes with a P20 OS disk each. Allow separately for extra nodes during upgrades." },
+      { id: "redis", kind: "redis", label: "Managed Redis", caption: "B10 · HA", wide: [680, 92], narrow: [300, 270],
+        role: "The application reads shared state from a highly available cache. Limit access to the service identity.",
+        cost: "Select the Balanced B10 tier with high availability. Check whether the rate covers a node or a pair." },
+      { id: "disk", kind: "disk", label: "Persistent disks", caption: "4 × P30 SSD", wide: [400, 308], narrow: [100, 450],
+        role: "Stateful pods mount persistent volumes so data survives a pod restart.",
+        cost: "Count four P30 data disks separately from node OS disks. Add backup if required." },
+      { id: "system", kind: "kubernetes", label: "System pool", caption: "3 × D4s v5", wide: [680, 308], narrow: [300, 450],
+        role: "Three system nodes run essential cluster services such as CoreDNS independently of the application pool.",
+        cost: "Include three D4s v5 nodes, their P20 OS disks and one AKS Standard cluster fee." },
+    ],
+    connections: [
+      link("client", "app", "M202 92 H312", "M100 160 V195",
+        "The service routes each request to a healthy application pod for authorization.",
+        "Check outbound response sizes against the 2,000 GB estimate. Add any load balancer charges separately."),
+      link("app", "redis", "M482 92 H592", "M184 270 H210",
+        "The pod looks up shared state in Redis using its service permissions.",
+        "Check peak lookups per second and the size of frequently used data against B10 capacity.", mint),
+      link("app", "disk", "M400 164 V230", "M100 340 V375",
+        "A stateful pod reads and writes data on its mounted volume.",
+        "Check each volume’s storage and peak read and write rates before choosing the disk size.", purple),
+      link("app", "system", "M460 164 C460 200 680 190 680 230", "M150 340 Q150 360 170 360 H285 Q300 360 300 375",
+        "Application pods ask the cluster DNS service to resolve internal service names.",
+        "Check system node capacity at peak demand. Count the system pool once across all applications.", amber),
+    ],
+  },
+  "ai-rag": {
+    summary: "The app retrieves permitted documents in Canada Central. Only passages approved for processing in East US go to the T4 model.",
+    mobileRows: 3,
+    nodes: [
+      { id: "client", kind: "client", label: "Employee", caption: "Ask a question", wide: [120, 92], narrow: [100, 90],
+        role: "An employee submits a question. The app uses the employee’s identity to limit which documents it can retrieve.",
+        cost: "Check expected answer sizes against the draft’s 200 GB of internet egress." },
+      { id: "retrieval", kind: "hosts", label: "Orchestration", caption: "3 × D4s v5", wide: [400, 92], narrow: [300, 90],
+        role: "Three VMs in Canada Central select authorized passages and assemble the prompt for inference.",
+        cost: "Check the three D4s v5 VM schedules. Price any separate search or indexing service you add." },
+      { id: "private", kind: "private", label: "Private endpoints", caption: "2 endpoints", wide: [400, 308], narrow: [100, 270],
+        role: "A private endpoint gives the app a private address for storage access. Verify the target and DNS for each endpoint.",
+        cost: "The draft includes two endpoints. Check endpoint hours and add applicable data processing charges." },
+      { id: "documents", kind: "blob", label: "Blob Storage", caption: "4 TB · Hot LRS", wide: [680, 308], narrow: [100, 450],
+        role: "Source documents stay in Canada Central. The app reads only the content the employee may access.",
+        cost: "Use 4,000 GB of locally redundant Hot storage. Check read and write transaction costs." },
+      { id: "gpu", kind: "gpu", label: "T4 inference", caption: "East US · 1 GPU VM", wide: [680, 92], narrow: [300, 270],
+        role: "The T4 VM runs the model in East US and returns a draft answer to the Canadian application.",
+        cost: "Price one NC4as T4 v3 VM in East US in CAD. Check GPU availability and hours of use." },
+    ],
+    connections: [
+      link("client", "retrieval", "M202 92 H312", "M184 90 H210",
+        "The employee sends a question to the Canadian app, which checks document permissions.",
+        "Use peak concurrent questions to size the application VMs. Add any API gateway separately."),
+      link("retrieval", "private", "M400 164 V230", "M260 160 Q260 180 240 180 H115 Q100 180 100 195",
+        "The app resolves the storage name to a private IP address before opening the connection.",
+        "Check how many private endpoints are needed and whether the design adds private DNS charges.", mint),
+      link("private", "documents", "M482 308 H592", "M100 340 V375",
+        "The storage request reaches the blob service through Private Link. Storage checks access before returning data.",
+        "Estimate the number of blob reads and the volume of data returned through the endpoint.", mint),
+      link("retrieval", "gpu", "M482 92 H592", "M300 160 V195",
+        "The app sends the question and approved excerpts to East US. Block the request if policy prohibits this transfer.",
+        "Check inter-region traffic in both directions separately from the 200 GB of internet egress.", purple),
+    ],
+  },
+  "canada-dr": {
+    summary: "Canada Central serves requests and replicates SQL changes to Canada East. Dashed arrows show the standby path.",
+    failover: {
+      summary: "Canada Central is offline. After SQL promotion and health checks, clients use Canada East. Dashed paths are inactive. Verify recovery time and data loss before failback.",
+      routes: ["client-standby", "standby-secondary"],
+    },
+    mobileRows: 3,
+    nodes: [
+      { id: "client", kind: "client", label: "App client", caption: "Active region", wide: [120, 200], narrow: [200, 90],
+        role: "Clients normally reach Canada Central. Redirect them only after the recovery database and standby app are ready.",
+        cost: "Price any routing service, gateway and health probes separately from the regional resources." },
+      { id: "primary", kind: "hosts", label: "Primary app", caption: "Canada Central · 4 VMs", wide: [400, 92], narrow: [100, 270],
+        role: "Four servers authorize requests and write to Azure SQL in Canada Central.",
+        cost: "Check the one-year reservation for four D8s v5 VMs and one P30 disk per VM." },
+      { id: "database", kind: "sql", label: "Primary SQL", caption: "4 vCores", wide: [680, 92], narrow: [100, 450],
+        role: "The primary database commits transactions locally and sends changes asynchronously to Canada East.",
+        cost: "Price four General Purpose vCores in Canada Central. Add database storage and backup charges separately." },
+      { id: "secondary", kind: "sql", label: "Secondary SQL", caption: "2 vCores", wide: [680, 308], narrow: [300, 450],
+        role: "The Canada East replica applies changes. Check replication lag and promote it before accepting writes.",
+        cost: "Price two General Purpose vCores in Canada East. Allow separately for any scale-up during recovery." },
+      { id: "standby", kind: "hosts", label: "Standby app", caption: "Canada East · 2 VMs", wide: [400, 308], narrow: [300, 270],
+        role: "Two warm servers wait in Canada East. Test that they can handle the recovery load before redirecting clients.",
+        cost: "Include two pay-as-you-go D4s v5 VMs. Add any extra capacity and recovery drill costs separately." },
+    ],
+    connections: [
+      link("client", "primary", "M202 172 H235 Q257 172 257 150 V114 Q257 92 279 92 H312", "M160 160 V168 Q160 180 148 180 H112 Q100 180 100 192 V195",
+        "During normal operation, requests go to the active application in Canada Central.",
+        "Check normal traffic volume and add any client-facing network or gateway charges."),
+      link("primary", "database", "M482 92 H592", "M100 340 V375",
+        "The application uses its SQL permissions to commit an authorized change in Canada Central.",
+        "Check peak transaction load and connection counts against the four-vCore primary."),
+      link("database", "secondary", "M680 164 V230", "M184 450 H210",
+        "SQL changes flow asynchronously to Canada East. Measure replication lag against the 15-minute data loss target.",
+        "Verify the draft’s 1,000 GB of billable inter-region traffic. Exclude transfers already covered by a service.", mint),
+      link("client", "standby", "M202 228 H235 Q257 228 257 250 V286 Q257 308 279 308 H312", "M240 160 V168 Q240 180 252 180 H288 Q300 180 300 192 V195",
+        "On failover, redirect clients to Canada East after checking database promotion and application health.",
+        "Budget separately for routing changes, recovery drills and extra outbound traffic during failover.", purple),
+      link("standby", "secondary", "M482 308 H592", "M300 340 V375",
+        "After promotion, the standby application connects to the new writable database in Canada East.",
+        "Load-test the two-vCore database and estimate how long any extra capacity would be needed.", purple),
     ],
   },
 };

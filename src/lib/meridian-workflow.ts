@@ -56,7 +56,7 @@ export const workflow = [
 ] as const;
 
 export type StepId = (typeof workflow)[number]["id"];
-export type ScenarioId = "expressroute" | "avd" | "serverless-api";
+export type ScenarioId = "expressroute" | "avd" | "serverless-api" | "aks-prod" | "ai-rag" | "canada-dr";
 type Scenario = {
   id: ScenarioId; label: string; location: string;
   // Short label on the diagram and an example to inspect in the detail panel.
@@ -67,7 +67,7 @@ export const scenarios: Scenario[] = [
     id: "expressroute", label: "ExpressRoute", location: "East US · USD",
     notes: {
       workload: ["2 circuits", "Plan two circuits in East US. The recovery targets are 120 minutes to restore service and 15 minutes of data loss."],
-      design: ["Diverse paths", "Trace the on-premises routers through independent peering locations to Azure gateways. Check for a shared failure point."],
+      design: ["Diverse paths", "Trace the on-premises routers through independent peering locations to the shared Azure gateway. Check for a shared failure point."],
       rates: ["East US · USD", "Review circuit bandwidth, gateway hours and outbound traffic separately. Request a quote from each connectivity provider."],
       estimate: ["Carrier fees open", "The Azure subtotal excludes missing carrier charges. A second circuit does not automatically fund a second region."],
       calculator: ["Circuit + gateway", "Add both ExpressRoute circuits and the East US gateway. Match bandwidth and data plan. Record carrier fees separately."],
@@ -99,18 +99,62 @@ export const scenarios: Scenario[] = [
       plan: ["Load test", "Deploy a test revision, replay a burst of requests, inspect failures and queue depth, then rehearse routing back to the previous revision."],
     },
   },
+  {
+    id: "aks-prod", label: "Production AKS", location: "West Europe · EUR",
+    notes: {
+      workload: ["6 app nodes", "Size six application nodes and three system nodes in West Europe. Allow for 2,000 GB of outbound traffic per month and extra capacity during upgrades."],
+      design: ["Two node pools", "Follow a request to an application pod. Check the path to Redis, disk access and the dependency on cluster DNS in the system pool."],
+      rates: ["West Europe · EUR", "Check the Standard cluster fee once, then look up VM hours for each pool. Match the cache tier, P20 OS disks and P30 volumes separately."],
+      estimate: ["Upgrade headroom", "Compare six application nodes with eight. Keep the system pool separate and account for extra OS disks, temporary upgrade nodes and traffic."],
+      calculator: ["Cluster + pools", "Add one AKS cluster, three system nodes and six application nodes. Check which disks are included. Enter four P30 volumes, Redis and 2,000 GB of egress in EUR."],
+      baseline: ["Pool comparison", "Compare exports for six and eight application nodes. Check whether extra disks or network traffic explain the difference beyond VM hours."],
+      plan: ["Rolling upgrade", "Test a rolling upgrade with spare capacity. Drain one node, check pod availability and disk attachment, then verify a rollback to the previous application version."],
+    },
+  },
+  {
+    id: "ai-rag", label: "Enterprise AI", location: "Canada Central + East US · CAD",
+    notes: {
+      workload: ["4 TB of documents", "Plan a retrieval-augmented generation (RAG) assistant with three orchestration VMs and 4 TB of documents in Canada Central. Check whether selected passages can be processed in East US."],
+      design: ["Retrieve + infer", "Trace an employee question through document permissions, private access to storage and T4 inference. Only authorized passages should cross the regional boundary."],
+      rates: ["GPU hours · CAD", "Look up T4 VM hours in East US and orchestration VMs and Hot storage in Canada Central. Use CAD for both regions and review data transfer separately."],
+      estimate: ["GPU utilization", "Compare one T4 VM with two for peak demand. Check running hours, model throughput and any additional cross-region transfer costs."],
+      calculator: ["VMs + documents", "Enter three Canada Central orchestration VMs, 4 TB of Hot storage, two private endpoints and one East US T4 VM. Check 200 GB of internet egress and any inter-region transfer."],
+      baseline: ["Inference options", "Compare both Excel exports in CAD. Separate the change in GPU hours from document growth, endpoint usage and data transfer."],
+      plan: ["Access checks", "Pilot with approved documents. Test denied access, check what reaches the inference region, and measure latency before expanding access."],
+    },
+  },
+  {
+    id: "canada-dr", label: "Disaster recovery", location: "Canada Central + Canada East · CAD",
+    notes: {
+      workload: ["4 primary + 2 standby", "Plan four primary servers in Canada Central and two warm standby servers in Canada East. Target recovery within 60 minutes with at most 15 minutes of data loss."],
+      design: ["Regional failover", "Trace a normal write to primary SQL and its asynchronous copy to Canada East. Follow the alternate client path after failover and check how the standby app reaches its database."],
+      rates: ["Two regions · CAD", "Check primary VM commitments and standby pay-as-you-go rates in their respective regions. Verify both SQL tiers, disks and billable replication traffic."],
+      estimate: ["Standby capacity", "Compare two warm standby servers with four. Allow separately for temporary scale-up, traffic routing, backups and recovery drills."],
+      calculator: ["Compute + SQL", "Enter four primary VMs with P30 disks, two standby VMs, and SQL databases with four and two vCores respectively. Check 1,000 GB of billable replication traffic in CAD."],
+      baseline: ["Recovery budget", "Compare Excel exports for the two standby pool sizes. Separate ongoing standby costs from temporary capacity and testing costs."],
+      plan: ["Fail over and back", "In a drill, check replication lag, promote the secondary database and switch traffic to the standby app. Measure recovery time and data loss, then test failback."],
+    },
+  },
 ];
 
 const rateExamples: Record<ScenarioId, [string, string, string]> = {
   expressroute: ["ExpressRoute", "eastus", "USD"],
   avd: ["Virtual Machines", "canadacentral", "CAD"],
   "serverless-api": ["Functions", "eastus", "USD"],
+  "aks-prod": ["Azure Kubernetes Service", "westeurope", "EUR"],
+  "ai-rag": ["Virtual Machines", "canadacentral", "CAD"],
+  "canada-dr": ["Virtual Machines", "canadacentral", "CAD"],
 };
+
+export function serviceRates(id: ScenarioId, service: string, region?: string) {
+  const [, primary, currency] = rateExamples[id];
+  return catalogSelection(CATALOG_ENTRY, "", service, region ?? primary, currency);
+}
 
 export function workflowTarget(step: StepId, id: ScenarioId) {
   switch (step) {
     case "design": return "/architectures/" + id;
-    case "rates": return catalogSelection(CATALOG_ENTRY, "", ...rateExamples[id]);
+    case "rates": return serviceRates(id, rateExamples[id][0]);
     case "estimate": return "/agents?example=" + id + "#examples";
     case "calculator": return azureCalculator;
     case "baseline": return "/estimates";
