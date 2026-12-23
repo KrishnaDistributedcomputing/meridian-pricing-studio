@@ -86,8 +86,10 @@ export function MeridianFlow() {
     setSelection(null);
     requestAnimationFrame(() => {
       const source = origin.current;
-      if (source?.getClientRects().length) source.focus({ preventScroll: true });
-      else toolbar.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+      if (source?.getClientRects().length) {
+        source.focus({ preventScroll: true });
+        source.scrollIntoView({ block: "nearest" });
+      } else toolbar.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
     });
   }
 

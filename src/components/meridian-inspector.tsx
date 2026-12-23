@@ -60,6 +60,7 @@ export function Inspector({ id, location, selection, onExplore, onDismiss, stepN
   useEffect(() => {
     back.current?.focus({ preventScroll: true });
     if (dialog.current) dialog.current.scrollTop = 0;
+    else back.current?.scrollIntoView({ block: "nearest" });
   }, [compact, selection]);
 
   const content = (

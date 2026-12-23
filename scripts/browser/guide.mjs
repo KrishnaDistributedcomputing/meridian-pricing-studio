@@ -155,7 +155,7 @@ export async function checkGuide({page, origin, step}) {
   await expect(panel).toContainText("customer costing sheet");
   await panel.getByRole("button", {name: "Build costing sheet"}).click();
   await expect(panel).toContainText("Add both ExpressRoute circuits");
-  await panel.getByRole("button", {name:"Back"}).click();
+  await panel.getByRole("button", {name:"Back", exact:true}).click();
   await expect(panel).toContainText("carrier charges");
   await button("Virtual Desktop").click();
   await expect(panel).toContainText("Canada Central");
