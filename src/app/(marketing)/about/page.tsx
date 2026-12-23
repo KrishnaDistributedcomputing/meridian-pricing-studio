@@ -5,8 +5,8 @@ import { ABOUT_FAQS, faqGraph, pageMeta } from "@/lib/agent/site";
 
 export const metadata: Metadata = pageMeta({
   path: "/about",
-  title: "About — Meridian",
-  description: "How Meridian reads Microsoft's Azure Retail Prices API, which VM sizes it covers, and how a retail estimate differs from an invoice.",
+  title: "How Meridian works · Azure costing and deployment planning",
+  description: "Explore an interactive Azure workflow from architecture and retail pricing to a saved Azure Pricing Calculator estimate and deployment plan.",
 });
 
 export default function Page() {

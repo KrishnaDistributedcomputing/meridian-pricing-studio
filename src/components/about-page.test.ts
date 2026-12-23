@@ -1,5 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { planningExamples } from "@/app/(studio)/assistant/examples";
+import { scenarios, workflow, workflowTarget } from "@/lib/meridian-workflow";
 import { AboutPage } from "./about-page";
 import { isPublicPath } from "@/proxy";
 
@@ -24,6 +26,28 @@ describe("about page", () => {
     expect(html).toContain("CPU credits");
     expect(html).toContain("Bsv2");
     expect(html).toContain("live Retail Prices");
+  });
+
+  it("renders all seven workflow stages before hydration", () => {
+    const html = renderToStaticMarkup(AboutPage());
+    expect(html).toContain('id="how-it-works"');
+    expect(html).toContain("How Meridian works");
+    expect(html).toContain("Meridian does not deploy Azure resources.");
+    expect(html.match(/data-step="/g)).toHaveLength(7);
+    expect(workflow.map(step => step.id)).toEqual(["workload", "design", "rates", "estimate", "calculator", "baseline", "plan"]);
+    for (const step of workflow) expect(html).toContain('data-step="' + step.id + '"');
+  });
+
+  it("connects each example to the right design, public run and review steps", () => {
+    for (const { id, notes } of scenarios) {
+      expect(planningExamples.some(example => example.id === id)).toBe(true);
+      for (const step of workflow) expect(notes[step.id].every(text => text.trim())).toBe(true);
+      expect(workflowTarget("design", id)).toBe("/architectures/" + id);
+      expect(workflowTarget("estimate", id)).toBe("/agents?example=" + id + "#examples");
+      expect(workflowTarget("calculator", id)).toBe("https://azure.microsoft.com/en-us/pricing/calculator/");
+      expect(workflowTarget("baseline", id)).toBe("/estimates");
+      expect(workflowTarget("plan", id)).toBe("/assistant?example=" + id);
+    }
   });
 
   it("stays public, while the studio still requires a session", () => {

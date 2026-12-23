@@ -31,4 +31,58 @@ export async function checkGuide({page, origin, step}) {
   await guide.locator('#commit .guide-table-view summary').click();
   await expect(guide.locator('#commit table')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+
+  step("browse the public About diagram with reduced motion");
+  await page.goto("/about#how-it-works");
+  const graph = page.locator("#how-it-works");
+  const nodes = graph.getByRole("group", {name: "Meridian workflow steps"}).getByRole("button");
+  const panel = graph.getByRole("region", {name: "Step details"});
+  const button = name => graph.getByRole("button", { name });
+  await expect(graph.getByText("Reduced motion", {exact:true})).toBeVisible();
+  await expect(nodes).toHaveCount(7);
+  await expect(nodes.first()).toHaveAttribute("aria-pressed", "true");
+  expect(await nodes.evaluateAll(items => items.every((el, i) => {
+    const a = el.getBoundingClientRect();
+    return el.scrollHeight <= el.clientHeight + 2 && a.width >= 44 && a.height >= 44 &&
+      items.slice(i + 1).every(other => {
+        const b = other.getBoundingClientRect();
+        return a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+      });
+  }))).toBe(true);
+  await nodes.nth(3).click();
+  await expect(panel).toContainText("carrier charges");
+  await button("Virtual Desktop").click();
+  await expect(panel).toContainText("Canada Central");
+  await expect(panel).toContainText("20 hosts");
+  await nodes.nth(3).press("ArrowRight");
+  await expect(nodes.nth(4)).toBeFocused();
+  await expect(panel.getByRole("link")).toHaveAttribute("href", "https://azure.microsoft.com/en-us/pricing/calculator/");
+  await panel.getByRole("button", { name: /Next step/ }).click();
+  await expect(panel).toContainText("fresh workbook");
+  await expect(panel.getByRole("link")).toHaveAttribute("href", "/estimates");
+  await panel.getByRole("button", { name: /See plan/ }).click();
+  await expect(panel).toContainText("rollback");
+  await expect(panel.getByRole("link")).toHaveAttribute("href", "/assistant?example=avd");
+  await panel.getByRole("button", { name: /Start over/ }).click();
+  await expect(nodes.first()).toHaveAttribute("aria-pressed", "true");
+  await button("Serverless API").click();
+  await expect(panel).toContainText("five million");
+  await nodes.nth(1).click();
+  await expect(panel.getByRole("link")).toHaveAttribute("href", "/architectures/serverless-api");
+  await nodes.nth(2).click();
+  await expect(panel).toContainText("Retail Prices API");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+
+  step("toggle animation and open a preselected public example without running it");
+  await page.emulateMedia({reducedMotion: "no-preference"});
+  await button("Pause flow").click();
+  await expect(graph.locator('[data-paused="true"]')).toHaveCount(1);
+  await button("Resume flow").click();
+  await expect(graph.locator('[data-paused="false"]')).toHaveCount(1);
+  await page.emulateMedia({reducedMotion: "reduce"});
+  await nodes.nth(3).click();
+  await panel.getByRole("link").click();
+  await expect(page).toHaveURL(origin + "/agents?example=serverless-api#examples");
+  await expect(page.getByRole("group", {name: "Workload examples"}).getByRole("button", {name: "Serverless API"})).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("region", {name:"Sample results"})).toHaveCount(0);
 }
