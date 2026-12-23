@@ -134,6 +134,8 @@ export function Landing() {
           <span className={s.eyebrow}>Architecture &amp; governance</span>
           <h2 id="workflow-title">From design review to budget approval.</h2>
           <p>Trace a component to its cost and see how it relates to the Azure Well-Architected Framework (WAF) and Cloud Adoption Framework (CAF).</p>
+          <Link className={s.textLink} href="/about#how-it-works">See how Meridian works <Arrow /></Link>
+          <br />
           <Link className={s.textLink} href="/calculator/demo">Try the network design demo <Arrow /></Link>
         </div>
         <div className={s.steps}>

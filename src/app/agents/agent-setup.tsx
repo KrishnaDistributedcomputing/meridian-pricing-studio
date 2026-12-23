@@ -145,6 +145,12 @@ function SamplePlan({ example }: { example: PlanningExample }) {
 
 function ExampleGallery() {
   const [example, select] = useState(planningExamples[0]);
+  useEffect(() => {
+    // Only a known public preset can be selected. A link never runs a plan.
+    const id = new URLSearchParams(window.location.search).get("example");
+    const match = planningExamples.find(item => item.id === id);
+    if (match) select(match);
+  }, []);
   return <section className={styles.card + " " + styles.gallery} aria-labelledby="examples">
     <h2 id="examples">Try a workload plan</h2>
     <p>Run a public example without signing in. Review monthly costs, deployment steps and gaps. Nothing is saved or deployed.</p>

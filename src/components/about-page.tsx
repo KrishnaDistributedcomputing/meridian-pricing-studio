@@ -1,17 +1,20 @@
 import Link from "next/link";
+import { MeridianFlow } from "./meridian-flow";
 import { ABOUT_FAQS } from "@/lib/agent/site";
 import { SharedSizeLinks } from "./shared-sizes";
 
 export function AboutPage() {
   return (
-    <article className="page guide about">
-      <div className="kicker">About Meridian</div>
-      <h1>Price the architecture before the spreadsheet does.</h1>
-      <p>
-        Meridian — Azure Pricing Studio (<a href="https://pricing.azuretools.wiki">pricing.azuretools.wiki</a>) is a FinOps workspace for sizing, comparing, and quoting Microsoft Azure.
-        It exists so an architect can put a whole estate on one sheet and see a retail number that can be traced back to a Microsoft meter.
-      </p>
+    <main>
+      <MeridianFlow />
+      <AboutDetails />
+    </main>
+  );
+}
 
+function AboutDetails() {
+  return (
+    <article className="page guide about">
       <h2>Who it is built for</h2>
       <div className="about-grid">
         <article>
@@ -131,7 +134,7 @@ and armSkuName eq 'Standard_D4s_v5'`}</code>
       <h2>Why the same design prices differently later</h2>
       <h3>Meters and exchange rates move</h3>
       <p>
-        Microsoft updates retail meters, retires sizes, and changes regional currency rates without a notice to this studio. A refresh reads the current meters and recalculates the sheet. A number from last quarter is a record of that day, not a promise about the next one.
+        Microsoft can update rates and retire sizes. When a Meridian quote supports a price refresh, review changes before saving. An uploaded Excel export is a snapshot. To update it, export a new workbook from Azure Pricing Calculator, then compare and save it under Versions.
       </p>
       <h3>The purchasing model changes the meter</h3>
       <p>
