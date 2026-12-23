@@ -21,10 +21,11 @@ type MapProps = {
   graph: Topology;
   selected: Selection | null;
   onSelect: (item: Selection, source: Origin) => void;
+  failover: boolean;
   compact?: boolean;
 };
 
-function Connections({ graph, selected, onSelect, compact }: MapProps) {
+function Connections({ graph, selected, onSelect, compact, failover }: MapProps) {
   const marker = useId();
   return (
     <svg className={compact ? styles.small : styles.wide}
@@ -38,11 +39,13 @@ function Connections({ graph, selected, onSelect, compact }: MapProps) {
       {graph.connections.map(route => {
         const { from, to, color } = route;
         const d = compact ? route.narrow : route.wide;
+        const idle = graph.failover && graph.failover.routes.includes(from + "-" + to) !== failover;
         const active = !selected || selected === route ||
           ("id" in selected && (selected.id === from || selected.id === to));
         const name = connectionName(graph.nodes, route);
         return (
           <g key={from + "-" + to} data-route={from + "-" + to} stroke={color}
+            data-idle={idle} aria-description={idle ? "Inactive in this scenario" : undefined}
             className={styles.route} opacity={active ? 1 : .42}
             role="button" tabIndex={0} aria-label={name.replace(" → ", " to ")} aria-pressed={selected === route}
             onClick={event => onSelect(route, event.currentTarget)}
@@ -68,6 +71,7 @@ export function MeridianFlow() {
   const [example, setExample] = useState(scenarios[0]);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [paused, setPaused] = useState(false);
+  const [failover, setFailover] = useState(false);
   const compact = useSyncExternalStore(subscribeToLayout, () => window.matchMedia(stacked).matches, () => false);
   const origin = useRef<Origin | null>(null);
   const toolbar = useRef<HTMLDivElement>(null);
@@ -115,33 +119,45 @@ export function MeridianFlow() {
       <div className={styles.heading}>
         <div className={styles.kicker}>About Meridian</div>
         <h1 id="workflow-heading">How Meridian works</h1>
-        <p>Choose an example and select any service or arrow to see what to cost. Use the draft to build your sheet in{" "}
+        <p>Choose a workload. Select a service or arrow to see what to cost. Use the draft to build your sheet in{" "}
           <a href={azureCalculator} target="_blank" rel="noopener noreferrer">Azure Pricing Calculator <span aria-hidden="true">↗</span></a>
           {" "}and upload the Excel export to Meridian.</p>
       </div>
       <div className={styles.board}>
-        <div className={styles.main}>
-          <div className={styles.toolbar} ref={toolbar}>
-            <div className={styles.scenarios} role="group" aria-label="Example workload">
-              {scenarios.map(item => (
-                <button type="button" key={item.id} aria-pressed={example.id === item.id} onClick={() => {
-                  setExample(item);
-                  setSelection(null);
-                }}>{item.label}</button>
-              ))}
-            </div>
-            <button className={styles.jump} type="button" onClick={() => choose(index, true)}>
-              Costing steps <span aria-hidden="true">↓</span>
-            </button>
-            <span className={styles.reduced}>Reduced motion</span>
-            <button type="button" className={styles.motion} onClick={() => setPaused(value => !value)}>
-              <span aria-hidden="true">{paused ? "▶" : "Ⅱ"}</span> {paused ? "Resume flow" : "Pause flow"}
-            </button>
+        <div className={styles.toolbar} ref={toolbar}>
+          <div className={styles.scenarios} role="group" aria-label="Example workload">
+            {scenarios.map(item => (
+              <button type="button" key={item.id} aria-pressed={example.id === item.id} onClick={() => {
+                setExample(item);
+                setFailover(false);
+                setSelection(null);
+              }}>{item.label}</button>
+            ))}
           </div>
+          <button className={styles.jump} type="button" onClick={() => choose(index, true)}>
+            Costing steps <span aria-hidden="true">↓</span>
+          </button>
+          <span className={styles.reduced}>Reduced motion</span>
+          <button type="button" className={styles.motion} onClick={() => setPaused(value => !value)}>
+            <span aria-hidden="true">{paused ? "▶" : "Ⅱ"}</span> {paused ? "Resume flow" : "Pause flow"}
+          </button>
+        </div>
+        <div className={styles.main}>
+          {graph.failover && (
+            <div className={styles.simulate} role="group" aria-label="Simulate regional availability">
+              <span>Simulate routing</span>
+              <button type="button" aria-pressed={!failover} onClick={() => { setFailover(false); setSelection(null); }}>
+                Normal operation
+              </button>
+              <button type="button" aria-pressed={failover} onClick={() => { setFailover(true); setSelection(null); }}>
+                Primary down
+              </button>
+            </div>
+          )}
           <div key={example.id} role="group" aria-label={example.label + " architecture"} className={styles.map}
             data-paused={paused} style={{ "--rows": graph.mobileRows } as CSSProperties}>
-            <Connections graph={graph} selected={selection} onSelect={inspect} />
-            <Connections graph={graph} selected={selection} onSelect={inspect} compact />
+            <Connections graph={graph} failover={failover} selected={selection} onSelect={inspect} />
+            <Connections graph={graph} failover={failover} selected={selection} onSelect={inspect} compact />
             {graph.nodes.map((node, n) => {
               const destinations = graph.connections.filter(c => c.from === node.id)
                 .map(c => graph.nodes.find(other => other.id === c.to)?.label);
@@ -166,7 +182,7 @@ export function MeridianFlow() {
             })}
           </div>
           <div className={styles.legend}>
-            <span>{graph.summary}</span>
+            <span aria-live="polite">{failover && graph.failover ? graph.failover.summary : graph.summary}</span>
             <Link href={workflowTarget("design", example.id)}>View {example.label} architecture <span aria-hidden="true">→</span></Link>
           </div>
         </div>

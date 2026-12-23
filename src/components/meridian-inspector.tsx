@@ -18,14 +18,21 @@ function serviceAction(id: ScenarioId, node: Service) {
     case "users": return { href: "/avd", text: "Model desktop costs" };
     case "entra": return { href: "/avd#avd-identity", text: "Review identity requirements" };
     case "broker": return { href: "/avd#avd-architecture", text: "Explore the desktop design" };
-    case "client": return { href: "/architectures/serverless-api#serverless-guide", text: "Review API sizing" };
+    case "client": return id === "serverless-api"
+      ? { href: "/architectures/serverless-api#serverless-guide", text: "Review API sizing" }
+      : { href: workflowTarget("estimate", id), text: "Open this public example" };
     default: {
       const service = {
+        kubernetes: node.id === "system" ? "Azure Kubernetes Service" : "Virtual Machines",
+        redis: "Redis Cache", disk: "Storage", sql: "SQL Database", gpu: "Virtual Machines", private: "Virtual Network",
         gateway: "ExpressRoute", vnet: "Virtual Network", hosts: "Virtual Machines",
         files: "Storage", blob: "Storage", logs: "Log Analytics", api: "API Management",
         functions: "Functions", cosmos: "Azure Cosmos DB", events: "Event Hubs",
       }[node.kind];
-      return { href: serviceRates(id, service), text: "View " + service + " rates" };
+      const region = node.kind === "gpu" ? "eastus" : node.kind === "private" ? "global" :
+        id === "canada-dr" && (node.id === "standby" || node.id === "secondary") ? "canadaeast" : undefined;
+      const label = node.kind === "redis" ? "Managed Redis" : service;
+      return { href: serviceRates(id, service, region), text: "View " + label + " rates" };
     }
   }
 }

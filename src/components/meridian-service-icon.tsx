@@ -9,6 +9,9 @@ const palette = {
   api: ["#6ce9f7", "#087d96"], functions: ["#ffdf84", "#e58e1e"],
   events: ["#d1acff", "#754aca"], cosmos: ["#5df2cf", "#097e84"],
   blob: ["#9ce9ff", "#1274a0"], logs: ["#88baff", "#2158a8"],
+  kubernetes: ["#9abfff", "#3554d5"], redis: ["#ffa9a2", "#bb324c"],
+  disk: ["#ffe39b", "#b77b21"], sql: ["#7cdfff", "#1760ba"],
+  gpu: ["#acffac", "#128363"], private: ["#d5b8ff", "#7542bc"],
 } as const;
 
 export type ServiceKind = keyof typeof palette;
@@ -126,6 +129,56 @@ export function ServiceIcon({ kind }: { kind: ServiceKind }) {
           <path d="M23 14v34a25 10 0 0 0 50 0V14Z" fill={face} strokeWidth="2" />
           <ellipse cx="48" cy="14" rx="25" ry="10" fill={shade} strokeWidth="2" />
           <path d="M23 25a25 10 0 0 0 50 0M23 37a25 10 0 0 0 50 0" strokeWidth="2" />
+        </>;
+      case "kubernetes":
+        return <>
+          <path d="M48 19 24 45H72Z" stroke={light} strokeWidth="4" />
+          {[[48, 17], [24, 46], [72, 46]].map(([x, y]) => <g key={x} transform={`translate(${x} ${y})`}>
+            <path d="M-14-7 0-14 14-7V7L0 14-14 7Z" fill={shade} />
+            <path d="M-14-7 0-14 14-7 0 0Z" fill={light} />
+            <path d="M0 0 14-7V7L0 14Z" fill={face} />
+          </g>)}
+        </>;
+      case "redis":
+        return <>
+          {[45, 30, 15].map(y => <g key={y} transform={`translate(48 ${y})`}>
+            <path d="M-31 0V6L0 17 31 6V0Z" fill={shade} stroke={light} />
+            <path d="M-31 0 0-11 31 0 0 11Z" fill={face} />
+          </g>)}
+          <path d="M49 8 36 16H47L44 23 60 13H50L54 8Z" fill={white} stroke="none" />
+        </>;
+      case "disk":
+        return <>
+          <path d="M14 38 25 9H71L82 38V53H14Z" fill={face} strokeWidth="2" />
+          <path d="M14 38H82V54H14Z" fill={ink} stroke={light} strokeWidth="2" />
+          <path d="M32 16H64L68 30H28Z" fill={shade} />
+          <path d="M36 23H58M23 46H45" strokeWidth="3" />
+          <circle cx="72" cy="46" r="3" fill="#65ffd9" stroke="none" />
+        </>;
+      case "sql":
+        return <>
+          <path d="M21 14V48a27 11 0 0 0 54 0V14Z" fill={face} strokeWidth="2" />
+          <ellipse cx="48" cy="14" rx="27" ry="10" fill={shade} strokeWidth="2" />
+          <path d="M37 31H29V38H37V45H29M59 31V45H67" strokeWidth="3" />
+          <rect x="43" y="31" width="10" height="14" rx="4" strokeWidth="3" />
+          <path d="M49 41 55 48" strokeWidth="3" />
+        </>;
+      case "gpu":
+        return <>
+          {[32, 43, 53, 64].map(x => <path key={x} d={`M${x} 4V12M${x} 51V59M14 ${x - 16}h9m50 0h9`} stroke={light} strokeWidth="4" />)}
+          <rect x="21" y="10" width="54" height="43" rx="6" fill={face} strokeWidth="2" />
+          <rect x="28" y="16" width="40" height="31" rx="3" fill={ink} stroke={light} />
+          {[0, 1, 2, 3, 4, 5].map(i => <rect key={i} x={33 + i % 3 * 11} y={21 + Math.floor(i / 3) * 12}
+            width="8" height="9" rx="1" fill={light} stroke="none" />)}
+        </>;
+      case "private":
+        return <>
+          <path d="M14 39H82" stroke={light} strokeWidth="4" />
+          {[14, 82].map(x => <circle key={x} cx={x} cy="39" r="6" fill={shade} strokeWidth="2" />)}
+          <path d="M35 27V18a13 13 0 0 1 26 0V27" strokeWidth="5" />
+          <rect x="27" y="24" width="42" height="33" rx="6" fill={face} strokeWidth="2" />
+          <circle cx="48" cy="37" r="5" stroke="none" fill={ink} />
+          <path d="M48 38V47" stroke={ink} strokeWidth="5" />
         </>;
       case "logs":
         return <>

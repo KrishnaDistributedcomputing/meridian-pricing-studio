@@ -43,6 +43,7 @@ describe("about page", () => {
   });
 
   it("connects each example to the right design, public run and review steps", () => {
+    expect(scenarios.map(s => s.id).sort()).toEqual(planningExamples.map(e => e.id).sort());
     for (const { id, notes } of scenarios) {
       expect(planningExamples.some(example => example.id === id)).toBe(true);
       for (const step of workflow) expect(notes[step.id].every(text => text.trim())).toBe(true);
@@ -59,6 +60,9 @@ describe("about page", () => {
       expressroute: ["site-a", "site-b", "a-gateway", "b-gateway", "gateway-hub"],
       avd: ["users-identity", "users-broker", "hosts-broker", "hosts-profiles", "hosts-logs"],
       "serverless-api": ["client-api", "api-function", "function-state", "function-events", "function-storage", "function-logs"],
+      "aks-prod": ["client-app", "app-redis", "app-disk", "app-system"],
+      "ai-rag": ["client-retrieval", "retrieval-private", "private-documents", "retrieval-gpu"],
+      "canada-dr": ["client-primary", "primary-database", "database-secondary", "client-standby", "standby-secondary"],
     };
     for (const { id } of scenarios) {
       const { nodes, connections } = topologies[id];
@@ -73,7 +77,10 @@ describe("about page", () => {
       const rates = new URL(workflowTarget("rates", id), "https://example.org").searchParams;
       expect(rates.get("region")).toBe(sample.region);
       expect(rates.get("currency")).toBe(sample.currency);
-      expect(rates.get("service")).toBe({expressroute:"ExpressRoute", avd:"Virtual Machines", "serverless-api":"Functions"}[id]);
+      expect(rates.get("service")).toBe({
+        expressroute: "ExpressRoute", avd: "Virtual Machines", "serverless-api": "Functions",
+        "aks-prod": "Azure Kubernetes Service", "ai-rag": "Virtual Machines", "canada-dr": "Virtual Machines",
+      }[id]);
     }
   });
 

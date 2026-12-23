@@ -65,7 +65,7 @@ export async function checkGuide({page, origin, step}) {
   if (viewport.width < 600) {
     await page.setViewportSize({ width: 320, height: viewport.height });
     const choices = graph.getByRole("group", { name: "Example workload" }).getByRole("button");
-    await expect(choices).toHaveCount(3);
+    await expect(choices).toHaveCount(6);
     expect(await choices.evaluateAll(items => items.every(el => {
       const rect = el.getBoundingClientRect();
       return rect.left >= 0 && rect.right <= innerWidth && el.scrollWidth <= el.clientWidth + 1 &&
@@ -74,10 +74,14 @@ export async function checkGuide({page, origin, step}) {
     await page.setViewportSize(viewport);
   }
   step("About examples replace the service graph and component-specific pricing");
+  // Label, planner ID, service count, route count, keyboard route, service, cost, Calculator note.
   const cases = [
-    ["ExpressRoute", "expressroute", 5, "b-gateway", "b", "second circuit"],
-    ["Virtual Desktop", "avd", 6, "hosts-broker", "profiles", "2,000 GB of profiles"],
-    ["Serverless API", "serverless-api", 7, "function-events", "function", "executions, memory"],
+    ["ExpressRoute", "expressroute", 5, 5, "b-gateway", "b", "second circuit", "both ExpressRoute circuits"],
+    ["Virtual Desktop", "avd", 6, 5, "hosts-broker", "profiles", "2,000 GB of profiles", "Enter 20 hosts"],
+    ["Serverless API", "serverless-api", 7, 6, "function-events", "function", "executions, memory", "five million calls"],
+    ["Production AKS", "aks-prod", 5, 4, "app-system", "app", "six D8s", "four P30 volumes"],
+    ["Enterprise AI", "ai-rag", 5, 4, "retrieval-gpu", "gpu", "in East US in CAD", "4 TB of Hot storage"],
+    ["Disaster recovery", "canada-dr", 5, 5, "client-standby", "secondary", "vCores in Canada East", "billable replication traffic"],
   ];
   const stacked = viewport.width <= 980;
   const inspector = name => graph.getByRole(stacked ? "dialog" : "region", { name });
@@ -87,6 +91,9 @@ export async function checkGuide({page, origin, step}) {
     expressroute: "/architectures/expressroute#provider-costs",
     avd: "/pricing-by-service?service=Storage&region=canadacentral&currency=CAD",
     "serverless-api": "/pricing-by-service?service=Functions&region=eastus&currency=USD",
+    "aks-prod": "/pricing-by-service?service=Virtual+Machines&region=westeurope&currency=EUR",
+    "ai-rag": "/pricing-by-service?service=Virtual+Machines&region=eastus&currency=CAD",
+    "canada-dr": "/pricing-by-service?service=SQL+Database&region=canadaeast&currency=CAD",
   };
   await button("Costing steps").click();
   await expect(panel).toBeFocused();
@@ -95,7 +102,7 @@ export async function checkGuide({page, origin, step}) {
     await expect(button("ExpressRoute")).toBeFocused();
   }
   await nodes.nth(4).click();
-  for (const [label, id, count, route, service, cost] of cases) {
+  for (const [label, id, count, routeCount, route, service, cost, note] of cases) {
     step("explore " + label + " while keeping the costing sheet selected");
     await button(label).click();
     const map = graph.getByRole("group", { name: label + " architecture", exact: true });
@@ -104,6 +111,7 @@ export async function checkGuide({page, origin, step}) {
     await expect(map.locator('svg:visible [data-route="' + route + '"]')).toHaveCount(1);
     await expect(graph.getByRole("link", {name: "View " + label + " architecture"})).toHaveAttribute("href", "/architectures/" + id);
     await expect(panel).not.toContainText("What to cost");
+    await expect(panel).toContainText(note);
     const services = map.locator("button[data-service]");
     expect(await services.evaluateAll(items => items.every((el, i) => {
       const a = el.getBoundingClientRect();
@@ -130,7 +138,7 @@ export async function checkGuide({page, origin, step}) {
     // Straight SVG lines can have a zero-width or zero-height bounding box.
     // Check the actual hit target halfway along each rendered path.
     const arrows = map.locator("svg:visible [data-route]");
-    await expect(arrows).toHaveCount(id === "serverless-api" ? 6 : 5);
+    await expect(arrows).toHaveCount(routeCount);
     await map.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
     const points = await arrows.evaluateAll(items => items.map(g => {
       const line = g.querySelector("path");
@@ -149,6 +157,18 @@ export async function checkGuide({page, origin, step}) {
     await expect(panel).toContainText("Build the costing sheet");
     await expect(nodes.nth(4)).toHaveAttribute("aria-pressed", "true");
   }
+  step("simulate regional failover and return to normal operation");
+  const primary = graph.locator('svg:visible [data-route="client-primary"]');
+  const standby = graph.locator('svg:visible [data-route="client-standby"]');
+  await expect(standby).toHaveAttribute("data-idle", "true");
+  await button("Primary down").click();
+  await expect(graph).toContainText("clients use Canada East");
+  await expect(primary).toHaveAttribute("data-idle", "true");
+  await expect(standby).toHaveAttribute("data-idle", "false");
+  await button("Normal operation").click();
+  await expect(primary).toHaveAttribute("data-idle", "false");
+  await expect(standby).toHaveAttribute("data-idle", "true");
+
   step("move from a retail draft to the customer costing sheet and Excel upload");
   await button("ExpressRoute").click();
   await nodes.nth(3).click();
