@@ -21,7 +21,7 @@ describe("app navigation", () => {
     expect(isNavActive("/azure-resources", link.href)).toBe(true);
   });
 
-  it("keeps only pricing links in the estimate sidebar and moves each other destination to More tools", () => {
+  it("keeps pricing links in the estimate navigation and avoids repeating the separate Home shortcut", () => {
     for (const role of ["member", "admin"] as const) {
       for (const platformAdmin of [false, true]) {
         const { primary, more } = estimateNav(role, platformAdmin);
@@ -32,7 +32,7 @@ describe("app navigation", () => {
         expect(costs.find(item => item.href === "/catalog")?.entry).toBe("/pricing-by-service");
         const links = [...costs, ...more.flatMap(group => group.items)];
         const original = [...appNav(role), ...accountNav(role, platformAdmin)];
-        expect(links.map(item => item.href).sort()).toEqual([...original.map(item => item.href), "/settings#formats", "/"].sort());
+        expect(links.map(item => item.href).sort()).toEqual([...original.map(item => item.href), "/settings#formats"].sort());
         expect(links.some(item => item.href === "/azure-resources")).toBe(platformAdmin);
       }
     }

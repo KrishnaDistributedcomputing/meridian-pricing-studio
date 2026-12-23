@@ -78,4 +78,33 @@ export async function checkReview({page, origin, id, step, adminPassword}) {
   await expect(rows.first().locator("td")).toHaveText("No data");
   await expect(rows.last().locator("td")).toHaveText("0");
   await fits(page);
+
+  step("sign in from the cost models section without leaving the homepage");
+  const signIn = async () => {
+    await page.locator('input[name="username"]').fill("admin");
+    await page.locator('input[name="password"]').fill(adminPassword);
+    await page.locator("form.auth-form button[type=submit]").click();
+    await expect(page.locator(".topbar .account-menu > button")).toBeVisible();
+    await expect(page.locator("form.auth-form")).toHaveCount(0);
+  };
+  await page.context().clearCookies();
+  const session = page.waitForResponse(r => r.url().endsWith("/api/auth/session"));
+  await page.goto("/#cost-models");
+  await session;
+  await page.locator(".topbar").getByRole("link", {name: "Sign in", exact: true}).click();
+  await expect(page.getByRole("dialog", {name: "Sign in", exact: true})).toBeVisible();
+  await signIn();
+  await expect(page).toHaveURL(origin + "/#cost-models");
+  await expect(page.locator("#cost-models")).toBeVisible();
+  await fits(page);
+
+  step("ordinary sign-in opens Home and preserves a direct path to the workspace");
+  await page.context().clearCookies();
+  await page.goto("/login");
+  await signIn();
+  await expect(page).toHaveURL(origin + "/");
+  await page.locator(".topbar .account-menu > button").click();
+  const accountMenu = page.locator(".topbar .account-menu");
+  await expect(accountMenu.getByText("Calculator estimates", {exact: true})).toHaveAttribute("href", "/estimates");
+  await expect(accountMenu.getByText("Start an estimate", {exact: true})).toHaveAttribute("href", "/studio");
 }

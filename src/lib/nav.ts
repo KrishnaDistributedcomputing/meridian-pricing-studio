@@ -78,7 +78,6 @@ export function accountNav(_role: AppRole, platformAdmin = false): NavItem[] {
 /** Keep the review sidebar short. Every other authorized link stays in More tools. */
 export function estimateNav(role: AppRole, platformAdmin = false) {
   const remaining = new Map([...appNav(role), ...accountNav(role, platformAdmin)].map(item => [item.href, item]));
-  remaining.set("/", { href: "/", entry: "/?home=public", label: "Public home" });
   remaining.set("/settings#formats", { href: "/settings#formats", label: "Display formats" });
 
   function group(label: string, ...paths: string[]): NavGroup {
@@ -98,7 +97,7 @@ export function estimateNav(role: AppRole, platformAdmin = false) {
   ];
   const more = [
     group("Planning", "/assistant", "/agents", "/architectures", "/studio/changes", "/capacity"),
-    group("Guides & help", "/demo", "/engines", "/guide", "/docs", "/feedback", "/"),
+    group("Guides & help", "/demo", "/engines", "/guide", "/docs", "/feedback"),
     group("Workspace", "/customers", "/organization", "/audit", "/admin", "/azure-resources"),
     group("Preferences", "/settings", "/settings#formats"),
   ];

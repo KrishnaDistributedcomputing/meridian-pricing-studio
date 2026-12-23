@@ -51,9 +51,34 @@ export async function checkImports({ page, origin, step }) {
   await expect(submit).toBeDisabled();
   expect(await versions()).toEqual([1, 2]);
 
-  step("workbooks keep their original prices and bytes");
+  step("open and reload the homepage after the signed-in session resolves");
+  const account = page.locator(".topbar .account-menu > button");
+  const mobile = page.viewportSize().width < 700;
+  async function expectHome() {
+    await expect(account).toBeVisible();
+    await expect(page.locator("#home-title")).toBeVisible();
+    await expect(page.locator(".topbar .brand")).toHaveAttribute("href", "/");
+    await expect(page).toHaveURL(origin + "/");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  }
   await page.goto("/");
+  await expectHome();
+  await page.reload();
+  await expectHome();
+
+  step("navigate deliberately between the homepage and the saved estimate list");
+  if (mobile) await page.getByRole("button", { name: "Open menu", exact: true }).click();
+  const saved = page.locator(".topbar").getByRole("link", { name: "Saved estimates", exact: true });
+  await expect(saved).toHaveAttribute("href", "/estimates");
+  await saved.click();
   await expect(page).toHaveURL(origin + "/estimates");
+  if (mobile) await page.getByRole("button", { name: "Open navigation", exact: true }).click();
+  await page.locator(".estimate-sidebar").getByRole("link", { name: "Home", exact: true }).click();
+  await expectHome();
+  await page.getByRole("link", { name: "Open saved estimates" }).click();
+  await expect(page).toHaveURL(origin + "/estimates");
+
+  step("workbooks keep their original prices and bytes");
   const upload = page.locator(`a[href="/estimates/${id}?upload=1"]`);
   await expect(upload).toBeVisible();
   await expect(page.locator(`a[href^="/estimates/${id}?refresh="]`)).toHaveCount(0);
