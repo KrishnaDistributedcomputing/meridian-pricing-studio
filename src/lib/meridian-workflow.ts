@@ -26,7 +26,7 @@ export const workflow = [
     input: "Meter rates, usage and pricing tiers",
     detail: "Review the line items, monthly charges and upfront commitments. Missing rates leave a subtotal. From here, pricing validation and deployment planning can proceed in parallel.",
     output: "A planning estimate with exclusions",
-    action: "Run this public example",
+    action: "Open this public example",
   },
   {
     id: "calculator", name: "Azure Calculator", title: "Confirm the customer price",

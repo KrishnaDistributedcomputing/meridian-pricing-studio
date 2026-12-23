@@ -49,6 +49,18 @@ export async function checkGuide({page, origin, step}) {
         return a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
       });
   }))).toBe(true);
+  const viewport = page.viewportSize();
+  if (viewport.width < 600) {
+    await page.setViewportSize({ width: 320, height: viewport.height });
+    const choices = graph.getByRole("group", { name: "Example workload" }).getByRole("button");
+    await expect(choices).toHaveCount(3);
+    expect(await choices.evaluateAll(items => items.every(el => {
+      const rect = el.getBoundingClientRect();
+      return rect.left >= 0 && rect.right <= innerWidth && el.scrollWidth <= el.clientWidth + 1 &&
+        el.scrollHeight <= el.clientHeight + 1 && rect.height >= 40;
+    }))).toBe(true);
+    await page.setViewportSize(viewport);
+  }
   await nodes.nth(3).click();
   await expect(panel).toContainText("carrier charges");
   await button("Virtual Desktop").click();

@@ -96,8 +96,9 @@
   .flow { width: calc(100% - 28px); }
   .board { border-radius: 14px; }
   .toolbar { padding: 10px 8px; }
-  .scenarios { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .scenarios { width: 100%; display: grid; grid-template-columns: minmax(max-content, 1fr) repeat(2, minmax(0, 1fr)); }
   .toolbar button { font-size: 13px; padding: 6px 4px; height: 100%; }
+  .scenarios button { min-width: 0; overflow-wrap: anywhere; }
   .main .motion { margin: 0 auto; padding: 4px 12px; min-height: 32px; }
   .map { min-height: 580px; }
   .wide { display: none; }
