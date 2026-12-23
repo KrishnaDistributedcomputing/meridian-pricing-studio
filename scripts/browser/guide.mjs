@@ -34,6 +34,15 @@ export async function checkGuide({page, origin, step}) {
 
   step("browse the public About diagram with reduced motion");
   await page.goto("/about#how-it-works");
+  const topics = page.getByRole("navigation", {name:"About page sections"});
+  expect(await topics.getByRole("link").evaluateAll(links =>
+    links.length === 4 && links.every(a => document.querySelector(a.hash)?.tagName === "H2")
+  )).toBe(true);
+  await topics.getByRole("link", {name:"Questions"}).click();
+  const firstQuestion = page.locator("main details").first();
+  await firstQuestion.locator("summary").click();
+  await expect(firstQuestion.locator("p")).toBeVisible();
+  await page.getByRole("link", {name:"Back to diagram"}).click();
   const graph = page.locator("#how-it-works");
   const nodes = graph.getByRole("group", {name: "Meridian workflow steps"}).getByRole("button");
   const panel = graph.getByRole("region", {name: "Step details"});
@@ -70,7 +79,24 @@ export async function checkGuide({page, origin, step}) {
     ["Virtual Desktop", "avd", 6, "hosts-broker", "profiles", "2,000 GB of profiles"],
     ["Serverless API", "serverless-api", 7, "function-events", "function", "executions, memory"],
   ];
+  const stacked = viewport.width <= 980;
+  const inspector = name => graph.getByRole(stacked ? "dialog" : "region", { name });
+  const component = inspector("Component details");
+  const connection = inspector("Connection details");
+  const destination = {
+    expressroute: "/architectures/expressroute#provider-costs",
+    avd: "/pricing-by-service?service=Storage&region=canadacentral&currency=CAD",
+    "serverless-api": "/pricing-by-service?service=Functions&region=eastus&currency=USD",
+  };
+  await button("Costing steps").click();
+  await expect(panel).toBeFocused();
+  if (stacked) {
+    await panel.getByRole("button", {name: "Back to diagram"}).click();
+    await expect(button("ExpressRoute")).toBeFocused();
+  }
+  await nodes.nth(4).click();
   for (const [label, id, count, route, service, cost] of cases) {
+    step("explore " + label + " while keeping the costing sheet selected");
     await button(label).click();
     const map = graph.getByRole("group", { name: label + " architecture", exact: true });
     await expect(map).toBeVisible();
@@ -78,7 +104,7 @@ export async function checkGuide({page, origin, step}) {
     await expect(map.locator('svg:visible [data-route="' + route + '"]')).toHaveCount(1);
     await expect(graph.getByRole("link", {name: "View " + label + " architecture"})).toHaveAttribute("href", "/architectures/" + id);
     await expect(panel).not.toContainText("What to cost");
-    const services = map.getByRole("button");
+    const services = map.locator("button[data-service]");
     expect(await services.evaluateAll(items => items.every((el, i) => {
       const a = el.getBoundingClientRect();
       return a.left >= 0 && a.right <= innerWidth && el.scrollHeight <= el.clientHeight + 2 &&
@@ -87,10 +113,41 @@ export async function checkGuide({page, origin, step}) {
           return a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
         });
     }))).toBe(true);
-    await map.locator('[data-service="' + service + '"]').click();
-    await expect(panel).toContainText("What to cost");
-    await expect(panel).toContainText(cost);
-    await expect(panel.getByRole("link")).toHaveAttribute("href", "/architectures/" + id);
+    const card = map.locator('[data-service="' + service + '"]');
+    await card.click();
+    await expect(component).toContainText("What to cost");
+    await expect(component).toContainText(cost);
+    await expect(component.getByRole("link")).toHaveAttribute("href", destination[id]);
+    await component.getByRole("button", {name: /^(To|From) /}).first().click();
+    await expect(connection).toContainText("Explore either component");
+    await connection.getByRole("button").last().click();
+    await expect(component).toContainText("What to cost");
+    await page.keyboard.press("Escape");
+    await expect(card).toBeFocused();
+    await expect(panel).toContainText("Step 5 of 7");
+
+    step("check " + label + " arrow hit areas and keyboard controls");
+    // Straight SVG lines can have a zero-width or zero-height bounding box.
+    // Check the actual hit target halfway along each rendered path.
+    const arrows = map.locator("svg:visible [data-route]");
+    await expect(arrows).toHaveCount(id === "serverless-api" ? 6 : 5);
+    await map.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    const points = await arrows.evaluateAll(items => items.map(g => {
+      const line = g.querySelector("path");
+      const p = line.getPointAtLength(line.getTotalLength() / 2).matrixTransform(line.getScreenCTM());
+      return { x:p.x, y:p.y, hit:document.elementFromPoint(p.x,p.y)?.closest("[data-route]") === g };
+    }));
+    expect(points.every(p => p.hit)).toBe(true);
+    await page.mouse.click(points[0].x, points[0].y);
+    await expect(connection).toContainText("What to cost");
+    await connection.getByRole("button", { name: stacked ? "Back to diagram" : "Back to step 5" }).click();
+    const arrow = map.locator('svg:visible [data-route="' + route + '"]');
+    await arrow.press("Enter");
+    await expect(connection.getByRole("heading").first()).toHaveText((await arrow.getAttribute("aria-label")).replace(" to ", " → "));
+    await page.keyboard.press("Escape");
+    await expect(arrow).toBeFocused();
+    await expect(panel).toContainText("Build the costing sheet");
+    await expect(nodes.nth(4)).toHaveAttribute("aria-pressed", "true");
   }
   step("move from a retail draft to the customer costing sheet and Excel upload");
   await button("ExpressRoute").click();

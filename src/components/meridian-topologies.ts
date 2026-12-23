@@ -12,12 +12,14 @@ export type Service = {
   narrow: [number, number];
 };
 
-type Connection = {
+export type Connection = {
   from: string;
   to: string;
   wide: string;
   narrow: string;
   color: string;
+  role: string;
+  cost: string;
 };
 
 export type Topology = {
@@ -29,8 +31,8 @@ export type Topology = {
 
 // The desktop canvas is 800 × 400. Mobile uses two columns and 180 units per row.
 // The same endpoints drive the diagram, highlights and accessible connection list.
-function link(from: string, to: string, wide: string, narrow: string, color = "#72dcff"): Connection {
-  return { from, to, wide, narrow, color };
+function link(from: string, to: string, wide: string, narrow: string, role: string, cost: string, color = "#72dcff"): Connection {
+  return { from, to, wide, narrow, color, role, cost };
 }
 const purple = "#c3a7ff", mint = "#6cebd3", amber = "#ffca75";
 
@@ -56,11 +58,21 @@ export const topologies: Record<ScenarioId, Topology> = {
         cost: "Add any peering, security appliances and traffic processing used by the design." },
     ],
     connections: [
-      link("site", "a", "M100 128 V110 Q100 92 118 92 H212", "M200 160 V170 Q200 180 190 180 H110 Q100 180 100 190 V195", mint),
-      link("site", "b", "M100 272 V290 Q100 308 118 308 H212", "M200 160 V170 Q200 180 210 180 H290 Q300 180 300 190 V195", purple),
-      link("a", "gateway", "M382 92 H482 Q500 92 500 110 V122", "M100 340 C100 360 173 350 173 375", mint),
-      link("b", "gateway", "M382 308 H482 Q500 308 500 290 V278", "M300 340 C300 360 227 350 227 375", purple),
-      link("gateway", "hub", "M582 200 H612", "M200 520 V555"),
+      link("site", "a", "M100 128 V110 Q100 92 118 92 H212", "M200 160 V170 Q200 180 190 180 H110 Q100 180 100 190 V195",
+        "Your edge router sends traffic to Azure through the first peering site.",
+        "Ask the provider for local access and cross-connect fees at site A.", mint),
+      link("site", "b", "M100 272 V290 Q100 308 118 308 H212", "M200 160 V170 Q200 180 210 180 H290 Q300 180 300 190 V195",
+        "The second peering site gives your network another path if site A fails.",
+        "Get a separate quote for site B at the bandwidth needed during failover.", purple),
+      link("a", "gateway", "M382 92 H482 Q500 92 500 110 V122", "M100 340 C100 360 173 350 173 375",
+        "Circuit A carries traffic over private peering to the Azure gateway.",
+        "Check site A’s billing zone, circuit speed and data plan. Include outbound data if metered.", mint),
+      link("b", "gateway", "M382 308 H482 Q500 308 500 290 V278", "M300 340 C300 360 227 350 227 375",
+        "Circuit B reaches the same gateway through a different peering site.",
+        "Price circuit B in its own billing zone. Count the shared gateway only once.", purple),
+      link("gateway", "hub", "M582 200 H612", "M200 520 V555",
+        "The gateway forwards traffic into the hub for routing to private workloads.",
+        "Check gateway hours and capacity. Include any firewall processing or peering along the route."),
     ],
   },
   avd: {
@@ -87,11 +99,21 @@ export const topologies: Record<ScenarioId, Topology> = {
         cost: "Estimate log ingestion and any additional retention." },
     ],
     connections: [
-      link("users", "identity", "M120 164 V230", "M184 90 H210", purple),
-      link("users", "broker", "M202 92 H312", "M100 160 V195"),
-      link("hosts", "broker", "M598 92 H488", "M216 270 H190"),
-      link("hosts", "profiles", "M680 164 V230", "M300 340 V375", mint),
-      link("hosts", "logs", "M620 164 C575 224 400 172 400 230", "M260 340 Q260 360 240 360 H115 Q100 360 100 375", amber),
+      link("users", "identity", "M120 164 V230", "M184 90 H210",
+        "The desktop client asks Microsoft Entra ID to verify the user’s identity.",
+        "Check which users already have licences for the sign-in policies you require.", purple),
+      link("users", "broker", "M202 92 H312", "M100 160 V195",
+        "After sign-in, the client connects to the gateway to open the selected desktop.",
+        "Check each user’s desktop access rights before adding any per-user fees."),
+      link("hosts", "broker", "M598 92 H488", "M216 270 H190",
+        "The selected host opens an outbound connection to the gateway to join the user’s session.",
+        "Use concurrent sessions and the host schedule to estimate VM hours. Check outbound data transfer."),
+      link("hosts", "profiles", "M680 164 V230", "M300 340 V375",
+        "At sign-in, the host opens the user’s FSLogix profile on Azure Files.",
+        "Check profile size per user and peak read and write activity when many users sign in.", mint),
+      link("hosts", "logs", "M620 164 C575 224 400 172 400 230", "M260 340 Q260 360 240 360 H115 Q100 360 100 375",
+        "Hosts send session and performance data to Log Analytics for troubleshooting.",
+        "Estimate daily log volume across all running hosts and check retention charges.", amber),
     ],
   },
   "serverless-api": {
@@ -121,12 +143,24 @@ export const topologies: Record<ScenarioId, Topology> = {
         cost: "Allow for ingestion, sampling and log retention." },
     ],
     connections: [
-      link("client", "api", "M182 92 H212", "M184 90 H210"),
-      link("api", "function", "M382 92 H412", "M300 160 V195"),
-      link("function", "state", "M582 92 H612", "M216 270 H190", mint),
-      link("function", "events", "M554 164 C554 200 680 184 680 230", "M300 340 V375", purple),
-      link("function", "storage", "M500 164 C500 200 400 190 400 230", "M260 340 Q260 360 240 360 H115 Q100 360 100 375", mint),
-      link("function", "logs", "M446 164 Q446 190 420 190 H146 Q120 190 120 230", "M384 270 Q392 270 392 278 V522 Q392 540 374 540 H220 Q200 540 200 555", amber),
+      link("client", "api", "M182 92 H212", "M184 90 H210",
+        "Clients send HTTPS requests to API Management for validation and rate limiting.",
+        "Count monthly requests including retries. Check that the gateway tier can handle peak traffic."),
+      link("api", "function", "M382 92 H412", "M300 160 V195",
+        "The gateway forwards accepted requests to the function for processing.",
+        "Count executions including retries. Check average runtime and memory per execution."),
+      link("function", "state", "M582 92 H612", "M216 270 H190",
+        "The function saves the record and its pending event together in Cosmos DB.",
+        "Measure request units for both writes and check how much data you retain.", mint),
+      link("function", "events", "M554 164 C554 200 680 184 680 230", "M300 340 V375",
+        "After the database write succeeds, the function publishes the event to Event Hubs.",
+        "Check events per request, message size and peak events per second to size throughput.", purple),
+      link("function", "storage", "M500 164 C500 200 400 190 400 230", "M260 340 Q260 360 240 360 H115 Q100 360 100 375",
+        "The Functions runtime reads and writes blobs to coordinate running instances.",
+        "Estimate stored data and monthly read and write operations for the host storage account.", mint),
+      link("function", "logs", "M446 164 Q446 190 420 190 H146 Q120 190 120 230", "M384 270 Q392 270 392 278 V522 Q392 540 374 540 H220 Q200 540 200 555",
+        "The function sends traces and errors to Log Analytics so you can investigate failures.",
+        "Estimate daily data volume after sampling and choose how long to keep the logs.", amber),
     ],
   },
 };

@@ -67,7 +67,7 @@ export const scenarios: Scenario[] = [
     id: "expressroute", label: "ExpressRoute", location: "East US · USD",
     notes: {
       workload: ["2 circuits", "Plan two circuits in East US. The recovery targets are 120 minutes to restore service and 15 minutes of data loss."],
-      design: ["Diverse paths", "Trace the on-premises routers through independent peering locations to Azure gateways. Check for a shared failure point."],
+      design: ["Diverse paths", "Trace the on-premises routers through independent peering locations to the shared Azure gateway. Check for a shared failure point."],
       rates: ["East US · USD", "Review circuit bandwidth, gateway hours and outbound traffic separately. Request a quote from each connectivity provider."],
       estimate: ["Carrier fees open", "The Azure subtotal excludes missing carrier charges. A second circuit does not automatically fund a second region."],
       calculator: ["Circuit + gateway", "Add both ExpressRoute circuits and the East US gateway. Match bandwidth and data plan. Record carrier fees separately."],
@@ -107,10 +107,15 @@ const rateExamples: Record<ScenarioId, [string, string, string]> = {
   "serverless-api": ["Functions", "eastus", "USD"],
 };
 
+export function serviceRates(id: ScenarioId, service: string) {
+  const [, region, currency] = rateExamples[id];
+  return catalogSelection(CATALOG_ENTRY, "", service, region, currency);
+}
+
 export function workflowTarget(step: StepId, id: ScenarioId) {
   switch (step) {
     case "design": return "/architectures/" + id;
-    case "rates": return catalogSelection(CATALOG_ENTRY, "", ...rateExamples[id]);
+    case "rates": return serviceRates(id, rateExamples[id][0]);
     case "estimate": return "/agents?example=" + id + "#examples";
     case "calculator": return azureCalculator;
     case "baseline": return "/estimates";

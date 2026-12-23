@@ -35,6 +35,9 @@ describe("about page", () => {
     expect(html).toContain("How Meridian works");
     expect(html).toContain("Meridian does not deploy Azure resources.");
     expect(html.match(/data-step="/g)).toHaveLength(7);
+    expect(html).toContain("Costing steps");
+    expect(html.match(/data-service="/g)).toHaveLength(5);
+    expect(html.match(/aria-label="Circuit B to ER gateway"/g)).toHaveLength(2);
     expect(workflow.map(step => step.id)).toEqual(["workload", "design", "rates", "estimate", "calculator", "baseline", "plan"]);
     for (const step of workflow) expect(html).toContain('data-step="' + step.id + '"');
   });
@@ -64,6 +67,8 @@ describe("about page", () => {
       expect(nodes.every(n => n.role && n.cost)).toBe(true);
       expect(connections.map(c => c.from + "-" + c.to)).toEqual(expected[id]);
       expect(connections.every(c => ids.has(c.from) && ids.has(c.to) && c.wide && c.narrow)).toBe(true);
+      expect(connections.every(c => c.role.trim() && c.cost.trim())).toBe(true);
+      expect(new Set(connections.map(c => c.cost)).size).toBe(connections.length);
       const sample = planningExamples.find(e => e.id === id)!;
       const rates = new URL(workflowTarget("rates", id), "https://example.org").searchParams;
       expect(rates.get("region")).toBe(sample.region);

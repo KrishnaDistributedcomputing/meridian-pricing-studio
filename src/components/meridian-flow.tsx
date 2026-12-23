@@ -1,76 +1,136 @@
 "use client";
 
-import { useId, useRef, useState, type CSSProperties } from "react";
+import { useId, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import Link from "next/link";
 import { azureCalculator, scenarios, workflow, workflowTarget } from "@/lib/meridian-workflow";
 import { FlowIcon } from "./meridian-flow-icons";
 import { ServiceIcon } from "./meridian-service-icon";
-import { topologies, type Service, type Topology } from "./meridian-topologies";
+import { topologies, type Topology } from "./meridian-topologies";
+import { Inspector, connectionName, type Selection } from "./meridian-inspector";
 import styles from "./meridian-flow.module.css";
 
-function Connections({ graph, selected, compact }: { graph: Topology; selected?: string; compact?: boolean }) {
+const stacked = "(max-width: 980px)";
+function subscribeToLayout(update: () => void) {
+  const query = window.matchMedia(stacked);
+  query.addEventListener("change", update);
+  return () => query.removeEventListener("change", update);
+}
+
+type Origin = HTMLButtonElement | SVGGElement;
+type MapProps = {
+  graph: Topology;
+  selected: Selection | null;
+  onSelect: (item: Selection, source: Origin) => void;
+  compact?: boolean;
+};
+
+function Connections({ graph, selected, onSelect, compact }: MapProps) {
   const marker = useId();
   return (
     <svg className={compact ? styles.small : styles.wide}
       viewBox={compact ? "0 0 400 " + graph.mobileRows * 180 : "0 0 800 400"}
-      fill="none" preserveAspectRatio="none" aria-hidden="true">
+      fill="none" preserveAspectRatio="none" role="group" aria-label="Traffic connections">
       <defs>
         <marker id={marker} markerWidth="11" markerHeight="11" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse">
           <path d="M0 0 10 5 0 10 2 5Z" fill="#e8f6ff" />
         </marker>
       </defs>
-      {graph.connections.map(({ from, to, wide, narrow, color }) => (
-        <g key={from + "-" + to} data-route={from + "-" + to} stroke={color}
-          opacity={!selected || selected === from || selected === to ? 1 : .27}>
-          <path d={compact ? narrow : wide} strokeWidth="2" markerEnd={"url(#" + marker + ")"} />
-          <path d={compact ? narrow : wide} className={styles.stream} strokeLinecap="round" strokeWidth="4" />
-        </g>
-      ))}
+      {graph.connections.map(route => {
+        const { from, to, color } = route;
+        const d = compact ? route.narrow : route.wide;
+        const active = !selected || selected === route ||
+          ("id" in selected && (selected.id === from || selected.id === to));
+        const name = connectionName(graph.nodes, route);
+        return (
+          <g key={from + "-" + to} data-route={from + "-" + to} stroke={color}
+            className={styles.route} opacity={active ? 1 : .42}
+            role="button" tabIndex={0} aria-label={name.replace(" → ", " to ")} aria-pressed={selected === route}
+            onClick={event => onSelect(route, event.currentTarget)}
+            onKeyDown={event => {
+              if (event.key !== "Enter" && event.key !== " ") return;
+              event.preventDefault();
+              if (!event.repeat) onSelect(route, event.currentTarget);
+            }}>
+            <title>{name}</title>
+            <path d={d} strokeWidth="2.5" markerEnd={"url(#" + marker + ")"} />
+            <path d={d} className={styles.stream} strokeLinecap="round" strokeWidth="4" />
+            <path d={d} className={styles.hit} stroke="transparent" strokeWidth="28" strokeLinecap="round"
+              vectorEffect="non-scaling-stroke" />
+          </g>
+        );
+      })}
     </svg>
   );
 }
 
-const design = workflow.findIndex(item => item.id === "design");
-
 export function MeridianFlow() {
   const [index, setIndex] = useState(0);
   const [example, setExample] = useState(scenarios[0]);
-  const [service, setService] = useState<Service | null>(null);
+  const [selection, setSelection] = useState<Selection | null>(null);
   const [paused, setPaused] = useState(false);
+  const compact = useSyncExternalStore(subscribeToLayout, () => window.matchMedia(stacked).matches, () => false);
+  const origin = useRef<Origin | null>(null);
+  const toolbar = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const step = workflow[index];
   const graph = topologies[example.id];
   const detailId = useId();
 
-  function choose(n: number, reveal = false, node: Service | null = null) {
+  function inspect(item: Selection, source: Origin) {
+    origin.current = source;
+    setSelection(selection === item ? null : item);
+  }
+
+  function dismiss() {
+    setSelection(null);
+    requestAnimationFrame(() => {
+      const source = origin.current;
+      if (source?.getClientRects().length) source.focus({ preventScroll: true });
+      else toolbar.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+    });
+  }
+
+  function choose(n: number, reveal = false) {
     setIndex(n);
-    setService(node);
-    if (reveal && window.matchMedia("(max-width: 980px)").matches) {
-      requestAnimationFrame(() => panel.current?.scrollIntoView({ block: "nearest" }));
+    setSelection(null);
+    if (reveal) {
+      requestAnimationFrame(() => {
+        panel.current?.focus({ preventScroll: true });
+        panel.current?.scrollIntoView({ block: compact ? "start" : "nearest" });
+      });
     }
   }
 
+  function showDiagram() {
+    toolbar.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
+    toolbar.current?.scrollIntoView({ block: "start" });
+  }
+
   return (
-    <section className={styles.flow} id="how-it-works" aria-labelledby="workflow-heading">
+    <section className={styles.flow} id="how-it-works" aria-labelledby="workflow-heading"
+      onKeyDown={event => { if (event.key === "Escape" && selection && !compact) dismiss(); }}>
       <div className={styles.heading}>
         <div className={styles.kicker}>About Meridian</div>
         <h1 id="workflow-heading">How Meridian works</h1>
-        <p>Choose an architecture and explore what drives its cost. After Meridian generates a draft, build the customer costing sheet in{" "}
+        <p>Choose an example and select any service or arrow to see what to cost. Use the draft to build your sheet in{" "}
           <a href={azureCalculator} target="_blank" rel="noopener noreferrer">Azure Pricing Calculator <span aria-hidden="true">↗</span></a>
           {" "}and upload the Excel export to Meridian.</p>
       </div>
       <div className={styles.board}>
         <div className={styles.main}>
-          <div className={styles.toolbar}>
+          <div className={styles.toolbar} ref={toolbar}>
             <div className={styles.scenarios} role="group" aria-label="Example workload">
               {scenarios.map(item => (
                 <button type="button" key={item.id} aria-pressed={example.id === item.id} onClick={() => {
                   setExample(item);
-                  setService(null);
+                  setSelection(null);
                 }}>{item.label}</button>
               ))}
             </div>
+            <button className={styles.jump} type="button" onClick={() => choose(index, true)}>
+              Costing steps <span aria-hidden="true">↓</span>
+            </button>
             <span className={styles.reduced}>Reduced motion</span>
             <button type="button" className={styles.motion} onClick={() => setPaused(value => !value)}>
               <span aria-hidden="true">{paused ? "▶" : "Ⅱ"}</span> {paused ? "Resume flow" : "Pause flow"}
@@ -78,8 +138,8 @@ export function MeridianFlow() {
           </div>
           <div key={example.id} role="group" aria-label={example.label + " architecture"} className={styles.map}
             data-paused={paused} style={{ "--rows": graph.mobileRows } as CSSProperties}>
-            <Connections graph={graph} selected={service?.id} />
-            <Connections graph={graph} selected={service?.id} compact />
+            <Connections graph={graph} selected={selection} onSelect={inspect} />
+            <Connections graph={graph} selected={selection} onSelect={inspect} compact />
             {graph.nodes.map((node, n) => {
               const destinations = graph.connections.filter(c => c.from === node.id)
                 .map(c => graph.nodes.find(other => other.id === c.to)?.label);
@@ -89,10 +149,12 @@ export function MeridianFlow() {
                     "--x": node.wide[0] / 8 + "%", "--y": node.wide[1] / 4 + "%",
                     "--mx": node.narrow[0] / 4 + "%", "--my": node.narrow[1] / (graph.mobileRows * 180) * 100 + "%",
                   } as CSSProperties}
-                  aria-pressed={service?.id === node.id} aria-controls={detailId}
+                  aria-pressed={selection === node}
+                  data-endpoint={selection && "from" in selection && (selection.from === node.id || selection.to === node.id)}
                   aria-label={`${n + 1}. ${node.label}. ${node.caption}` +
                     (destinations.length ? ". Connects to " + destinations.join(", ") : "")}
-                  onClick={() => choose(design, true, service?.id === node.id ? null : node)}>
+                  onClick={event => inspect(node, event.currentTarget)}>
+                  <span aria-hidden="true" className={styles.expand}>{selection === node ? "−" : "+"}</span>
                   <span className={styles.number}>{n + 1}</span>
                   <ServiceIcon kind={node.kind} />
                   <strong>{node.label}</strong>
@@ -106,33 +168,41 @@ export function MeridianFlow() {
             <Link href={workflowTarget("design", example.id)}>View {example.label} architecture <span aria-hidden="true">→</span></Link>
           </div>
         </div>
-        <section className={styles.panel} id={detailId} ref={panel} aria-label="Step details">
-          <div aria-live="polite" aria-atomic="true">
-            <div className={styles.progress}>Step {index + 1} of {workflow.length} <span>·</span> {example.location}</div>
-            <h2>{service?.label ?? step.title}</h2>
-            <p>{service?.role ?? step.detail}</p>
-            {service ? <div className={styles.cost}><strong>What to cost</strong>{service.cost}</div> :
-              <dl>
-                <div><dt>Input</dt><dd>{step.input}</dd></div>
-                <div><dt>Output</dt><dd>{step.output}</dd></div>
-              </dl>}
-            <div className={styles.note}><strong>{example.label}</strong>{example.notes[step.id][1]}</div>
-          </div>
-          <div className={styles.actions}>
-            <a href={workflowTarget(step.id, example.id)} className={step.id === "calculator" ? styles.launch : undefined}
-              target={step.id === "calculator" ? "_blank" : undefined}
-              rel={step.id === "calculator" ? "noopener noreferrer" : undefined}>
-              {step.action} <span aria-hidden="true">↗</span>
-            </a>
-            <div>
-              <button type="button" disabled={!index} onClick={() => choose(index - 1)}>Back</button>
-              <button type="button" onClick={() => choose((index + 1) % workflow.length)}>
-                {step.id === "plan" ? "Start over" : step.id === "baseline" ? "See plan" :
-                  step.id === "estimate" ? "Build costing sheet" : step.id === "calculator" ? "Upload Excel" : "Next step"} <span aria-hidden="true">→</span>
-              </button>
-            </div>
-          </div>
-        </section>
+        <div className={styles.details} id={detailId}>
+          {selection && <Inspector selection={selection} id={example.id} location={example.location}
+            onDismiss={dismiss} onExplore={setSelection} stepNumber={index + 1} compact={compact} />}
+          {(!selection || compact) && (
+            <section className={styles.panel} ref={panel} tabIndex={-1} aria-label="Step details">
+              <div aria-live="polite" aria-atomic="true">
+                <button type="button" className={styles.toMap} onClick={showDiagram}>
+                  <span aria-hidden="true">↑ </span>Back to diagram
+                </button>
+                <div className={styles.progress}>Step {index + 1} of {workflow.length} <span>·</span> {example.location}</div>
+                <h2>{step.title}</h2>
+                <p>{step.detail}</p>
+                <dl>
+                  <div><dt>Input</dt><dd>{step.input}</dd></div>
+                  <div><dt>Output</dt><dd>{step.output}</dd></div>
+                </dl>
+                <div className={styles.note}><strong>{example.label}</strong>{example.notes[step.id][1]}</div>
+              </div>
+              <div className={styles.actions}>
+                <a href={workflowTarget(step.id, example.id)} className={step.id === "calculator" ? styles.launch : undefined}
+                  target={step.id === "calculator" ? "_blank" : undefined}
+                  rel={step.id === "calculator" ? "noopener noreferrer" : undefined}>
+                  {step.action} <span aria-hidden="true">↗</span>
+                </a>
+                <div>
+                  <button type="button" disabled={!index} onClick={() => choose(index - 1)}>Back</button>
+                  <button type="button" onClick={() => choose((index + 1) % workflow.length)}>
+                    {step.id === "plan" ? "Start over" : step.id === "baseline" ? "See plan" :
+                      step.id === "estimate" ? "Build costing sheet" : step.id === "calculator" ? "Upload Excel" : "Next step"} <span aria-hidden="true">→</span>
+                  </button>
+                </div>
+              </div>
+            </section>
+          )}
+        </div>
         <div role="group" aria-label="Meridian workflow steps" className={styles.steps}>
           {workflow.map((item, n) => (
             <button key={item.id} type="button" data-step={item.id} ref={element => { buttons.current[n] = element; }}
@@ -155,7 +225,7 @@ export function MeridianFlow() {
           ))}
         </div>
       </div>
-      <p className={styles.explain}>Select a component to inspect its cost or follow the seven steps. Meridian does not deploy Azure resources.{" "}
+      <p className={styles.explain}>Meridian does not deploy Azure resources.{" "}
         <Link href="/agents">Connect an MCP agent</Link> or <Link href="/agents#visual-studio">try Visual Studio</Link>.
       </p>
     </section>
