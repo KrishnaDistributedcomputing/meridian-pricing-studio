@@ -38,7 +38,10 @@ export async function checkGuide({page, origin, step}) {
   const nodes = graph.getByRole("group", {name: "Meridian workflow steps"}).getByRole("button");
   const panel = graph.getByRole("region", {name: "Step details"});
   const button = name => graph.getByRole("button", { name });
-  await expect(graph.getByText("Reduced motion", {exact:true})).toBeVisible();
+  const motionStatus = graph.getByText("Reduced motion", {exact:true});
+  const stream = graph.locator("svg:visible g > path:nth-of-type(2)").first();
+  await expect(motionStatus).toBeVisible();
+  await expect(stream).toHaveCSS("animation-name", "none");
   await expect(nodes).toHaveCount(7);
   await expect(nodes.first()).toHaveAttribute("aria-pressed", "true");
   expect(await nodes.evaluateAll(items => items.every((el, i) => {
@@ -86,12 +89,20 @@ export async function checkGuide({page, origin, step}) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
 
   step("toggle animation and open a preselected public example without running it");
+  // On phones selecting a step reveals its detail panel below the diagram.
+  // Return to the toolbar to test an OS preference change while it is visible.
+  await motionStatus.scrollIntoViewIfNeeded();
   await page.emulateMedia({reducedMotion: "no-preference"});
+  await expect(motionStatus).toBeHidden();
+  await expect(button("Pause flow")).toBeVisible();
+  await expect(stream).not.toHaveCSS("animation-name", "none");
   await button("Pause flow").click();
-  await expect(graph.locator('[data-paused="true"]')).toHaveCount(1);
+  await expect(stream).toHaveCSS("animation-play-state", "paused");
   await button("Resume flow").click();
-  await expect(graph.locator('[data-paused="false"]')).toHaveCount(1);
+  await expect(stream).toHaveCSS("animation-play-state", "running");
   await page.emulateMedia({reducedMotion: "reduce"});
+  await expect(motionStatus).toBeVisible();
+  await expect(stream).toHaveCSS("animation-name", "none");
   await nodes.nth(3).click();
   await panel.getByRole("link").click();
   await expect(page).toHaveURL(origin + "/agents?example=serverless-api#examples");

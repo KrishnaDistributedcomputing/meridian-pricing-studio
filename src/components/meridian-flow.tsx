@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import Link from "next/link";
 import { scenarios, workflow, workflowTarget } from "@/lib/meridian-workflow";
 import { FlowIcon } from "./meridian-flow-icons";
@@ -42,20 +42,11 @@ export function MeridianFlow() {
   const [index, setIndex] = useState(0);
   const [example, setExample] = useState(scenarios[0]);
   const [paused, setPaused] = useState(false);
-  const [reduced, setReduced] = useState(false);
   const panel = useRef<HTMLElement>(null);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const step = workflow[index];
   const href = workflowTarget(step.id, example.id);
   const detailId = useId();
-
-  useEffect(() => {
-    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => setReduced(media.matches);
-    update();
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, []);
 
   function choose(n: number, reveal = false) {
     setIndex(n);
@@ -81,12 +72,12 @@ export function MeridianFlow() {
                 </button>
               ))}
             </div>
-            {reduced ? <span className={styles.motion}>Reduced motion</span> :
-              <button type="button" className={styles.motion} onClick={() => setPaused(value => !value)}>
-                <span aria-hidden="true">{paused ? "▶" : "Ⅱ"}</span> {paused ? "Resume flow" : "Pause flow"}
-              </button>}
+            <span className={styles.reduced}>Reduced motion</span>
+            <button type="button" className={styles.motion} onClick={() => setPaused(value => !value)}>
+              <span aria-hidden="true">{paused ? "▶" : "Ⅱ"}</span> {paused ? "Resume flow" : "Pause flow"}
+            </button>
           </div>
-          <div role="group" aria-label="Meridian workflow steps" className={styles.map} data-paused={paused || reduced}>
+          <div role="group" aria-label="Meridian workflow steps" className={styles.map} data-paused={paused}>
             <Connectors active={index + 1} compact={false} />
             <Connectors active={index + 1} compact />
             {workflow.map((item, n) => (

@@ -22,7 +22,11 @@
 .scenarios button:hover, button.motion:hover { background: #1b4267; }
 .scenarios button[aria-pressed="true"] { color: #092543; background: #cbebff; }
 .main button:focus-visible { outline: 3px solid #ffd085; outline-offset: 2px; }
-.main .motion { gap: 7px; color: #ebf5ff; border-color: #53728f; font-size: 13px; }
+.main .motion, .reduced {
+  gap: 7px; color: #ebf5ff; border-color: #53728f; font-size: 13px;
+  min-width: 136px; min-height: 44px; align-items: center; justify-content: center;
+}
+.reduced { display: none; }
 .map {
   position: relative; flex: 1; isolation: isolate; min-height: 396px;
   background: radial-gradient(circle, #97c1ec25 1px, transparent 1.4px) 0 0 / 22px 22px,
@@ -97,9 +101,8 @@
   .board { border-radius: 14px; }
   .toolbar { padding: 10px 8px; }
   .scenarios { width: 100%; display: grid; grid-template-columns: minmax(max-content, 1fr) repeat(2, minmax(0, 1fr)); }
-  .toolbar button { font-size: 13px; padding: 6px 4px; height: 100%; }
-  .scenarios button { min-width: 0; overflow-wrap: anywhere; }
-  .main .motion { margin: 0 auto; padding: 4px 12px; min-height: 32px; }
+  .scenarios button { min-width: 0; min-height: 44px; overflow-wrap: anywhere; font-size: 13px; padding: 6px 4px; height: 100%; }
+  .main .motion, .reduced { margin: 0 auto; padding: 4px 12px; }
   .map { min-height: 580px; }
   .wide { display: none; }
   .small { display: block; }
@@ -124,5 +127,7 @@
   .actions > div { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .main .motion { display: none; }
+  .reduced { display: flex; }
   .stream { animation: none; }
 }
