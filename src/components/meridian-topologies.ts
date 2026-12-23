@@ -1,13 +1,17 @@
 import type { ServiceKind } from "./meridian-service-icon";
 import type { ScenarioId } from "@/lib/meridian-workflow";
 
-export type Service = {
+export type ServiceInfo = {
   id: string;
   kind: ServiceKind;
+  action?: { href: string; text: string };
   label: string;
   caption: string;
   role: string;
   cost: string;
+};
+
+export type Service = ServiceInfo & {
   wide: [number, number];
   narrow: [number, number];
 };
@@ -24,6 +28,7 @@ export type Connection = {
 
 export type Topology = {
   summary: string;
+  supporting?: ServiceInfo[];
   failover?: { summary: string; routes: string[] };
   mobileRows: number;
   nodes: Service[];

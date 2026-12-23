@@ -6,7 +6,7 @@ import { ABOUT_FAQS, faqGraph, pageMeta } from "@/lib/agent/site";
 export const metadata: Metadata = pageMeta({
   path: "/about",
   title: "How Meridian works · Azure costing and deployment planning",
-  description: "Explore ExpressRoute, Azure Virtual Desktop and serverless API diagrams. Build a costing sheet in Azure Pricing Calculator and save the Excel export in Meridian.",
+  description: "Explore 55 Azure architectures in eight workload groups. Trace service costs, compare usage, and build your customer costing sheet in Azure Pricing Calculator.",
 });
 
 export default function Page() {

@@ -12,6 +12,10 @@ const palette = {
   kubernetes: ["#9abfff", "#3554d5"], redis: ["#ffa9a2", "#bb324c"],
   disk: ["#ffe39b", "#b77b21"], sql: ["#7cdfff", "#1760ba"],
   gpu: ["#acffac", "#128363"], private: ["#d5b8ff", "#7542bc"],
+  ai: ["#daacff", "#6537c7"], search: ["#94eaff", "#1672ab"],
+  vault: ["#ffe98c", "#dd8524"], firewall: ["#ffb89c", "#c43f35"],
+  queue: ["#c4b5ff", "#5d50cb"], app: ["#85dfff", "#2265ba"],
+  balance: ["#6fffe7", "#0a8797"], pipeline: ["#b0edff", "#216bc1"],
 } as const;
 
 export type ServiceKind = keyof typeof palette;
@@ -179,6 +183,66 @@ export function ServiceIcon({ kind }: { kind: ServiceKind }) {
           <rect x="27" y="24" width="42" height="33" rx="6" fill={face} strokeWidth="2" />
           <circle cx="48" cy="37" r="5" stroke="none" fill={ink} />
           <path d="M48 38V47" stroke={ink} strokeWidth="5" />
+        </>;
+      case "ai":
+        return <>
+          <path d="M20 17 48 10 76 32 48 54 20 47 48 10M20 17 48 54M20 17 48 32 20 47M48 32H76"
+            stroke={light} strokeWidth="2.5" />
+          {[[20, 17], [20, 47], [48, 10], [48, 32], [48, 54], [76, 32]].map(([x, y]) =>
+            <circle key={x + "-" + y} cx={x} cy={y} r="7" fill={face} strokeWidth="2" />)}
+        </>;
+      case "search":
+        return <>
+          <path d="m55 42 17 15" stroke={light} strokeWidth="10" />
+          <path d="m55 42 17 15" stroke={shade} strokeWidth="6" />
+          <circle cx="40" cy="26" r="22" fill={face} strokeWidth="2" />
+          <circle cx="40" cy="26" r="16" fill={ink} stroke={light} />
+          <path d="M31 25q1-8 9-8" strokeWidth="3" />
+        </>;
+      case "vault":
+        return <>
+          <path d="M48 32A17 17 0 1 0 36 44L53 61H64V51H72V41H57Z" fill={face} strokeWidth="2" />
+          <circle cx="28" cy="22" r="6" fill={ink} />
+          <path d="m42 36 16 16" stroke={shade} strokeWidth="3" />
+        </>;
+      case "firewall":
+        return <>
+          <rect x="14" y="10" width="62" height="42" rx="3" fill={face} strokeWidth="2" />
+          <path d="M14 24H76M14 38H76M34 10V24M55 10V24M24 24V38M45 24V38M34 38V52"
+            stroke={ink} strokeWidth="2.5" />
+          <path d="M65 21 83 28V37Q83 50 65 61Q47 50 47 37V28Z" fill={ink} strokeWidth="2" />
+          <path d="M57 40H73" stroke={light} strokeWidth="5" />
+        </>;
+      case "queue":
+        return <>
+          {[0, 1, 2].map(i => <rect key={i} x={34 - i * 10} y={5 + i * 9} width="48" height="34"
+            rx="4" fill={i === 2 ? face : shade} stroke={i === 2 ? white : light} strokeWidth="2" />)}
+          <path d="m17 27 21 16 21-16M17 54l14-13m28 13L45 41" strokeWidth="2.5" />
+        </>;
+      case "app":
+        return <>
+          <rect x="15" y="7" width="66" height="49" rx="5" fill={face} strokeWidth="2" />
+          <path d="M16 19H80V51Q80 55 76 55H20Q16 55 16 51Z" fill={ink} stroke={light} />
+          {[23, 30, 37].map(x => <circle key={x} cx={x} cy="13" r="2" fill={ink} stroke="none" />)}
+          <circle cx="48" cy="37" r="14" fill={face} strokeWidth="2" />
+          <ellipse cx="48" cy="37" rx="6" ry="14" strokeWidth="2" />
+          <path d="M34 37H62" strokeWidth="2" />
+        </>;
+      case "balance":
+        return <>
+          <path d="M48 19V43M20 43V31H76V43" stroke={light} strokeWidth="3.5" />
+          <path d="M48 3 64 12 48 21 32 12Z" fill={face} strokeWidth="2" />
+          {[20, 48, 76].map(x => <g key={x} transform={`translate(${x} 49)`}>
+            <rect x="-10" y="-8" width="20" height="16" rx="3" fill={face} strokeWidth="2" />
+            <path d="M-4 0H4" stroke={ink} strokeWidth="3" />
+          </g>)}
+        </>;
+      case "pipeline":
+        return <>
+          <path d="M12 7H63L45 29V43L30 52V29Z" fill={face} strokeWidth="2" />
+          <path d="M20 14H55M27 21H48" stroke={ink} strokeWidth="3" />
+          <path d="M54 38H77L69 30M77 38 69 46" strokeWidth="4" />
+          <path d="M51 48V56H82V48" stroke={light} strokeWidth="4" />
         </>;
       case "logs":
         return <>

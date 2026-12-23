@@ -178,6 +178,9 @@ export async function checkCostingDemo({page,step,live=false}) {
   expect(page.url()).toContain("/demo#costing");
   const picker=main.getByRole("combobox",{name:"Architecture",exact:true});
   await expect(picker.locator("option")).toHaveCount(55);
+  await expect(picker.locator("optgroup")).toHaveCount(8);
+  await picker.selectOption("file-services");
+  await expect(main.getByRole("link",{name:/Explore the interactive diagram/})).toHaveAttribute("href","/about?model=file-services#how-it-works");
   await click("ExpressRoute");
   await expect(picker).toHaveValue("expressroute");
   await click("Virtual desktops");

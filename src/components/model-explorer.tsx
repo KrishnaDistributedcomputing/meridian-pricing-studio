@@ -3,6 +3,7 @@
 import { CurrencyReview } from "./currency-review";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { validInputs, withControls, modelReturnKey as returnKey } from "@/lib/cost-models/controls";
+import { families, type Family } from "@/lib/cost-models/families";
 import { GuidedQuantity } from "./guided-quantity";
 import { ModelRegions } from "./model-regions";
 import { locate, locationQuery, moved, placement, type Placement } from "@/lib/cost-models/regions";
@@ -54,45 +55,6 @@ function usePriceClock() {
 function expired(quote: ModelQuote, now: number) {
   return now - Date.parse(quote.pricedAt) >= 6 * 60 * 60_000;
 }
-
-// Keep presentation order separate from the catalog order used by the pricing API.
-// Each short label identifies a service or scenario that distinguishes the card.
-type Family = { id: string; label: string; members: Record<string, string> };
-const families: Family[] = [
-  { id: "web", label: "Web apps & APIs", members: {
-    "app-service-sql": "App Service", "queue-workers": "Service Bus",
-    "private-app": "Private Link", "serverless-api": "Azure Functions", "three-tier": "Azure SQL",
-    "web-postgres": "PostgreSQL", ecommerce: "AKS storefront", "web-active-active": "Active-active",
-  } },
-  { id: "devops", label: "AKS & DevOps", members: {
-    "container-apps": "Container Apps", aks: "Elasticsearch", "aks-prod": "Managed Redis", "dev-test": "Dev/test", "build-runners": "Linux agents",
-  } },
-  { id: "compute", label: "Compute & desktops", members: {
-    "vm-scale-set": "VM Scale Sets", avd: "Azure Virtual Desktop", "windows-migration": "Windows Server", "file-services": "SMB",
-    "hpc-batch": "Spot VMs", "sap-hana": "SAP HANA", "enterprise-bom": "Enterprise VMs",
-  } },
-  { id: "hybrid", label: "Hybrid connectivity", members: {
-    expressroute: "ExpressRoute", "site-vpn": "Site-to-site VPN", "private-dns": "DNS Private Resolver",
-    "domain-services": "AD DS and Entra", bastion: "Azure Bastion",
-  } },
-  { id: "network", label: "Network & recovery", members: {
-    "secure-egress": "NAT Gateway", "central-monitoring": "Azure Monitor",
-    "landing-zone": "Hub network", "branch-firewall": "Azure Firewall", "canada-dr": "Disaster recovery", "backup-archive": "Geo-redundancy",
-  } },
-  { id: "data", label: "Data & storage", members: {
-    "data-factory": "Data Factory", "sql-modernization": "SQL migration", "data-warehouse": "Synapse SQL", "sftp-ingestion": "SFTP",
-    "sql-ag": "SQL Server", "redis-cache": "Managed Redis", "data-platform": "Cassandra",
-    "iot-streaming": "IoT Hub", "event-archive": "Event Hubs", "blob-delivery": "Blob Storage",
-  } },
-  { id: "ai-apps", label: "AI applications", members: {
-    ai: "Azure OpenAI", "ai-copilot": "Knowledge retrieval", "ai-agents": "AI agents", "ai-search": "AI Search",
-    "ai-docs": "Document Intelligence", "ai-content": "Translation", "ai-vision": "Computer vision", "ai-contact-center": "Speech",
-  } },
-  { id: "ai-platforms", label: "AI & ML platforms", members: {
-    "tenant-gateway": "API Management", "ai-ptu": "PTUs", "ai-rag": "Private RAG",
-    "ai-gpu-aks": "GPU inference", "ai-training": "H100 GPUs", "ai-mlops": "MLOps",
-  } },
-];
 
 function groupedModels(models: Scenario[], terms: string[]) {
   const remaining = new Map(models.map(m => [m.id, m]));
