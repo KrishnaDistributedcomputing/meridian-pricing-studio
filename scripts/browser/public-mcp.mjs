@@ -21,6 +21,12 @@ export async function checkPublicMcp({ page, origin, step }) {
   await expect(page.getByText(/Carrier quotes are missing/)).toBeVisible();
   const gallery = page.getByRole("region", { name: "Try a workload plan" });
   await expect(gallery.locator("#examples")).toBeVisible();
+  const results = gallery.getByRole("region", {name: "Sample results"});
+  await expect(results).toContainText("Build the customer costing sheet");
+  const calculator = results.getByRole("link", {name: "Azure Pricing Calculator"});
+  await expect(calculator).toHaveAttribute("href", "https://azure.microsoft.com/en-us/pricing/calculator/");
+  await expect(calculator).toHaveAttribute("target", "_blank");
+  await expect(results.getByRole("link", {name: "Calculator estimates"})).toHaveAttribute("href", "/estimates");
   await expect(gallery.getByRole("button", { name: "Copy prompt" })).toBeVisible();
   await expect(gallery.getByRole("link", { name: "Open in Ask Meridian" })).toHaveAttribute("href", "/assistant?example=expressroute");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
@@ -39,6 +45,7 @@ export async function checkPublicMcp({ page, origin, step }) {
     await choices.nth(i+1).click();
     await expect(gallery.getByRole("region", { name: "Sample results" })).toHaveCount(0);
     await expect(gallery.getByRole("link", { name: "Open in Ask Meridian" })).toHaveAttribute("href", "/assistant?example=" + id);
+    await expect(gallery.getByRole("link", {name: /^Explore the .* architecture/})).toHaveAttribute("href", "/architectures/" + id);
     await gallery.getByText("View plan_workload arguments").click();
     const args = JSON.parse(await gallery.locator("pre code").innerText());
     expect(args).toMatchObject({ architectureId: id, region, currency, quantities: { [key]: value },

@@ -1,4 +1,4 @@
-import { workflow } from "@/lib/meridian-workflow";
+import { azureCalculator, scenarios, workflow } from "@/lib/meridian-workflow";
 import { contactParagraphs, privacyParagraphs } from "./copy";
 import { ABOUT_FAQS, GUIDE_FAQS, POPULAR_COMPARE_PAIRS, POPULAR_VM_SKUS, SITE_URL, SUPPORT_EMAIL, isPrivatePath } from "./site";
 import { publicDesign } from "@/lib/architecture/public-design";
@@ -407,7 +407,11 @@ function aboutMarkdown(): string {
     mdLink("Explore the interactive diagram", "/about#how-it-works"),
     mdLink("Run a public workload example", "/agents#examples"), "",
     ...workflow.map((step, i) => `${i + 1}. **${step.title}.** ${step.detail}`),
-    "", "Steps 5 and 6 verify the budget. Step 7 branches directly from the draft in step 4. Meridian does not provision resources.", "",
+    "", `[Build the customer costing sheet in Azure Pricing Calculator](${azureCalculator})`,
+    mdLink("Upload the Excel export to Calculator estimates", "/estimates"),
+    "", "## Example architectures", "",
+    ...scenarios.map(example => mdLink(example.label, "/architectures/" + example.id) + " — " + example.notes.design[1] + " " + example.notes.calculator[1]),
+    "", "Deployment planning is optional. Meridian does not provision resources.", "",
     "## VM SKU coverage",
     "",
     "Search lists burstable B-series sizes (Standard_B1s, Standard_B1ls, Standard_B1ms, Standard_B2s, Standard_B2ms, Standard_B4ms, Standard_B8ms), Bsv2, Basv2, Bpsv2, Av2, and constrained sizes such as Standard_E4-2s_v5. Those names are labeled on the size page. Burstable sizes earn and spend CPU credits. D, E, F, M, and NC sizes are dedicated cores. Any other published armSkuName is priced with a live Retail Prices lookup. The directory is not a shortlist.",

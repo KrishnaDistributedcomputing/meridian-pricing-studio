@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { planningExamples, type PlanningExample } from "@/app/(studio)/assistant/examples";
+import { azureCalculator } from "@/lib/meridian-workflow";
 import { regionLabel } from "@/lib/azure/regions";
 import { checkedPlan, sampleArguments } from "./sample-plan";
 import styles from "./agents.module.css";
@@ -132,7 +133,11 @@ function SamplePlan({ example }: { example: PlanningExample }) {
         <ol>{s.steps.map(item => <li key={item.stepId}>{item.phase} · {item.ownerRole}</li>)}</ol>
         {s.blockers.map((message, i) => <p key={i}>{message}</p>)}
       </details>
-      <p>Confirm prices and commitments in the <a href="https://azure.microsoft.com/en-us/pricing/calculator/">Azure Pricing Calculator</a>.</p>
+      <h3>Build the customer costing sheet</h3>
+      <p>Use the draft as a checklist. Add the services manually in{" "}
+        <a href={azureCalculator} target="_blank" rel="noopener noreferrer">Azure Pricing Calculator <span aria-hidden="true">↗</span></a>.
+        Match the SKUs, region, usage, currency and agreement. Check monthly and upfront costs, then select Export.</p>
+      <p>In <a href="/estimates">Calculator estimates</a>, choose Upload calculator export and save the Excel workbook.</p>
     </section>}
     <details className={styles.example}>
       <summary>View plan_workload arguments</summary>
@@ -166,6 +171,7 @@ function ExampleGallery() {
       <div><strong>What to check</strong><p>{example.id === "expressroute" ?
         "Request a carrier quote for each circuit. Check that the two paths use separate sites and price regional recovery separately." : example.hint}</p></div>
     </div>
+    <a className={styles.link} href={"/architectures/" + example.id}>Explore the {example.label} architecture <span aria-hidden="true">→</span></a>
     <SamplePlan key={example.id} example={example} />
   </section>;
 }
