@@ -4,14 +4,14 @@
 .site :global(.brand) { padding: 0; flex-shrink: 0; }
 .site :global(.brand) b { font-size: 19px; letter-spacing: -.04em; color: #102748; }
 .site :global(.mark) { width: 29px; height: 29px; }
-.site :global(.top-links) { gap: clamp(14px, 1.45vw, 22px); }
+.site :global(.top-links) { gap: clamp(12px, 1.1vw, 18px); }
 .site :global(.top-links) a, .site :global(.landing-foot) a { color: var(--ink); font-weight: 550; }
 .site :global(.text-btn), .site :global(.top-links) a:hover, .site :global(.landing-foot) a:hover { color: #0568c5; }
 .site :global(.home-cta) { background: #0568c5; border-color: #0568c5; color: white; border-radius: 8px; }
 .site :global(.home-cta):hover { background: #034e9c; }
 .site :global(.account-menu) { min-width: 0; }
-.site :global(.account-menu) > button { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: min(100%, 180px); }
-.site :global(.top-actions) { min-width: 0; margin-left: 0; gap: 14px; }
+.site :global(.account-menu) > button { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: min(100%, 148px); }
+.site :global(.top-actions) { min-width: 0; margin-left: 0; gap: 10px; }
 .site :global(.top-actions) > a { flex: none; }
 :global([data-theme="dark"]) .site :global(.text-btn),
 :global([data-theme="dark"]) .site :global(.top-links) a:hover,
@@ -51,9 +51,8 @@
   .site :global(.account-menu) > button { padding-inline: 4px; }
 }
 
-.site :global(.account-menu) > button { display: block; max-width: 148px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 520px) {
-  .site :global(.account-menu) > button { max-width: min(82px, 18vw); }
+  .site :global(.account-menu) > button { max-width: min(100%, 82px, 18vw); }
 }
 @media (max-width: 359px) {
   .site :global(.top-actions) { gap: 7px; }
