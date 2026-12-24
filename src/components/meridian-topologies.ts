@@ -12,6 +12,8 @@ export type ServiceInfo = {
 };
 
 export type Service = ServiceInfo & {
+  // Use a shared position with letter suffixes for branches of the same path.
+  marker?: string;
   wide: [number, number];
   narrow: [number, number];
 };
@@ -35,6 +37,11 @@ export type Topology = {
   connections: Connection[];
 };
 
+// The selected costing step is independent of the traffic path.
+export function trafficMarker(node: Service, index: number): string {
+  return node.marker ?? String(index + 1);
+}
+
 // The desktop canvas is 800 × 400. Mobile uses two columns and 180 units per row.
 // The same endpoints drive the diagram, highlights and accessible connection list.
 function link(from: string, to: string, wide: string, narrow: string, role: string, cost: string, color = "#72dcff"): Connection {
@@ -44,22 +51,22 @@ const purple = "#c3a7ff", mint = "#6cebd3", amber = "#ffca75";
 
 export const topologies: Record<ScenarioId, Topology> = {
   expressroute: {
-    summary: "Traffic can reach the hub over either private circuit. Each circuit has its own redundant peering connections.",
+    summary: "From 1, take either circuit (2A or 2B) to the shared gateway (3) and the hub (4). Each circuit has redundant peering connections.",
     mobileRows: 4,
     nodes: [
       { id: "site", kind: "site", label: "On-premises", caption: "Edge routers", wide: [100, 200], narrow: [200, 90],
         role: "Customer routers advertise local prefixes over private peering. Both paths need a return route.",
         cost: "Get separate quotes for routers, local access and cross-connects." },
-      { id: "a", kind: "circuit", label: "Circuit A", caption: "Peering site A", wide: [300, 92], narrow: [100, 270],
+      { id: "a", marker: "2A", kind: "circuit", label: "Circuit A", caption: "Peering site A", wide: [300, 92], narrow: [100, 270],
         role: "The first carrier path connects the customer edge to Microsoft at the first peering location.",
         cost: "Price the circuit tier, bandwidth and data plan. Add the provider’s access fee separately." },
-      { id: "b", kind: "circuit", label: "Circuit B", caption: "Peering site B", wide: [300, 308], narrow: [300, 270],
+      { id: "b", marker: "2B", kind: "circuit", label: "Circuit B", caption: "Peering site B", wide: [300, 308], narrow: [300, 270],
         role: "A second peering location gives traffic another route if the first site fails. Confirm the carriers use diverse physical paths.",
         cost: "Include a second circuit and provider quote. Check that it can carry the failover load." },
-      { id: "gateway", kind: "gateway", label: "ER gateway", caption: "Gateway subnet", wide: [500, 200], narrow: [200, 450],
+      { id: "gateway", marker: "3", kind: "gateway", label: "ER gateway", caption: "Gateway subnet", wide: [500, 200], narrow: [200, 450],
         role: "The ExpressRoute virtual network gateway connects both circuits to the hub. Its connections exchange routes with the private peerings.",
         cost: "Match gateway SKU, hours and capacity. Two circuits can share this gateway." },
-      { id: "hub", kind: "vnet", label: "Hub VNet", caption: "East US", wide: [700, 200], narrow: [200, 630],
+      { id: "hub", marker: "4", kind: "vnet", label: "Hub VNet", caption: "East US", wide: [700, 200], narrow: [200, 630],
         role: "The hub routes traffic to private workloads. Check routes, firewall policy and the return path before failover testing.",
         cost: "Add any peering, security appliances and traffic processing used by the design." },
     ],
@@ -97,10 +104,10 @@ export const topologies: Record<ScenarioId, Topology> = {
       { id: "hosts", kind: "hosts", label: "Session hosts", caption: "20 VMs", wide: [680, 92], narrow: [300, 270],
         role: "The selected VM starts the desktop, attaches the profile and sends diagnostics. Hosts initiate reverse connections to AVD.",
         cost: "Enter 20 hosts, their size and scheduled hours. Price persistent disks separately." },
-      { id: "profiles", kind: "files", label: "Azure Files", caption: "FSLogix · 2,000 GB", wide: [680, 308], narrow: [300, 450],
+      { id: "profiles", marker: "5A", kind: "files", label: "Azure Files", caption: "FSLogix · 2,000 GB", wide: [680, 308], narrow: [300, 450],
         role: "Each host mounts the user’s FSLogix profile from a private SMB share. Check permissions and profile performance.",
         cost: "Review 2,000 GB of profiles, redundancy, transactions and backup." },
-      { id: "logs", kind: "logs", label: "Log Analytics", caption: "AVD Insights", wide: [400, 308], narrow: [100, 450],
+      { id: "logs", marker: "5B", kind: "logs", label: "Log Analytics", caption: "AVD Insights", wide: [400, 308], narrow: [100, 450],
         role: "Session host telemetry helps operators investigate connection delays, performance and failed sign-ins.",
         cost: "Estimate log ingestion and any additional retention." },
     ],
@@ -135,16 +142,16 @@ export const topologies: Record<ScenarioId, Topology> = {
       { id: "function", kind: "functions", label: "Azure Functions", caption: "Process request", wide: [500, 92], narrow: [300, 270],
         role: "A function writes the business record and pending event together. It publishes the event after the write succeeds.",
         cost: "Check executions, memory, duration and any applicable grants." },
-      { id: "state", kind: "cosmos", label: "Cosmos DB", caption: "Durable state", wide: [700, 92], narrow: [100, 270],
+      { id: "state", marker: "4A", kind: "cosmos", label: "Cosmos DB", caption: "Durable state", wide: [700, 92], narrow: [100, 270],
         role: "Keep the record and pending event in one logical partition. Retry unfinished sends safely using the event ID.",
         cost: "Match the capacity mode, request units, storage and number of regions." },
-      { id: "events", kind: "events", label: "Event Hubs", caption: "Publish events", wide: [680, 308], narrow: [300, 450],
+      { id: "events", marker: "4B", kind: "events", label: "Event Hubs", caption: "Publish events", wide: [680, 308], narrow: [300, 450],
         role: "The function sends events to the stream. Consumers can use the event ID to discard duplicates.",
         cost: "Estimate events per call, peak throughput and retention." },
-      { id: "storage", kind: "blob", label: "Blob Storage", caption: "Host storage", wide: [400, 308], narrow: [100, 450],
+      { id: "storage", marker: "4C", kind: "blob", label: "Blob Storage", caption: "Host storage", wide: [400, 308], narrow: [100, 450],
         role: "The Functions runtime uses a storage account for host data and coordination.",
         cost: "Include stored capacity, operations and redundancy." },
-      { id: "logs", kind: "logs", label: "Log Analytics", caption: "Diagnostics", wide: [120, 308], narrow: [200, 630],
+      { id: "logs", marker: "4D", kind: "logs", label: "Log Analytics", caption: "Diagnostics", wide: [120, 308], narrow: [200, 630],
         role: "Send request metrics and traces to the monitoring workspace. Exclude secrets and sensitive payloads.",
         cost: "Allow for ingestion, sampling and log retention." },
     ],
@@ -179,13 +186,13 @@ export const topologies: Record<ScenarioId, Topology> = {
       { id: "app", kind: "kubernetes", label: "Application pool", caption: "6 × D8s v5", wide: [400, 92], narrow: [100, 270],
         role: "Six application nodes run the workload. Check that pods can move to healthy nodes during an upgrade.",
         cost: "Price six D8s v5 nodes with a P20 OS disk each. Allow separately for extra nodes during upgrades." },
-      { id: "redis", kind: "redis", label: "Managed Redis", caption: "B10 · HA", wide: [680, 92], narrow: [300, 270],
+      { id: "redis", marker: "3A", kind: "redis", label: "Managed Redis", caption: "B10 · HA", wide: [680, 92], narrow: [300, 270],
         role: "The application reads shared state from a highly available cache. Limit access to the service identity.",
         cost: "Select the Balanced B10 tier with high availability. Check whether the rate covers a node or a pair." },
-      { id: "disk", kind: "disk", label: "Persistent disks", caption: "4 × P30 SSD", wide: [400, 308], narrow: [100, 450],
+      { id: "disk", marker: "3B", kind: "disk", label: "Persistent disks", caption: "4 × P30 SSD", wide: [400, 308], narrow: [100, 450],
         role: "Stateful pods mount persistent volumes so data survives a pod restart.",
         cost: "Count four P30 data disks separately from node OS disks. Add backup if required." },
-      { id: "system", kind: "kubernetes", label: "System pool", caption: "3 × D4s v5", wide: [680, 308], narrow: [300, 450],
+      { id: "system", marker: "3C", kind: "kubernetes", label: "System pool", caption: "3 × D4s v5", wide: [680, 308], narrow: [300, 450],
         role: "Three system nodes run essential cluster services such as CoreDNS independently of the application pool.",
         cost: "Include three D4s v5 nodes, their P20 OS disks and one AKS Standard cluster fee." },
     ],
@@ -250,16 +257,16 @@ export const topologies: Record<ScenarioId, Topology> = {
       { id: "client", kind: "client", label: "App client", caption: "Active region", wide: [120, 200], narrow: [200, 90],
         role: "Clients normally reach Canada Central. Redirect them only after the recovery database and standby app are ready.",
         cost: "Price any routing service, gateway and health probes separately from the regional resources." },
-      { id: "primary", kind: "hosts", label: "Primary app", caption: "Canada Central · 4 VMs", wide: [400, 92], narrow: [100, 270],
+      { id: "primary", marker: "2A", kind: "hosts", label: "Primary app", caption: "Canada Central · 4 VMs", wide: [400, 92], narrow: [100, 270],
         role: "Four servers authorize requests and write to Azure SQL in Canada Central.",
         cost: "Check the one-year reservation for four D8s v5 VMs and one P30 disk per VM." },
-      { id: "database", kind: "sql", label: "Primary SQL", caption: "4 vCores", wide: [680, 92], narrow: [100, 450],
+      { id: "database", marker: "3A", kind: "sql", label: "Primary SQL", caption: "4 vCores", wide: [680, 92], narrow: [100, 450],
         role: "The primary database commits transactions locally and sends changes asynchronously to Canada East.",
         cost: "Price four General Purpose vCores in Canada Central. Add database storage and backup charges separately." },
-      { id: "secondary", kind: "sql", label: "Secondary SQL", caption: "2 vCores", wide: [680, 308], narrow: [300, 450],
+      { id: "secondary", marker: "3B", kind: "sql", label: "Secondary SQL", caption: "2 vCores", wide: [680, 308], narrow: [300, 450],
         role: "The Canada East replica applies changes. Check replication lag and promote it before accepting writes.",
         cost: "Price two General Purpose vCores in Canada East. Allow separately for any scale-up during recovery." },
-      { id: "standby", kind: "hosts", label: "Standby app", caption: "Canada East · 2 VMs", wide: [400, 308], narrow: [300, 270],
+      { id: "standby", marker: "2B", kind: "hosts", label: "Standby app", caption: "Canada East · 2 VMs", wide: [400, 308], narrow: [300, 270],
         role: "Two warm servers wait in Canada East. Test that they can handle the recovery load before redirecting clients.",
         cost: "Include two pay-as-you-go D4s v5 VMs. Add any extra capacity and recovery drill costs separately." },
     ],

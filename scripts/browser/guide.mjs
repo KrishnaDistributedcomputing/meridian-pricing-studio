@@ -32,8 +32,41 @@ export async function checkGuide({page, origin, step}) {
   await expect(guide.locator('#commit table')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 
+  step("follow the service menu from the workspace to About and back to Cost models");
+  const phone = page.viewportSize().width < 992;
+  if (phone) await page.getByRole("button", {name:"Open navigation"}).click();
+  const workspace = page.getByRole("navigation", {name:"Workspace"});
+  await expect(workspace.locator('[aria-current="page"]')).toHaveText("Pricing guide");
+  await workspace.getByRole("link", {name:"How Meridian works"}).click();
+  await expect(page).toHaveURL(origin + "/about#how-it-works");
+  const services = page.getByRole("navigation", {name:"Services", exact:true});
+  const toggle = page.getByRole("button", {name:"Open menu", exact:true});
+  if (phone) {
+    await expect(services).toHaveCount(0);
+    await toggle.click();
+    await expect(services).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(toggle).toBeFocused();
+    await toggle.click();
+  } else {
+    await page.getByRole("button", {name:"Hide services"}).click();
+    await expect(services).toHaveCount(0);
+    await page.getByRole("button", {name:"Show services"}).click();
+  }
+  await expect(services.locator('[aria-current="page"]')).toHaveText("How Meridian works");
+  await expect(services.getByRole("link",{name:"Azure Pricing by Service"})).toHaveAttribute("href","/pricing-by-service");
+  await expect(services.getByRole("link",{name:"Microsoft Fabric"})).toHaveAttribute("href","/fabric");
+  await expect(services.getByRole("link",{name:"AVD costing"})).toHaveAttribute("href","/avd");
+  await expect(services.getByRole("link",{name:"AI costs"})).toHaveAttribute("href","/ai");
+  await services.getByRole("link",{name:"Cost models"}).click();
+  await expect(page).toHaveURL(origin + "/#cost-models");
+  await expect(page.locator("#cost-models")).toBeVisible();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  if (phone) await toggle.click();
+  await expect(services.locator('[aria-current="page"]')).toHaveText("Cost models");
+  await services.getByRole("link",{name:"How Meridian works"}).click();
+  await expect(page).toHaveURL(origin + "/about#how-it-works");
   step("browse the public About diagram with reduced motion");
-  await page.goto("/about#how-it-works");
   const topics = page.getByRole("navigation", {name:"About page sections"});
   expect(await topics.getByRole("link").evaluateAll(links =>
     links.length === 4 && links.every(a => document.querySelector(a.hash)?.tagName === "H2")
@@ -124,6 +157,30 @@ export async function checkGuide({page, origin, step}) {
   await button("ExpressRoute").click();
   await nodes.first().click();
   await expect(pricing).toHaveAttribute("href","/demo?model=expressroute&sample=about#costing");
+
+  step("keep traffic numbering separate from the selected costing step");
+  const labels = ["Workload", "Architecture", "Azure rates", "Draft estimate", "Costing sheet", "Upload Excel", "Deployment plan"];
+  const slugs = ["workload", "design", "rates", "estimate", "calculator", "baseline", "plan"];
+  const current = graph.locator('button[aria-current="step"]');
+  for (const [i, name] of labels.entries()) {
+    await nodes.nth(i).click();
+    await expect(current).toHaveAttribute("data-step", slugs[i]);
+    await expect(current.locator("strong")).toHaveText((i + 1) + ". " + name);
+    await expect(panel).toContainText("Step " + (i + 1) + " of 7 · " + name);
+    await expect(page).toHaveURL(origin + "/about?model=expressroute&step=" + slugs[i] + "#how-it-works");
+  }
+  await nodes.last().press("ArrowRight");
+  await expect(current).toHaveAttribute("data-step", "plan");
+  await nodes.nth(3).click();
+  await expect(panel.getByRole("heading")).toHaveText("Check the cost breakdown");
+  const er = graph.locator("[data-service]");
+  expect(await er.evaluateAll(items => items.map(item => item.getAttribute("aria-label").split(".")[0]))).toEqual([
+    "Traffic 1", "Traffic 2A", "Traffic 2B", "Traffic 3", "Traffic 4",
+  ]);
+  await graph.locator('[data-service="b"]').click();
+  await expect(graph.getByText("Traffic 2B · East US · USD",{exact:true})).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel).toContainText("Step 4 of 7 · Draft estimate");
 
   step("About examples replace the service graph and component-specific pricing");
   // Label, planner ID, service count, route count, keyboard route, service, cost, Calculator note.

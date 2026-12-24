@@ -8,7 +8,7 @@ import type { Walkthrough } from "./meridian-library";
 import { ArchitecturePicker } from "./architecture-picker";
 import { FlowIcon } from "./meridian-flow-icons";
 import { ServiceIcon } from "./meridian-service-icon";
-import type { Topology } from "./meridian-topologies";
+import { trafficMarker, type Topology } from "./meridian-topologies";
 import { Inspector, connectionName, type Selection } from "./meridian-inspector";
 import styles from "./meridian-flow.module.css";
 
@@ -101,7 +101,7 @@ export function MeridianFlow({ models }: { models: Walkthrough[] }) {
       const params = new URLSearchParams(window.location.search);
       const model = models.find(m => m.id === params.get("model"));
       setExample(model ?? first);
-      setIndex(model ? Math.max(0, workflow.findIndex(s => s.id === params.get("step"))) : 0);
+      setIndex(Math.max(0, workflow.findIndex(s => s.id === params.get("step"))));
       setSelection(null);
       setFailover(false);
     }
@@ -190,6 +190,10 @@ export function MeridianFlow({ models }: { models: Walkthrough[] }) {
           </button>
         </div>
         <div className={styles.main}>
+          <div className={styles.pathTitle}>
+            <strong>Traffic flow</strong>
+            <span>Follow the arrows from 1. Select a component to see its costs.</span>
+          </div>
           {graph.failover && (
             <div className={styles.simulate} role="group" aria-label="Simulate regional availability">
               <span>Simulate routing</span>
@@ -206,6 +210,7 @@ export function MeridianFlow({ models }: { models: Walkthrough[] }) {
             <Connections graph={graph} failover={failover} selected={selection} onSelect={inspect} />
             <Connections graph={graph} failover={failover} selected={selection} onSelect={inspect} compact />
             {graph.nodes.map((node, n) => {
+              const marker = trafficMarker(node, n);
               const destinations = graph.connections.filter(c => c.from === node.id)
                 .map(c => graph.nodes.find(other => other.id === c.to)?.label);
               return (
@@ -216,11 +221,11 @@ export function MeridianFlow({ models }: { models: Walkthrough[] }) {
                   } as CSSProperties}
                   aria-pressed={selection === node}
                   data-endpoint={selection && "from" in selection && (selection.from === node.id || selection.to === node.id)}
-                  aria-label={`${n + 1}. ${node.label}. ${node.caption}` +
+                  aria-label={`Traffic ${marker}. ${node.label}. ${node.caption}` +
                     (destinations.length ? ". Connects to " + destinations.join(", ") : "")}
                   onClick={event => inspect(node, event.currentTarget)}>
                   <span aria-hidden="true" className={styles.expand}>{selection === node ? "−" : "+"}</span>
-                  <span className={styles.number}>{n + 1}</span>
+                  <span className={styles.number}>{marker}</span>
                   <ServiceIcon kind={node.kind} />
                   <strong>{node.label}</strong>
                   <span className={styles.caption}>{node.caption}</span>
@@ -254,14 +259,17 @@ export function MeridianFlow({ models }: { models: Walkthrough[] }) {
                 <button type="button" className={styles.toMap} onClick={showDiagram}>
                   <span aria-hidden="true">↑ </span>Back to diagram
                 </button>
-                <div className={styles.progress}>Step {index + 1} of {workflow.length} <span>·</span> {example.location}</div>
+                <div className={styles.progress}>
+                  <strong>Step {index + 1} of {workflow.length}</strong> · {step.name}
+                </div>
+                <div className={styles.context}>{example.label} · {example.location}</div>
                 <h2>{step.title}</h2>
                 <p>{step.detail}</p>
                 <dl>
                   <div><dt>Input</dt><dd>{step.input}</dd></div>
                   <div><dt>Output</dt><dd>{step.output}</dd></div>
                 </dl>
-                <div className={styles.note}><strong>{example.label}</strong>{example.notes[step.id][1]}</div>
+                <div className={styles.note}><strong>{example.notes[step.id][0]}</strong>{example.notes[step.id][1]}</div>
               </div>
               <div className={styles.actions}>
                 <a href={action.href} className={step.id === "calculator" ? styles.launch : undefined}
@@ -270,8 +278,8 @@ export function MeridianFlow({ models }: { models: Walkthrough[] }) {
                   {action.text} <span aria-hidden="true">↗</span>
                 </a>
                 <div>
-                  <button type="button" disabled={!index} onClick={() => choose(index - 1)}>Back</button>
-                  <button type="button" onClick={() => choose((index + 1) % workflow.length)}>
+                  <button type="button" disabled={!index} onClick={() => choose(index - 1, true)}>Back</button>
+                  <button type="button" onClick={() => choose((index + 1) % workflow.length, true)}>
                     {step.id === "plan" ? "Start over" : step.id === "baseline" ? "See plan" :
                       step.id === "estimate" ? "Build costing sheet" : step.id === "calculator" ? "Upload Excel" : "Next step"} <span aria-hidden="true">→</span>
                   </button>
@@ -283,7 +291,7 @@ export function MeridianFlow({ models }: { models: Walkthrough[] }) {
         <div role="group" aria-label="Meridian workflow steps" className={styles.steps}>
           {workflow.map((item, n) => (
             <button key={item.id} type="button" data-step={item.id} ref={element => { buttons.current[n] = element; }}
-              aria-pressed={index === n} aria-controls={detailId}
+              aria-current={index === n ? "step" : undefined} aria-pressed={index === n} aria-controls={detailId}
               aria-label={`Step ${n + 1}. ${item.name}. ${example.notes[item.id][0]}`}
               onClick={() => choose(n, true)} onKeyDown={event => {
                 const target = event.key === "ArrowRight" || event.key === "ArrowDown" ? n + 1 :
@@ -291,7 +299,7 @@ export function MeridianFlow({ models }: { models: Walkthrough[] }) {
                   event.key === "Home" ? 0 : event.key === "End" ? workflow.length - 1 : null;
                 if (target === null) return;
                 event.preventDefault();
-                const next = (target + workflow.length) % workflow.length;
+                const next = Math.max(0, Math.min(target, workflow.length - 1));
                 choose(next);
                 buttons.current[next]?.focus();
               }}>

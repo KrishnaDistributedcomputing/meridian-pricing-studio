@@ -109,9 +109,19 @@ describe("service pricing entry points", () => {
     });
   }
 
-  it("links directly from the public header", () => {
+  it("opens service pricing from header search, the sidebar and the mobile menu", () => {
+    route.pathname = "/";
     const html = renderToStaticMarkup(createElement(PublicChrome, { children: null, onAuth: () => {} }));
-    expect(html).toContain('href="/pricing-by-service">Azure Pricing by Service</a>');
+    const header = html.match(/<header[^>]*>([\s\S]*?)<\/header>/)?.[1] ?? "";
+    expect(header).toMatch(/<form[^>]*action="\/pricing-by-service"[^>]*method="get"/);
+    expect(header).toMatch(/<input[^>]*name="q"/);
+    const menus = html.match(/<nav[^>]*aria-label="Services"[^>]*>[\s\S]*?<\/nav>/g) ?? [];
+    expect(menus).toHaveLength(2);
+    for (const menu of menus) {
+      const links = menu.replace(/<svg[\s\S]*?<\/svg>/g, "");
+      expect(links.match(/href="\/pricing-by-service"/g)).toHaveLength(1);
+      expect(links).toMatch(/<a[^>]*href="\/pricing-by-service"[^>]*>Azure Pricing by Service<\/a>/);
+    }
   });
 });
 

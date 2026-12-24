@@ -1,17 +1,46 @@
 import { describe, expect, it } from "vitest";
-import { NEW_ESTIMATE, accountNav, appNav, appNavGroups, estimateNav, isNavActive } from "./nav";
+import { NEW_ESTIMATE, accountNav, appNav, appNavGroups, estimateNav, publicNavGroups, isNavActive } from "./nav";
 
 describe("app navigation", () => {
   it("groups workspace pages by task and pins Admin and Settings to the bottom", () => {
-    expect(appNavGroups("member").map((group) => group.label)).toEqual([null, "Estimates", "Capacity", "AI & cost engines", "Reference"]);
-    const hrefs = ["/overview", "/assistant", "/architectures", "/calculator", "/estimates", "/studio/changes", "/capacity", "/ai", "/fabric", "/avd", "/engines", "/agents", "/demo", "/catalog", "/compare", "/guide", "/docs"];
-    expect(appNav("member").map((item) => item.label)).toEqual(["Overview", "Ask Meridian", "Architecture library", "Cost modeling", "Calculator estimates", "Change requests", "Capacity requests", "AI costs", "Microsoft Fabric", "AVD costing", "Cost engines", "Connect an agent", "Product demo", "Azure Pricing by Service", "Compare VM sizes", "Pricing guide", "Documentation"]);
+    expect(appNavGroups("member").map(group => group.label)).toEqual([
+      "Explore", "Estimates", "Azure prices", "Workload calculators", "Planning", "Guides & help",
+    ]);
+    const hrefs = [
+      "/#cost-models", "/architectures", "/about", "/demo", "/estimates", "/overview", "/calculator",
+      "/assistant", "/catalog", "/compare", "/ai", "/fabric", "/avd", "/engines",
+      "/studio/changes", "/capacity", "/agents", "/guide", "/docs",
+    ];
+    expect(appNav("member").map(item => item.label)).toEqual([
+      "Cost models", "Architecture library", "How Meridian works", "Product demo", "Calculator estimates",
+      "Overview", "Cost modeling", "Ask Meridian", "Azure Pricing by Service", "Compare VM sizes",
+      "AI costs", "Microsoft Fabric", "AVD costing", "Cost engines", "Change requests",
+      "Capacity requests", "Connect an agent", "Pricing guide", "Documentation",
+    ]);
     expect(appNav(null).map((item) => item.href)).toEqual(hrefs);
     expect(appNav("admin").map((item) => item.href)).toEqual(hrefs);
     expect(appNav("admin").every((item) => item.hint)).toBe(true);
     expect(NEW_ESTIMATE.href).toBe("/studio");
     expect(accountNav("member").map((item) => item.label)).toEqual(["Audit trail", "Feedback", "Customers", "Organization", "Admin", "Settings"]);
     expect(accountNav("admin").map((item) => item.href)).toEqual(["/audit", "/feedback", "/customers", "/organization", "/admin", "/settings"]);
+  });
+
+  it("keeps public service groups in sync and excludes personal work for guests", () => {
+    expect(publicNavGroups(true)).toEqual(appNavGroups("member"));
+    const links = publicNavGroups(false).flatMap(group => group.items.map(i => i.entry ?? i.href));
+    expect(new Set(links).size).toBe(links.length);
+    expect(links).toEqual([
+      "/#cost-models", "/architectures", "/about#how-it-works", "/demo", "/calculator", "/assistant",
+      "/pricing-by-service", "/compare", "/ai", "/fabric", "/avd", "/engines", "/agents", "/guide", "/docs",
+    ]);
+    expect(isNavActive("/", "/", "#cost-models")).toBe(false);
+    expect(isNavActive("/", "/#cost-models", "#cost-models")).toBe(true);
+    expect(isNavActive("/", "/")).toBe(true);
+    expect(isNavActive("/about", "/")).toBe(false);
+    for (const pathname of ["/architectures/expressroute", "/about", "/pricing-by-service", "/docs", "/fabric", "/avd",
+      "/vm/D4", "/compare", "/catalog", "/studio/calculator", "/demo", "/ai", "/agents", "/guide"]) {
+      expect(appNav(null).filter(link => isNavActive(pathname, link.href))).toHaveLength(1);
+    }
   });
 
   it("reserves deployment usage for platform administrators", () => {

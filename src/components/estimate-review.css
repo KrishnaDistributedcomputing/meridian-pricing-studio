@@ -95,3 +95,15 @@
   .estimate-library .estimate-actions .btn { width: 100%; min-height: 44px; }
   .estimate-detail .estimate-tabs button { flex: 1 0 auto; padding-inline: 6px; }
 }
+
+/* Shared workspace menu. Hidden mobile links must not receive keyboard focus. */
+.sidebar .nav a { white-space: normal; overflow-wrap: anywhere; min-height: 40px; }
+.sidebar .nav-heading { color: var(--muted); }
+.sidebar .nav a[aria-current="page"] { color: var(--accent-text); }
+.sidebar .nav a:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+.sidebar .nav > a + .nav-group { margin-top: 12px; }
+@media (max-width: 991px) {
+  .app-shell:not(.nav-open) > .sidebar { visibility: hidden; }
+  .sidebar .nav a { min-height: 44px; }
+  .sidebar { overscroll-behavior: contain; max-height: calc(100dvh - var(--header)); }
+}

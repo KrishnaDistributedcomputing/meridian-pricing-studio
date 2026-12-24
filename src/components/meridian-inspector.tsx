@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { scenarios, serviceRates, workflowTarget } from "@/lib/meridian-workflow";
-import type { Connection, ServiceInfo, Topology } from "./meridian-topologies";
+import { trafficMarker, type Connection, type ServiceInfo, type Topology } from "./meridian-topologies";
 import styles from "./meridian-flow.module.css";
 
 export type Selection = ServiceInfo | Connection;
@@ -58,6 +58,9 @@ export function Inspector({ id, graph, location, selection, onExplore, onDismiss
   const back = useRef<HTMLButtonElement>(null);
   const { nodes, connections } = graph;
   const service = "id" in selection;
+  const position = nodes.findIndex(node => node === selection);
+  const context = position >= 0 ? "Traffic " + trafficMarker(nodes[position], position)
+    : service ? "Supporting service" : "Traffic flow";
   const title = service ? selection.label : connectionName(nodes, selection);
   const action = service ? serviceAction(id, selection) :
     { href: "/architectures/" + id, text: "Explore the full architecture" };
@@ -82,7 +85,7 @@ export function Inspector({ id, graph, location, selection, onExplore, onDismiss
         <span aria-hidden="true">← </span>{compact ? "Back to diagram" : "Back to step " + stepNumber}
       </button>
       <div aria-live="polite" aria-atomic="true">
-        <div className={styles.progress}>{service ? "Component" : "Traffic flow"} · {location}</div>
+        <div className={styles.progress}>{context} · {location}</div>
         <h2>{title}</h2>
         <p>{selection.role}</p>
         <div className={styles.cost}><strong>What to cost</strong>{selection.cost}</div>
