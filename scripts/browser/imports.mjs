@@ -68,7 +68,7 @@ export async function checkImports({ page, origin, step }) {
 
   step("navigate deliberately between the homepage and the saved estimate list");
   if (mobile) await page.getByRole("button", { name: "Open menu", exact: true }).click();
-  const saved = page.locator(mobile ? ".topbar .top-links.open" : ".topbar .top-actions")
+  const saved = page.locator(mobile ? 'dialog[open][aria-label="Service menu"]' : ".topbar .top-actions")
     .getByRole("link", { name: "Saved estimates", exact: true });
   await expect(saved).toHaveAttribute("href", "/estimates");
   step("verify the Saved estimates control is visible and unobstructed");

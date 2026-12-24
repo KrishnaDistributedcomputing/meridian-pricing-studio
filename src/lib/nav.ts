@@ -13,29 +13,36 @@ export const NEW_ESTIMATE: NavItem = {
   hint: "Start with a sample architecture, a blank estimate or a JSON file.",
 };
 
-/**
- * Workspace pages, grouped by what the person is doing:
- * the customer's own work first, then capacity, then reference material.
- */
+/** One order and one set of service links across public and workspace pages. */
 export function appNavGroups(_role: AppRole): NavGroup[] {
   return [
-    { label: null, items: [{ href: "/overview", label: "Overview", hint: "Review uploaded costs and saved sheets by customer." },
-      { href: "/assistant", label: "Ask Meridian", hint: "Describe an Azure workload to draft costs, a design and a deployment plan." }] },
     {
-      label: "Estimates",
+      label: "Explore",
       items: [
+        { href: "/#cost-models", label: "Cost models", hint: "Choose a workload and adjust its usage and region." },
         { href: "/architectures", label: "Architecture library", hint: "Trace Azure traffic flows, explore 3D examples and link costs to services." },
-        { href: "/calculator", label: "Cost modeling", hint: "Model Azure Calculator exports, explore a 3D design and cost business outcomes." },
-        { href: "/estimates", label: "Calculator estimates", hint: "Upload new exports from Azure Pricing Calculator and compare saved versions." },
-        { href: "/studio/changes", label: "Change requests", hint: "Review the budget, scope and timeline of changes against a saved baseline." },
+        { href: "/about", entry: "/about#how-it-works", label: "How Meridian works", hint: "Explore traffic flows and follow the seven costing steps." },
+        { href: "/demo", label: "Product demo", hint: "Walk through a practice estimate from architecture to a shared quote." },
       ],
     },
     {
-      label: "Capacity",
-      items: [{ href: "/capacity", label: "Capacity requests", hint: "Ask for capacity on a VM size and region, and track approvals against quota." }],
+      label: "Estimates",
+      items: [
+        { href: "/estimates", label: "Calculator estimates", hint: "Upload new exports from Azure Pricing Calculator and compare saved versions." },
+        { href: "/overview", label: "Overview", hint: "Review uploaded costs and saved sheets by customer." },
+        { href: "/calculator", label: "Cost modeling", hint: "Model Azure Calculator exports, explore a 3D design and cost business outcomes." },
+        { href: "/assistant", label: "Ask Meridian", hint: "Describe an Azure workload to draft costs, a design and a deployment plan." },
+      ],
     },
     {
-      label: "AI & cost engines",
+      label: "Azure prices",
+      items: [
+        { href: CATALOG_PATH, entry: CATALOG_ENTRY, label: CATALOG_TITLE, hint: "Compare Azure rates by region, unit and purchase option." },
+        { href: "/compare", label: "Compare VM sizes", hint: "Compare two virtual machines, their specifications and regional rates." },
+      ],
+    },
+    {
+      label: "Workload calculators",
       items: [
         { href: "/ai", label: "AI costs", hint: "What an AI workload costs a month on Azure OpenAI, by model, with the ways to pay less." },
         { href: "/fabric", label: "Microsoft Fabric", hint: "Compare Fabric capacity, storage and Power BI licenses." },
@@ -44,17 +51,32 @@ export function appNavGroups(_role: AppRole): NavGroup[] {
       ],
     },
     {
-      label: "Reference",
+      label: "Planning",
       items: [
+        { href: "/studio/changes", label: "Change requests", hint: "Review the budget, scope and timeline of changes against a saved baseline." },
+        { href: "/capacity", label: "Capacity requests", hint: "Ask for capacity on a VM size and region, and track approvals against quota." },
         { href: "/agents", label: "Connect an agent", hint: "Connect an MCP client and test the public planning tools." },
-        { href: "/demo", label: "Product demo", hint: "Walk through a practice estimate from architecture to a shared quote." },
-        { href: CATALOG_PATH, entry: CATALOG_ENTRY, label: CATALOG_TITLE, hint: "Compare Azure rates by region, unit and purchase option." },
-        { href: "/compare", label: "Compare VM sizes", hint: "Compare two virtual machines, their specifications and regional rates." },
+      ],
+    },
+    {
+      label: "Guides & help",
+      items: [
         { href: "/guide", label: "Pricing guide", hint: "How Azure charges, reservations and savings plans, with Microsoft Learn links." },
         { href: "/docs", label: "Documentation", hint: "How Meridian is built and how it works out every figure." },
       ],
     },
   ];
+}
+
+export const HOME: NavItem = { href: "/", label: "Home", hint: "Meridian home" };
+
+// Keep personal records and request queues out of the guest menu.
+export function publicNavGroups(signedIn: boolean): NavGroup[] {
+  const personal = new Set(["/estimates", "/overview", "/studio/changes", "/capacity"]);
+  return appNavGroups(null).map(group => ({
+    ...group,
+    items: group.items.filter(link => signedIn || !personal.has(link.href)),
+  }));
 }
 
 /** Workspace pages in sidebar order. */
@@ -96,8 +118,9 @@ export function estimateNav(role: AppRole, platformAdmin = false) {
     group("Workload calculators", "/ai", "/fabric", "/avd"),
   ];
   const more = [
-    group("Planning", "/assistant", "/agents", "/architectures", "/studio/changes", "/capacity"),
-    group("Guides & help", "/demo", "/engines", "/guide", "/docs", "/feedback"),
+    group("Explore", "/#cost-models", "/architectures", "/about", "/demo"),
+    group("Planning", "/assistant", "/agents", "/studio/changes", "/capacity"),
+    group("Guides & help", "/engines", "/guide", "/docs", "/feedback"),
     group("Workspace", "/customers", "/organization", "/audit", "/admin", "/azure-resources"),
     group("Preferences", "/settings", "/settings#formats"),
   ];
@@ -106,7 +129,9 @@ export function estimateNav(role: AppRole, platformAdmin = false) {
   return { primary, more };
 }
 
-export function isNavActive(pathname: string, href: string): boolean {
+export function isNavActive(pathname: string, href: string, hash = ""): boolean {
+  if (href === "/#cost-models") return pathname === "/" && hash === "#cost-models";
+  if (href === "/") return pathname === "/" && hash !== "#cost-models";
   if (href === "/calculator" && pathname === "/studio/calculator") return true;
   if (href === "/studio") return pathname === "/studio";
   if (href === "/overview" && pathname.startsWith("/s/")) return true;

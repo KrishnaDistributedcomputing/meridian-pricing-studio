@@ -56,6 +56,11 @@
 .toolbar .jump { min-width: 0; color: #a9e6ff; border-color: #477597; }
 .toolbar .jump:hover { background: #1b4267; }
 .reduced { display: none; }
+.pathTitle {
+  display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 10px 16px; align-items: baseline;
+  color: #c7d9ec; font-size: 13px; border-bottom: 1px solid #294966;
+}
+.pathTitle strong { color: #95e6ff; font-size: 14px; }
 .map {
   position: relative; flex: 1; isolation: isolate; min-height: 396px;
   background: radial-gradient(circle, #97c1ec25 1px, transparent 1.4px) 0 0 / 22px 22px,
@@ -90,7 +95,7 @@
 }
 .node .expand { position: absolute; top: 4px; right: 5px; color: #c4edff; font-weight: 500; font-size: 19px; line-height: 1; }
 .node svg { width: min(61%, 90px); height: auto; min-height: 0; margin-bottom: 4px; }
-.node .number { position: absolute; top: 3px; left: 3px; color: #95e6ff; background: #0b203a; display: grid; place-items: center; width: 21px; height: 21px; border: 1px solid currentColor; border-radius: 50%; font-size: 12px; }
+.node .number { position: absolute; top: 3px; left: 3px; color: #95e6ff; background: #0b203a; display: grid; place-items: center; min-width: 22px; padding: 0 4px; height: 21px; border: 1px solid currentColor; border-radius: 7px; font-size: 12px; }
 .node[aria-pressed="true"] .number { background: #95e6ff; color: #0a213d; }
 .node strong { font-size: clamp(13px, 1.06vw, 15px); font-weight: 650; }
 .caption { font-size: 12px; color: #a7e3ff; font-weight: 500; margin-top: 3px; }
@@ -115,10 +120,8 @@
 .steps svg { width: 44px; height: 39px; }
 .steps button span { color: #cfdef0; font-size: 12px; font-weight: 400; }
 .steps button:hover { border-color: #7ca8d8; }
-.steps button[aria-pressed="true"] { background: #204f79; border-color: #8ed9ff; }
+.steps button[aria-current="step"] { background: #204f79; border-color: #8ed9ff; box-shadow: inset 0 -4px #8ed9ff; }
 .steps button[aria-pressed="true"] span { color: white; }
-.steps button[data-step="calculator"] { background: #124747; border-color: #69ddc7; }
-.steps button[data-step="calculator"][aria-pressed="true"] { background: #096659; border-color: white; }
 .steps button:not(:last-child)::after {
   content: ""; position: absolute; right: -9px; top: 48%; height: 5px; width: 5px;
   border-top: 1px solid #96b9d9; border-right: 1px solid #96b9d9; transform: rotate(45deg);
@@ -150,7 +153,8 @@
 .related button { color: var(--accent-text); background: var(--accent-soft); font-size: 13px; padding: 7px 10px; }
 .panel :is(button, a):focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .panel :is(.return, .toMap):hover, .related button:hover { border-color: var(--accent-text); }
-.progress span { padding: 0 4px; }
+.progress strong { padding: 3px 7px; background: var(--accent-soft); border-radius: 5px; }
+.context { margin-top: 8px; font-size: 13px; color: var(--muted); }
 .panel h2 { margin: 9px 0; font-size: 24px; font-weight: 680; line-height: 1.22; letter-spacing: -.02em; }
 .panel p { margin: 0; color: var(--muted); }
 .panel dl { margin: 16px 0; }
@@ -186,8 +190,8 @@
 .question { border-bottom: 1px solid var(--line); }
 .question summary { font-weight: 600; cursor: pointer; padding: 14px 0; }
 .question summary:hover { color: var(--accent-text); }
-@media (max-width: 1170px) { .quick { display: none; } }
-@media (max-width: 1130px) {
+@media (max-width: 1170px), (min-width: 1261px) and (max-width: 1420px) { .quick { display: none; } }
+@media (max-width: 1130px), (min-width: 1261px) and (max-width: 1380px) {
   .toolbar { padding: 10px; }
   .scenarios { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
@@ -223,7 +227,7 @@
   .small { display: block; }
   .map .node { left: var(--mx); top: var(--my); width: 42%; height: calc(77.7778% / var(--rows)); }
   .node .expand { font-size: 17px; }
-  .node .number { width: 19px; height: 19px; }
+  .node .number { height: 20px; font-size: 11px; }
   .node svg { width: 72px; }
   .node strong { font-size: 13px; }
   .map .node { padding-top: 11px; }

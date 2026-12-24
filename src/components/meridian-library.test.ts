@@ -5,6 +5,7 @@ import { validInputs } from "@/lib/cost-models/controls";
 import { groupedArchitectures } from "@/lib/cost-models/families";
 import { demoQuantities, demoUrl, stepAction } from "@/lib/cost-models/walkthrough";
 import { azureCalculator, workflow } from "@/lib/meridian-workflow";
+import { trafficMarker } from "./meridian-topologies";
 import { walkthroughs } from "./meridian-library";
 
 describe("architecture costing walkthroughs", () => {
@@ -31,9 +32,21 @@ describe("architecture costing walkthroughs", () => {
     expect(values("canada-dr")).toEqual([2,4,1000]);
   });
 
+  it("keeps the two ExpressRoute alternatives at the same position before the gateway", () => {
+    const { nodes } = walkthroughs.find(item => item.id === "expressroute")!.graph;
+    expect(nodes.map((node, i) => [node.id, trafficMarker(node, i)])).toEqual([
+      ["site", "1"], ["a", "2A"], ["b", "2B"], ["gateway", "3"], ["hub", "4"],
+    ]);
+  });
+
   it.each(costModels)("follows the selected $id billing scope through all seven steps", model => {
     const item = walkthroughs.find(w => w.id === model.id)!;
     const { nodes, supporting = [], connections } = item.graph;
+    const markers = nodes.map(trafficMarker);
+    expect(markers[0]).toBe("1");
+    expect(new Set(markers).size).toBe(nodes.length);
+    const positions = [...new Set(markers.map(marker => parseInt(marker, 10)))].sort((a, b) => a - b);
+    expect(positions).toEqual(positions.map((_, i) => i + 1));
     expect(item.title).toBe(model.title);
     expect(new Set([...nodes, ...supporting].map(n=>n.id)).size).toBe(nodes.length + supporting.length);
     expect(connections.every(c => c.role && c.cost && c.wide && c.narrow)).toBe(true);

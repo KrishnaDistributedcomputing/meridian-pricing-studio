@@ -5,6 +5,7 @@ import { CATALOG_ENTRY, CATALOG_PATH, CATALOG_TITLE } from "@/lib/catalog-links"
 import { isCalculator } from "@/lib/calculator-links";
 import { SiteFooter } from "./site-footer";
 import { BrandName } from "./brand-name";
+import { NavIcon, NavLinks } from "./nav-links";
 import { PageExtras } from "./page-extras";
 import { Dialog } from "./ui";
 import "./estimate-review.css";
@@ -53,141 +54,6 @@ function pageTitle(pathname: string): string {
   return TITLES[pathname] ?? "Meridian";
 }
 
-function NavIcon({ href }: { href: string }) {
-  const common = { fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
-  if (href === "/assistant") return <svg viewBox="0 0 20 20" aria-hidden="true">
-    <path d="M4 3h12q2 0 2 2v8q0 2-2 2H9l-5 3v-3q-2 0-2-2V5q0-2 2-2ZM6 7h8M6 11h5" {...common} />
-  </svg>;
-  if (href === "/agents") return <svg viewBox="0 0 20 20" aria-hidden="true">
-    <path d="M6 4v4m8-4v4M4 8h12v2a6 6 0 0 1-12 0Zm6 8v2" {...common} />
-  </svg>;
-  if (href === "/demo") return <svg viewBox="0 0 20 20" aria-hidden="true">
-    <circle cx="10" cy="10" r="7.5" {...common} /><path d="M8 6.5v7l5.5-3.5z" {...common} />
-  </svg>;
-  if (href === "/compare") return <svg viewBox="0 0 20 20" aria-hidden="true">
-    <path d="M2 4h6v12H2zM12 4h6v12h-6zM4 13h2m8 0h2" {...common} />
-  </svg>;
-  if (href === "/overview") {
-    return (
-      <svg viewBox="0 0 20 20" aria-hidden="true">
-        <rect x="3" y="3" width="6" height="6" rx="1" {...common} />
-        <rect x="11" y="3" width="6" height="6" rx="1" {...common} />
-        <rect x="3" y="11" width="6" height="6" rx="1" {...common} />
-        <rect x="11" y="11" width="6" height="6" rx="1" {...common} />
-      </svg>
-    );
-  }
-  if (href === "/studio/changes") {
-    return (
-      <svg viewBox="0 0 20 20" aria-hidden="true">
-        <path d="M5 3.5h7l3 3V16.5H5z" {...common} />
-        <path d="M12 3.5V7h3M7.5 10h5M7.5 13h5" {...common} />
-      </svg>
-    );
-  }
-  if (href === "/architectures") return <svg viewBox="0 0 20 20" aria-hidden="true">
-    <path d="M7 2h6v5H7zM2 13h6v5H2zM12 13h6v5h-6zM10 7v3m-5 3v-3h10v3" {...common} />
-  </svg>;
-  if (href === "/fabric" || href === "/avd") return <svg viewBox="0 0 20 20" aria-hidden="true">
-    <path d={href === "/fabric" ? "m2 6 8-4 8 4-8 4zM2 10l8 4 8-4M2 14l8 4 8-4" : "M2 3h16v11H2zM7 17h6m-3-3v3"} {...common} />
-  </svg>;
-  if (href === "/feedback") {
-    return (
-      <svg viewBox="0 0 20 20" aria-hidden="true">
-        <path d="M4 4.5h12v8.5H9l-3.5 3v-3H4z" {...common} />
-        <path d="M7 8h6M7 10.5h4" {...common} />
-      </svg>
-    );
-  }
-  if (href === "/audit") {
-    return (
-      <svg viewBox="0 0 20 20" aria-hidden="true">
-        <circle cx="10" cy="10" r="6.5" {...common} />
-        <path d="M10 6.5V10l2.5 1.5" {...common} />
-      </svg>
-    );
-  }
-  if (href === "/organization") {
-    return (
-      <svg viewBox="0 0 20 20" aria-hidden="true">
-        <circle cx="7.5" cy="7.5" r="2.5" {...common} />
-        <circle cx="13.5" cy="8.5" r="2" {...common} />
-        <path d="M3 16c.5-2.6 2.3-4 4.5-4s4 1.4 4.5 4M12.5 12.2c1.9-.2 3.6.9 4.2 3.3" {...common} />
-      </svg>
-    );
-  }
-  if (href === "/customers") {
-    return (
-      <svg viewBox="0 0 20 20" aria-hidden="true">
-        <path d="M3.5 16.5V5.5h7v11M10.5 8.5h6v8" {...common} />
-        <path d="M6 8h2M6 11h2M6 14h2M13 11h1.5M13 14h1.5M2.5 16.5h15" {...common} />
-      </svg>
-    );
-  }
-  if (href === "/studio" || isCalculator(href)) {
-    return (
-      <svg viewBox="0 0 20 20" aria-hidden="true">
-        <path d="M4 14.5l4.2-4.2 2.1 2.1L15 7.7" {...common} />
-        <path d="M12.2 7.5H15V10" {...common} />
-      </svg>
-    );
-  }
-  if (href === "/estimates") {
-    return (
-      <svg viewBox="0 0 20 20" aria-hidden="true">
-        <path d="M4 5.5h12M4 10h12M4 14.5h8" {...common} />
-      </svg>
-    );
-  }
-  if (href === CATALOG_PATH) {
-    return (
-      <svg viewBox="0 0 20 20" aria-hidden="true">
-        <circle cx="9" cy="9" r="4.5" {...common} />
-        <path d="M12.5 12.5L16 16" {...common} />
-      </svg>
-    );
-  }
-  if (href === "/guide") {
-    return (
-      <svg viewBox="0 0 20 20" aria-hidden="true">
-        <path d="M5 4.5h6.5a2.5 2.5 0 0 1 2.5 2.5V16H7.2A2.2 2.2 0 0 0 5 18.2z" {...common} />
-        <path d="M5 4.5A2.2 2.2 0 0 1 7.2 6.7H14" {...common} />
-      </svg>
-    );
-  }
-  if (href === "/capacity") {
-    return (
-      <svg viewBox="0 0 20 20" aria-hidden="true">
-        <rect x="3.5" y="4" width="13" height="4" rx="1" {...common} />
-        <rect x="3.5" y="12" width="13" height="4" rx="1" {...common} />
-        <path d="M6 6h.01M6 14h.01" {...common} />
-      </svg>
-    );
-  }
-  if (href === "/azure-resources") {
-    return (
-      <svg viewBox="0 0 20 20" aria-hidden="true">
-        <path d="M5 15a3.5 3.5 0 0 1-.4-7 5.5 5.5 0 0 1 10.8.6A3.2 3.2 0 0 1 15 15Z" {...common} />
-      </svg>
-    );
-  }
-  if (href === "/settings") {
-    return (
-      <svg viewBox="0 0 20 20" aria-hidden="true">
-        <path d="M4 6.5h12M4 10h12M4 13.5h8" {...common} />
-        <circle cx="13" cy="6.5" r="1.4" {...common} />
-        <circle cx="8" cy="13.5" r="1.4" {...common} />
-      </svg>
-    );
-  }
-  return (
-    <svg viewBox="0 0 20 20" aria-hidden="true">
-      <circle cx="10" cy="10" r="2" {...common} />
-      <path d="M10 3.5v2M10 14.5v2M3.5 10h2M14.5 10h2M5.2 5.2l1.4 1.4M13.4 13.4l1.4 1.4M14.8 5.2l-1.4 1.4M6.6 13.4l-1.4 1.4" {...common} />
-    </svg>
-  );
-}
-
 export function Shell({
   username,
   role,
@@ -205,6 +71,7 @@ export function Shell({
   const router = useRouter();
   const accountRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const side = useRef<HTMLElement>(null);
   const navToggle = useRef<HTMLButtonElement>(null);
   const [theme, setTheme] = useState("light");
   const [navOpen, setNavOpen] = useState(false);
@@ -237,6 +104,17 @@ export function Shell({
     setAccountOpen(false);
     setToolsOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    if (!navOpen && window.matchMedia("(max-width: 991px)").matches) return;
+    const active = side.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (navOpen) active?.focus({ preventScroll: true });
+    if (active && side.current) {
+      const item = active.getBoundingClientRect();
+      const box = side.current.getBoundingClientRect();
+      if (item.bottom > box.bottom || item.top < box.top) side.current.scrollTop += item.top - box.top - 36;
+    }
+  }, [pathname, navOpen, viewer]);
 
   // One-click return to the customer and sheets this person was last working on.
   const viewerOrg = viewer?.org?.id ?? null;
@@ -326,17 +204,8 @@ export function Shell({
   }
 
   function renderGroups(sections: NavGroup[]) {
-    return sections.map((group, index) => (
-      <div key={group.label ?? index} className="nav-group" role="group" aria-label={group.label ?? undefined}>
-        {group.label ? <div className="nav-heading" aria-hidden="true">{group.label}</div> : null}
-        {group.items.map((link) => (
-          <Link key={link.href} href={link.href === "/assistant" ? ask : (link.entry ?? link.href)} title={link.hint} aria-current={isNavActive(pathname, link.href) ? "page" : undefined} onClick={closeNavigation}>
-            <NavIcon href={link.href} />
-            {link.href === "/customers" ? terms.records : link.label}
-          </Link>
-        ))}
-      </div>
-    ));
+    return <NavLinks groups={sections} pathname={pathname} home={!costing} ask={ask}
+      customers={terms.records} onNavigate={closeNavigation} />;
   }
 
   const recentLinks = viewer && (recent.customer || recent.sheets.length) ? (
@@ -363,6 +232,7 @@ export function Shell({
         <button
           type="button"
           ref={navToggle}
+          aria-controls="workspace-menu"
           className="nav-toggle"
           aria-label={navOpen ? "Close navigation" : "Open navigation"}
           aria-expanded={navOpen}
@@ -412,8 +282,8 @@ export function Shell({
           )}
         </div>
       </header>
-      {navOpen ? <button type="button" className="nav-scrim" aria-label="Close navigation" onClick={() => setNavOpen(false)} /> : null}
-      <aside className={costing ? "sidebar estimate-sidebar" : "sidebar"}>
+      {navOpen ? <button type="button" className="nav-scrim" aria-label="Dismiss navigation" onClick={() => { closeNavigation(); navToggle.current?.focus(); }} /> : null}
+      <aside ref={side} id="workspace-menu" className={costing ? "sidebar estimate-sidebar" : "sidebar"}>
         {viewer?.org ? <OrgSwitcher org={viewer.org} onNavigate={() => setNavOpen(false)} /> : null}
         {viewer ? (
           <Link
@@ -457,7 +327,6 @@ export function Shell({
                   </Link>
                 ))}
               </nav>
-              <Link href="/" className="public-home" onClick={closeNavigation}>Meridian home</Link>
               {!viewer ? (
                 <button type="button" className="btn quiet" onClick={toggleTheme}>
                   {theme === "dark" ? "Light mode" : "Dark mode"}
