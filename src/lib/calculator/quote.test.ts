@@ -6,7 +6,7 @@ import { orgId } from "../tenant";
 import type { PriceQuery, RetailItem } from "../azure/client";
 import { newDraft, SERVICES } from "../calculator-builder";
 import { quoteBatch, readBatch } from "./quote";
-import { compare } from "./comparison";
+import { compare, quoteProblem } from "./comparison";
 import { RateError } from "./types";
 
 function input(id: string, overrides: Record<string, string> = {}, region = "canadacentral") {
@@ -55,6 +55,29 @@ describe("calculator price request", () => {
 });
 
 describe("calculator retail lookups", () => {
+  it("withholds a missing regional VM price and restores the quote at the selected region’s rate", async () => {
+    const terms = { customer: "", agreement: "Public retail", discountPct: 0, discountCommitments: false };
+    // Deliberately return both USD meters, even for Canada East where neither applies.
+    const central = { ...compute, currencyCode: "USD" };
+    const east = { ...central, armRegionName: "eastus", location: "East US", retailPrice: 0.30, unitPrice: 0.30 };
+    const price = async (region: string) => {
+      const draft = { ...input("vm", { hours: "100" }, region), quantity: "2" };
+      const batch = readBatch({ currency: "USD", drafts: [draft] });
+      return compare(await quoteBatch(batch, async () => answer([central, east])), terms, "USD");
+    };
+
+    const known = await price("canadacentral");
+    expect(known.scenarios[0].monthly).toBe(50);
+    const missing = await price("canadaeast");
+    expect(missing.lines[0].state.error).toBeTruthy();
+    expect(missing.lines[0].scenarios[0].monthly).toBeNull();
+    expect(missing.scenarios[0].monthly).toBeNull();
+    expect(quoteProblem(missing, "payg")).toBeTruthy();
+    const recovered = await price("eastus");
+    expect(recovered.scenarios[0].monthly).toBe(60);
+    expect(quoteProblem(recovered, "payg")).toBe("");
+  });
+
   it("uses exact regional aliases for AKS and storage, preferring a primary rate when present", async () => {
     const plane = { ...compute, serviceName: "Azure Kubernetes Service", productName: "Azure Kubernetes Service",
       meterName: "Standard Uptime SLA", isPrimaryMeterRegion: false, retailPrice: 0.1 };
