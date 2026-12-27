@@ -50,7 +50,7 @@ async function start() {
   // The build and the ordinary browser suite remain offline with disposable data.
   if(warm || sample){
     const online={PATH:env.PATH,HOME:env.HOME,NODE_ENV:"production"};
-    execFileSync(process.execPath,["scripts/prepare-retail.mjs","--verify",...(sample?["--sample"]:[])],{cwd,env:online,stdio:"inherit",timeout:495000});
+    execFileSync(process.execPath,["scripts/prepare-retail.mjs","--verify",...(sample?["--sample"]:[])],{cwd,env:online,stdio:"inherit",timeout:sample ? 495000 : 930000});
   } else if(regional) delete runtime.NODE_OPTIONS;
   execFileSync(process.execPath, [next, "build"], {cwd, env, stdio: "inherit"});
   server = spawn(process.execPath, [next, "start", "-H", "127.0.0.1", "-p", "0"],

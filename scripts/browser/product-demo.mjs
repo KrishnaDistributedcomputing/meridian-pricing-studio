@@ -38,6 +38,9 @@ export async function checkProductDemo({page, step, live = false}) {
   await button("Use Calculator estimate").click();
   await expect(current).toContainText("CAD 229.00");
   await expect(current).toContainText("CAD 500.00");
+  const save = main.getByRole("link", { name: /Open Calculator estimates/ });
+  await expect(save).toHaveAttribute("href", "/estimates");
+  await expect(save).toHaveAttribute("target", "_blank");
   await upload(220,400,249,"USD");
   await expect(main.getByRole("alert")).toContainText("currencies differ");
   await expect(button("Apply new estimate")).toBeDisabled();
@@ -69,6 +72,11 @@ export async function checkProductDemo({page, step, live = false}) {
     down = false;
     await button("Retry Azure prices").click();
   }
+  await expect(main.getByText("Step 1 of 10")).toBeVisible({timeout:55000});
+  await expect(page).toHaveURL(/\/demo#design$/);
+  await next();
+  await expect(page).toHaveURL(/\/demo#retail-calculator$/);
+  await page.reload();
   await expect(main.getByText("Step 2 of 10")).toBeVisible({timeout:55000});
   const summary = main.locator("summary").filter({hasText:"Compare your Azure Pricing Calculator export"});
   await summary.click();
@@ -124,6 +132,7 @@ export async function checkProductDemo({page, step, live = false}) {
   await next();
   step("Demo quote export, share, recovery and reset");
   await expect(main.getByText("Step 10 of 10")).toBeVisible({timeout:55000});
+  await expect(main.getByRole("link", {name:/Open saved estimates/})).toHaveAttribute("href", "/estimates");
   const final = await price.textContent();
   const download = page.waitForEvent("download");
   await button("Download estimate CSV").click();
@@ -214,6 +223,8 @@ export async function checkCostingDemo({page,step,live=false}) {
   await fits();
   await click("Use your quote →");
   await fits();
+  await expect(main.getByRole("link",{name:"Import Calculator workbook"})).toHaveAttribute("href","/estimates");
+  await expect(main.getByRole("link",{name:"Preview Excel in this tab"})).toHaveAttribute("href","/demo#calculator");
   const download=page.waitForEvent("download");
   await click("Download comparison CSV");
   const csv=await readFile(await(await download).path(),"utf8");
@@ -228,6 +239,7 @@ export async function checkCostingDemo({page,step,live=false}) {
   await page.goto("/demo?model=expressroute&region=westeurope#costing");
   await expect(picker).toHaveValue("expressroute");
   await expect(main.getByRole("link",{name:/View architecture/})).toHaveAttribute("href","/architectures/expressroute?region=westeurope");
-  await main.getByRole("link",{name:"Import a Calculator estimate"}).click();
+  await expect(main.getByRole("link",{name:"Import a Calculator estimate"})).toHaveAttribute("href","/estimates");
+  await page.goto("/demo#calculator");
   await expect(main.getByLabel("Azure Pricing Calculator workbook")).toBeVisible();
 }

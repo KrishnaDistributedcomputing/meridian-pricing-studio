@@ -111,6 +111,15 @@ describe("Product demo pricing", () => {
 });
 
 describe("Product demo handoff", () => {
+  it("keeps workbook preview and retail calculator links separate and reads older sizing links", () => {
+    expect(demoHash(chapters[0][0], initialDemo)).toBe("#design");
+    const retail = demoHash(chapters[1][0], initialDemo);
+    expect(retail).toBe("#retail-calculator");
+    expect(readDemo(retail)).toEqual({ index: 1, values: initialDemo });
+    expect(readDemo("#calculator?vms=4")).toEqual({ index: 1, values: { ...initialDemo, vms: 4 } });
+    expect(chapters.at(-1)?.[3]).toBe("/estimates");
+  });
+
   it("round-trips each chapter and all non-default selections, including zero", () => {
     const values = { ...initialDemo, cached: 0 };
     for (const key of Object.keys(choices) as (keyof typeof choices)[]) {

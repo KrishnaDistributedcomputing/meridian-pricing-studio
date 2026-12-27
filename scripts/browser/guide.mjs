@@ -33,9 +33,23 @@ export async function checkGuide({page, origin, step}) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 
   step("follow the service menu from the workspace to About and back to Cost models");
-  const phone = page.viewportSize().width < 992;
-  if (phone) await page.getByRole("button", {name:"Open navigation"}).click();
+  const viewport = page.viewportSize();
+  const phone = viewport.width < 992;
   const workspace = page.getByRole("navigation", {name:"Workspace"});
+  if (phone) {
+    const openNav = page.getByRole("button", {name:"Open navigation"});
+    await openNav.click();
+    await expect(page.locator(".main")).toHaveJSProperty("inert", true);
+    await page.keyboard.press("Escape");
+    await expect(openNav).toBeFocused();
+    await openNav.click();
+    await page.setViewportSize({width:1024, height:viewport.height});
+    await expect(page.locator(".nav-scrim")).toHaveCount(0);
+    await expect(page.locator(".main")).toHaveJSProperty("inert", false);
+    await expect(workspace).toBeVisible();
+    await page.setViewportSize(viewport);
+    await openNav.click();
+  }
   await expect(workspace.locator('[aria-current="page"]')).toHaveText("Pricing guide");
   await workspace.getByRole("link", {name:"How Meridian works"}).click();
   await expect(page).toHaveURL(origin + "/about#how-it-works");
@@ -47,6 +61,10 @@ export async function checkGuide({page, origin, step}) {
     await expect(services).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(toggle).toBeFocused();
+    await page.setViewportSize({width:1024, height:viewport.height});
+    await expect(services).toBeVisible();
+    await expect(toggle).toBeHidden();
+    await page.setViewportSize(viewport);
     await toggle.click();
   } else {
     await page.getByRole("button", {name:"Hide services"}).click();
@@ -64,6 +82,10 @@ export async function checkGuide({page, origin, step}) {
   await expect(page.locator("dialog[open]")).toHaveCount(0);
   if (phone) await toggle.click();
   await expect(services.locator('[aria-current="page"]')).toHaveText("Cost models");
+  await services.getByRole("link", {name:"Home", exact:true}).click();
+  await expect(page).toHaveURL(origin + "/");
+  if (phone) await toggle.click();
+  await expect(services.locator('[aria-current="page"]')).toHaveText("Home");
   await services.getByRole("link",{name:"How Meridian works"}).click();
   await expect(page).toHaveURL(origin + "/about#how-it-works");
   step("browse the public About diagram with reduced motion");
@@ -94,7 +116,6 @@ export async function checkGuide({page, origin, step}) {
         return a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
       });
   }))).toBe(true);
-  const viewport = page.viewportSize();
   if (viewport.width < 600) {
     await page.setViewportSize({ width: 320, height: viewport.height });
     const choices = graph.getByRole("group", { name: "Example workload" }).getByRole("button");
@@ -144,7 +165,7 @@ export async function checkGuide({page, origin, step}) {
     await browse.click();
     await library.locator('button[data-model="' + id + '"]').click();
     await expect(pricing).toHaveAttribute("href", new RegExp("^/demo[?]model=" + id + "(&.*)?#costing$"));
-    await expect(graph.locator('a[href="/architectures/' + id + '"]').first()).toBeVisible();
+    await expect(graph.locator('a[href^="/architectures/' + id + '"]').first()).toBeVisible();
     await expect(panel).toContainText("Step 4 of 7");
     expect(await graph.locator("[data-service]").evaluateAll(cards => cards.length >= 3 && cards.every(card =>
       card.scrollHeight <= card.clientHeight + 2 && card.scrollWidth <= card.clientWidth + 2
@@ -156,7 +177,7 @@ export async function checkGuide({page, origin, step}) {
   await expect(browse).toBeFocused();
   await button("ExpressRoute").click();
   await nodes.first().click();
-  await expect(pricing).toHaveAttribute("href","/demo?model=expressroute&sample=about#costing");
+  await expect(pricing).toHaveAttribute("href","/demo?model=expressroute&sample=about&currency=USD#costing");
 
   step("keep traffic numbering separate from the selected costing step");
   const labels = ["Workload", "Architecture", "Azure rates", "Draft estimate", "Costing sheet", "Upload Excel", "Deployment plan"];
@@ -192,12 +213,12 @@ export async function checkGuide({page, origin, step}) {
     ["Enterprise AI", "ai-rag", 5, 4, "retrieval-gpu", "gpu", "in East US in CAD", "4 TB of Hot storage"],
     ["Disaster recovery", "canada-dr", 5, 5, "client-standby", "secondary", "vCores in Canada East", "billable replication traffic"],
   ];
-  const stacked = viewport.width <= 980;
+  const stacked = viewport.width <= 1212;
   const inspector = name => graph.getByRole(stacked ? "dialog" : "region", { name });
   const component = inspector("Component details");
   const connection = inspector("Connection details");
   const destination = {
-    expressroute: "/architectures/expressroute#provider-costs",
+    expressroute: "/architectures/expressroute?sample=about&currency=USD#provider-costs",
     avd: "/pricing-by-service?service=Storage&region=canadacentral&currency=CAD",
     "serverless-api": "/pricing-by-service?service=Functions&region=eastus&currency=USD",
     "aks-prod": "/pricing-by-service?service=Virtual+Machines&region=westeurope&currency=EUR",
@@ -218,7 +239,10 @@ export async function checkGuide({page, origin, step}) {
     await expect(map).toBeVisible();
     await expect(graph.locator("[data-service]")).toHaveCount(count);
     await expect(map.locator('svg:visible [data-route="' + route + '"]')).toHaveCount(1);
-    await expect(graph.getByRole("link", {name: "View " + label + " architecture"})).toHaveAttribute("href", "/architectures/" + id);
+    const code = id==="aks-prod" ? "EUR" : ["avd","ai-rag","canada-dr"].includes(id) ? "CAD" : "USD";
+    const params = (id==="aks-prod" ? "region=westeurope&" : "")+"sample=about&currency="+code;
+    await expect(graph.getByRole("link", {name: "View " + label + " architecture"})).toHaveAttribute("href", "/architectures/" + id + "?" + params);
+    await expect(pricing).toHaveAttribute("href", "/demo?model=" + id + "&" + params + "#costing");
     await expect(panel).not.toContainText("What to cost");
     await expect(panel).toContainText(note);
     const services = map.locator("button[data-service]");
@@ -306,7 +330,7 @@ export async function checkGuide({page, origin, step}) {
   await button("Serverless API").click();
   await expect(panel).toContainText("five million");
   await nodes.nth(1).click();
-  await expect(panel.getByRole("link")).toHaveAttribute("href", "/architectures/serverless-api");
+  await expect(panel.getByRole("link")).toHaveAttribute("href", "/architectures/serverless-api?sample=about&currency=USD");
   await nodes.nth(2).click();
   await expect(panel).toContainText("Retail Prices API");
   await expect(panel.getByRole("link")).toHaveAttribute("href", "/pricing-by-service?service=Functions&region=eastus&currency=USD");

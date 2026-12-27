@@ -8,7 +8,7 @@ import { projectOutcomes } from "./calculator/outcomes";
 // Only assumptions can enter a link. Prices are rechecked and private workbook data stays in this tab.
 export const chapters = [
   ["design", "Architecture", "Trace a support request", "/architectures"],
-  ["calculator", "Calculator", "Size the application servers", "/calculator"],
+  ["retail-calculator", "Calculator", "Size the application servers", "/calculator"],
   ["commitment", "Commitments", "Compare a one-year reservation", "/guide#commitments"],
   ["ai", "AI costs", "Estimate the cost of case summaries", "/ai"],
   ["fabric", "Microsoft Fabric", "Budget for reporting", "/fabric"],
@@ -16,7 +16,7 @@ export const chapters = [
   ["recovery", "Zone failure", "Test the loss of a zone", "/avd#avd-recovery"],
   ["outcomes", "Unit costs", "Price a resolved case", "/calculator"],
   ["refresh", "Price review", "Preview a change in rates", "/estimates"],
-  ["quote", "Export & share", "Hand off the estimate", "/sheets"],
+  ["quote", "Export & share", "Hand off the estimate", "/estimates"],
 ] as const;
 export type Chapter = typeof chapters[number][0];
 export const choices = {
@@ -38,7 +38,9 @@ export function demoHash(chapter: Chapter, values: Scenario) {
   return "#" + chapter + (params.size ? "?" + params.toString() : "");
 }
 export function readDemo(hash: string) {
-  const [id, query] = hash.replace(/^#/, "").split("?");
+  const [chapter, query] = hash.replace(/^#/, "").split("?");
+  // Keep older retail links with sizing choices. Bare #calculator opens the workbook preview.
+  const id = chapter === "calculator" && query ? "retail-calculator" : chapter;
   const params = new URLSearchParams(query);
   const values = { ...initialDemo };
   for (const key of keys) {

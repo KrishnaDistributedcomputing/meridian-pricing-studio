@@ -157,7 +157,7 @@ export function NavIcon({ href }: { href: string }) {
 type Props = {
   groups: NavGroup[];
   pathname: string;
-  onNavigate: () => void;
+  onNavigate: (href: string) => void;
   home?: boolean;
   hash?: string;
   ask?: string;
@@ -168,7 +168,7 @@ export function NavLinks({ groups, pathname, onNavigate, home, hash, ask, custom
   return (
     <>
       {home && <Link href={HOME.href} aria-current={isNavActive(pathname, HOME.href, hash) ? "page" : undefined}
-        onClick={onNavigate}><NavIcon href="/" />{HOME.label}</Link>}
+        onNavigate={() => onNavigate(HOME.href)}><NavIcon href="/" />{HOME.label}</Link>}
       {groups.map((group, index) => (
         <div key={group.label ?? index} className="nav-group" role="group" aria-label={group.label ?? undefined}>
           {group.label && <div className="nav-heading" aria-hidden="true">{group.label}</div>}
@@ -180,10 +180,10 @@ export function NavLinks({ groups, pathname, onNavigate, home, hash, ask, custom
             const content = <><NavIcon href={link.href} />{link.href === "/customers" && customers ? customers : link.label}</>;
             return local ? (
               <a key={link.href} href={href.slice(href.indexOf("#"))} title={link.hint}
-                aria-current={current ? "page" : undefined} onClick={onNavigate}>{content}</a>
+                aria-current={current ? "page" : undefined} onClick={() => onNavigate(href)}>{content}</a>
             ) : (
               <Link key={link.href} href={href} prefetch={false} title={link.hint}
-                aria-current={current ? "page" : undefined} onClick={onNavigate}>{content}</Link>
+                aria-current={current ? "page" : undefined} onNavigate={() => onNavigate(href)}>{content}</Link>
             );
           })}
         </div>

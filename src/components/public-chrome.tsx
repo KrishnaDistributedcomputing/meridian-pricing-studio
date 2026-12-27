@@ -7,7 +7,7 @@ import Link from "next/link";
 import { WORKSPACE_HOME } from "@/lib/safe-next";
 import { usePathname, useRouter } from "next/navigation";
 import { publicNavGroups } from "@/lib/nav";
-import { NavLinks } from "./nav-links";
+import { NavIcon, NavLinks } from "./nav-links";
 import { useEffect, useRef, useState } from "react";
 import type { AuthMode } from "./auth-panel";
 import { SiteFooter } from "./site-footer";
@@ -39,13 +39,19 @@ export function PublicChrome({
     setMenu(false);
   }
 
+  function navigate(href: string) {
+    // Next can clear a fragment on the same path without firing hashchange.
+    if (href === "/") setHash("");
+    closeMenus();
+  }
+
   useEffect(() => {
     closeMenus();
     const update = () => setHash(window.location.hash);
     update();
     window.addEventListener("hashchange", update);
     window.addEventListener("popstate", update);
-    const wide = window.matchMedia("(min-width: 1261px)");
+    const wide = window.matchMedia("(min-width: 992px)");
     wide.addEventListener("change", closeMenus);
     return () => {
       window.removeEventListener("hashchange", update);
@@ -122,13 +128,18 @@ export function PublicChrome({
   const nav = (mobile: boolean) => (
     <nav className={`nav ${styles.services}`} aria-label="Services">
       {mobile && (
-        <Link className={styles.start} href={viewer ? WORKSPACE_HOME : "/studio"} onClick={closeMenus}>
-          {viewer ? "Saved estimates" : "Start an estimate"} <span aria-hidden="true">→</span>
+        <Link className={styles.start} href="/studio" onClick={closeMenus}>
+          Start an estimate <span aria-hidden="true">→</span>
+        </Link>
+      )}
+      {mobile && viewer && (
+        <Link href={WORKSPACE_HOME} onClick={closeMenus}>
+          <NavIcon href={WORKSPACE_HOME} />Saved estimates
         </Link>
       )}
       <NavLinks groups={mobile && viewer ? groups.map(group => ({
         ...group, items: group.items.filter(item => item.href !== WORKSPACE_HOME),
-      })) : groups} pathname={pathname} hash={hash} home onNavigate={closeMenus} />
+      })) : groups} pathname={pathname} hash={hash} home onNavigate={navigate} />
     </nav>
   );
   const icon = <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
@@ -143,7 +154,7 @@ export function PublicChrome({
           <button type="button" className={styles.collapse} aria-controls="service-sidebar" aria-expanded={!collapsed}
             aria-label={collapsed ? "Show services" : "Hide services"} title={collapsed ? "Show services" : "Hide services"}
             onClick={() => setCollapsed(value => !value)}>{icon}</button>
-          <Link href="/" className="brand" title="Meridian home" onClick={closeMenus}>
+          <Link href="/" className="brand" title="Meridian home" onNavigate={() => navigate("/")}>
             <svg className="mark" viewBox="0 0 24 24" aria-hidden="true">
               <rect width="24" height="24" rx="4" fill="#0078D4" />
               <path d="M5 16.5c2.4-4.6 4.6-7 7-7s4.6 2.4 7 7" stroke="#ffffff" strokeWidth="1.5" strokeLinecap="round" fill="none" />

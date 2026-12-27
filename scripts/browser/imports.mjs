@@ -53,7 +53,7 @@ export async function checkImports({ page, origin, step }) {
 
   step("open and reload the homepage after the signed-in session resolves");
   const account = page.locator(".topbar .account-menu > button");
-  const mobile = page.viewportSize().width < 700;
+  const mobile = page.viewportSize().width < 992;
   async function expectHome() {
     await expect(account).toBeVisible();
     await expect(page.locator("#home-title")).toBeVisible();
@@ -67,7 +67,11 @@ export async function checkImports({ page, origin, step }) {
   await expectHome();
 
   step("navigate deliberately between the homepage and the saved estimate list");
-  if (mobile) await page.getByRole("button", { name: "Open menu", exact: true }).click();
+  if (mobile) {
+    await page.getByRole("button", { name: "Open menu", exact: true }).click();
+    const menu = page.getByRole("dialog", { name: "Service menu" });
+    await expect(menu.getByRole("link",{ name:"Start an estimate", exact:true })).toHaveAttribute("href","/studio");
+  }
   const saved = page.locator(mobile ? 'dialog[open][aria-label="Service menu"]' : ".topbar .top-actions")
     .getByRole("link", { name: "Saved estimates", exact: true });
   await expect(saved).toHaveAttribute("href", "/estimates");

@@ -70,7 +70,7 @@
 .drawerTitle button { font-size: 25px; }
 .site .drawer .services a { min-height: 44px; scroll-margin-top: 60px; }
 .site .drawer .start { background: #0568c5; color: white; justify-content: space-between; padding-inline: 14px; margin-bottom: 6px; }
-@media (max-width: 1260px) {
+@media (max-width: 991px) {
   .site { grid-template-columns: minmax(0, 1fr); }
   .rail, .collapse { display: none; }
   .open { display: inline-grid; }

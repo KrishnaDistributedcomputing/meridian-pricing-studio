@@ -84,7 +84,13 @@ export function BillingDemo({onTour}: {onTour: () => void}) {
   return <main className={s.page}>
     <div className={s.eyebrow}>Meridian demo · Billing estimate</div>
     <h1>Azure Pricing Calculator</h1>
-    <p>Use your Calculator export as the complete estimate. Meridian keeps the currency and charges you priced in Azure. Actual charges appear on your Azure invoice.</p>
+    <p>Preview a workbook or compare two exports in this tab. Meridian keeps the currency and charges from each export. Actual charges appear on your Azure invoice.</p>
+    <aside className={s.example}>
+      <div><h2>Save an estimate to your account</h2>
+        <p>Sign in, choose <b>Upload calculator export</b> and select your Excel file. Review the totals before saving. The preview stays in this tab.</p>
+      </div>
+      <a className="btn" href="/estimates" target="_blank" rel="noopener noreferrer">Open Calculator estimates ↗</a>
+    </aside>
     <section className={s.panel} aria-label="Billing source">
       {active && <div aria-live="polite">
         <Totals label="Current estimate" estimate={active}/>

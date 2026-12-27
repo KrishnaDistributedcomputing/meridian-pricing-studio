@@ -106,9 +106,16 @@ export function Shell({
   }, [pathname]);
 
   useEffect(() => {
+    const wide = window.matchMedia("(min-width: 992px)");
+    const reset = () => { if (wide.matches) setNavOpen(false); };
+    wide.addEventListener("change", reset);
+    return () => wide.removeEventListener("change", reset);
+  }, []);
+
+  useEffect(() => {
     if (!navOpen && window.matchMedia("(max-width: 991px)").matches) return;
     const active = side.current?.querySelector<HTMLElement>('[aria-current="page"]');
-    if (navOpen) active?.focus({ preventScroll: true });
+    if (navOpen) (active ?? side.current)?.focus({ preventScroll: true });
     if (active && side.current) {
       const item = active.getBoundingClientRect();
       const box = side.current.getBoundingClientRect();
@@ -242,7 +249,7 @@ export function Shell({
             <path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
           </svg>
         </button>
-        <Link href="/" className="portal-brand" title="Meridian home" onClick={closeNavigation}>
+        <Link href="/" className="portal-brand" title="Meridian home" inert={navOpen} onClick={closeNavigation}>
           <svg className="mark" viewBox="0 0 32 32" aria-hidden="true">
             <rect width="32" height="32" rx="8" fill="var(--accent)" />
             <path d="M8 21.5c3.2-6.4 6.2-9.6 8-9.6s4.8 3.2 8 9.6" stroke="var(--accent-ink)" strokeWidth="2" fill="none" strokeLinecap="round" />
@@ -260,7 +267,7 @@ export function Shell({
           <kbd aria-hidden="true">/</kbd>
         </form>
         <span className="portal-meta">{isCalculator(pathname) ? "Modeling" : pathname === "/studio/changes" ? "Review" : pathname === "/overview" ? "Customer costs" : costing ? "Saved estimates" : "Retail rates"}</span>
-        <div className="portal-account" ref={accountRef}>
+        <div className="portal-account" ref={accountRef} inert={navOpen}>
           {viewer ? (
             <>
               <button type="button" className="portal-account-btn" aria-expanded={accountOpen} aria-haspopup="menu" onClick={() => setAccountOpen((open) => !open)}>
@@ -283,7 +290,7 @@ export function Shell({
         </div>
       </header>
       {navOpen ? <button type="button" className="nav-scrim" aria-label="Dismiss navigation" onClick={() => { closeNavigation(); navToggle.current?.focus(); }} /> : null}
-      <aside ref={side} id="workspace-menu" className={costing ? "sidebar estimate-sidebar" : "sidebar"}>
+      <aside ref={side} id="workspace-menu" tabIndex={-1} className={costing ? "sidebar estimate-sidebar" : "sidebar"}>
         {viewer?.org ? <OrgSwitcher org={viewer.org} onNavigate={() => setNavOpen(false)} /> : null}
         {viewer ? (
           <Link
@@ -345,7 +352,7 @@ export function Shell({
           {viewer && <PageExtras pathname={pathname} compact />}
         </Dialog>
       )}
-      <div className="main">
+      <div className="main" inert={navOpen}>
         {architecture && (
           <nav className="architecture-shortcuts" aria-label="Architecture shortcuts">
             <Link href="/architectures" aria-current={pathname === "/architectures" ? "page" : undefined}>Library</Link>
