@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { designUrl, exampleCurrency } from "@/lib/cost-models/walkthrough";
+import { walkthroughLink } from "@/lib/cost-models/walkthrough";
 import type { CurrencyCode } from "@/lib/pricing/types";
 import Link from "next/link";
 import { scenarios, serviceRates, workflowTarget } from "@/lib/meridian-workflow";
@@ -67,9 +67,7 @@ export function Inspector({ id, graph, location, currency, selection, onExplore,
   const title = service ? selection.label : connectionName(nodes, selection);
   const action = service ? serviceAction(id, selection) :
     { href: "/architectures/" + id, text: "Explore the full architecture" };
-  const href = action.href.startsWith("/architectures/"+id) && exampleCurrency(id)
-    ? action.href.replace("/architectures/"+id,designUrl(id,currency))
-    : action.href.replace(/currency=[A-Z]{3}/,"currency="+currency);
+  const href = walkthroughLink(action.href,id,currency);
   const related = service ? connections.filter(c => c.from === selection.id || c.to === selection.id) :
     [selection.from, selection.to].map(key => nodes.find(n => n.id === key)!);
 

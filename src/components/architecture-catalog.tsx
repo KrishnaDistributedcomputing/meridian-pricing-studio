@@ -106,6 +106,7 @@ function Viewer({ id, design, rows, currency, source, tags, update, amounts, con
   const components = useMemo(() => componentCosts(design, rows), [design, rows]);
   const regions = [...new Set(counted.map(row => row.region).filter(r => r && r !== "Global"))];
   const amountsChanged = amounts && Object.keys(amounts).length > 0;
+  const designLink = "/architectures/" + id + (pricedAt && currency!=="USD" ? "?currency="+currency : "");
   const money = (v: number | null, zero?: string) => chargeLabel(v, currency, formatMoney, zero);
   const unassigned = rows.filter(row => !assignments?.[row.id]);
   const show = (index: number) => { select(current => current === index ? null : index); switchTab("Costs"); };
@@ -142,14 +143,14 @@ function Viewer({ id, design, rows, currency, source, tags, update, amounts, con
     <DesignMap designId={id} network={networkPlans[id]}
       ingestion={counted.some(row => row.service === "Log Analytics" && row.monthly !== null)}
       nodes={components} selected={selected} onSelect={show} currency={currency}
-      operationsHref={publicView ? "/architectures/" + id + "#operations" : undefined} />
+      operationsHref={publicView ? designLink + "#operations" : undefined} />
     <div className={s.bar}>
       <div role="group" aria-label="Architecture details" className={s.tab}>
         {tabs.map(t => <button key={t} type="button" aria-pressed={tab === t} onClick={() => switchTab(t)}>{t}</button>)}
       </div>
       <div className={s.row}>
       {publicView && <>
-        <a href={"/architectures/" + id} target="_blank" rel="noopener noreferrer">Sizing &amp; security ↗</a>
+        <a href={designLink} target="_blank" rel="noopener noreferrer">Sizing &amp; security ↗</a>
         <a href={"/calculator/" + id} target="_blank" rel="noopener noreferrer" title="Open the original design in Studio. Local edits and workbook data stay in this tab.">Open template ↗</a>
       </>}
       {(context || onSheet) && <CalculatorLink section={id} />}

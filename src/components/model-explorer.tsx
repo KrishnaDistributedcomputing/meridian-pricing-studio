@@ -226,7 +226,7 @@ function ModelDetails({ model: reference, draft, profile, baseline: initial, upd
   const locked = Boolean(busy || saved);
   const stale = quote && !saved && expired(quote, now);
   const canSave = !busy && !stale && !!quote && !!name.trim();
-  const delta = quote && baseline && !expired(baseline, now) && !same(quote.values, baseline.values) ? quote.monthly - baseline.monthly : null;
+  const delta = !draft && quote && baseline && !expired(baseline, now) && !same(quote.values, baseline.values) ? quote.monthly - baseline.monthly : null;
 
   useEffect(() => {
     const el = modal.current!;

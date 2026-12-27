@@ -240,6 +240,13 @@ export async function checkCostingDemo({page,step,live=false}) {
   await expect(picker).toHaveValue("expressroute");
   await expect(main.getByRole("link",{name:/View architecture/})).toHaveAttribute("href","/architectures/expressroute?region=westeurope");
   await expect(main.getByRole("link",{name:"Import a Calculator estimate"})).toHaveAttribute("href","/estimates");
+  await click("Choose region →");
+  await main.getByRole("combobox",{name:"Estimate currency",exact:true}).selectOption("CAD");
+  await expect(page).toHaveURL(/model=expressroute&region=westeurope&currency=CAD#costing$/);
+  await page.reload();
+  await expect(picker).toHaveValue("expressroute");
+  await click("Choose region →");
+  await expect(main.getByRole("combobox",{name:"Estimate currency",exact:true})).toHaveValue("CAD");
   await page.goto("/demo#calculator");
   await expect(main.getByLabel("Azure Pricing Calculator workbook")).toBeVisible();
 }

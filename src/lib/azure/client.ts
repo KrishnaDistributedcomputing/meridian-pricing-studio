@@ -64,7 +64,9 @@ class RetailError extends Error {
 
 /** Only expose a retry delay for a request actually blocked by Azure. */
 export function retailRetrySeconds(error: unknown): number | undefined {
-  if (error instanceof RetailError && error.code === "rate") {
+  // A build may receive an incomplete-quote error after an individual
+  // meter was throttled. Honor the active cooldown before trying again.
+  if ((error instanceof RetailError && error.code === "rate") || (collection.getStore() && Date.now()<pauseUntil)) {
     return Math.max(1, Math.ceil((pauseUntil - Date.now()) / 1000));
   }
 }

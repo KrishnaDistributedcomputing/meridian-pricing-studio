@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { publicDesign } from "@/lib/architecture/public-design";
 import { costModels } from "@/lib/cost-models/catalog";
+import { inputOptions } from "@/lib/cost-models/input-options";
 import { validInputs } from "@/lib/cost-models/controls";
 import { groupedArchitectures } from "@/lib/cost-models/families";
-import { demoQuantities, demoUrl, designUrl, exampleCurrency, sampleModel, suggestion, stepAction } from "@/lib/cost-models/walkthrough";
+import { demoQuantities, demoUrl, designUrl, exampleCurrency, sampleModel, suggestion, stepAction, walkthroughLink } from "@/lib/cost-models/walkthrough";
 import { azureCalculator, workflow } from "@/lib/meridian-workflow";
 import { trafficMarker } from "./meridian-topologies";
 import { walkthroughs } from "./meridian-library";
@@ -60,6 +61,7 @@ describe("architecture costing walkthroughs", () => {
       const base = sampleModel(model,true);
       const change = suggestion(model.id,true,{name:"",index:-1,value:-1,rationale:""});
       expect(base.inputs[change.index].initial).not.toEqual(change.value);
+      expect(inputOptions(base.inputs[change.index]).values).toContain(change.value);
       expect(validInputs(base,base.inputs.map((input,i)=>i===change.index?change.value:input.initial))).toBe(true);
       if (model.id === "aks-prod") {
         expect(link.searchParams.get("region")).toBe("westeurope");
@@ -67,6 +69,9 @@ describe("architecture costing walkthroughs", () => {
         expect(change.value).toBe(8);
       }
     }
+    const linked = new URL(walkthroughLink(links[1], model.id, "CAD"),"https://example.invalid");
+    expect(linked.searchParams.get("currency")).toBe("CAD");
+    expect(walkthroughLink(links[4], model.id, "CAD")).toBe(azureCalculator);
     expect(links[4]).toBe(azureCalculator);
     expect(links[5]).toBe("/estimates");
     expect(demoUrl(model.id)).toMatch(new RegExp("^/demo[?]model=" + model.id + "(&.*)?#costing$"));

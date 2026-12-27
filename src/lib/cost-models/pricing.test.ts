@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as retail from "@/lib/azure/resolve";
 import { billingBasis } from "@/lib/pricing/basis";
 import { costSheet } from "@/lib/pricing/engine";
-import type { BomLine, PriceBook, PriceSource } from "@/lib/pricing/types";
+import { CURRENCIES, type CurrencyCode, type BomLine, type PriceBook, type PriceSource } from "@/lib/pricing/types";
 import { costModels } from "./catalog";
 import { priceModel, validValues } from "./pricing";
 import { workloadReview } from "./review";
@@ -10,12 +10,12 @@ import { workloadReview } from "./review";
 const model = costModels.find(m => m.id === "serverless-api")!;
 const values = model.inputs.map(i => i.initial);
 
-function meter(priceSource: PriceSource = "live", rate = 0.015, minutes = 1) {
+function meter(priceSource: PriceSource = "live", rate = 0.015, minutes = 1, code: CurrencyCode = "USD") {
   vi.spyOn(retail, "quoteDrafts").mockImplementation(async drafts => ({
     fxSource: "identity", unitsPerUsd: 1, warnings: [],
     lines: drafts.map((draft, index): BomLine => ({
       id: Math.random().toString(), draft, role: String(draft.role), region: String(draft.region), serviceName: "Service", kind: "meter",
-      priceSource: index === 1 ? priceSource : "live", pricedCurrency: "USD",
+      priceSource: index === 1 ? priceSource : "live", pricedCurrency: code,
       group: "Test", notes: "", serviceFamily: "Compute", sku: null, riBilling: "monthly", hybridBenefit: null,
       pricedAt: new Date(Date.now() - (index + minutes) * 60000).toISOString(),
       prices: { standard: { unit: "hour", payg: rate } }, quantity: Number(draft.quantity ?? 1),
@@ -54,6 +54,16 @@ describe("public quote reconciliation", () => {
     expect((await priceModel(model, [6, ...values.slice(1)])).quote.fingerprint).not.toBe(quote.fingerprint);
     meter("live", 0.025);
     expect((await priceModel(model, values)).quote.fingerprint).not.toBe(quote.fingerprint);
+  });
+  it.each(CURRENCIES)("keeps %s consistent across verification, formulas and the saved sheet", async currency => {
+    meter("live",0.024,1,currency);
+    const {document,quote} = await priceModel(model,values,"Review",currency);
+    expect(document.currency).toBe(currency);
+    expect(quote.currency).toBe(currency);
+    expect(document.items.every(item=>item.pricedCurrency===currency)).toBe(true);
+    expect(quote.lines.every(line=>line.usage.includes(currency==="USD" ? "$" : currency))).toBe(true);
+    expect(quote.monthly).toBe(costSheet(document).monthly);
+    expect(quote.monthly).toBeGreaterThan(0);
   });
   it("rejects USD meter rows for another billing currency", async () => {
     meter();

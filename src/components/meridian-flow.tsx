@@ -6,7 +6,7 @@ import { azureCalculator, scenarios, workflow } from "@/lib/meridian-workflow";
 import { useDisplayFormat, useFormatProfile } from "@/lib/display-client";
 import { asCurrency } from "@/lib/cost-models/currency";
 import type { CurrencyCode } from "@/lib/pricing/types";
-import { demoUrl, designUrl, exampleCurrency, stepAction } from "@/lib/cost-models/walkthrough";
+import { demoUrl, designUrl, exampleCurrency, stepAction, walkthroughLink } from "@/lib/cost-models/walkthrough";
 import type { Walkthrough } from "./meridian-library";
 import { ArchitecturePicker } from "./architecture-picker";
 import { FlowIcon } from "./meridian-flow-icons";
@@ -104,12 +104,11 @@ export function MeridianFlow({ models }: { models: Walkthrough[] }) {
   const code = example.featured || preferred || explicit ? currency : undefined;
   const describe = (text:string) => text.replace(/\b(?:USD|CAD|EUR)\b/g,currency);
   const action = stepAction(step, example);
-  if (step.id==="design") action.href=designUrl(example.id,code);
+  action.href=walkthroughLink(action.href,example.id,code);
   if (step.id==="estimate" && !example.featured) {
     action.href=demoUrl(example.id,code);
     action.text=describe(action.text);
   }
-  if (step.id==="rates") action.href=action.href.replace(/currency=[A-Z]{3}/,"currency="+currency);
   const place = describe(example.location);
   const detailId = useId();
 

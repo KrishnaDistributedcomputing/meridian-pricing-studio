@@ -43,3 +43,22 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run test:warm:architectures
+
+  infrastructure-templates:
+    name: Azure template and deployment policy checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate compiled ARM, network rules, federation and package startup
+        run: |
+          if ! command -v bicep >/dev/null; then
+            az bicep install
+            export BICEP_PATH="$HOME/.azure/bin/bicep"
+          fi
+          node --test infra/azure/validate.test.mjs

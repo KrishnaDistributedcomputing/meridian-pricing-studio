@@ -112,16 +112,18 @@ export function CostingDemo({models}:{models:GuidedModel[]}) {
   const [step,setStep]=useState(0);
   const [params] = useState(()=>new URLSearchParams(typeof window==="undefined" ? "" : window.location.search));
   const [narrated,setNarrated]=useState(()=>params.get("sample")==="about");
-  const [model,setModel]=useState(()=>sampleModel(defaultModel(models),narrated));
+  const [initialModel] = useState(()=>defaultModel(models));
+  const [model,setModel]=useState(()=>sampleModel(initialModel,narrated));
   const {settings} = useDisplayFormat();
   const [choice,setChoice]=useState(()=>asCurrency(params.get("currency")) ?? (narrated ? exampleCurrency(model.id) : undefined));
   const currency = choice ?? settings.currency;
   const money=useMoney(currency);
   const reference=models.find(m=>m.id===model.id)!;
-  const [fields,setFields]=useState(()=>{
+  const [initialFields]=useState(()=>{
     const change=suggestion(model.id,narrated,model.scenario);
     return model.inputs.map((input,i)=>String(narrated && i===change.index ? change.value : input.initial));
   });
+  const [fields,setFields]=useState(initialFields);
   const changes = model.inputs.flatMap((input, i) => fields[i] === String(input.initial)
     ? [] : [input.label + " " + fields[i]]);
   const [priced,setPair]=useState<Pair>();
@@ -137,6 +139,24 @@ export function CostingDemo({models}:{models:GuidedModel[]}) {
   const query=choice ? withCurrency(sampleQuery,currency) : sampleQuery;
   const design="/architectures/"+model.id+query;
   const groups=groupedArchitectures(models);
+  // Store only the public configuration. Private quantities remain in this tab.
+  useEffect(()=>{
+    if (!params.has("model") && model===initialModel && !query) {
+      if (window.location.hash==="#costing" && window.location.search) history.replaceState(history.state,"","/demo#costing");
+      return;
+    }
+    const url="/demo?model="+encodeURIComponent(model.id)+query.replace("?","&")+"#costing";
+    if (window.location.hash==="#costing") history.replaceState(history.state,"",url);
+  },[model,initialModel,params,query]);
+  function restart() {
+    const original=params.get("sample")==="about";
+    setNarrated(original);
+    setModel(sampleModel(initialModel,original));
+    setFields(initialFields);
+    setChoice(asCurrency(params.get("currency")) ?? (original ? exampleCurrency(initialModel.id) : undefined));
+    setStorageError(false);
+    go(0);
+  }
   const {index:sample,value:target,name,rationale}=suggestion(model.id,narrated,model.scenario);
   const example=model.inputs[sample];
 
@@ -223,7 +243,7 @@ export function CostingDemo({models}:{models:GuidedModel[]}) {
       </select>
       <section className={s.panel+" "+c.panel}>
         <div className={s.row}><strong>Step {step+1} of {stages.length}</strong>
-          <button className={s.restart} onClick={()=>{select(defaultModel(models));go(0);}}>Start over</button>
+          <button className={s.restart} onClick={restart}>Start over</button>
         </div>
         <progress aria-label="Costing progress" max={stages.length} value={step+1}/>
         <h2 tabIndex={-1} ref={heading}>{titles[step]}</h2>

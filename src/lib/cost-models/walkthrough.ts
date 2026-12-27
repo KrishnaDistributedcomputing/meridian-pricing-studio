@@ -57,6 +57,17 @@ export function demoUrl(id:string, currency?:CurrencyCode) {
   return "/demo?model="+encodeURIComponent(id)+sampleQuery(id,currency).replace("?","&")+"#costing";
 }
 
+/** Keep published choices on internal links. Never add parameters to external sites. */
+export function walkthroughLink(href: string, id: string, currency?: CurrencyCode) {
+  const [path,hash] = href.split("#");
+  const suffix = hash ? "#"+hash : "";
+  if (path.split("?")[0] === "/architectures/"+id) return designUrl(id,currency)+suffix;
+  if (!currency) return href;
+  if (path.startsWith("/?model=")) return path+"&currency="+currency+suffix;
+  if (path.startsWith("/pricing-by-service?")) return href.replace(/currency=[A-Z]{3}/,"currency="+currency);
+  return href;
+}
+
 /** Only the six narrated presets have planner prompts. Keep other models
  * on their matching public pages instead of opening an unrelated preset. */
 export function stepAction(step: (typeof workflow)[number], model: { id: string; featured?: ScenarioId }) {
