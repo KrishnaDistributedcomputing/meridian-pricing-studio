@@ -25,8 +25,9 @@ try{
     .filter(model=>!process.argv.includes("--sample") || model.id==="tenant-gateway");
   const rates=new Map(),written=new Set();
   let regions=0,defaults=0,alternatives=0;
-  // Only full validation fetches international quotes. Normal deployment and
-  // the short single-model smoke check keep their original budgets.
+  // Warm the same international quotes in production as in the browser
+  // checks, using only the time remaining after the regional USD quotes.
+  // Verification requires every rate. The deployment cache is best effort.
   const verifyCurrencies=process.argv.includes("--verify") && !process.argv.includes("--sample");
   const deadline=Date.now()+(verifyCurrencies ? 880000 : process.argv.includes("--verify") ? 460000 : 305000);
   let cad=0,eur=0;
@@ -79,7 +80,7 @@ try{
       if(result?.quote.monthly>0)alternatives++;
       await persist();
     }
-    if(verifyCurrencies){
+    if(!process.argv.includes("--sample")){
       for(const model of costModels){
         if(Date.now()>deadline)break;
         modelId=model.id+" CAD";

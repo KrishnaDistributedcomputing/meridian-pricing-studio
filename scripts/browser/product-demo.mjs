@@ -158,10 +158,14 @@ export async function checkCostingDemo({page,step,live=false}) {
   step("Architecture selection, regional rate checks and usage comparison");
   let failOnce=true;
   if(!live){
-    await page.route("**/api/cost-models/regions?*",route=>route.fulfill({json:{
-      id:"tenant-gateway",fetchedAt:new Date().toISOString(),primary:{canadaeast:["API Management Standard v2"]},secondary:{},
-      checks:{primary:["API Management Standard v2"],secondary:[]},
-    }}));
+    await page.route("**/api/cost-models/regions?*",route=>{
+      const id=new URL(route.request().url()).searchParams.get("id");
+      const gateway=id==="tenant-gateway";
+      return route.fulfill({json:{
+        id,fetchedAt:new Date().toISOString(),primary:gateway ? {canadaeast:["API Management Standard v2"]} : {},secondary:{},
+        checks:{primary:gateway ? ["API Management Standard v2"] : [],secondary:[]},
+      }});
+    });
     await page.route("**/api/cost-models",route=>{
       if(failOnce){
         failOnce=false;
@@ -247,6 +251,8 @@ export async function checkCostingDemo({page,step,live=false}) {
   await expect(picker).toHaveValue("expressroute");
   await click("Choose region →");
   await expect(main.getByRole("combobox",{name:"Estimate currency",exact:true})).toHaveValue("CAD");
+  await expect(region).toHaveValue("westeurope");
+  await expect(main.getByText(/Filtered using|Select a region to verify this workload/)).toBeVisible({timeout:60000});
   await page.goto("/demo#calculator");
   await expect(main.getByLabel("Azure Pricing Calculator workbook")).toBeVisible();
 }

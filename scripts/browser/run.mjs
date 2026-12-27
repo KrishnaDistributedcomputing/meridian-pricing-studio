@@ -125,6 +125,12 @@ try {
   stage = "launch Chromium";
   browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH || undefined});
   for (viewport of [{width: 1360, height: 900}, {width: 390, height: 844}]) {
+    // CI runs the complete offline UI suite in its own job. Here, exercise
+    // the real release rates and the interactive quote on both viewports.
+    if(warm && process.argv.includes("--pricing-only")) {
+      await exercise(origin, opts=>checkCostingDemo({...opts,live:true}), "real release prices for costing demo", {guest:true});
+      continue;
+    }
     await exercise(origin, async options => {
       await checkCanvas(options);
       await checkEditor(options);

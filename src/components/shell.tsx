@@ -258,7 +258,7 @@ export function Shell({
           <BrandName />
         </Link>
         <span className="portal-crumb">{pageTitle(pathname)}</span>
-        <form className="portal-search" role="search" action={CATALOG_ENTRY} method="get">
+        <form className="portal-search" inert={navOpen} role="search" action={CATALOG_ENTRY} method="get">
           <svg viewBox="0 0 20 20" aria-hidden="true">
             <circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
             <path d="M13 13l4 4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />

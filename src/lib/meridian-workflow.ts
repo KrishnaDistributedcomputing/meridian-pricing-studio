@@ -82,7 +82,7 @@ export const scenarios: Scenario[] = [
       workload: ["20 hosts", "Start with 20 session hosts and 2,000 GB of profile storage. Check the number of simultaneous users and the business-hours schedule."],
       design: ["Hosts + profiles", "Trace Entra sign-in, the gateway and broker, session hosts and the FSLogix profile share. Check isolation between user groups."],
       rates: ["Canada Central · CAD", "Check compute rates in CAD, disk units and profile storage charges for Canada Central. Verify licence eligibility separately."],
-      estimate: ["Host hours", "Compare 20 reserved hosts with 16. Keep profile capacity fixed and verify user density and failover capacity."],
+      estimate: ["Host hours", "Compare 20 hosts with 16 under the same reservation terms. Keep profile storage fixed and verify user density and failover capacity."],
       calculator: ["VMs + storage", "Enter 20 hosts in Canada Central, their running hours, disks and 2,000 GB of profile storage. Check user licences and price in CAD."],
       baseline: ["Pool comparison", "Compare the new pool with the earlier export. Separate changes in host hours from changes in profile capacity."],
       plan: ["Sign-in test", "Pilot one host pool. Test sign-in, profile attachment and recovery after a host is drained. Keep a rollback path to the original pool."],
