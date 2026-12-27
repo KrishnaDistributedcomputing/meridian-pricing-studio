@@ -48,21 +48,39 @@ export async function checkPlanning({ page, step }) {
   expect(plans).toHaveLength(0);
   page.off("request", track);
   step("run a conversational ExpressRoute design and refine its sizing");
-  // Only record the count and status of planning responses, never the prompt,
-  // account details, returned plan or error message.
-  const responses = [];
-  const recordStatus = response => {
-    if (new URL(response.url()).pathname==="/api/assistant") responses.push(response.status());
+  // Never log the prompt, customer details, result payload or alert contents.
+  const calls = new Map();
+  const recordRequest = request => {
+    if (request.method() !== "POST" || new URL(request.url()).pathname !== "/api/assistant") return;
+    const name = request.postDataJSON()?.name;
+    const known = ["customer_resolve", "architecture_get", "estimate_calculate", "preview_package",
+      "design_compose", "plan_compose", "artifact_get", "readiness_check"];
+    calls.set(request,{tool:known.includes(name) ? name : "other",status:"pending"});
   };
+  const recordStatus = response => {
+    const call = calls.get(response.request());
+    if (call) call.status = response.status();
+  };
+  page.on("request",recordRequest);
   page.on("response",recordStatus);
-  await prompt.fill("Design ExpressRoute in East US with two circuits, RTO 120 minutes, RPO 15 minutes in USD");
-  await button("Run agent").click();
+  const requestText = "Design ExpressRoute in East US with two circuits, RTO 120 minutes, RPO 15 minutes in USD";
   try {
+    // Verify the React-controlled example has been fully replaced on touch
+    // devices before submitting. A leftover quantity triggers input review.
+    await prompt.clear();
+    await expect(button("Run agent")).toBeDisabled();
+    await prompt.fill(requestText);
+    await expect(prompt).toHaveValue(requestText);
+    await button("Run agent").click();
     await expect(title("Azure line items")).toBeVisible({ timeout: 60000 });
+    expect([...calls.values()].some(call =>
+      ["estimate_calculate","preview_package"].includes(call.tool) && call.status===200)).toBe(true);
   } catch (error) {
-    console.error("Planning response status codes", responses, "alerts", await page.getByRole("alert").count());
+    console.error("Planning steps", [...calls.values()], "planner alerts",
+      await page.locator("section").filter({has:prompt}).getByRole("alert").count());
     throw error;
   } finally {
+    page.off("request",recordRequest);
     page.off("response",recordStatus);
   }
   await expect(page.getByText("2 circuits", { exact: true }).first()).toBeVisible();

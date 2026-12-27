@@ -12,9 +12,26 @@ begin
            or exists (select 1 from pg_auth_members where member = r.oid)
            or exists (select 1 from pg_class where relowner = r.oid)
            or exists (select 1 from pg_namespace where nspowner = r.oid)
+           or exists (select 1 from pg_proc where proowner = r.oid)
            or exists (select 1 from pg_database where datdba = r.oid))
   ) then
     raise exception 'Unsafe existing runtime role. Review it before cutover.';
+  end if;
+  -- Do not silently modify unrelated PUBLIC ACLs. Stop before rotating
+  -- credentials when another grant would bypass the explicit policy.
+  if exists (
+    select 1 from pg_class c cross join lateral aclexplode(c.relacl) a
+      where c.relnamespace = 'public'::regnamespace and a.grantee = 0
+    union all
+    select 1 from pg_attribute b join pg_class c on b.attrelid = c.oid
+      cross join lateral aclexplode(b.attacl) a
+      where c.relnamespace = 'public'::regnamespace and a.grantee = 0
+    union all
+    select 1 from pg_default_acl d cross join lateral aclexplode(d.defaclacl) a
+      where d.defaclobjtype in ('r','S') and d.defaclnamespace in (0::oid, 'public'::regnamespace)
+        and a.grantee in (0::oid, 'meridian_runtime'::regrole)
+  ) then
+    raise exception 'Unsafe PUBLIC or default object grants. Review them before cutover.';
   end if;
   execute format('revoke create, temporary on database %I from public, meridian_runtime', current_database());
   execute format('grant connect on database %I to meridian_runtime', current_database());

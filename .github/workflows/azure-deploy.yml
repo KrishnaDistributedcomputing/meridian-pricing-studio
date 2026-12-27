@@ -1,46 +1,150 @@
 name: Deploy to Azure
 
-# Deploys main to Azure App Service. Inactive until infra/azure/provision.sh --github
-# has set the AZURE_WEBAPP_NAME variable and the AZURE_DEPLOY_* secrets
-# (separate from the AZURE_* Reader secrets the weekly VM size and zone sync uses).
-# The deploy job waits for ci.yml (typecheck and tests) and is skipped if it fails.
+# A manual run exercises only the temporary staging identity. Main pushes
+# deploy after the operator has completed the database and firewall cutover.
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
 permissions:
-  id-token: write
   contents: read
 
 concurrency:
-  group: azure-deploy
+  group: azure-deploy-${{ github.event_name }}
   cancel-in-progress: false
 
 jobs:
   checks:
     uses: ./.github/workflows/ci.yml
 
-  deploy:
-    needs: checks
-    if: vars.AZURE_WEBAPP_NAME != ''
+  security:
+    uses: ./.github/workflows/azure-security.yml
+
+  build:
+    needs: [checks, security]
+    if: github.ref == 'refs/heads/main' && github.ref_type == 'branch'
     runs-on: ubuntu-latest
-    environment:
-      name: azure
-      url: ${{ vars.AZURE_APP_URL }}
+    timeout-minutes: 25
+    outputs:
+      artifact: ${{ steps.archive.outputs.artifact-id }}
+      digest: ${{ steps.hash.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: infra/azure/package.sh
+      - id: hash
+        run: echo "digest=$(sha256sum .azure-dist/meridian.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        id: archive
+        with:
+          name: meridian-release
+          path: .azure-dist/meridian.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  staging:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    environment:
+      name: azure-staging
+      url: ${{ vars.AZURE_STAGING_APP_URL }}
+    env:
+      TARGET: azure-staging
+      SITE_NAME: ${{ vars.AZURE_STAGING_WEBAPP_NAME }}
+      SITE_URL: ${{ vars.AZURE_STAGING_APP_URL }}
+      SITE_GROUP: ${{ vars.MERIDIAN_RESOURCE_GROUP }}
+      POSTGRES_EGRESS: ${{ vars.MERIDIAN_POSTGRES_EGRESS }}
+      PACKAGE_SHA256: ${{ needs.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: infra/azure
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: .azure-dist
+      - name: Check release archive
+        run: |
+          test -n "$SITE_GROUP" && test -n "$POSTGRES_EGRESS" && test -n "$SITE_NAME" && test -n "$SITE_URL" || exit 1
+          echo "$PACKAGE_SHA256  .azure-dist/meridian.zip" | sha256sum -c -
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_STAGING_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_STAGING_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_STAGING_SUBSCRIPTION_ID }}
+      - name: Verify app settings, dedicated database login and egress
+        run: node infra/azure/release-check.mjs --app-only
+      - uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.AZURE_STAGING_WEBAPP_NAME }}
+          resource-group-name: ${{ vars.MERIDIAN_RESOURCE_GROUP }}
+          package: .azure-dist/meridian.zip
+      - name: Check the deployed revision and database
+        run: node infra/azure/health.mjs "$SITE_URL" "$GITHUB_SHA"
+
+  deploy:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    environment:
+      name: azure
+      url: ${{ vars.AZURE_APP_URL }}
+    env:
+      TARGET: azure
+      SITE_NAME: ${{ vars.AZURE_WEBAPP_NAME }}
+      SITE_URL: ${{ vars.AZURE_APP_URL }}
+      SITE_GROUP: ${{ vars.MERIDIAN_RESOURCE_GROUP }}
+      POSTGRES_EGRESS: ${{ vars.MERIDIAN_POSTGRES_EGRESS }}
+      PACKAGE_SHA256: ${{ needs.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: infra/azure
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: .azure-dist
+      - name: Check release archive
+        run: |
+          test -n "$SITE_GROUP" && test -n "$POSTGRES_EGRESS" && test -n "$SITE_NAME" && test -n "$SITE_URL" || exit 1
+          echo "$PACKAGE_SHA256  .azure-dist/meridian.zip" | sha256sum -c -
       - uses: azure/login@v2
         with:
           client-id: ${{ secrets.AZURE_DEPLOY_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_DEPLOY_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_DEPLOY_SUBSCRIPTION_ID }}
+      - name: Verify app settings, dedicated database login and egress
+        run: node infra/azure/release-check.mjs --app-only
       - uses: azure/webapps-deploy@v3
         with:
           app-name: ${{ vars.AZURE_WEBAPP_NAME }}
+          resource-group-name: ${{ vars.MERIDIAN_RESOURCE_GROUP }}
           package: .azure-dist/meridian.zip
+      - name: Check the deployed revision and database
+        run: node infra/azure/health.mjs "$SITE_URL" "$GITHUB_SHA"

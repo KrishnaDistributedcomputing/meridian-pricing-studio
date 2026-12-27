@@ -7,6 +7,10 @@ cd "$(dirname "$0")/../.."
 
 # Build scripts and package lifecycle hooks must never inherit deployment credentials.
 unset MERIDIAN_DB_ADMIN_PASSWORD MERIDIAN_DB_RUNTIME_PASSWORD DATABASE_URL DATABASE_URL_UNPOOLED PRICING_DATABASE_URL MERIDIAN_ACCESS_SECRET CRON_SECRET
+# Cloud Shell may set development. Let npm install build dependencies and Next select production.
+unset NODE_ENV
+revision=$(git rev-parse --verify HEAD)
+[[ "$revision" =~ ^[0-9a-f]{40}$ ]] || exit 1
 npm ci
 NEXT_OUTPUT=standalone npx next build
 
@@ -19,26 +23,24 @@ timeout 360 node scripts/prepare-retail.mjs || echo "Retail warm-up incomplete. 
 rm -f "$out/.env" "$out"/.env.*
 mkdir -p "$out/.next" && cp -R .next/static "$out/.next/static"
 [ -d public ] && cp -R public "$out/public"
-mkdir -p "$out/scripts" && cp scripts/migrate.mjs infra/azure/check-schema.mjs infra/azure/check-runtime.sql "$out/scripts/"
+mkdir -p "$out/scripts"
+rm -f "$out/scripts/migrate.mjs"
+rm -rf "$out/infra/azure"
+cp infra/azure/check-schema.mjs infra/azure/check-runtime.sql infra/azure/runtime-config.mjs "$out/scripts/"
 for dir in migrations db; do [ -d "$dir" ] && mkdir -p "$out/$dir" && cp -R "$dir/." "$out/$dir/"; done
-# migrate.mjs needs pg; standalone tracing normally includes it, this makes sure.
+# check-schema.mjs needs pg; standalone tracing normally includes it, this makes sure.
 [ -d "$out/node_modules/pg" ] || { mkdir -p "$out/node_modules" && cp -R node_modules/pg* node_modules/postgres-* node_modules/split2 node_modules/xtend "$out/node_modules/" 2>/dev/null || true; }
+printf '%s\n' "$revision" > "$out/meridian.revision"
 cat > "$out/start.sh" <<'SH'
 #!/bin/sh
 set -e
 cd "$(dirname "$0")"
-case "${MERIDIAN_SCHEMA_MODE:-}" in
-  external) node scripts/check-schema.mjs ;;
-  "") # Legacy installations only, until their isolated database cutover.
-    case "${DATABASE_URL:-}" in
-      postgres://meridian_runtime:*|postgresql://meridian_runtime:*) node scripts/check-schema.mjs ;;
-      postgres://*|postgresql://*)
-        echo "Legacy database deployment. Schedule migration to the restricted runtime login." >&2
-        node scripts/migrate.mjs ;;
-      *) echo "Missing PostgreSQL configuration." >&2; exit 1 ;;
-    esac ;;
-  *) echo "Unknown database deployment mode" >&2; exit 1 ;;
+[ "${MERIDIAN_SCHEMA_MODE:-}" = external ] || { echo "External migrations required." >&2; exit 1; }
+case "${DATABASE_URL:-}" in
+  postgres://meridian_runtime:*|postgresql://meridian_runtime:*) node scripts/check-schema.mjs ;;
+  *) echo "Restricted PostgreSQL login required." >&2; exit 1 ;;
 esac
+export MERIDIAN_PACKAGE_REVISION="$(cat meridian.revision)"
 exec node server.js
 SH
 (cd "$out" && zip -qr ../meridian.zip .)
