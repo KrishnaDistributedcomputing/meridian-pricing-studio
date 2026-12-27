@@ -1,0 +1,46 @@
+name: Azure security validation
+on:
+  workflow_call:
+  push:
+    branches: ['security/**']
+
+permissions:
+  contents: read
+
+jobs:
+  boundaries:
+    name: Azure templates, environment trust and startup
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Compile ARM and verify deployment boundaries
+        run: |
+          if ! command -v bicep >/dev/null; then
+            az bicep install
+            export BICEP_PATH="$HOME/.azure/bin/bicep"
+          fi
+          bash -n infra/azure/package.sh
+          bash -n infra/azure/provision.sh
+          node --test infra/azure/*.test.mjs
+
+  postgres:
+    name: Isolated PostgreSQL staging and recovery
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Test temporary loopback database, migration, login, backup and rollback
+        run: node infra/azure/postgres-stage.mjs

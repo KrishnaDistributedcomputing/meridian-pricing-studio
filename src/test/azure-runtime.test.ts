@@ -63,6 +63,38 @@ describe("Azure runtime permissions", () => {
     ]) await expect(db.query(statement)).rejects.toMatchObject({code: "42501"});
   });
 
+  it("refuses PUBLIC and direct privilege drift and incomplete job grants at startup", async () => {
+    const check = await readFile("infra/azure/check-runtime.sql", "utf8");
+    for (const change of [
+      "grant update(actor) on agent_jobs to public",
+      "grant insert(name) on schema_migrations to meridian_runtime",
+      "grant update on sequence price_refresh_runs_id_seq to meridian_runtime",
+      "grant select on feedback to meridian_runtime with grant option",
+      "grant delete on feedback to meridian_runtime",
+      "revoke update on price_refresh_runs from meridian_runtime",
+      "alter default privileges in schema public grant select on tables to meridian_runtime",
+      "create schema excess authorization meridian_runtime",
+    ]) {
+      await db.exec("begin; reset role; " + change + "; set role meridian_runtime");
+      try {
+        expect((await db.query(check)).rows, change).toHaveLength(0);
+      } finally {
+        await db.exec("rollback");
+      }
+    }
+    expect((await db.query(check)).rows).toHaveLength(1);
+  });
+
+  it("stops the migration before a public column grant can bypass the role policy", async () => {
+    await db.exec("begin; reset role; grant update(actor) on agent_jobs to public");
+    try {
+      await expect(db.exec(policy)).rejects.toThrow(/Unsafe PUBLIC/);
+    } finally {
+      await db.exec("rollback");
+    }
+    expect((await db.query("select current_user as name")).rows).toEqual([{name:"meridian_runtime"}]);
+  });
+
   it("denies new objects, reconciles upgrades and rolls back an unsuccessful grant change", async () => {
     await db.exec("reset role; create table new_private_table (id int); grant delete on feedback to meridian_runtime");
     await db.exec("begin;" + policy + "commit");
