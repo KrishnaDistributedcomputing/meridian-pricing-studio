@@ -1,4 +1,5 @@
 import "server-only";
+import { CURRENCIES } from "../pricing/types";
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -91,7 +92,7 @@ export async function queryPrices(query: PriceQuery): Promise<RetailResult> {
   const now = Date.now();
   const pack=collection.getStore();
   if(pack){
-    if(currency!=="USD") throw new Error("Release pricing only supports USD");
+    if(!CURRENCIES.some(code=>code===currency)) throw new Error("Unsupported pricing currency");
     const saved=pack.get(key);
     if(saved) return {...saved,source:"cache"};
     if(query.cacheOnly) throw new Error("No captured region list");

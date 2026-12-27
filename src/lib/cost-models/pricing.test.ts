@@ -55,6 +55,10 @@ describe("public quote reconciliation", () => {
     meter("live", 0.025);
     expect((await priceModel(model, values)).quote.fingerprint).not.toBe(quote.fingerprint);
   });
+  it("rejects USD meter rows for another billing currency", async () => {
+    meter();
+    await expect(priceModel(model, values, model.title, "CAD")).rejects.toThrow(/retail prices/);
+  });
   it.each(["stale", "unpriced", "snapshot", "reference"] as const)("refuses a mixed quote with a %s line", async source => {
     meter(source);
     await expect(priceModel(model, values)).rejects.toThrow(/retail prices/);

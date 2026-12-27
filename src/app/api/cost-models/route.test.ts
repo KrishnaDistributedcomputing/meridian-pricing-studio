@@ -135,6 +135,22 @@ describe("landing cost model routes", () => {
     expect(pricing.priceModel).not.toHaveBeenCalled();
   });
 
+  it("isolates cached currencies and binds preview and save to the same currency", async () => {
+    for (const currency of ["", "usd", "XYZ", null, 1]) {
+      expect((await POST(post({...preview, currency}))).status).toBe(400);
+      expect((await save(post({...saving, currency}))).status).toBe(400);
+    }
+    for (const query of ["?currency=USD&currency=EUR","?currency=XYZ"])
+      expect((await GET(new Request(url+query))).status).toBe(400);
+    expect(pricing.priceModel).not.toHaveBeenCalled();
+    await Promise.all(["USD", "CAD"].map(code => GET(new Request(url+"?currency="+code))));
+    expect(pricing.priceModel).toHaveBeenCalledTimes(2 * BATCH_SIZE);
+    expect((await POST(post({...preview,currency:"EUR"}))).status).toBe(200);
+    expect(pricing.priceModel).toHaveBeenCalledWith(model, values, undefined, "EUR");
+    expect((await save(post({...saving,currency:"EUR"}))).status).toBe(201);
+    expect(pricing.priceModel).toHaveBeenCalledWith(model, values, document.name, "EUR");
+  });
+
   it("prices and saves the same region and rejects unknown locations or extra sites before lookup", async () => {
     for (const bad of [{ region: "global" }, {region:"missing"}, {secondaryRegion:"eastus"}, {region:null}]) {
       expect((await POST(post({...preview, ...bad}))).status).toBe(400);
@@ -142,9 +158,9 @@ describe("landing cost model routes", () => {
     expect(pricing.priceModel).not.toHaveBeenCalled();
     const target = {...model, region:"uksouth"};
     expect((await POST(post({...preview, region:"uksouth"}))).status).toBe(200);
-    expect(pricing.priceModel).toHaveBeenCalledWith(target, values);
+    expect(pricing.priceModel).toHaveBeenCalledWith(target, values, undefined, "USD");
     expect((await save(post({...saving, region:"uksouth"}))).status).toBe(201);
-    expect(pricing.priceModel).toHaveBeenCalledWith(target, values, document.name);
+    expect(pricing.priceModel).toHaveBeenCalledWith(target, values, document.name, "USD");
   });
 
   it("prices anonymous previews privately and bypasses the retail cache only on explicit refresh", async () => {
@@ -205,7 +221,7 @@ describe("landing cost model routes", () => {
     expect(await response.json()).toEqual({ sheetId: "new" });
     expect(rbac.checkPermission).toHaveBeenCalledWith(user.id, "sheets:create", { resourceType: "workspace" });
     expect(retail.withLivePrices).toHaveBeenCalledOnce();
-    expect(pricing.priceModel).toHaveBeenCalledWith(model, values, document.name);
+    expect(pricing.priceModel).toHaveBeenCalledWith(model, values, document.name, "USD");
     expect(sheets.createSheet).toHaveBeenCalledWith(user, document);
     expect(activity.recordActivity).toHaveBeenCalledWith(user.orgId, user.id, expect.objectContaining({ resourceId: "new" }), document.name);
   });
