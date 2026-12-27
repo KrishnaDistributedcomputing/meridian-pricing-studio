@@ -27,3 +27,19 @@ jobs:
           path: coverage/browser/summary.json
           if-no-files-found: ignore
           retention-days: 3
+
+  architecture-pricing:
+    name: All 55 architectures · Azure rates and currencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 34
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:warm:architectures
