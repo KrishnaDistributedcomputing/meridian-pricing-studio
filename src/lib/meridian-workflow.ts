@@ -1,3 +1,4 @@
+import type { CurrencyCode } from "./pricing/types";
 import { CATALOG_ENTRY, catalogSelection } from "./catalog-links";
 
 export const azureCalculator = "https://azure.microsoft.com/en-us/pricing/calculator/";
@@ -80,8 +81,8 @@ export const scenarios: Scenario[] = [
     notes: {
       workload: ["20 hosts", "Start with 20 session hosts and 2,000 GB of profile storage. Check the number of simultaneous users and the business-hours schedule."],
       design: ["Hosts + profiles", "Trace Entra sign-in, the gateway and broker, session hosts and the FSLogix profile share. Check isolation between user groups."],
-      rates: ["Canada Central · CAD", "Check Canadian-dollar compute rates, disk units and profile storage charges for Canada Central. Verify licence eligibility separately."],
-      estimate: ["Host hours", "Compare 20 hosts with a smaller pool. Reducing running hours changes compute charges while persistent disks and profiles still incur costs."],
+      rates: ["Canada Central · CAD", "Check compute rates in CAD, disk units and profile storage charges for Canada Central. Verify licence eligibility separately."],
+      estimate: ["Host hours", "Compare 20 reserved hosts with 16. Keep profile capacity fixed and verify user density and failover capacity."],
       calculator: ["VMs + storage", "Enter 20 hosts in Canada Central, their running hours, disks and 2,000 GB of profile storage. Check user licences and price in CAD."],
       baseline: ["Pool comparison", "Compare the new pool with the earlier export. Separate changes in host hours from changes in profile capacity."],
       plan: ["Sign-in test", "Pilot one host pool. Test sign-in, profile attachment and recovery after a host is drained. Keep a rollback path to the original pool."],
@@ -93,7 +94,7 @@ export const scenarios: Scenario[] = [
       workload: ["5M calls/month", "Start with five million monthly requests. Verify peak calls per second, execution time, memory and events per request."],
       design: ["API → functions", "Trace requests through API Management to Azure Functions. Check event routing, storage access, secrets and telemetry."],
       rates: ["East US · USD", "Check the billing unit for requests, function execution, events and log ingestion. Confirm which free grants apply."],
-      estimate: ["Usage tiers", "Compare five million calls with a higher volume. Look for changes in execution, throughput units, storage and log charges."],
+      estimate: ["Usage tiers", "Compare five million calls with ten million. Look for changes in execution, throughput units, storage and log charges."],
       calculator: ["Calls + events", "Use five million calls per month. Match function execution time and memory, Event Hubs throughput, Cosmos DB capacity, storage and logs."],
       baseline: ["Volume changes", "Compare exports for the two traffic levels and identify which services account for the difference."],
       plan: ["Load test", "Deploy a test revision, replay a burst of requests, inspect failures and queue depth, then rehearse routing back to the previous revision."],
@@ -105,7 +106,7 @@ export const scenarios: Scenario[] = [
       workload: ["6 app nodes", "Size six application nodes and three system nodes in West Europe. Allow for 2,000 GB of outbound traffic per month and extra capacity during upgrades."],
       design: ["Two node pools", "Follow a request to an application pod. Check the path to Redis, disk access and the dependency on cluster DNS in the system pool."],
       rates: ["West Europe · EUR", "Check the Standard cluster fee once, then look up VM hours for each pool. Match the cache tier, P20 OS disks and P30 volumes separately."],
-      estimate: ["Upgrade headroom", "Compare six application nodes with eight. Keep the system pool separate and account for extra OS disks, temporary upgrade nodes and traffic."],
+      estimate: ["Upgrade headroom", "Compare six application nodes with eight. Include their OS disks and keep three system nodes, four P30 volumes and 2,000 GB of egress fixed."],
       calculator: ["Cluster + pools", "Add one AKS cluster, three system nodes and six application nodes. Check which disks are included. Enter four P30 volumes, Redis and 2,000 GB of egress in EUR."],
       baseline: ["Pool comparison", "Compare exports for six and eight application nodes. Check whether extra disks or network traffic explain the difference beyond VM hours."],
       plan: ["Rolling upgrade", "Test a rolling upgrade with spare capacity. Drain one node, check pod availability and disk attachment, then verify a rollback to the previous application version."],
@@ -137,7 +138,7 @@ export const scenarios: Scenario[] = [
   },
 ];
 
-const rateExamples: Record<ScenarioId, [string, string, string]> = {
+const rateExamples: Record<ScenarioId, [string, string, CurrencyCode]> = {
   expressroute: ["ExpressRoute", "eastus", "USD"],
   avd: ["Virtual Machines", "canadacentral", "CAD"],
   "serverless-api": ["Functions", "eastus", "USD"],
@@ -145,6 +146,11 @@ const rateExamples: Record<ScenarioId, [string, string, string]> = {
   "ai-rag": ["Virtual Machines", "canadacentral", "CAD"],
   "canada-dr": ["Virtual Machines", "canadacentral", "CAD"],
 };
+
+export function exampleCurrency(id:string): CurrencyCode | undefined {
+  const known = scenarios.find(item=>item.id===id);
+  return known && rateExamples[known.id][2];
+}
 
 export function serviceRates(id: ScenarioId, service: string, region?: string) {
   const [, primary, currency] = rateExamples[id];

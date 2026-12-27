@@ -194,7 +194,7 @@ function Viewer({ id, design, rows, currency, source, tags, update, amounts, con
               {node && <small>{PILLARS[node[5]]} / {AREAS[node[6]]}</small>}
             </div>
             <div role="cell" className={s.number}>
-              {amounts && editing ? <input aria-label={row.name + " monthly USD"} inputMode="decimal" maxLength={15}
+              {amounts && editing ? <input aria-label={row.name + " monthly " + currency} inputMode="decimal" maxLength={15}
                 aria-invalid={row.monthly === null} value={amounts[row.id] ?? (row.monthly && Math.abs(row.monthly) < .01
                   ? String(row.monthly) : row.monthly?.toFixed(2) ?? "")}
                 onChange={e => update?.({ amounts: { ...amounts, [row.id]: e.target.value } })} />
@@ -306,7 +306,7 @@ export function ArchitectureCatalog({ retail, workbook, initialId, context, plan
       </aside>
       {shown.length === 0 ? <div className={s.section}>
         <h3>No designs match these filters</h3><button type="button" className={s.text} onClick={() => { setCategory(""); query(""); }}>Clear filters</button>
-      </div> : <Viewer key={id} id={id} design={design} currency={workbook?.currency || "USD"}
+      </div> : <Viewer key={id} id={id} design={design} currency={workbook?.currency || quote?.currency || "USD"}
         rows={rows} planName={plan?.name} source={source} tags={tags} publicView={!!retail} pricedAt={quote?.pricedAt}
         update={update}
         assignments={assignments} assign={workbook ? assign : undefined} amounts={workbook ? undefined : amounts}

@@ -17,7 +17,7 @@ function download(model:CostModel, quote:ModelQuote) {
   const url=URL.createObjectURL(new Blob(["\ufeff"+quoteCsv(model,quote)],{type:"text/csv;charset=utf-8"}));
   const a=document.createElement("a");
   a.href=url;
-  a.download="Meridian-"+model.id+"-USD.csv";
+  a.download="Meridian-"+model.id+"-"+(quote.currency ?? "USD")+".csv";
   a.click();
   setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
@@ -34,7 +34,8 @@ export function ArchitectureScenario({ model, applied, current, roles, scenario,
   const [pending,setPending]=useState(false);
   const [error,setError]=useState("");
   const { money,dateTime,settings }=useDisplayFormat();
-  const usd=(n:number)=>chargeLabel(n,"USD",money);
+  const currency=current?.currency ?? "USD";
+  const amount=(n:number)=>chargeLabel(n,currency,money);
   const comparison=useRef<HTMLDivElement>(null);
   const jumpToComparison=useRef(false);
   useEffect(()=>{
@@ -70,11 +71,11 @@ export function ArchitectureScenario({ model, applied, current, roles, scenario,
     try {
       const res=await fetch("/api/cost-models",{
         method:"POST",signal:ctrl.signal,headers:{"content-type":"application/json"},
-        body:JSON.stringify({id:model.id,...placement(model),values,...(values.length>start ? {controls:true} : {})}),
+        body:JSON.stringify({id:model.id,currency,...placement(model),values,...(values.length>start ? {controls:true} : {})}),
       });
       const result:ModelResult=await res.json();
       if(ctrl.signal.aborted) return;
-      if(!res.ok || !matchesQuote(result.quote,model,values,roles)) {
+      if(!res.ok || !matchesQuote(result.quote,model,values,roles,currency)) {
         setError(res.status===429 ? "Too many requests. Wait a minute before trying again." : (result.error ?? "A complete Azure quote is unavailable.") + " The current estimate is unchanged.");
         return;
       }
@@ -146,15 +147,15 @@ export function ArchitectureScenario({ model, applied, current, roles, scenario,
     {current && !preview && dirty && !pending && !error && <p role="status">The current estimate still uses the applied quantities above.</p>}
     {current && preview && <div aria-live="polite" data-comparison={preview.monthly}>
       <div className={s.numbers}>
-        <div><span>Current / month</span><b>{usd(current.monthly)}</b></div>
-        <div><span>Proposed / month</span><b>{usd(preview.monthly)}</b></div>
+        <div><span>Current / month</span><b>{amount(current.monthly)}</b></div>
+        <div><span>Proposed / month</span><b>{amount(preview.monthly)}</b></div>
         <div><span>Monthly change</span><b>{delta === 0 ? "No change" : Math.abs(delta) < .01
-          ? (delta > 0 ? "Increase " : "Decrease ") + usd(Math.abs(delta)) : (delta > 0 ? "+" : "") + usd(delta)}</b></div>
+          ? (delta > 0 ? "Increase " : "Decrease ") + amount(Math.abs(delta)) : (delta > 0 ? "+" : "") + amount(delta)}</b></div>
       </div>
-      <p>Proposed annual total {usd(preview.annual)} · Oldest Azure rate {dateTime(preview.pricedAt)}. The comparison includes any rate changes.</p>
+      <p>Proposed annual total {amount(preview.annual)} · Oldest Azure rate {dateTime(preview.pricedAt)}. The comparison includes any rate changes.</p>
       <ul className={s.changes}>{changedCharges(current,preview).map((line,i)=><li key={i}>{line.name} · {line.before === line.after
-          ? <strong>{line.after === 0 ? "No additional charge at this usage" : "Unchanged at " + usd(line.after)}</strong>
-          : <>{usd(line.before)} → <strong>{usd(line.after)}</strong></>}</li>)}</ul>
+          ? <strong>{line.after === 0 ? "No additional charge at this usage" : "Unchanged at " + amount(line.after)}</strong>
+          : <>{amount(line.before)} → <strong>{amount(line.after)}</strong></>}</li>)}</ul>
       <div className={s.buttons}>
         <button type="button" className="btn primary" onClick={()=>apply(preview)}>Apply to architecture</button>
         <button type="button" className="btn" onClick={()=>download(model,preview)}>Download proposed CSV</button>

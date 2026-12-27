@@ -3,7 +3,7 @@ import { publicDesign } from "@/lib/architecture/public-design";
 import { costModels } from "@/lib/cost-models/catalog";
 import { validInputs } from "@/lib/cost-models/controls";
 import { groupedArchitectures } from "@/lib/cost-models/families";
-import { demoQuantities, demoUrl, stepAction } from "@/lib/cost-models/walkthrough";
+import { demoQuantities, demoUrl, designUrl, exampleCurrency, sampleModel, suggestion, stepAction } from "@/lib/cost-models/walkthrough";
 import { azureCalculator, workflow } from "@/lib/meridian-workflow";
 import { trafficMarker } from "./meridian-topologies";
 import { walkthroughs } from "./meridian-library";
@@ -52,7 +52,21 @@ describe("architecture costing walkthroughs", () => {
     expect(connections.every(c => c.role && c.cost && c.wide && c.narrow)).toBe(true);
     expect(workflow.every(step => item.notes[step.id].every(s => s.trim()))).toBe(true);
     const links = workflow.map(step=>stepAction(step, item).href);
-    expect(links[1]).toBe("/architectures/" + model.id);
+    expect(links[1]).toBe(designUrl(model.id, exampleCurrency(model.id)));
+    if (item.featured) {
+      const link = new URL(links[1], "https://example.invalid");
+      expect(link.searchParams.get("sample")).toBe("about");
+      expect(link.searchParams.get("currency")).toBe(item.location.split(" · ").at(-1));
+      const base = sampleModel(model,true);
+      const change = suggestion(model.id,true,{name:"",index:-1,value:-1,rationale:""});
+      expect(base.inputs[change.index].initial).not.toEqual(change.value);
+      expect(validInputs(base,base.inputs.map((input,i)=>i===change.index?change.value:input.initial))).toBe(true);
+      if (model.id === "aks-prod") {
+        expect(link.searchParams.get("region")).toBe("westeurope");
+        expect(base.inputs.map(i=>i.initial)).toEqual([6,4,2000]);
+        expect(change.value).toBe(8);
+      }
+    }
     expect(links[4]).toBe(azureCalculator);
     expect(links[5]).toBe("/estimates");
     expect(demoUrl(model.id)).toMatch(new RegExp("^/demo[?]model=" + model.id + "(&.*)?#costing$"));

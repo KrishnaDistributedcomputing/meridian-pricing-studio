@@ -1,4 +1,6 @@
 import { useEffect, useRef } from "react";
+import { designUrl, exampleCurrency } from "@/lib/cost-models/walkthrough";
+import type { CurrencyCode } from "@/lib/pricing/types";
 import Link from "next/link";
 import { scenarios, serviceRates, workflowTarget } from "@/lib/meridian-workflow";
 import { trafficMarker, type Connection, type ServiceInfo, type Topology } from "./meridian-topologies";
@@ -46,6 +48,7 @@ type InspectorProps = {
   id: string;
   graph: Topology;
   location: string;
+  currency: CurrencyCode;
   selection: Selection;
   onExplore: (item: Selection) => void;
   onDismiss: () => void;
@@ -53,7 +56,7 @@ type InspectorProps = {
   compact: boolean;
 };
 
-export function Inspector({ id, graph, location, selection, onExplore, onDismiss, stepNumber, compact }: InspectorProps) {
+export function Inspector({ id, graph, location, currency, selection, onExplore, onDismiss, stepNumber, compact }: InspectorProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const { nodes, connections } = graph;
@@ -64,6 +67,9 @@ export function Inspector({ id, graph, location, selection, onExplore, onDismiss
   const title = service ? selection.label : connectionName(nodes, selection);
   const action = service ? serviceAction(id, selection) :
     { href: "/architectures/" + id, text: "Explore the full architecture" };
+  const href = action.href.startsWith("/architectures/"+id) && exampleCurrency(id)
+    ? action.href.replace("/architectures/"+id,designUrl(id,currency))
+    : action.href.replace(/currency=[A-Z]{3}/,"currency="+currency);
   const related = service ? connections.filter(c => c.from === selection.id || c.to === selection.id) :
     [selection.from, selection.to].map(key => nodes.find(n => n.id === key)!);
 
@@ -88,9 +94,9 @@ export function Inspector({ id, graph, location, selection, onExplore, onDismiss
         <div className={styles.progress}>{context} · {location}</div>
         <h2>{title}</h2>
         <p>{selection.role}</p>
-        <div className={styles.cost}><strong>What to cost</strong>{selection.cost}</div>
+        <div className={styles.cost}><strong>What to cost</strong>{selection.cost.replace(/\b(?:USD|CAD|EUR)\b/g,currency)}</div>
       </div>
-      <Link prefetch={false} className={styles.inspectLink} href={action.href}>{action.text} <span aria-hidden="true">→</span></Link>
+      <Link prefetch={false} className={styles.inspectLink} href={href}>{action.text} <span aria-hidden="true">→</span></Link>
       {related.length > 0 && <h3>{service ? "Trace a connection" : "Explore either component"}</h3>}
       <div className={styles.related}>
         {related.map(item => (

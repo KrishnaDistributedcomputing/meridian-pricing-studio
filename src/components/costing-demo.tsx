@@ -4,7 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { matchesQuote } from "@/lib/architecture/comparison";
 import { regionLabel } from "@/lib/azure/regions";
 import { modelReturnKey, validInputs } from "@/lib/cost-models/controls";
-import { demoQuantities } from "@/lib/cost-models/walkthrough";
+import { exampleCurrency, sampleModel, suggestion } from "@/lib/cost-models/walkthrough";
+import { useDisplayFormat } from "@/lib/display-client";
+import { chargeLabel } from "@/lib/architecture/charge-label";
+import { asCurrency, withCurrency } from "@/lib/cost-models/currency";
+import type { CurrencyCode } from "@/lib/pricing/types";
+import { EstimateCurrency } from "./estimate-currency";
 import { groupedArchitectures } from "@/lib/cost-models/families";
 import { locate, locationQuery, placement } from "@/lib/cost-models/regions";
 import type { CostModel, ModelQuote, ModelResult } from "@/lib/cost-models/types";
@@ -21,8 +26,10 @@ export type GuidedModel = CostModel & {scenario:Runbook["scenario"]};
 const stages = ["Architecture", "Region", "Usage", "Compare costs", "Use your quote"];
 const titles = ["What are you building?", "Where will it run?", "How much will you use?", "What changed your bill?", "Take your estimate with you"];
 const nextLabels = ["Choose region", "Set usage", "Calculate and compare", "Use your quote"];
-const format = new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",currencyDisplay:"code"});
-const money = (amount:number) => amount > 0 && amount < .005 ? "< USD 0.01" : format.format(amount);
+function useMoney(currency:CurrencyCode) {
+  const {money}=useDisplayFormat();
+  return (value:number)=>chargeLabel(value,currency,money);
+}
 const defaults = (m:CostModel) => m.inputs.map(input=>String(input.initial));
 function defaultModel(models:GuidedModel[]) {
   const params=new URLSearchParams(typeof window==="undefined" ? "" : window.location.search);
@@ -33,25 +40,26 @@ function defaultModel(models:GuidedModel[]) {
 const sixHours = 6 * 3600000;
 type Pair = {base:ModelQuote; current:ModelQuote};
 
-async function price(model:CostModel, values:number[], signal:AbortSignal) {
+async function price(model:CostModel, values:number[], currency:CurrencyCode, signal:AbortSignal) {
   const response = await fetch("/api/cost-models", {
     method:"POST", headers:{"content-type":"application/json"}, signal,
-    body:JSON.stringify({id:model.id, ...placement(model), values}),
+    body:JSON.stringify({id:model.id, ...placement(model), currency, values}),
   });
   const data:ModelResult = await response.json();
   const quote = data.quote;
-  if (!response.ok || !matchesQuote(quote,model,values) || Date.now()-Date.parse(quote.pricedAt)>=sixHours)
+  if (!response.ok || !matchesQuote(quote,model,values,undefined,currency) || Date.now()-Date.parse(quote.pricedAt)>=sixHours)
     throw Error(data.error || "Azure could not verify each charge for this location. Retry or choose another region.");
   return quote;
 }
 
 function exportQuote(model:CostModel,{base,current}:Pair) {
+  const currency = current.currency ?? "USD";
   const csv = toCsv([
     ["Architecture", model.title], ["Primary",model.region], ["Secondary",model.secondaryRegion ?? ""],
-    ["Price source","Microsoft Azure retail rates in USD"], ["Starting rates checked",base.pricedAt], ["Your rates checked",current.pricedAt],
+    ["Price source","Microsoft Azure retail rates in "+currency], ["Starting rates checked",base.pricedAt], ["Your rates checked",current.pricedAt],
     ["Usage", "Starting", "Your estimate"],
     ...model.inputs.map((i,k)=>[i.label,i.initial,current.values[k]]),
-    ["Service","Charge","Meter location","Plan","Calculation","Starting USD/month","Your USD/month"],
+    ["Service","Charge","Meter location","Plan","Calculation","Starting "+currency+"/month","Your "+currency+"/month"],
     ...current.lines.map(line=>[line.service,line.role,line.region,line.commitment,line.usage,
       base.lines.find(item=>item.architectureRole===line.architectureRole)?.monthly ?? "",line.monthly]),
     ["Monthly",base.monthly,current.monthly],["Annual",base.annual,current.annual],["Upfront",base.upfront,current.upfront],
@@ -60,26 +68,30 @@ function exportQuote(model:CostModel,{base,current}:Pair) {
   const link = document.createElement("a");
   const url = URL.createObjectURL(new Blob(["\ufeff",csv],{type:"text/csv;charset=utf-8"}));
   link.href=url;
-  link.download=model.id+"-cost-comparison.csv";
+  link.download=model.id+"-"+currency+"-cost-comparison.csv";
   link.click();
   setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
 
 function Comparison({pair,model}:{pair:Pair;model:CostModel}) {
   const {base,current}=pair;
+  const currency=current.currency ?? "USD";
+  const money=useMoney(currency);
   const difference=current.monthly-base.monthly;
   const same=current.values.every((v,i)=>v===base.values[i]);
   return <>
     <p>Both estimates use {regionLabel(model.region)}{model.secondaryRegion && " and "+regionLabel(model.secondaryRegion)}. {same ?
       "You kept the starting quantities. Go back to try a different amount." :
-      "The starting estimate uses the design’s original quantities."}</p>
-    <section className={c.stats} aria-label="Monthly comparison">
+      "The starting estimate uses the quantities shown in Usage."}</p>
+    <section className={c.stats} aria-label="Monthly comparison" data-currency={currency}>
       <div>Starting monthly<strong>{money(base.monthly)}</strong></div>
       <div>Your monthly cost<strong>{money(current.monthly)}</strong></div>
       <div>Monthly change<strong>{Math.abs(difference)<.000001 ? "No change" : (difference>0 ? "+" : "−")+money(Math.abs(difference))}</strong></div>
     </section>
     <p><b>Annual</b> {money(current.annual)} · <b>Upfront</b> {current.upfront ? money(current.upfront) : "None"}</p>
     <p className={s.source}>Microsoft retail rates · Starting prices checked <QuoteTime value={base.pricedAt}/> · Your prices checked <QuoteTime value={current.pricedAt}/></p>
+    <h3>Usage comparison</h3>
+    {model.inputs.map((input,i)=><p key={input.label}>{input.label} · {base.values[i].toLocaleString("en-US")} → {current.values[i].toLocaleString("en-US")}</p>)}
     <h3>Monthly charges</h3>
     <p>Open a charge to see the meter, location and calculation.</p>
     {[...current.lines].sort((a,b)=>b.monthly-a.monthly).map(line=>{
@@ -89,7 +101,7 @@ function Comparison({pair,model}:{pair:Pair;model:CostModel}) {
         <meter aria-label={line.role+" share of monthly total"} min={0} max={current.monthly || 1} value={line.monthly}/>
         <p>{line.service} · {line.region} · {line.commitment}</p>
         <p>{line.detail}</p>
-        <div className={c.formula}><QuoteFormula parts={line.usageParts} currency="USD" fallback={line.usage}/></div>
+        <div className={c.formula}><QuoteFormula parts={line.usageParts} currency={currency} fallback={line.usage}/></div>
         {initial && <p>Starting cost for this charge · {initial.monthly ? money(initial.monthly) : "Included"}</p>}
       </details>;
     })}
@@ -98,32 +110,50 @@ function Comparison({pair,model}:{pair:Pair;model:CostModel}) {
 
 export function CostingDemo({models}:{models:GuidedModel[]}) {
   const [step,setStep]=useState(0);
-  const [model,setModel]=useState(()=>defaultModel(models));
+  const [params] = useState(()=>new URLSearchParams(typeof window==="undefined" ? "" : window.location.search));
+  const [narrated,setNarrated]=useState(()=>params.get("sample")==="about");
+  const [model,setModel]=useState(()=>sampleModel(defaultModel(models),narrated));
+  const {settings} = useDisplayFormat();
+  const [choice,setChoice]=useState(()=>asCurrency(params.get("currency")) ?? (narrated ? exampleCurrency(model.id) : undefined));
+  const currency = choice ?? settings.currency;
+  const money=useMoney(currency);
   const reference=models.find(m=>m.id===model.id)!;
-  const [fields,setFields]=useState(()=>demoQuantities(model, typeof window !== "undefined" &&
-    new URLSearchParams(window.location.search).get("sample") === "about"));
+  const [fields,setFields]=useState(()=>{
+    const change=suggestion(model.id,narrated,model.scenario);
+    return model.inputs.map((input,i)=>String(narrated && i===change.index ? change.value : input.initial));
+  });
   const changes = model.inputs.flatMap((input, i) => fields[i] === String(input.initial)
     ? [] : [input.label + " " + fields[i]]);
-  const [pair,setPair]=useState<Pair>();
+  const [priced,setPair]=useState<Pair>();
+  const pair=(priced?.current.currency ?? "USD")===currency ? priced : undefined;
   const [error,setError]=useState("");
   const [storageError,setStorageError]=useState(false);
   const [attempt,retry]=useState(0);
   const heading=useRef<HTMLHeadingElement>(null);
   const valid=fields.every(v=>v.trim()) && validInputs(model,fields.map(Number));
   const ready=step>=3 && valid;
-  const query=locationQuery(reference,model);
+  const regionQuery=locationQuery(reference,model);
+  const sampleQuery=narrated ? regionQuery+(regionQuery?"&":"?")+"sample=about" : regionQuery;
+  const query=choice ? withCurrency(sampleQuery,currency) : sampleQuery;
   const design="/architectures/"+model.id+query;
   const groups=groupedArchitectures(models);
-  const {index:sample,value:target,name,rationale}=model.scenario;
+  const {index:sample,value:target,name,rationale}=suggestion(model.id,narrated,model.scenario);
   const example=model.inputs[sample];
 
   function select(next:GuidedModel) {
+    setNarrated(false);
     setModel(next);
     setFields(defaults(next));
     setPair(undefined);
     setError("");
     setStorageError(false);
   }
+  function chooseCurrency(next:CurrencyCode) {
+    setChoice(next);
+    setPair(undefined);
+    setError("");
+  }
+
   function go(next:number) {
     if(next<3) {setPair(undefined);setError("");}
     setStep(next);
@@ -142,8 +172,8 @@ export function CostingDemo({models}:{models:GuidedModel[]}) {
     async function calculate(){
       try {
         const values=fields.map(Number);
-        const base=await price(model,model.inputs.map(i=>i.initial),signal);
-        const current=values.every((v,i)=>v===base.values[i]) ? base : await price(model,values,signal);
+        const base=await price(model,model.inputs.map(i=>i.initial),currency,signal);
+        const current=values.every((v,i)=>v===base.values[i]) ? base : await price(model,values,currency,signal);
         if(disposed) return;
         const remaining=sixHours+Math.min(Date.parse(base.pricedAt),Date.parse(current.pricedAt))-Date.now();
         if(remaining<=0) throw Error("Prices have expired. Check the rates again.");
@@ -159,19 +189,19 @@ export function CostingDemo({models}:{models:GuidedModel[]}) {
     }
     void calculate();
     return ()=>{disposed=true;controller.abort();clearTimeout(timeout);clearTimeout(expiry);};
-  },[ready,model,fields,attempt]);
+  },[ready,model,fields,attempt,currency]);
 
   function openEditor() {
     if(!pair) return;
     try {
       sessionStorage.setItem(modelReturnKey,JSON.stringify({
-        id:model.id,...placement(model),values:pair.current.values,name:model.title,controls:false,share:false,at:Date.now(),
+        id:model.id,...placement(model),currency,values:pair.current.values,name:model.title,controls:false,share:false,at:Date.now(),
       }));
     } catch {
       setStorageError(true);
       return;
     }
-    window.location.assign("/?model="+encodeURIComponent(model.id)+query.replace("?","&")+"#cost-models");
+    window.location.assign("/?model="+encodeURIComponent(model.id)+withCurrency(regionQuery,currency).replace("?","&")+"#cost-models");
   }
   const locked=(index:number)=>index>step && (index>step+1 || (step===2 && !valid) || (step===3 && !pair));
 
@@ -181,7 +211,7 @@ export function CostingDemo({models}:{models:GuidedModel[]}) {
         <h1>Build an Azure cost estimate</h1>
         <p>Choose a design, try a change and see which services drive your bill.</p>
       </div>
-      <a href="/demo#calculator" className="btn">Import a Calculator estimate</a>
+      <a href="/estimates" className="btn">Import a Calculator estimate</a>
     </header>
     <div className={s.layout}>
       <nav aria-label="Costing steps" className={s.rail}>
@@ -218,7 +248,7 @@ export function CostingDemo({models}:{models:GuidedModel[]}) {
             <span>{Object.keys(model.meterSites).length} charges · {model.inputs.length} adjustable inputs</span>
             <h3>{model.title}</h3>
             <p>{model.purpose}</p>
-            {changes.length > 0 && <p>Compare the starting quantities with your selection in USD. Adjust these values in Usage.</p>}
+            {changes.length > 0 && <p>Compare the starting quantities with your selection in {currency}. Adjust these values in Usage.</p>}
             {changes.length > 0 && <strong>{changes.join(" · ")}</strong>}
             <div className={c.tags}>{Object.keys(model.meterSites).map(role=><span key={role}>{role}</span>)}</div>
           </div>
@@ -227,9 +257,10 @@ export function CostingDemo({models}:{models:GuidedModel[]}) {
         </>}
         {step===1 && <>
           <p>Keep the starting location or try a region close to your users. The same locations apply to both estimates.</p>
+          <EstimateCurrency value={currency} onChange={chooseCurrency}/>
           <ModelRegions model={model} reference={reference} verified={false} change={site=>{
             const next=locate(reference,site.region,site.secondaryRegion);
-            if(next) setModel(next);
+            if(next) setModel(sampleModel(next,narrated));
           }}/>
         </>}
         {step===2 && <>
@@ -265,15 +296,16 @@ export function CostingDemo({models}:{models:GuidedModel[]}) {
           <h3>Check the billing estimate</h3>
           <p>Use the same services, regions, usage and commitment terms in Microsoft’s Azure Pricing Calculator. Export its Excel estimate and import it here as your primary billing estimate. Your retail comparison stays separate.</p>
           <div className={s.caption}><a href="https://azure.microsoft.com/en-us/pricing/calculator/" target="_blank" rel="noopener noreferrer">Open Azure Pricing Calculator ↗</a>
-            <a href="/demo#calculator">Import Calculator workbook</a></div>
+            <a href="/estimates">Import Calculator workbook</a>
+            <a href="/demo#calculator">Preview Excel in this tab</a></div>
         </>}
         <footer className={s.controls}>
           <button className="btn" disabled={!step} onClick={()=>go(step-1)}>Back</button>
           {step===4 ? <button className="btn primary" disabled={!pair} onClick={openEditor}>Open quote editor →</button> :
             <button className="btn primary" disabled={locked(step+1)} onClick={()=>go(step+1)}>{nextLabels[step]} →</button>}
         </footer>
-        <div className={s.caption}><span>USD list prices · Agreement discounts and taxes excluded</span>
-          <a href={"/about?model="+encodeURIComponent(model.id)+"#how-it-works"} target="_blank" rel="noopener noreferrer">Explore the interactive diagram ↗</a>
+        <div className={s.caption}><span>{currency} list prices · Agreement discounts and taxes excluded</span>
+          <a href={"/about?model="+encodeURIComponent(model.id)+(choice?"&currency="+currency:"")+"#how-it-works"} target="_blank" rel="noopener noreferrer">Explore the interactive diagram ↗</a>
           <a href={design} target="_blank" rel="noopener noreferrer">View architecture ↗</a>
         </div>
       </section>
