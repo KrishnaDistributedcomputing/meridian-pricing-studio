@@ -7,6 +7,8 @@ cd "$(dirname "$0")/../.."
 
 # Build scripts and package lifecycle hooks must never inherit deployment credentials.
 unset MERIDIAN_DB_ADMIN_PASSWORD MERIDIAN_DB_RUNTIME_PASSWORD DATABASE_URL DATABASE_URL_UNPOOLED PRICING_DATABASE_URL MERIDIAN_ACCESS_SECRET CRON_SECRET
+# Cloud Shell may set development. Let npm install build dependencies and Next select production.
+unset NODE_ENV
 revision=$(git rev-parse --verify HEAD)
 [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || exit 1
 npm ci
