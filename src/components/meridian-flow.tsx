@@ -90,6 +90,7 @@ export function MeridianFlow({ models }: { models: Walkthrough[] }) {
   const [failover, setFailover] = useState(false);
   const compact = useSyncExternalStore(subscribeToLayout, () => window.matchMedia(stacked).matches, () => false);
   const origin = useRef<Origin | null>(null);
+  const restoreFocus = useRef(false);
   const toolbar = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
@@ -145,15 +146,22 @@ export function MeridianFlow({ models }: { models: Walkthrough[] }) {
   }
 
   function dismiss() {
+    restoreFocus.current = true;
     setSelection(null);
-    requestAnimationFrame(() => {
-      const source = origin.current;
-      if (source?.getClientRects().length) {
-        source.focus({ preventScroll: true });
-        source.scrollIntoView({ block: "nearest" });
-      } else diagramControl()?.focus();
-    });
   }
+
+  // Restore focus once the inspector (including the mobile dialog) closes.
+  // A delayed animation frame can steal the next arrow's Enter key.
+  useEffect(() => {
+    if (!restoreFocus.current) return;
+    restoreFocus.current = false;
+    if (selection) return;
+    const source = origin.current;
+    if (source?.getClientRects().length) {
+      source.focus({ preventScroll: true });
+      source.scrollIntoView({ block: "nearest" });
+    } else diagramControl()?.focus();
+  }, [selection]);
 
   function choose(n: number, reveal = false) {
     setIndex(n);

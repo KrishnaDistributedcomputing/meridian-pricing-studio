@@ -282,6 +282,7 @@ export async function checkGuide({page, origin, step}) {
     await page.mouse.click(points[0].x, points[0].y);
     await expect(connection).toContainText("What to cost");
     await connection.getByRole("button", { name: stacked ? "Back to diagram" : "Back to step 5" }).click();
+    await expect(arrows.first()).toBeFocused();
     const arrow = map.locator('svg:visible [data-route="' + route + '"]');
     await arrow.press("Enter");
     await expect(connection.getByRole("heading").first()).toHaveText((await arrow.getAttribute("aria-label")).replace(" to ", " → "));
