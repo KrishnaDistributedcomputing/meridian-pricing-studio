@@ -3,7 +3,10 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import Link from "next/link";
 import { azureCalculator, scenarios, workflow } from "@/lib/meridian-workflow";
-import { demoUrl, stepAction } from "@/lib/cost-models/walkthrough";
+import { useDisplayFormat, useFormatProfile } from "@/lib/display-client";
+import { asCurrency } from "@/lib/cost-models/currency";
+import type { CurrencyCode } from "@/lib/pricing/types";
+import { demoUrl, designUrl, exampleCurrency, stepAction, walkthroughLink } from "@/lib/cost-models/walkthrough";
 import type { Walkthrough } from "./meridian-library";
 import { ArchitecturePicker } from "./architecture-picker";
 import { FlowIcon } from "./meridian-flow-icons";
@@ -12,7 +15,7 @@ import { trafficMarker, type Topology } from "./meridian-topologies";
 import { Inspector, connectionName, type Selection } from "./meridian-inspector";
 import styles from "./meridian-flow.module.css";
 
-const stacked = "(max-width: 980px)";
+const stacked = "(max-width: 1212px)";
 function subscribeToLayout(update: () => void) {
   const query = window.matchMedia(stacked);
   query.addEventListener("change", update);
@@ -87,18 +90,33 @@ export function MeridianFlow({ models }: { models: Walkthrough[] }) {
   const [failover, setFailover] = useState(false);
   const compact = useSyncExternalStore(subscribeToLayout, () => window.matchMedia(stacked).matches, () => false);
   const origin = useRef<Origin | null>(null);
+  const restoreFocus = useRef(false);
   const toolbar = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const step = workflow[index];
   const graph = example.graph;
+  const {settings} = useDisplayFormat();
+  const profile = useFormatProfile();
+  const [explicit,setExplicit] = useState<CurrencyCode>();
+  const preferred = profile?.hasPreferences || settings.currency !== "USD";
+  const currency = explicit ?? (preferred ? settings.currency : exampleCurrency(example.id) ?? settings.currency);
+  const code = example.featured || preferred || explicit ? currency : undefined;
+  const describe = (text:string) => text.replace(/\b(?:USD|CAD|EUR)\b/g,currency);
   const action = stepAction(step, example);
+  action.href=walkthroughLink(action.href,example.id,code);
+  if (step.id==="estimate" && !example.featured) {
+    action.href=demoUrl(example.id,code);
+    action.text=describe(action.text);
+  }
+  const place = describe(example.location);
   const detailId = useId();
 
   useEffect(() => {
     function restore() {
       const params = new URLSearchParams(window.location.search);
+      setExplicit(asCurrency(params.get("currency")));
       const model = models.find(m => m.id === params.get("model"));
       setExample(model ?? first);
       setIndex(Math.max(0, workflow.findIndex(s => s.id === params.get("step"))));
@@ -128,15 +146,22 @@ export function MeridianFlow({ models }: { models: Walkthrough[] }) {
   }
 
   function dismiss() {
+    restoreFocus.current = true;
     setSelection(null);
-    requestAnimationFrame(() => {
-      const source = origin.current;
-      if (source?.getClientRects().length) {
-        source.focus({ preventScroll: true });
-        source.scrollIntoView({ block: "nearest" });
-      } else diagramControl()?.focus();
-    });
   }
+
+  // Restore focus once the inspector (including the mobile dialog) closes.
+  // A delayed animation frame can steal the next arrow's Enter key.
+  useEffect(() => {
+    if (!restoreFocus.current) return;
+    restoreFocus.current = false;
+    if (selection) return;
+    const source = origin.current;
+    if (source?.getClientRects().length) {
+      source.focus({ preventScroll: true });
+      source.scrollIntoView({ block: "nearest" });
+    } else diagramControl()?.focus();
+  }, [selection]);
 
   function choose(n: number, reveal = false) {
     setIndex(n);
@@ -167,9 +192,9 @@ export function MeridianFlow({ models }: { models: Walkthrough[] }) {
       </div>
       <div className={styles.selector} ref={picker}>
         <ArchitecturePicker models={models} current={example} onChoose={selectWorkload} />
-        <a className={styles.price} href={demoUrl(example.id)} target="_blank" rel="noopener noreferrer">
+        <a className={styles.price} href={demoUrl(example.id,code)} target="_blank" rel="noopener noreferrer">
           Walk through costing <span aria-hidden="true">↗</span>
-          <small>Compare usage in USD</small>
+          <small>Compare usage in {currency}</small>
         </a>
       </div>
       <div className={styles.board}>
@@ -246,12 +271,12 @@ export function MeridianFlow({ models }: { models: Walkthrough[] }) {
           )}
           <div className={styles.legend}>
             <span aria-live="polite">{failover && graph.failover ? graph.failover.summary : graph.summary}</span>
-            <Link prefetch={false} href={"/architectures/" + example.id}>
+            <Link prefetch={false} href={designUrl(example.id,code)}>
               {example.featured ? "View " + example.label + " architecture" : "View full architecture"} <span aria-hidden="true">→</span></Link>
           </div>
         </div>
         <div className={styles.details} id={detailId}>
-          {selection && <Inspector graph={graph} selection={selection} id={example.id} location={example.location}
+          {selection && <Inspector graph={graph} selection={selection} id={example.id} location={place} currency={currency}
             onDismiss={dismiss} onExplore={setSelection} stepNumber={index + 1} compact={compact} />}
           {(!selection || compact) && (
             <section className={styles.panel} ref={panel} tabIndex={-1} aria-label="Step details">
@@ -262,14 +287,14 @@ export function MeridianFlow({ models }: { models: Walkthrough[] }) {
                 <div className={styles.progress}>
                   <strong>Step {index + 1} of {workflow.length}</strong> · {step.name}
                 </div>
-                <div className={styles.context}>{example.label} · {example.location}</div>
+                <div className={styles.context}>{example.label} · {place}</div>
                 <h2>{step.title}</h2>
                 <p>{step.detail}</p>
                 <dl>
                   <div><dt>Input</dt><dd>{step.input}</dd></div>
                   <div><dt>Output</dt><dd>{step.output}</dd></div>
                 </dl>
-                <div className={styles.note}><strong>{example.notes[step.id][0]}</strong>{example.notes[step.id][1]}</div>
+                <div className={styles.note}><strong>{describe(example.notes[step.id][0])}</strong>{describe(example.notes[step.id][1])}</div>
               </div>
               <div className={styles.actions}>
                 <a href={action.href} className={step.id === "calculator" ? styles.launch : undefined}
@@ -292,7 +317,7 @@ export function MeridianFlow({ models }: { models: Walkthrough[] }) {
           {workflow.map((item, n) => (
             <button key={item.id} type="button" data-step={item.id} ref={element => { buttons.current[n] = element; }}
               aria-current={index === n ? "step" : undefined} aria-pressed={index === n} aria-controls={detailId}
-              aria-label={`Step ${n + 1}. ${item.name}. ${example.notes[item.id][0]}`}
+              aria-label={`Step ${n + 1}. ${item.name}. ${describe(example.notes[item.id][0])}`}
               onClick={() => choose(n, true)} onKeyDown={event => {
                 const target = event.key === "ArrowRight" || event.key === "ArrowDown" ? n + 1 :
                   event.key === "ArrowLeft" || event.key === "ArrowUp" ? n - 1 :
@@ -305,7 +330,7 @@ export function MeridianFlow({ models }: { models: Walkthrough[] }) {
               }}>
               <FlowIcon id={item.id} />
               <strong>{n + 1}. {item.name}</strong>
-              <span>{item.id === "calculator" ? "Azure Pricing Calculator" : example.notes[item.id][0]}</span>
+              <span>{item.id === "calculator" ? "Azure Pricing Calculator" : describe(example.notes[item.id][0])}</span>
             </button>
           ))}
         </div>

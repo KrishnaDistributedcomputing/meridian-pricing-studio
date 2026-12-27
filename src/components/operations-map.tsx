@@ -32,6 +32,7 @@ type Props = {
   onSelect: (index: number) => void;
   route?: TrafficRoute;
   priceLabel?: string;
+  currency?: string;
 };
 type Point = {
   id: string; zone: string; label: string; icon: string; tone: string;
@@ -255,7 +256,7 @@ function RouteArrow({ playing, id, tone }: { playing: boolean; id: number; tone:
 }
 
 export function OperationsMap(props: Props) {
-  const { onSelect, priceLabel = "Component costs" } = props;
+  const { onSelect, priceLabel = "Component costs", currency = "USD" } = props;
   const { model, profile, book, nodes } = props;
   const [mode, choose] = useState<Mode>(profile ? "full" : "workload");
   const full = mode === "full";
@@ -264,7 +265,7 @@ export function OperationsMap(props: Props) {
   const [selected, inspect] = useState<string>();
   const [playing, toggle] = useFlowMotion();
   const { money } = useDisplayFormat();
-  const chart = operationsDiagram(view, props, n => chargeLabel(n, "USD", money));
+  const chart = operationsDiagram(view, props, n => chargeLabel(n, currency, money));
   const controls = profile ? operationsDiagram("security", props, String).first : [];
   const support: Point[] = [
     {id:"storage", label:"Storage and retention", zone:"Data protection", icon:"blob", tone:green, body:book.data, detail:["Budget separately", book.extra]},
@@ -394,8 +395,8 @@ export function OperationsMap(props: Props) {
         </div>}
       </div>
       <div className={s.foot}>
-        {full && <strong>{total === null ? "Awaiting complete rates" : chargeLabel(total,"USD",money) + (total ? " / month" : "")}</strong>}
-        <span>{full ? priceLabel + " · Only the listed meters are included." : view === "workload" ? priceLabel + " · USD per month. Select a service to inspect its charges." :
+        {full && <strong>{total === null ? "Awaiting complete rates" : chargeLabel(total,currency,money) + (total ? " / month" : "")}</strong>}
+        <span>{full ? priceLabel + " · Only the listed meters are included." : view === "workload" ? priceLabel + " · " + currency + " per month. Select a service to inspect its charges." :
           "Only items listed in the cost breakdown are priced. Check additional services separately."}</span>
         <a href={"#" + anchor}>{jump} →</a>
       </div>
@@ -414,9 +415,9 @@ export function OperationsMap(props: Props) {
              <h3>{actor} · {rule}</h3><p>{book.security[i][1]}</p>
           </div>)}
           {service.meters?.map(line=><div key={line.role} className={s.meter}>
-            <b>{line.role} · {chargeLabel(line.monthly, "USD", money, line.zeroLabel)}{line.monthly !== 0 && "/mo"}</b>
+            <b>{line.role} · {chargeLabel(line.monthly, currency, money, line.zeroLabel)}{line.monthly !== 0 && "/mo"}</b>
             <span>{line.region}{line.detail && " · " + line.detail}</span>
-            <span><QuoteFormula parts={line.usageParts} currency="USD" fallback={line.usage}/></span>
+            <span><QuoteFormula parts={line.usageParts} currency={currency} fallback={line.usage}/></span>
           </div>)}
         </>}
         <a className="btn primary" href={"#" + detailsAnchor} onClick={() => {

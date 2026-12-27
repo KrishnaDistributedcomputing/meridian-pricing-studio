@@ -50,7 +50,7 @@ async function start() {
   // The build and the ordinary browser suite remain offline with disposable data.
   if(warm || sample){
     const online={PATH:env.PATH,HOME:env.HOME,NODE_ENV:"production"};
-    execFileSync(process.execPath,["scripts/prepare-retail.mjs","--verify",...(sample?["--sample"]:[])],{cwd,env:online,stdio:"inherit",timeout:495000});
+    execFileSync(process.execPath,["scripts/prepare-retail.mjs","--verify",...(sample?["--sample"]:[])],{cwd,env:online,stdio:"inherit",timeout:sample ? 495000 : 1650000});
   } else if(regional) delete runtime.NODE_OPTIONS;
   execFileSync(process.execPath, [next, "build"], {cwd, env, stdio: "inherit"});
   server = spawn(process.execPath, [next, "start", "-H", "127.0.0.1", "-p", "0"],
@@ -124,7 +124,16 @@ try {
   }
   stage = "launch Chromium";
   browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH || undefined});
-  for (viewport of [{width: 1360, height: 900}, {width: 390, height: 844}]) {
+  const screens = {desktop:{width:1360,height:900},mobile:{width:390,height:844}};
+  const selection = process.env.MERIDIAN_BROWSER_VIEWPORT;
+  if (selection && !Object.hasOwn(screens,selection)) throw Error("Unknown browser viewport");
+  for (viewport of selection ? [screens[selection]] : Object.values(screens)) {
+    // CI runs the complete offline UI suite in its own job. Here, exercise
+    // the real release rates and the interactive quote on both viewports.
+    if(warm && process.argv.includes("--pricing-only")) {
+      await exercise(origin, opts=>checkCostingDemo({...opts,live:true}), "real release prices for costing demo", {guest:true});
+      continue;
+    }
     await exercise(origin, async options => {
       await checkCanvas(options);
       await checkEditor(options);

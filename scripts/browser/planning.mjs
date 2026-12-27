@@ -48,9 +48,23 @@ export async function checkPlanning({ page, step }) {
   expect(plans).toHaveLength(0);
   page.off("request", track);
   step("run a conversational ExpressRoute design and refine its sizing");
+  // Only record the count and status of planning responses, never the prompt,
+  // account details, returned plan or error message.
+  const responses = [];
+  const recordStatus = response => {
+    if (new URL(response.url()).pathname==="/api/assistant") responses.push(response.status());
+  };
+  page.on("response",recordStatus);
   await prompt.fill("Design ExpressRoute in East US with two circuits, RTO 120 minutes, RPO 15 minutes in USD");
   await button("Run agent").click();
-  await expect(title("Azure line items")).toBeVisible({ timeout: 60000 });
+  try {
+    await expect(title("Azure line items")).toBeVisible({ timeout: 60000 });
+  } catch (error) {
+    console.error("Planning response status codes", responses, "alerts", await page.getByRole("alert").count());
+    throw error;
+  } finally {
+    page.off("response",recordStatus);
+  }
   await expect(page.getByText("2 circuits", { exact: true }).first()).toBeVisible();
   await fits();
   await button("Use one circuit and 1.5 TB outbound.").click();

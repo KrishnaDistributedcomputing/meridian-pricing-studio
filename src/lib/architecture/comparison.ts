@@ -34,8 +34,8 @@ export function extraComponents(values: number[], model: StartingModel, roles: s
 }
 
 /** Check the complete bill before changing any displayed component, including a zero-rate one. */
-export function matchesQuote(quote: ModelQuote | undefined, model: StartingModel, values: number[], roles: string[] = Object.keys(model.meterSites)): quote is ModelQuote {
-  if (!quote || quote.id !== model.id || !Array.isArray(quote.values) || !Array.isArray(quote.lines) ||
+export function matchesQuote(quote: ModelQuote | undefined, model: StartingModel, values: number[], roles: string[] = Object.keys(model.meterSites), currency: string = "USD"): quote is ModelQuote {
+  if (!quote || (quote.currency ?? "USD") !== currency || quote.id !== model.id || !Array.isArray(quote.values) || !Array.isArray(quote.lines) ||
       !["cache","live"].includes(quote.source) || !Number.isFinite(Date.parse(quote.pricedAt)) ||
       quote.values.length !== values.length || values.some((value,i) => value !== quote.values[i]) ||
       ![quote.annual,quote.monthly,quote.upfront].every(n => Number.isFinite(n) && n >= 0)) return false;
@@ -64,13 +64,14 @@ export function changedCharges(current: ModelQuote, next: ModelQuote) {
 }
 
 export function quoteCsv(model: CostModel, quote: ModelQuote) {
+  const currency = quote.currency ?? "USD";
   return toCsv([
-    ["Architecture",model.title],["Currency","USD"],["Rate source",quote.source],["Oldest retail price",quote.pricedAt],
+    ["Architecture",model.title],["Currency",currency],["Rate source",quote.source],["Oldest retail price",quote.pricedAt],
     ["Azure region",model.region],...(model.secondaryRegion ? [["Second region",model.secondaryRegion]] : []),
     ...model.assumptions.map(text=>["Baseline assumption",text]),
     ...quote.values.map((n,i)=>[model.inputs[i]?.label ?? controlInputs[i-model.inputs.length].label,n]),
-    [],["Charge","Service","Region","Commitment","Detail","Unit calculation","Monthly USD"],
+    [],["Charge","Service","Region","Commitment","Detail","Unit calculation","Monthly "+currency],
     ...quote.lines.map(line=>[line.role,line.service,line.region,line.commitment,line.detail,line.usage,line.monthly]),
-    [],["Monthly USD",quote.monthly],["Annual USD",quote.annual],["Upfront USD",quote.upfront],
+    [],["Monthly "+currency,quote.monthly],["Annual "+currency,quote.annual],["Upfront "+currency,quote.upfront],
   ]);
 }

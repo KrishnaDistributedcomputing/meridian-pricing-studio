@@ -190,12 +190,12 @@
 .question { border-bottom: 1px solid var(--line); }
 .question summary { font-weight: 600; cursor: pointer; padding: 14px 0; }
 .question summary:hover { color: var(--accent-text); }
-@media (max-width: 1170px), (min-width: 1261px) and (max-width: 1420px) { .quick { display: none; } }
-@media (max-width: 1130px), (min-width: 1261px) and (max-width: 1380px) {
+@media (max-width: 1420px) { .quick { display: none; } }
+@media (max-width: 1380px) {
   .toolbar { padding: 10px; }
   .scenarios { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-@media (max-width: 980px) {
+@media (max-width: 1212px) {
   .board { grid-template-columns: minmax(0, 1fr); }
   .price { width: 100%; padding: 10px 8px; }
   .price small { display: inline; margin-left: 6px; }

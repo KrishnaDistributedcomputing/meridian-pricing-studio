@@ -40,6 +40,8 @@ export type QuoteLine = {
 };
 
 export type ModelQuote = {
+  /** Older USD-only snapshots omit the code. */
+  currency?: import('../pricing/types').CurrencyCode;
   id: string;
   values: number[];
   monthly: number;

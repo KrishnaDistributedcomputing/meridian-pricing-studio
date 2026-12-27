@@ -6,6 +6,8 @@ export const zoneExamples = ["Toronto, London", "Mumbai, Tokyo", "Dubai, São Pa
 const examples: Record<string, number[]> = {
   "Azure outbound · Blob reads (GB)": [100, 500, 1000, 2000, 5000, 10000, 50000, 100000],
   "Azure inbound · Blob writes (GB)": [10, 100, 500, 1000, 2000, 5000, 10000, 50000],
+  "AKS application nodes": [1, 2, 4, 5, 6, 8, 12, 20, 40],
+  "Session hosts": [1, 5, 10, 16, 20, 21, 30, 50, 100, 200],
   "Average Blob storage (GB)": [100, 500, 1000, 2000, 5000, 10000, 50000, 100000],
   "Log ingestion (GB)": [1, 5, 10, 20, 50, 100, 500, 1000],
   "Additional audit logs (GB)": [10, 20, 50, 100, 500, 1000],

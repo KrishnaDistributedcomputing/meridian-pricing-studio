@@ -14,8 +14,10 @@ const guestKey = "meridian-guest-currency";
 function guestSettings() {
   try {
     const raw = window.localStorage.getItem(guestKey);
-    return { ...defaultDisplay, currency: CURRENCIES.find(code => code === raw) ?? "USD" };
-  } catch { return defaultDisplay; }
+    const currency = CURRENCIES.find(code=>code===raw);
+    if(currency) return { settings: {...defaultDisplay, currency}, hasPreferences:true };
+  } catch { /* Use the default when storage is unavailable. */ }
+  return { settings:defaultDisplay, hasPreferences:false };
 }
 
 export function DisplayProvider({ children }: { children: ReactNode }) {
@@ -45,7 +47,7 @@ export function DisplayProvider({ children }: { children: ReactNode }) {
           username: user.username, hasPreferences: !!user.displayPreferences, status: "ready",
           settings: user.displayPreferences ? parseDisplay(JSON.stringify(user.displayPreferences))
             : { ...defaultDisplay, timeZone: deviceZone },
-        } : { ...initial, settings: guestSettings(), status: "signedOut" };
+        } : { ...initial, ...guestSettings(), status: "signedOut" };
         setProfile(confirmed);
       } catch {
         if (request === generation) setProfile({ ...confirmed, status: "loadError" });
@@ -113,7 +115,7 @@ export function DisplayProvider({ children }: { children: ReactNode }) {
         if (!confirmed.username) {
           if (confirmed.status === "signedOut" && change.currency && CURRENCIES.includes(change.currency)) {
             try { localStorage.setItem(guestKey, change.currency); } catch { /* Session only. */ }
-            confirmed = { ...confirmed, settings: { ...defaultDisplay, currency: change.currency } };
+            confirmed = { ...confirmed, hasPreferences:true, settings: { ...defaultDisplay, currency: change.currency } };
             setProfile(confirmed);
             channel?.postMessage("formats");
           }

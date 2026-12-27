@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { quoteDrafts } from "@/lib/azure/resolve";
 import { billingBasisParts, billingBasisText } from "@/lib/pricing/basis";
 import { costLine, costSheet } from "@/lib/pricing/engine";
-import { blankDocument, MODEL_LABEL, type EstimateDocument } from "@/lib/pricing/types";
+import { blankDocument, MODEL_LABEL, type CurrencyCode, type EstimateDocument } from "@/lib/pricing/types";
 import { sanitizeDocument, tagTemplateQuote } from "@/lib/sheets";
 import { regionalPrices } from "./region-prices";
 import { placementIssue } from "./region-guide";
@@ -19,7 +19,7 @@ export class IncompleteRates extends Error {}
 
 /** The preview and the saved quote use the same priced, tagged sheet.
  * Only server-defined meter selections can reach the public price service. */
-export async function priceModel(model: CostModel, values: number[], name = model.title):
+export async function priceModel(model: CostModel, values: number[], name = model.title, currency: CurrencyCode = "USD"):
   Promise<{ quote: ModelQuote; document: EstimateDocument }> {
   if (!validValues(model, values)) throw new Error("Invalid workload quantities.");
   const issue = placementIssue(model);
@@ -28,13 +28,15 @@ export async function priceModel(model: CostModel, values: number[], name = mode
   const { drafts, labels } = modelDrafts(model.id, base);
   placeDrafts(costModels.find(item => item.id === model.id)!, model, drafts);
   if (model.withControls) addControls(model.region, values.slice(base.length), drafts, labels);
-  const regional = await regionalPrices(model,drafts).catch(()=>undefined);
-  const { lines, warnings } = await quoteDrafts(drafts, "USD", 2, regional);
+  // The availability index contains USD rows. For other currencies request each
+  // meter directly so no USD rate can enter a local-currency bill.
+  const regional = currency === "USD" ? await regionalPrices(model,drafts).catch(()=>undefined) : undefined;
+  const { lines, warnings, unitsPerUsd, fxSource } = await quoteDrafts(drafts, currency, 2, regional);
   const missing = drafts.flatMap((draft, i) => {
     const line = lines[i];
     return !line || !["live", "cache"].includes(line.priceSource) || !line.pricedAt || !Number.isFinite(Date.parse(line.pricedAt)) ||
       costLine(line, { eaDiscountPct:0, hybridBenefit:false, devTest:false }).unpriced ||
-      line.pricedCurrency !== "USD" || line.region.toLowerCase() !== String(draft.region).toLowerCase()
+      line.pricedCurrency !== currency || line.region.toLowerCase() !== String(draft.region).toLowerCase()
       ? [labels[i] + " (" + regionLabel(String(draft.region).toLowerCase()) + ")"] : [];
   });
   if (missing.length) {
@@ -53,7 +55,7 @@ export async function priceModel(model: CostModel, values: number[], name = mode
     ...line, role: labels[i], draft: { ...line.draft, role: labels[i] },
   })));
   const document = sanitizeDocument(blankDocument({
-    ...tagged, name, projectName: model.title, defaultRegion: model.region, currency: "USD",
+    ...tagged, name, projectName: model.title, defaultRegion: model.region, currency, unitsPerUsd, fxSource,
     notes: [
       "Azure region · " + regionLabel(model.region),
       ...(model.secondaryRegion ? ["Second region · " + regionLabel(model.secondaryRegion)] : []),
@@ -68,7 +70,7 @@ export async function priceModel(model: CostModel, values: number[], name = mode
   }
   const usageParts = document.items.map(line => billingBasisParts(line, document));
   const reviewed = {
-    id: model.id, values, monthly: cost.monthly, annual: cost.annual, upfront: cost.upfront,
+    id: model.id, currency, values, monthly: cost.monthly, annual: cost.annual, upfront: cost.upfront,
     lines: document.items.map((line, i) => ({
       architectureRole: line.architectureRole!, role: line.role, service: line.serviceName, detail: line.spec, region: line.region,
       commitment: MODEL_LABEL[line.model], usage: billingBasisText(usageParts[i], document.currency), monthly: cost.lines[i].monthly,

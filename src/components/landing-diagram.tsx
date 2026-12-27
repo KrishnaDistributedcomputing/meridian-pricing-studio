@@ -7,7 +7,7 @@ import type { StartingModel } from "@/lib/cost-models/types";
 import { apiUsage, defaultApiProfile } from "@/lib/cost-models/serverless";
 import { snapshotDay } from "@/lib/architecture/snapshot";
 import { chargeLabel } from "@/lib/architecture/charge-label";
-import { useStartingQuotes } from "./starting-quotes";
+import { useStartingCurrency, useStartingQuotes } from "./starting-quotes";
 import type { Component } from "@/lib/architecture/types";
 import { trafficRoutes } from "@/lib/architecture/routes";
 import { FlowArrow, useFlowMotion } from "./flow-motion";
@@ -86,10 +86,13 @@ function Platform({ index }: { index: number }) {
 
 export function LandingDiagram({ title, nodes, order }: { title: string; nodes: Component[]; order: StartingModel[] }) {
   const { money, date } = useDisplayFormat();
-  const { results } = useStartingQuotes(order);
-  const price = (amount: number) => chargeLabel(amount, "USD", money, "Included");
+  const { currency, query } = useStartingCurrency();
+  const { results } = useStartingQuotes(order, undefined, currency);
   const result = results["serverless-api"];
   const quote = result?.quote;
+  const snapshot = !quote && currency === "USD";
+  const price = (amount: number) => quote || snapshot ? chargeLabel(amount, currency, money, "Included")
+    : result?.error ? "Unavailable" : "Pricing…";
   const prices = new Map(quote?.lines.map(line => [line.architectureRole, line.monthly]));
   const charges = nodes.map(node => node[3].map((role, i) => quote ? prices.get(role)! : node[4][i]));
   const [playing, toggle] = useFlowMotion();
@@ -116,7 +119,7 @@ export function LandingDiagram({ title, nodes, order }: { title: string; nodes: 
   return (
     <figure className={s.sample}>
       <figcaption>
-        <span><strong>{title}</strong>{quote ? "Azure retail" : `${date(snapshotDay("serverless-api"))} snapshot`} · {apiUsage(defaultApiProfile.values).callsM}M calls/mo · USD</span>
+        <span><strong>{title}</strong>{snapshot ? `${date(snapshotDay("serverless-api"))} snapshot` : "Azure retail"} · {apiUsage(defaultApiProfile.values).callsM}M calls/mo · {currency}</span>
         <strong>{price(total)}</strong>
       </figcaption>
       <div ref={diagram} className={s.diagram} role="group" aria-label="Select a service to inspect its costs">
@@ -160,7 +163,7 @@ export function LandingDiagram({ title, nodes, order }: { title: string; nodes: 
       <div className={s.sampleBar}>
         <div aria-live="polite" id="service-costs">
           {selected === null
-            ? <>{result?.error ? "Live rates unavailable." : "Select a service for details."} <Link href="/architectures/serverless-api">View design</Link></>
+            ? <>{result?.error ? "Live rates unavailable." : "Select a service for details."} <Link href={"/architectures/serverless-api" + query}>View design</Link></>
             : nodes[selected][3].map((role, i) => <span key={role}>{role} · {price(charges[selected][i])}</span>)}
         </div>
         <button type="button" onClick={toggle} aria-label={playing ? "Pause flow" : "Play flow"}>

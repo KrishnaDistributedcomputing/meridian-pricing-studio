@@ -1,6 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { EstimateCurrency } from "@/components/estimate-currency";
+import { asCurrency, withCurrency } from "@/lib/cost-models/currency";
+import { sampleModel, suggestion, exampleCurrency } from "@/lib/cost-models/walkthrough";
+import type { CurrencyCode } from "@/lib/pricing/types";
 import { ModelRegions } from "@/components/model-regions";
 import { locate, locationQuery, moved, placement, type Placement } from "@/lib/cost-models/regions";
 import { regionLabel } from "@/lib/azure/regions";
@@ -57,19 +61,28 @@ const ProviderCosts = dynamic(() => import("@/components/expressroute-provider")
 
 export function Model({ profileData, network, nodes, lines, model: reference, batch, url, book, route }: ModelProps) {
   const [location, setLocation] = useState<CostModel>();
-  const model = location ?? reference;
+  const [sample, setSample] = useState(false);
+  const [choice, setChoice] = useState<CurrencyCode>();
+  const model = useMemo(()=>sampleModel(location ?? reference, sample),[location,reference,sample]);
   const regional = moved(reference, model);
-  const query = locationQuery(reference, model);
+  const query = linksFor(model, choice);
+  function linksFor(next: CostModel, code?: CurrencyCode) {
+    let result = locationQuery(reference,next);
+    if (sample) result += (result ? "&" : "?")+"sample=about";
+    return code ? withCurrency(result,code) : result;
+  }
   const { money, rate, date, dateTime, settings } = useDisplayFormat();
-  const usd = (value: number, zero?: string) => chargeLabel(value, "USD", money, zero);
+  const currency = choice ?? settings.currency;
+  const amount = (value: number, zero?: string) => chargeLabel(value, currency, money, zero);
   const [selected, select] = useState<number | null>(null);
   const [load, setLoad] = useState(() => ({values:model.inputs.map(i=>i.initial),refresh:false}));
-  const [quote, setQuote] = useState<ModelQuote>();
+  const [resultQuote, setQuote] = useState<ModelQuote>();
+  const quote = (resultQuote?.currency ?? "USD") === currency ? resultQuote : undefined;
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const serverless = model.id === "serverless-api";
   const values = load.values;
-  const custom = values.length !== model.inputs.length || model.inputs.some((item,i)=>item.initial!==values[i]);
+  const custom = values.length !== model.inputs.length || reference.inputs.some((item,i)=>item.initial!==values[i]);
   const extended = values.length > model.inputs.length;
   const profile = serverless ? apiProfiles.findIndex(p=>!extended && p.values.every((n,i)=>n===values[i])) : -1;
   const customize = "/?model=" + model.id + (profile >= 0 && apiProfiles[profile].id !== defaultApiProfile.id ? "&profile=" + apiProfiles[profile].id : "") + "#cost-models";
@@ -85,19 +98,29 @@ export function Model({ profileData, network, nodes, lines, model: reference, ba
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const next = locate(reference, params.get("region") ?? undefined, params.get("secondaryRegion") ?? undefined);
+    const narrated = params.get("sample")==="about" && !!exampleCurrency(reference.id);
+    setSample(narrated);
+    setChoice(asCurrency(params.get("currency")) ?? (narrated ? exampleCurrency(reference.id) : undefined));
+    setLoad({values:sampleModel(reference,narrated).inputs.map(input=>input.initial),refresh:false});
     setLocation(next ?? reference);
     if (!next) setError("This link has an invalid Azure region. Select a region to price the design.");
   }, [reference]);
+  function chooseCurrency(code: CurrencyCode) {
+    if(code===currency) return;
+    change(values);
+    setChoice(code);
+    window.history.replaceState(window.history.state,"",window.location.pathname+linksFor(model,code)+window.location.hash);
+  }
   function relocate({region, secondaryRegion}:Placement) {
     const next = locate(reference, region, secondaryRegion);
     if (!next) return;
     change(values);
     setLocation(next);
-    window.history.replaceState(window.history.state,"",window.location.pathname+locationQuery(reference,next)+window.location.hash);
+    window.history.replaceState(window.history.state,"",window.location.pathname+linksFor(next,choice)+window.location.hash);
   }
   function save(next: ModelQuote) {
     try {
-      sessionStorage.setItem(modelReturnKey,JSON.stringify({id:model.id,...placement(model),name:model.title,controls:next.values.length>model.inputs.length,
+      sessionStorage.setItem(modelReturnKey,JSON.stringify({id:model.id,...placement(model),currency,name:model.title,controls:next.values.length>model.inputs.length,
         values:next.values,share:false,at:Date.now()}));
       window.location.assign("/?model="+model.id+query.replace("?", "&")+"#cost-models");
     } catch { setNotice("Allow tab storage to transfer this scenario. The current CSV is also available."); }
@@ -120,10 +143,10 @@ export function Model({ profileData, network, nodes, lines, model: reference, ba
     const id = model.id;
     async function request() {
       let result: ModelResult | undefined;
-      if (regional || custom || load.refresh) {
+      if (regional || custom || load.refresh || currency!=="USD") {
         const response = await fetch("/api/cost-models", {
           method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id, ...placement(model), values, refresh:load.refresh, ...(extended?{controls:true}:{}) }),
+          body: JSON.stringify({ id, currency, ...placement(model), values, refresh:load.refresh, ...(extended?{controls:true}:{}) }),
         });
         result = await response.json();
         if (!response.ok) {
@@ -142,14 +165,14 @@ export function Model({ profileData, network, nodes, lines, model: reference, ba
       if (controller.signal.aborted) return;
       if (result?.error) {setError(result.error);return;}
       const next=result?.quote;
-      if (!matchesQuote(next,model,values,lines.map(l=>l.role))) throw new Error("Incomplete rates");
+      if (!matchesQuote(next,model,values,lines.map(l=>l.role),currency)) throw new Error("Incomplete rates");
       setQuote(next);
     }
     void request().catch(() => {
       if (!controller.signal.aborted) setError("Current rates unavailable. Retry before using these costs.");
     });
     return () => controller.abort();
-  }, [model, batch, load, quote, custom, extended, values, lines, error, location, regional]);
+  }, [currency, model, batch, load, quote, custom, extended, values, lines, error, location, regional]);
 
   const charges = new Map(quote?.lines.map(item => [item.architectureRole, item]));
   const extra=extraComponents(values,model,roles);
@@ -163,7 +186,7 @@ export function Model({ profileData, network, nodes, lines, model: reference, ba
     const label = "label" in line ? String(line.label) : line.role;
     return { ...line, label, priced, monthly: priced?.monthly ?? line.monthly, zeroLabel: zeroMeterLabel(priced?.usageParts) };
   });
-  const display = !!quote || (!regional && !custom && !error);
+  const display = !!quote || (currency==="USD" && !regional && !custom && !error);
   function componentTitle(name: string) {
     if (model.id === "ai-ptu" && name === "50 provisioned units") return values[0] + " provisioned units";
     if (model.id === "windows-migration" && name.startsWith("Defender for ")) return "Defender for " + (values[0] + values[1] + 3) + " VMs";
@@ -193,6 +216,8 @@ export function Model({ profileData, network, nodes, lines, model: reference, ba
       <div className={s.intro}>
         <h1>{model.title}</h1>
         <p>{model.purpose}</p>
+        <EstimateCurrency value={currency} onChange={chooseCurrency}/>
+        {model.id==="expressroute" && <small>Changing currencies clears manual provider fees. Enter carrier quotes in {currency}.</small>}
         <ModelRegions model={model} reference={reference} verified={!!quote} change={relocate}/>
         {(regional || error) && <button className={s.link} type="button" onClick={()=>relocate(reference)}>Restore example regions</button>}
         {error && <p role="alert">{error}</p>}
@@ -205,11 +230,11 @@ export function Model({ profileData, network, nodes, lines, model: reference, ba
         </div>
       </div>
       <aside className={s.budget} aria-live="polite">
-        <span>{label} · USD</span>
+        <span>{label} · {currency}</span>
         {display ? <>
-          <div><b data-live-total={quote?.monthly}>{usd(total)}</b>{total !== 0 && " per month"}</div>
-          <div data-live-annual={quote?.annual}>{usd(quote?.annual ?? total * 12)} for 12 identical months</div>
-          {usage && usage.callsM > 0 && total > 0 && <div>{rate(total / usage.callsM, "USD", 3)} per million calls</div>}
+          <div><b data-live-total={quote?.monthly} data-currency={currency}>{amount(total)}</b>{total !== 0 && " per month"}</div>
+          <div data-live-annual={quote?.annual}>{amount(quote?.annual ?? total * 12)} for 12 identical months</div>
+          {usage && usage.callsM > 0 && total > 0 && <div>{rate(total / usage.callsM, currency, 3)} per million calls</div>}
         </> : <div>{checking ? "Calculating…" : "No verified total"}</div>}
         {quote && <small>Oldest rate · {dateTime(quote.pricedAt)}</small>}
       </aside>
@@ -225,7 +250,7 @@ export function Model({ profileData, network, nodes, lines, model: reference, ba
         <div><strong>{network.update.title}</strong><span>{network.update.change}</span></div>
         <a href="#control-plan">Compare control costs ↓</a>
       </div>}
-      <OperationsMap profile={profileData} network={network}
+      <OperationsMap currency={currency} profile={profileData} network={network}
         ingestion={display && rows.some(row => row.service === "Log Analytics")} model={model} book={book} route={route} nodes={liveNodes} onSelect={select} priceLabel={label}/>
     </section>
     <section className={s.inputs+" "+g.anchor} id="assumptions">
@@ -235,7 +260,7 @@ export function Model({ profileData, network, nodes, lines, model: reference, ba
           {apiProfiles.map(({ name }, i) => <button type="button" key={name} aria-pressed={profile === i}
             onClick={() => { if (profile !== i) change(apiProfiles[i].values); }}>{name}</button>)}
         </div>}
-        {custom && <button type="button" className="btn" onClick={()=>change(model.inputs.map(item=>item.initial))}>Reset design</button>}
+        {(values.length!==model.inputs.length || model.inputs.some((item,i)=>item.initial!==values[i])) && <button type="button" className="btn" onClick={()=>change(model.inputs.map(item=>item.initial))}>Reset design</button>}
         <button type="button" disabled={checking} className="btn" onClick={() => change(values, !error || load.refresh)}>
           {checking ? "Checking prices…" : error && !load.refresh ? "Retry missing prices" : "Refresh prices"}
         </button>
@@ -243,40 +268,40 @@ export function Model({ profileData, network, nodes, lines, model: reference, ba
       <dl>{[...model.inputs,...(extended?controlInputs:[])].map(({ label }, i) => <div key={label}><dt>{label}</dt><dd>{values[i].toLocaleString(settings.locale)}</dd></div>)}</dl>
       {notice && <p role="status">{notice}</p>}
       <p>{custom && <strong>Starting assumptions · </strong>}{model.assumptions[0]}</p>
-      {custom && <p>Applied quantities above and the itemized bill supersede the starting example. The public link opens the starting quantities in the selected regions. Use the quote workflow to share your changes.</p>}
+      {custom && <p>Applied quantities above and the itemized bill supersede the starting example. The public link opens the {sample ? "walkthrough" : "original"} starting quantities in the selected regions. Use the quote workflow to share your changes.</p>}
       <p><strong>Scope and exclusions</strong> · {model.assumptions[1]}</p>
-      {usage && <p>At this volume, {usage.callsM.toLocaleString(settings.locale)}M calls generate {usage.eventsM.toLocaleString(settings.locale)}M events and {usage.gbSeconds.toLocaleString(settings.locale)} GB-seconds of execution time per month. The calculator and public design link start with the {defaultApiProfile.name} profile.</p>}
-      {display && total > 0 && <p><strong>Largest component</strong> · {largest.label} · {usd(largest.monthly!)} per month ({(100 * largest.monthly! / total).toFixed(1)}% of the total).</p>}
+      {usage && <p>At this volume, {usage.callsM.toLocaleString(settings.locale)}M calls generate {usage.eventsM.toLocaleString(settings.locale)}M events and {usage.gbSeconds.toLocaleString(settings.locale)} GB-seconds of execution time per month. The reference calculator starts with the {defaultApiProfile.name} profile.</p>}
+      {display && total > 0 && <p><strong>Largest component</strong> · {largest.label} · {amount(largest.monthly!)} per month ({(100 * largest.monthly! / total).toFixed(1)}% of the total).</p>}
       <a className={s.link} href={"/demo?model="+model.id+query.replace("?", "&")+"#costing"}>Try the costing demo for this design →</a>
       <a className={s.link} href="#scenario">Edit quantities and price optional controls ↓</a>
     </section>
     <section>
       <p className={s.explanation}>Select a component to inspect its charges. <a href="https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices">Microsoft Azure retail rates</a> can be cached for up to six hours. Totals use unrounded amounts and exclude taxes and negotiated discounts.</p>
-      <DesignMap route={route} designId={model.id} nodes={liveNodes} selected={selected} onSelect={n => select(n === selected ? null : n)} currency="USD" />
+      <DesignMap route={route} designId={model.id} nodes={liveNodes} selected={selected} onSelect={n => select(n === selected ? null : n)} currency={currency} />
       <div id="costs" className={s.subhead+" "+g.anchor}>
         <h2 aria-live="polite">{selected === null ? "Cost by component" : liveNodes[selected].label}</h2>
         {selected !== null && <button className={s.link} type="button" onClick={() => select(null)}>Show all components</button>}
       </div>
-      {display && <table className={s.costs} aria-label="Monthly costs in US dollars">
-        <thead><tr><th scope="col">Service, sizing and calculation</th><th scope="col">Component</th><th scope="col">WAF pillar / CAF focus</th><th scope="col">Monthly USD</th></tr></thead>
+      {display && <table className={s.costs} aria-label={currency==="USD" ? "Monthly costs in US dollars" : "Monthly costs in "+currency}>
+        <thead><tr><th scope="col">Service, sizing and calculation</th><th scope="col">Component</th><th scope="col">WAF pillar / CAF focus</th><th scope="col">Monthly {currency}</th></tr></thead>
         <tbody>{shown.map(line => <tr key={line.role}>
           <th scope="row">{line.priced?.role ?? line.label}
             <small>{line.priced?.service ?? line.service} · {line.priced ? regionLabel(line.priced.region) : line.region} · {line.priced?.detail ?? line.basis}</small>
             {line.priced && <>
               <small>{line.priced.commitment}</small>
-              <small className={s.formula}><QuoteFormula parts={line.priced.usageParts} currency="USD" fallback={line.priced.usage} /></small>
+              <small className={s.formula}><QuoteFormula parts={line.priced.usageParts} currency={currency} fallback={line.priced.usage} /></small>
             </>}
           </th>
           <td>{liveNodes[line.node].label}</td>
           <td>{line.pillar} / {line.area}</td>
-          <td data-charge={line.priced?.monthly}>{usd(line.monthly, line.zeroLabel)}</td>
+          <td data-charge={line.priced?.monthly}>{amount(line.monthly, line.zeroLabel)}</td>
         </tr>)}</tbody>
-        <tfoot><tr><th scope="row" colSpan={3}>{selected === null ? "Monthly estimate" : "Component subtotal"} · USD</th>
-          <td>{usd(selected === null ? total : shown.reduce((sum, line) => sum + line.monthly, 0))}</td></tr></tfoot>
+        <tfoot><tr><th scope="row" colSpan={3}>{selected === null ? "Monthly estimate" : "Component subtotal"} · {currency}</th>
+          <td>{amount(selected === null ? total : shown.reduce((sum, line) => sum + line.monthly, 0))}</td></tr></tfoot>
       </table>}
     </section>
-    {model.id === "expressroute" && <ProviderCosts circuits={values[0]} billingZone={values[5]} quote={quote} region={regionLabel(model.region)} />}
-    <ArchitectureScenario key={[model.id, model.region, model.secondaryRegion, ...values].join("/")} applied={values} current={quote} update={network.update} scenario={book.scenario}
+    {model.id === "expressroute" && <ProviderCosts key={currency} currency={currency} circuits={values[0]} billingZone={values[5]} quote={quote} region={regionLabel(model.region)} />}
+    <ArchitectureScenario key={[currency, model.id, model.region, model.secondaryRegion, ...values].join("/")} applied={values} current={quote} update={network.update} scenario={suggestion(model.id,sample,book.scenario)}
       model={model} roles={roles} apply={apply} save={save} />
   </>;
 }

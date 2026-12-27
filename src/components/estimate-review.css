@@ -103,6 +103,7 @@
 .sidebar .nav a:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
 .sidebar .nav > a + .nav-group { margin-top: 12px; }
 @media (max-width: 991px) {
+  html:has(.app-shell.nav-open), body:has(.app-shell.nav-open) { overflow: hidden; }
   .app-shell:not(.nav-open) > .sidebar { visibility: hidden; }
   .sidebar .nav a { min-height: 44px; }
   .sidebar { overscroll-behavior: contain; max-height: calc(100dvh - var(--header)); }

@@ -72,13 +72,13 @@ export function ProductDemo({models}:{models:GuidedModel[]}) {
     window.addEventListener("hashchange", followLink);
     return () => window.removeEventListener("hashchange", followLink);
   }, []);
-  if (tour==="costing") return <CostingDemo models={models}/>;
-  if (tour==="billing") return <BillingDemo onTour={() => setTour("retail")}/>;
-  return <RetailTour onBilling={()=>{
-    window.history.replaceState(null, "", "#calculator");
-    setTour("billing");
+  function switchDemo(hash: string) {
+    window.location.hash = hash;
     window.scrollTo(0, 0);
-  }}/>;
+  }
+  if (tour==="costing") return <CostingDemo models={models}/>;
+  if (tour==="billing") return <BillingDemo onTour={() => switchDemo(demoHash("design", initialDemo))}/>;
+  return <RetailTour onBilling={() => switchDemo("#calculator")}/>;
 }
 
 function RetailTour({onBilling}: {onBilling: () => void}) {
@@ -236,7 +236,7 @@ function RetailTour({onBilling}: {onBilling: () => void}) {
           <h2 ref={title} tabIndex={-1}>{heading}</h2>
           <p>{instructions[index]}</p>
           {id==="design" && <PracticeMap q={q}/>}
-          {id==="calculator" && <>
+          {id==="retail-calculator" && <>
             <div className={s.sourceBox}>
               <b>Retail comparison</b>
               <p>Meridian uses Microsoft’s <a href="https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/pricing-calculator/" target="_blank" rel="noreferrer">Azure Retail Prices API</a>, the source of Azure Pricing Calculator list prices. The optional comparison below replaces only the application VMs and disks in this example.</p>
@@ -351,7 +351,7 @@ function RetailTour({onBilling}: {onBilling: () => void}) {
           {last?<Link className="btn primary" href="/calculator">Open calculator <Icon name="arrow"/></Link>:
             <button type="button" className="btn primary" onClick={()=>open(index+1)}>Next step <Icon name="arrow"/></button>}
         </div>
-        <div className={s.caption}>Planning estimate before tax. No changes are saved to your account. <Link href={url}>{id === "outcomes" ? "Open calculator, then choose Outcomes" : id === "quote" ? "Open saved sheets" : id === "refresh" ? "Open calculator estimates" : "Open " + chapters[index][1].toLowerCase() + " in Meridian"}{["calculator","outcomes","refresh","quote"].includes(id) && " (sign-in required)"}</Link></div>
+        <div className={s.caption}>Planning estimate before tax. No changes are saved to your account. <Link href={url}>{id === "outcomes" ? "Open calculator, then choose Outcomes" : id === "quote" ? "Open saved estimates" : id === "refresh" ? "Open calculator estimates" : "Open " + chapters[index][1].toLowerCase() + " in Meridian"}{["retail-calculator","outcomes","refresh","quote"].includes(id) && " (sign-in required)"}</Link></div>
       </div>
     </div>
   </main>;

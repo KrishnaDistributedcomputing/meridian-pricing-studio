@@ -25,7 +25,12 @@ try{
     .filter(model=>!process.argv.includes("--sample") || model.id==="tenant-gateway");
   const rates=new Map(),written=new Set();
   let regions=0,defaults=0,alternatives=0;
-  const deadline=Date.now()+(process.argv.includes('--verify') ? 460000 : 305000);
+  // Warm the same international quotes in production as in the browser
+  // checks, using only the time remaining after the regional USD quotes.
+  // Verification requires every rate. The deployment cache is best effort.
+  const verifyCurrencies=process.argv.includes("--verify") && !process.argv.includes("--sample");
+  const deadline=Date.now()+(verifyCurrencies ? 1600000 : process.argv.includes("--verify") ? 460000 : 305000);
+  let cad=0,eur=0;
   let modelId="";
   async function attempt(fn) {
     while(Date.now()<deadline) {
@@ -75,8 +80,26 @@ try{
       if(result?.quote.monthly>0)alternatives++;
       await persist();
     }
+    if(!process.argv.includes("--sample")){
+      for(const model of costModels){
+        if(Date.now()>deadline)break;
+        modelId=model.id+" CAD";
+        const result=await attempt(()=>priceModel(model,model.inputs.map(i=>i.initial),model.title,"CAD"));
+        if(result?.quote.currency==="CAD" && result.quote.monthly>0)cad++;
+        await persist();
+      }
+      const aks=locate(catalog.find(model=>model.id==="aks-prod"),"westeurope");
+      for(const nodes of [6,8]){
+        modelId="aks-prod EUR "+nodes;
+        const result=await attempt(()=>priceModel(aks,[nodes,4,2000],aks.title,"EUR"));
+        if(result?.quote.currency==="EUR" && result.quote.monthly>0)eur++;
+        await persist();
+      }
+    }
   });
-  console.log("Retail cache built",JSON.stringify({regions,defaults,alternatives,lookups:written.size}));
+  console.log("Retail cache built",JSON.stringify({regions,defaults,alternatives,cad,eur,lookups:written.size}));
+  if(verifyCurrencies && (cad!==costModels.length || eur!==2))
+    throw Error("Incomplete international price check");
   if(process.argv.includes("--verify") && [regions,defaults,alternatives].some(n=>n!==costModels.length))
     throw Error("Incomplete live price check");
 }finally{await server.close();}

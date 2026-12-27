@@ -1,4 +1,5 @@
 import "server-only";
+import { CURRENCIES } from "../pricing/types";
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -63,7 +64,9 @@ class RetailError extends Error {
 
 /** Only expose a retry delay for a request actually blocked by Azure. */
 export function retailRetrySeconds(error: unknown): number | undefined {
-  if (error instanceof RetailError && error.code === "rate") {
+  // A build may receive an incomplete-quote error after an individual
+  // meter was throttled. Honor the active cooldown before trying again.
+  if ((error instanceof RetailError && error.code === "rate") || (collection.getStore() && Date.now()<pauseUntil)) {
     return Math.max(1, Math.ceil((pauseUntil - Date.now()) / 1000));
   }
 }
@@ -91,7 +94,7 @@ export async function queryPrices(query: PriceQuery): Promise<RetailResult> {
   const now = Date.now();
   const pack=collection.getStore();
   if(pack){
-    if(currency!=="USD") throw new Error("Release pricing only supports USD");
+    if(!CURRENCIES.some(code=>code===currency)) throw new Error("Unsupported pricing currency");
     const saved=pack.get(key);
     if(saved) return {...saved,source:"cache"};
     if(query.cacheOnly) throw new Error("No captured region list");

@@ -1,3 +1,4 @@
+import { asCurrency } from "@/lib/cost-models/currency";
 import { placementIssue } from "@/lib/cost-models/region-guide";
 import { locate } from "@/lib/cost-models/regions";
 import { withControls } from "@/lib/cost-models/controls";
@@ -22,10 +23,12 @@ export function failure(error: unknown, message = unavailable) {
 export async function readInput(request: Request, fields: string[]) {
   const input = await readBoundedJson(request, 8192) as Record<string, unknown> | null;
   if (!input || typeof input !== "object" || Array.isArray(input) ||
-      Object.keys(input).some(key => key !== "id" && key !== "values" && key !== "controls" && key !== "region" && key !== "secondaryRegion" && !fields.includes(key))) {
+      Object.keys(input).some(key => key !== "currency" && key !== "id" && key !== "values" && key !== "controls" && key !== "region" && key !== "secondaryRegion" && !fields.includes(key))) {
     throw new BodyError("Check the cost model settings.");
   }
   if (input.controls !== undefined && input.controls !== true) throw new BodyError("Invalid control selection.");
+  const currency = input.currency === undefined ? "USD" : asCurrency(input.currency);
+  if (!currency) throw new BodyError("Choose a supported estimate currency.");
   const base = costModels.find(item => item.id === input.id);
   const regional = base && locate(base, input.region, input.secondaryRegion);
   if (base && !regional) throw new BodyError("Choose valid, distinct Azure regions for this design.");
@@ -33,5 +36,5 @@ export async function readInput(request: Request, fields: string[]) {
   if (!model || !validValues(model, input.values)) throw new BodyError("Choose a cost model and valid quantities.");
   const issue = placementIssue(model);
   if (issue) throw new BodyError(issue, 422);
-  return { model, values: input.values, input };
+  return { model, values: input.values, input, currency };
 }

@@ -1,6 +1,9 @@
 "use client";
 
 import { CurrencyReview } from "./currency-review";
+import { EstimateCurrency } from "./estimate-currency";
+import type { CurrencyCode } from "@/lib/pricing/types";
+import { asCurrency, withCurrency } from "@/lib/cost-models/currency";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { validInputs, withControls, modelReturnKey as returnKey } from "@/lib/cost-models/controls";
 import { families, type Family } from "@/lib/cost-models/families";
@@ -16,10 +19,10 @@ import { useDisplayFormat } from "@/lib/display-client";
 import { forgetSession, loadSession } from "@/lib/session-client";
 import { api, CHANGED_EVENT } from "./api";
 import { matchesQuote } from "@/lib/architecture/comparison";
-import { useStartingQuotes } from "./starting-quotes";
+import { useStartingCurrency, useStartingQuotes } from "./starting-quotes";
 import s from "./model-explorer.module.css";
 
-type Draft = Partial<Placement> & { controls?: boolean; name: string; values: number[]; share: boolean };
+type Draft = Partial<Placement> & { currency?: CurrencyCode; controls?: boolean; name: string; values: number[]; share: boolean };
 type Scenario = CostModel & { review?: { security: string; storage: string; ha: string; dr: string } };
 type Selection = { model: Scenario; draft?: Draft; profile?: (typeof apiProfiles)[number] };
 type ShareLink = { token: string; expiresAt: string };
@@ -80,7 +83,8 @@ function groupedModels(models: Scenario[], terms: string[]) {
 export function ModelExplorer({ models, children }: { models: Scenario[]; children: ReactNode }) {
   const now = usePriceClock();
   const { money } = useDisplayFormat();
-  const { results, update } = useStartingQuotes(models);
+  const { currency, query: cardQuery, change } = useStartingCurrency();
+  const { results, update } = useStartingQuotes(models, undefined, currency);
   const [family, setFamily] = useState("all");
   const [search, setSearch] = useState("");
   const [active, setActive] = useState<Selection>();
@@ -115,7 +119,7 @@ export function ModelExplorer({ models, children }: { models: Scenario[]; childr
   function close() {
     if (history.state?.openedModel === active?.model.id) history.back();
     else {
-      history.replaceState(null, "", "/#cost-models");
+      history.replaceState(null, "", "/" + cardQuery + "#cost-models");
       setActive(undefined);
     }
   }
@@ -123,9 +127,9 @@ export function ModelExplorer({ models, children }: { models: Scenario[]; childr
   return <div className={s.container}>
     <div className={s.intro}>
       <div><h2 id="cost-models-heading">{models.length} Azure cost models</h2>
-        <p>Choose a workload to change regions, adjust quantities and share a quote. Starting prices use Microsoft’s Azure retail rates in USD. <a href="/demo#costing">Try the costing demo →</a></p>
+        <p>Choose a workload to change regions, adjust quantities and share a quote. Starting prices use Microsoft’s Azure retail rates in {currency}. <a href={"/demo" + cardQuery + "#costing"}>Try the costing demo →</a></p>
       </div>
-      <a href="/architectures">All architectures →</a>
+      <a href={"/architectures" + cardQuery}>All architectures →</a>
     </div>
     {children}
     <div className={s.toolbar} id="workload-filters" tabIndex={-1}>
@@ -135,6 +139,7 @@ export function ModelExplorer({ models, children }: { models: Scenario[]; childr
         </svg>
         <input type="search" aria-label="Search cost models" placeholder="Search workloads or services" value={search} onChange={event => setSearch(event.target.value)} />
       </label>
+      <EstimateCurrency value={currency} onChange={change}/>
       <div className={s.status}>
         <span role="status">{count} of {models.length} models</span>
         {(search || family !== "all") && <button type="button" onClick={clearFilters}>Clear filters</button>}
@@ -146,7 +151,7 @@ export function ModelExplorer({ models, children }: { models: Scenario[]; childr
     </div>
     {(fabric || avd || expressroute) && <nav aria-label="Detailed costing engines" className={s.calculators}>
       <span>Detailed designs and calculators</span>
-      {expressroute && <a href="/architectures/expressroute#expressroute-connection">ExpressRoute connection and failover →</a>}
+      {expressroute && <a href={"/architectures/expressroute" + cardQuery + "#expressroute-connection"}>ExpressRoute connection and failover →</a>}
       {avd && <a href="/avd">AVD costing in 3D →</a>}
       {fabric && <a href="/fabric">Microsoft Fabric calculator →</a>}
     </nav>}
@@ -160,16 +165,16 @@ export function ModelExplorer({ models, children }: { models: Scenario[]; childr
       {cards.map(({ model, tag }) => {
         const result = results[model.id];
         return <li key={model.id}>
-          <a href={modelUrl(model.id)} aria-haspopup="dialog" data-category={model.category} onClick={event => {
+          <a href={modelUrl(model.id, undefined, cardQuery)} aria-haspopup="dialog" data-category={model.category} onClick={event => {
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
             event.preventDefault();
-            history.pushState({ openedModel: model.id }, "", modelUrl(model.id));
+            history.pushState({ openedModel: model.id }, "", modelUrl(model.id, undefined, cardQuery));
             setActive({ model });
           }}>
             <span className={s.meta}><span>{tag}</span>{regionLabel(model.region)}</span>
             <strong>{model.title}</strong>
             <span className={s.price}>
-              {result?.quote && !expired(result.quote, now) ? <span><b data-monthly={result.quote.monthly}>{chargeLabel(result.quote.monthly, "USD", money)}</b> / mo</span>
+              {result?.quote && !expired(result.quote, now) ? <span><b data-monthly={result.quote.monthly}>{chargeLabel(result.quote.monthly, currency, money)}</b> / mo</span>
                 : <span>{result ? "Check prices" : "Pricing…"}</span>}
               <span>Customize →</span>
             </span>
@@ -186,8 +191,11 @@ function ModelDetails({ model: reference, draft, profile, baseline: initial, upd
   now: number;
   baseline?: ModelQuote; update: (quote: ModelQuote) => void; close: () => void;
 }) {
-  const { money, dateTime } = useDisplayFormat();
+  const { money, dateTime, settings } = useDisplayFormat();
   // The dialog only mounts after a client navigation or a click.
+  const [choice, setChoice] = useState(() => asCurrency(draft?.currency) ??
+    asCurrency(new URLSearchParams(window.location.search).get("currency")));
+  const currency = choice ?? settings.currency;
   const [selection, setSelection] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     return locate(reference, draft?.region ?? params.get("region") ?? undefined,
@@ -195,11 +203,13 @@ function ModelDetails({ model: reference, draft, profile, baseline: initial, upd
   });
   const model = selection ?? reference;
   const query = locationQuery(reference,model);
-  const baseline = selection && !query && !model.withControls ? initial : undefined;
+  const designQuery = choice ? withCurrency(query, choice) : query;
+  const baseline = selection && !query && !model.withControls && (initial?.currency ?? "USD") === currency ? initial : undefined;
   const modal = useRef<HTMLDialogElement>(null);
   const linkField = useRef<HTMLInputElement>(null);
   const [fields, setFields] = useState(() => (draft?.values ?? profile?.values ?? defaults(model)).map(String));
-  const [quote, setQuote] = useState(() => baseline && !expired(baseline, now) && same(baseline.values, fields.map(Number)) ? baseline : undefined);
+  const [priced, setQuote] = useState(() => baseline && !expired(baseline, now) && same(baseline.values, fields.map(Number)) ? baseline : undefined);
+  const quote = (priced?.currency ?? "USD") === currency ? priced : undefined;
   const [refresh, setRefresh] = useState(false);
   const [priceError, setPriceError] = useState(selection ? "" : "Invalid Azure region. Select a region or reset the quote.");
   const [name, setName] = useState(draft?.name ?? model.title);
@@ -216,7 +226,7 @@ function ModelDetails({ model: reference, draft, profile, baseline: initial, upd
   const locked = Boolean(busy || saved);
   const stale = quote && !saved && expired(quote, now);
   const canSave = !busy && !stale && !!quote && !!name.trim();
-  const delta = quote && baseline && !expired(baseline, now) && !same(quote.values, baseline.values) ? quote.monthly - baseline.monthly : null;
+  const delta = !draft && quote && baseline && !expired(baseline, now) && !same(quote.values, baseline.values) ? quote.monthly - baseline.monthly : null;
 
   useEffect(() => {
     const el = modal.current!;
@@ -230,14 +240,15 @@ function ModelDetails({ model: reference, draft, profile, baseline: initial, upd
     const values = fields.map(Number);
     const timer = window.setTimeout(async () => {
       try {
+        setPriceError("");
         const response = await fetch("/api/cost-models", {
           method: "POST", headers: { "content-type": "application/json" },
-          signal: controller.signal, body: JSON.stringify({ id: model.id, ...placement(model), controls: model.withControls, values, refresh }),
+          signal: controller.signal, body: JSON.stringify({ id: model.id, ...placement(model), currency, controls: model.withControls, values, refresh }),
         });
         const data: ModelResult = await response.json();
         const next = data.quote;
         if (controller.signal.aborted) return;
-        if (!response.ok || !matchesQuote(next, model, values)) {
+        if (!response.ok || !matchesQuote(next, model, values, undefined, currency)) {
           return setPriceError(data.error || "Could not confirm current Azure prices.");
         }
         setQuote(next);
@@ -247,9 +258,9 @@ function ModelDetails({ model: reference, draft, profile, baseline: initial, upd
       }
     }, refresh || same(values, defaults(model)) ? 0 : 350);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [fields, model, quote, refresh, update, valid, query, selection]);
+  }, [fields, model, quote, refresh, update, valid, query, selection, currency]);
 
-  function reprice(next: string[], force = false, site:Placement=model) {
+  function reprice(next: string[], force = false, site:Placement=model, nextCurrency?: CurrencyCode) {
     const change = locate(reference,site.region,site.secondaryRegion);
     if (!change) return;
     if (!selection || moved(model,change)) {
@@ -257,9 +268,12 @@ function ModelDetails({ model: reference, draft, profile, baseline: initial, upd
       if (name === model.title) setName(change.title);
     }
     // Only published profiles belong in the URL. Custom quantities stay in this tab.
-    if (profiles.length || !selection || moved(model,change)) {
+    if (nextCurrency) setChoice(nextCurrency);
+    if (profiles.length || !selection || moved(model,change) || nextCurrency) {
       const nextProfile = profiles.find(item => same(item.values, next.map(Number)));
-      const url = modelUrl(model.id, nextProfile?.id, locationQuery(reference,change));
+      const locationParams = locationQuery(reference, change);
+      const explicit = nextCurrency ?? choice;
+      const url = modelUrl(model.id, nextProfile?.id, explicit ? withCurrency(locationParams, explicit) : locationParams);
       if (url !== location.pathname + location.search + location.hash) {
         history.replaceState({ openedModel: history.state?.openedModel }, "", url);
       }
@@ -274,8 +288,8 @@ function ModelDetails({ model: reference, draft, profile, baseline: initial, upd
 
   function signIn() {
     try {
-      sessionStorage.setItem(returnKey, JSON.stringify({ id: model.id, ...placement(model), controls: model.withControls, name, values: fields.map(Number), share, at: Date.now() }));
-      window.location.assign("/login?next=" + encodeURIComponent(modelUrl(model.id, selected?.id, query)));
+      sessionStorage.setItem(returnKey, JSON.stringify({ id: model.id, ...placement(model), currency, controls: model.withControls, name, values: fields.map(Number), share, at: Date.now() }));
+      window.location.assign("/login?next=" + encodeURIComponent(modelUrl(model.id, selected?.id, designQuery)));
     } catch {
       setError("Allow storage in this tab, or sign in from another tab and return to your quote.");
     }
@@ -283,6 +297,8 @@ function ModelDetails({ model: reference, draft, profile, baseline: initial, upd
 
   async function save(createLink: boolean) {
     if (!quote || !canSave) return;
+    // Keep the reviewed currency fixed while fetching the signed-in profile or sharing the saved quote.
+    setChoice(currency);
     setError("");
     setNotice("");
     setBusy(saved ? "Creating link…" : "Checking Azure prices…");
@@ -292,11 +308,11 @@ function ModelDetails({ model: reference, draft, profile, baseline: initial, upd
         if (!(await loadSession())) return signIn();
         const response = await fetch("/api/cost-models/save", {
           method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ id: model.id, ...placement(model), controls: model.withControls, values: quote.values, name: name.trim(), expected: quote.fingerprint }),
+          body: JSON.stringify({ id: model.id, ...placement(model), currency, controls: model.withControls, values: quote.values, name: name.trim(), expected: quote.fingerprint }),
         });
         if (response.status === 401) { forgetSession(); return signIn(); }
         const data = await response.json();
-        if (response.status === 409 && matchesQuote(data.quote, model, quote.values)) {
+        if (response.status === 409 && matchesQuote(data.quote, model, quote.values, undefined, currency)) {
           setQuote(data.quote);
           if (!model.withControls && !query && same(quote.values, defaults(model))) update(data.quote);
         }
@@ -342,22 +358,22 @@ function ModelDetails({ model: reference, draft, profile, baseline: initial, upd
 
   return <dialog className={s.dialog} ref={modal} aria-labelledby="model-title" onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
     <div className={s.heading}>
-      <div><span>{model.category} · {regionLabel(model.region)} · USD</span><h3 id="model-title">{model.title}</h3></div>
+      <div><span>{model.category} · {regionLabel(model.region)} · {currency}</span><h3 id="model-title">{model.title}</h3></div>
       <button type="button" disabled={!!busy} onClick={close} aria-label="Close cost model">×</button>
     </div>
     <div className={s.body}>
       <div className={s.result} aria-live="polite" data-total="">
         {quote ? <>
-          <span>Monthly<b data-monthly={quote.monthly}>{chargeLabel(quote.monthly, "USD", money)}</b></span>
-          <span>Annual<b data-annual={quote.annual}>{chargeLabel(quote.annual, "USD", money)}</b></span>
-          <span>Upfront<b data-upfront={quote.upfront}>{chargeLabel(quote.upfront, "USD", money, "None")}</b></span>
+          <span>Monthly<b data-monthly={quote.monthly}>{chargeLabel(quote.monthly, currency, money)}</b></span>
+          <span>Annual<b data-annual={quote.annual}>{chargeLabel(quote.annual, currency, money)}</b></span>
+          <span>Upfront<b data-upfront={quote.upfront}>{chargeLabel(quote.upfront, currency, money, "None")}</b></span>
         </> : <strong>{!valid ? "Check the quantities below." : priceError || (refresh ? "Refreshing Azure prices…" : "Checking Azure prices…")}</strong>}
       </div>
-      {quote && <CurrencyReview from="USD" rows={[
+      {quote && <CurrencyReview from={currency} rows={[
         ["Monthly", quote.monthly], ["Annual", quote.annual], ["Upfront", quote.upfront],
         ...quote.lines.map(line => [line.role + " / month", line.monthly] as [string, number]),
       ]}/>}
-      {delta !== null && <p className={s.delta}>Monthly change from starting estimate <b>{delta > 0 ? "+" : ""}{money(delta, "USD")}</b></p>}
+      {delta !== null && <p className={s.delta}>Monthly change from starting estimate <b>{delta > 0 ? "+" : ""}{money(delta, currency)}</b></p>}
       <div className={s.content}>
         <div>
           <div className={s.sectionTitle}>
@@ -365,6 +381,7 @@ function ModelDetails({ model: reference, draft, profile, baseline: initial, upd
             <button type="button" disabled={locked} onClick={() => reprice(defaults(model).map(String))}>Reset</button>
           </div>
           <p>{model.purpose}</p>
+          <EstimateCurrency value={currency} disabled={locked} onChange={value=>reprice([...fields],false,model,value)}/>
           <ModelRegions model={model} reference={reference} verified={!!quote && !stale} disabled={locked} change={site=>reprice([...fields],false,site)}/>
           {profiles.length > 0 && <div className={s.profiles} role="group" aria-label="Traffic profile">
             {profiles.map(item => <button key={item.id} type="button" aria-pressed={selected === item} disabled={locked}
@@ -394,17 +411,17 @@ function ModelDetails({ model: reference, draft, profile, baseline: initial, upd
             </dl>
           </details>}
           {model.id === "avd" && <a className={s.reference} href={"/avd"+query}>Compare two AVD pools in CAD →</a>}
-          <a className={s.reference} href={"/architectures/" + model.id + query} target="_blank" rel="noopener">Explore architecture, security and recovery →</a>
+          <a className={s.reference} href={"/architectures/" + model.id + designQuery} target="_blank" rel="noopener">Explore architecture, security and recovery →</a>
         </div>
         <div>
           <div className={s.sectionTitle}><h4>Monthly breakdown</h4>{quote && <span>{quote.lines.length} items</span>}</div>
           <p>Check each charge against its unit rate and usage. Totals use unrounded amounts.</p>
           {quote && <ul className={s.lines}>{quote.lines.map((line, i) =>
             <li key={i} data-monthly={line.monthly}>
-              <div><b>{line.role}</b><strong>{chargeLabel(line.monthly, "USD", money, zeroMeterLabel(line.usageParts))}</strong></div>
+              <div><b>{line.role}</b><strong>{chargeLabel(line.monthly, currency, money, zeroMeterLabel(line.usageParts))}</strong></div>
               <span>{[line.service, line.detail].filter(Boolean).join(" · ")}</span>
               <span>{[regionLabel(line.region), line.commitment].filter(Boolean).join(" · ")}</span>
-              <span className={s.calculation}><QuoteFormula parts={line.usageParts} currency="USD" fallback={line.usage} /></span>
+              <span className={s.calculation}><QuoteFormula parts={line.usageParts} currency={currency} fallback={line.usage} /></span>
               <i aria-hidden="true"><i style={{ width: (quote.monthly ? 100 * line.monthly / quote.monthly : 0) + "%" }} /></i>
             </li>)}</ul>}
         </div>

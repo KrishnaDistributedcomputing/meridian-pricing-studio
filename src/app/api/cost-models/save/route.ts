@@ -25,14 +25,14 @@ export async function POST(request: Request) {
       }
       const limit = RETAIL_LIMITS.quote;
       if (!(await rateLimit(`retail:quote:${user.id}`, limit.limit, limit.windowSec))) return respond({ error: limit.message }, 429);
-      const { model, values, input } = await readInput(request, ["name", "expected"]);
+      const { model, values, input, currency } = await readInput(request, ["name", "expected"]);
       const name = typeof input.name === "string" ? input.name.trim() : "";
       if (!name || name.length > 140 || /[\u0000-\u001f\u007f]/.test(name) ||
           typeof input.expected !== "string" || !input.expected.trim() || input.expected.length > 256) {
         return respond({ error: "Name your quote and review its prices before saving." }, 400);
       }
 
-      const result = await withLivePrices(() => priceModel(model, values, name), 75_000).catch(() => null);
+      const result = await withLivePrices(() => priceModel(model, values, name, currency), 75_000).catch(() => null);
       if (!result) return respond({ error: unavailable }, 503);
       if (result.quote.fingerprint !== input.expected) {
         return respond({ error: "Azure prices changed. Review the updated quote before saving.", quote: result.quote }, 409);

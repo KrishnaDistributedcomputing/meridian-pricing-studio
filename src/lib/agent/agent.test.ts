@@ -10,7 +10,7 @@ import { VmPage } from "@/components/vm-page";
 import { LoginScreen } from "@/app/login/page";
 import GuidePage from "@/app/(workspace)/guide/page";
 import { gate, llmsFullTxt, llmsTxt, markdownNotFound, prefersMarkdown } from "./negotiate";
-import { releaseLine } from "@/lib/release";
+import { DATE_MODIFIED, releaseLine, updatedPhrase } from "@/lib/release";
 import { SITE_URL, isPrivatePath, pageMeta, siteGraph, sitemapEntries } from "./site";
 import robots from "@/app/robots";
 import { catalog, designBudget } from "@/lib/architecture/catalog";
@@ -120,7 +120,7 @@ describe("discovery files and schema", () => {
     const entries = sitemapEntries();
     const paths = entries.map(entry => new URL(entry.url).pathname);
     expect(new Set(paths).size).toBe(entries.length);
-    expect(entries[0].lastModified).toBe("2026-12-21");
+    expect(entries[0].lastModified).toBe(DATE_MODIFIED);
     for (const url of ["/catalog", "/ai", "/engines", "/guide", "/docs", "/architectures", "/about", "/vm/Standard_D4s_v5",
       "/compare/Standard_D4s_v5-vs-Standard_D8s_v5", ...DOCS.map(doc => "/docs/" + doc.slug)]) expect(paths).toContain(url);
     expect(paths).not.toContain("/index.md");
@@ -293,8 +293,10 @@ describe("discovery files and schema", () => {
     expect(graph).toContain("SearchAction");
     expect(graph).toContain('"softwareVersion":"2.1.0"');
     expect(graph).toContain('"datePublished":"2025-05-01"');
-    expect(graph).toContain('"dateModified":"2026-12-21"');
-    expect(releaseLine()).toBe("v2.1.0 · Created May 2025 · Last updated Dec 21, 2026");
+    expect(new Date(DATE_MODIFIED).toISOString().slice(0,10)).toBe(DATE_MODIFIED);
+    expect(graph).toContain('"dateModified":"' + DATE_MODIFIED + '"');
+    const releaseDate = new Date(DATE_MODIFIED).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});
+    expect(releaseLine()).toBe("v2.1.0 · Created May 2025 · Last updated "+releaseDate);
   });
 });
 
@@ -311,7 +313,8 @@ describe("public html without javascript", () => {
     const appFooter = renderToStaticMarkup(createElement(SiteFooter, { variant: "app" }));
     expect(footer).toContain("v2.1.0");
     expect(footer).toContain("Created May 2025");
-    expect(footer).toContain("Last updated Dec 21, 2026");
+    expect(footer).toContain(updatedPhrase);
+    expect(appFooter).toContain(updatedPhrase);
     expect(footer).toContain('href="/contact"');
     expect(footer).toContain('href="/privacy"');
     expect(appFooter).toContain("v2.1.0");

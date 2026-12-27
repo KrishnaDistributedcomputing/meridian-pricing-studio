@@ -15,6 +15,11 @@ it("checks the exact lookup, original clock and currency on an Azure release cac
   expect(await releaseRates(key,99999999,date+SIX_HOURS)).toBeUndefined();
   expect(await releaseRates(key,500,date+501)).toBeUndefined();
   expect(await releaseRates(key,SIX_HOURS,date-1)).toBeUndefined();
+  const cad="CAD|3|region";
+  for(const currencyCode of ["CAD","USD"]){
+    read.mockResolvedValue(gzipSync(JSON.stringify({key:cad,items:[{currencyCode}],fetchedAt:new Date(date).toISOString()})));
+    expect((await releaseRates(cad,SIX_HOURS,date))?.items).toEqual(currencyCode==="CAD" ? [{currencyCode}] : undefined);
+  }
   read.mockResolvedValue(Buffer.from("broken"));
   expect(await releaseRates(key,SIX_HOURS,date)).toBeUndefined();
 });
