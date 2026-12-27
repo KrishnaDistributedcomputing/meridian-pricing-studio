@@ -44,8 +44,13 @@ async function denied(query,code = "42501") {
 }
 
 try {
-  const version = readdirSync("/usr/lib/postgresql").map(Number).filter(n=>n>=15).sort((a,b)=>b-a)[0];
-  assert(version);
+  stage="PostgreSQL version selection";
+  const requested = process.env.TEST_PG_VERSION;
+  assert(requested === undefined || requested === "16" || requested === "18");
+  const installed = readdirSync("/usr/lib/postgresql").map(Number).filter(n=>n>=15).sort((a,b)=>b-a);
+  const version = requested === undefined ? installed[0] : Number(requested);
+  assert(installed.includes(version)); // Never silently substitute the runner's default major.
+  stage="PostgreSQL " + version + " bootstrap";
   bin = "/usr/lib/postgresql/" + version + "/bin/";
   const socket = createServer();
   await new Promise((done,fail)=>socket.once("error",fail).listen(0,"127.0.0.1",done));
@@ -66,9 +71,27 @@ try {
   command(bin+"pg_ctl",["-D",data,"-l",root+"/log","-w","start"]);
   started=true;
   const setup = await connect("stage_root",bootstrap,"postgres");
+  assert.equal((await setup.query("select current_setting('server_version_num')::int / 10000 as major")).rows[0].major,version);
   // Synthetic credentials contain only hex. The migration owner is not a superuser.
   await setup.query("create role meridianadmin login createrole createdb password '"+admin+"'");
   for(const name of ["meridian","recovery"]) await setup.query("create database "+name+" owner meridianadmin");
+  if (version === 16) {
+    // Model Flexible Server's schema owner, admin membership and initial PUBLIC
+    // CREATE grant. The service's managed-role restrictions require Azure itself.
+    // https://learn.microsoft.com/azure/postgresql/security/security-access-control
+    stage="Flexible Server schema ownership fixture";
+    await setup.query("create role azure_pg_admin nologin");
+    await setup.query("grant azure_pg_admin to meridianadmin");
+    for (const name of ["meridian","recovery"]) {
+      const fixture = await connect("stage_root",bootstrap,name);
+      await fixture.query("alter schema public owner to azure_pg_admin");
+      await fixture.query("grant create on schema public to public");
+      assert.equal((await fixture.query(`select 1 from pg_namespace
+        where nspname='public' and nspowner='azure_pg_admin'::regrole
+        and pg_has_role('meridianadmin','azure_pg_admin','USAGE')
+        and exists (select 1 from aclexplode(nspacl) where grantee=0 and privilege_type='CREATE')`)).rowCount,1);
+    }
+  }
   const owner = await connect("meridianadmin",admin);
   const tools = resolve("infra/azure");
   for(const dir of ["migrations","db/migrations","db/canvas-migrations","db/planning-migrations","db/pricing-migrations"]) {
@@ -100,6 +123,13 @@ try {
   check();
   stage="application DML";
   const app=await connect("meridian_runtime",password);
+  if (version === 16) {
+    assert.equal((await app.query(`select 1 from pg_namespace
+      where nspname='public' and nspowner='azure_pg_admin'::regrole
+      and not pg_has_role(current_user,'azure_pg_admin','MEMBER')
+      and not has_schema_privilege('public','CREATE')`)).rowCount,1);
+    console.log("PASS PostgreSQL 16 Azure-style schema ownership and PUBLIC CREATE revocation");
+  }
   await app.query("insert into price_cache (cache_key,payload,fetched_at,fresh_until) values ('stage','[]',now(),now()+interval '1 hour')");
   assert.equal((await app.query("update price_cache set fresh_until=now() where cache_key='stage' returning cache_key")).rowCount,1);
   await app.query("select id from users limit 0");

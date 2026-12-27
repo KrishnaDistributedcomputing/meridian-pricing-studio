@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { configure } from "./github.mjs";
 
 const plan = { name: "test", group: "group", site: "test-abc123", url: "https://test-abc123.azurewebsites.net", cron: "synthetic-cron-value" };
-const stage = {name:"test-staging",group:"stage-group",site:"test-staging-def456",url:"https://test-staging-def456.azurewebsites.net",environment:"azure-staging"};
+const stage = {name:"test-staging",group:"group-staging",site:"test-staging-def456",url:"https://test-staging-def456.azurewebsites.net",environment:"azure-staging"};
 const clientId="11111111-1111-1111-1111-111111111111", appId="22222222-2222-2222-2222-222222222222";
 const principalId="33333333-3333-3333-3333-333333333333", subscription="44444444-4444-4444-4444-444444444444";
 const tenantId="55555555-5555-5555-5555-555555555555";
@@ -203,7 +203,7 @@ test("invalid egress fails before any Azure call", () => {
 test("package startup checks the external schema without invoking migrations", () => {
   const script = readFileSync("infra/azure/package.sh","utf8");
   const startup = script.split("<<'SH'\n")[1].split("\nSH\n")[0];
-  const shell = "node() { echo \"$1\"; };\n" + startup.replace("exec node server.js","node server.js");
+  const shell = "cat() { echo fixture; }; node() { echo \"$1\"; };\n" + startup.replace("exec node server.js","node server.js");
   const run = (mode,user="meridian_runtime") => spawnSync("sh",["-c",shell],{encoding:"utf8",
     env:{MERIDIAN_SCHEMA_MODE:mode,DATABASE_URL:"postgres://"+user+":fixture@example.invalid/meridian?sslmode=verify-full"}});
   const result = run("external");

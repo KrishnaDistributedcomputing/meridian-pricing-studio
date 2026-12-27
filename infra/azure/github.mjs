@@ -51,14 +51,14 @@ function subjectFor(api, repo, environment, format) {
 
 export function configure({ name, group, site, url, format, transition, cron, environment = "azure" }, run = command) {
   const staging = environment === "azure-staging";
-  if ((!staging && environment !== "azure") || staging !== name.endsWith("-staging") ||
+  if ((!staging && environment !== "azure") || staging !== name.endsWith("-staging") || staging !== group?.endsWith("-staging") ||
       (staging && transition) || !/^[a-z][a-z0-9-]{2,23}$/.test(name) || !site.startsWith(name+"-") ||
       !/^[a-z0-9]{6}$/.test(site.slice(name.length+1)) || !group || (!staging && !cron)) {
     throw new Error("Invalid deployment target. Use a dedicated -staging name and no legacy trust for azure-staging.");
   }
   const az = (...args) => JSON.parse(run("az", [...args, "-o", "json"]));
   const repo = run("gh", ["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"]);
-  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error("Cannot identify the GitHub repository.");
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || (run === command && repo !== "KrishnaDistributedcomputing/meridian-pricing-studio")) throw new Error("Cannot identify the GitHub repository.");
   const api = path => JSON.parse(run("gh", ["api", "repos/" + repo + path, "-H", "X-GitHub-Api-Version: 2026-03-10"]));
   const {mode, plain, immutable, subject} = subjectFor(api,repo,environment,format);
   const { id, tenantId } = az("account", "show");
