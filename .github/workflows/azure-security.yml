@@ -31,11 +31,15 @@ jobs:
 
   postgres:
     name: Isolated PostgreSQL ${{ matrix.pg }} staging and recovery
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        pg: [16, 18]
+        include:
+          - pg: 16
+            runner: ubuntu-24.04
+          - pg: 18
+            runner: ubuntu-26.04
     env:
       TEST_PG_VERSION: ${{ matrix.pg }}
     timeout-minutes: 10
