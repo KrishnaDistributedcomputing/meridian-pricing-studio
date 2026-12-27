@@ -29,7 +29,7 @@ try{
   // checks, using only the time remaining after the regional USD quotes.
   // Verification requires every rate. The deployment cache is best effort.
   const verifyCurrencies=process.argv.includes("--verify") && !process.argv.includes("--sample");
-  const deadline=Date.now()+(verifyCurrencies ? 880000 : process.argv.includes("--verify") ? 460000 : 305000);
+  const deadline=Date.now()+(verifyCurrencies ? 1600000 : process.argv.includes("--verify") ? 460000 : 305000);
   let cad=0,eur=0;
   let modelId="";
   async function attempt(fn) {

@@ -7,6 +7,12 @@ permissions:
 
 jobs:
   chromium:
+    strategy:
+      fail-fast: false
+      matrix:
+        viewport: [desktop, mobile]
+    env:
+      MERIDIAN_BROWSER_VIEWPORT: ${{ matrix.viewport }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -23,7 +29,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: browser-failure-summary
+          name: browser-failure-summary-${{ matrix.viewport }}
           path: coverage/browser/summary.json
           if-no-files-found: ignore
           retention-days: 3
@@ -31,7 +37,11 @@ jobs:
   architecture-pricing:
     name: All 55 architectures · Azure rates and currencies
     runs-on: ubuntu-latest
-    timeout-minutes: 34
+    # A superseded PR should stop collecting rates for the same designs.
+    concurrency:
+      group: architecture-pricing-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    timeout-minutes: 43
     steps:
       - uses: actions/checkout@v4
         with:

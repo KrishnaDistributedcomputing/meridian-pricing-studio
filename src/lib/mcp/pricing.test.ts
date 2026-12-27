@@ -42,19 +42,22 @@ it("binds every catalog field to the current quantity and component graph", asyn
   await expect(call("architecture_get",{...ws,architectureId:"expressroute",catalogVersion:"old"})).rejects.toThrow(/Catalog changed/);
 });
 
-it("quotes regional Azure meters once but marks a two-circuit design incomplete",async ()=>{
+it.each(["USD","CAD"] as const)("uses native %s architecture rates and requires both circuit provider quotes",async currency=>{
   vi.spyOn(regional,"regionalPrices").mockResolvedValue(new Map());
-  vi.spyOn(resolver,"quoteDrafts").mockImplementation(async drafts=>({
+  const pricing = vi.spyOn(resolver,"quoteDrafts").mockImplementation(async drafts=>({
     fxSource:"identity",unitsPerUsd:1,warnings:[],lines:drafts.map((draft,i):BomLine=>({
       draft,id:"line-"+i,role:String(draft.role),region:String(draft.region),serviceName:String(draft.serviceName ?? "Storage"),
-      kind:"meter",priceSource:"cache",pricedCurrency:"USD",group:"Test",notes:"",serviceFamily:"Networking",sku:null,
+      kind:"meter",priceSource:"cache",pricedCurrency:currency,group:"Test",notes:"",serviceFamily:"Networking",sku:null,
       riBilling:"monthly",hybridBenefit:null,pricedAt:now,prices:{standard:{unit:"month",payg:10}},
       quantity:Number(draft.quantity??1),hoursPerMonth:730,model:"payg",components:[],spec:"Test rate",
     })),
   }));
   const one = await estimate("architecture",{ billingZone:1,storageGB:1000,inboundGB:100,logGB:20,outboundGB:2000,circuits:2 },
-    { architectureId:"expressroute",providerQuotes:[{circuit:1,provider:"Carrier",peeringLocation:"Site A",currency:"USD",
+    { architectureId:"expressroute",currency,providerQuotes:[{circuit:1,provider:"Carrier",peeringLocation:"Site A",currency,
       monthly:"20",upfront:"300",quotedAt:"2025-01-01T00:00:00Z",sourceId:"quote1"}] });
+  expect(pricing).toHaveBeenCalledTimes(1);
+  expect(pricing.mock.calls[0][1]).toBe(currency);
+  expect(one.lines[0].formula).toContain(currency==="USD" ? "$" : currency);
   expect(one.coverage).toBe("partial");
   expect(one.totals.monthly).toBeNull();
   expect(one.lines[0]).toMatchObject({componentId:"node-0",quantity:"2",monthly:"20",region:"zone1"});

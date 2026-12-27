@@ -9,7 +9,7 @@ import type { CostModel } from "@/lib/cost-models/types";
 import { decimalAdd } from "@/lib/estimates/money";
 import { billedHours, costLine, modelRate, pickBook, wantsHybridBenefit } from "@/lib/pricing/engine";
 import { digest, InputError, tools } from "./contract";
-import { conversion, decimal, engineLine, market, rate, source, type Args, type Breakdown, type Line } from "./pricing-core";
+import { decimal, engineLine, market, rate, source, type Args, type Breakdown, type Line } from "./pricing-core";
 import { ai, avd, fabric } from "./pricing-workloads";
 import { page, rates, services } from "./pricing-services";
 
@@ -107,16 +107,16 @@ async function architecture(a: Args): Promise<Breakdown> {
   const exclusions = [model.assumptions[1]].filter(Boolean);
   const warnings: string[] = [];
   const { design } = publicDesign(base);
-  const { quote, document } = await priceModel(model,values);
-  const factor = await conversion("USD",a.currency,assumptions);
+  // Use the same Azure currency, formula and purchase terms as the public
+  // architecture. Carrier quotes below already require this exact currency.
+  const { quote, document } = await priceModel(model,values,model.title,a.currency);
   const lines = quote.lines.map((item,i) => {
     const entry = document.items[i];
     const upfront = costLine(entry,document).upfront;
     const node = design.lines.find(l => l.role === item.architectureRole)?.node;
     const extra = controlInputs.findIndex(c => c.role === item.architectureRole);
-    const multiplier = factor === 1 ? "" : " × " + decimal(factor) + " " + a.currency + "/USD";
     const line = engineLine(i, item.service, entry.sku || item.detail || item.role, item.role, item.region.toLowerCase(), "configured units",
-      entry.quantity, undefined, item.monthly * factor, "(" + item.usage + ")" + multiplier,
+      entry.quantity, undefined, item.monthly, item.usage,
       source(item.architectureRole || item.role, entry.pricedAt ?? quote.pricedAt, quote.source + " · " + quote.fingerprint));
     // A composite VM or a graduated tariff has no single billable rate.
     // Its reviewed formula retains each charge and original billing unit.
@@ -128,9 +128,9 @@ async function architecture(a: Args): Promise<Breakdown> {
       line.billedQuantity = decimal(entry.quantity * usage);
       line.unit = reserved ? "reservation term" : book.unit;
       const selected = modelRate(book,entry.model);
-      if (selected && !book.tiers?.length && !book.commitmentLicenseHourly) line.unitPrice = rate(selected * factor);
+      if (selected && !book.tiers?.length && !book.commitmentLicenseHourly) line.unitPrice = rate(selected);
     }
-    line.upfront = decimal(upfront * factor);
+    line.upfront = decimal(upfront);
     if (upfront) line.status = "priced";
     if (node !== undefined) line.componentId = "node-" + node;
     else if (extra >= 0) line.componentId = "control-" + extra;
