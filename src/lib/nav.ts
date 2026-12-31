@@ -35,6 +35,12 @@ export function appNavGroups(_role: AppRole): NavGroup[] {
       ],
     },
     {
+      label: "FinOps",
+      items: [
+        { href: "/finops", label: "Estimate to actuals", hint: "Compare saved estimate baselines with tagged Azure spend and review variance drivers." },
+      ],
+    },
+    {
       label: "Azure prices",
       items: [
         { href: CATALOG_PATH, entry: CATALOG_ENTRY, label: CATALOG_TITLE, hint: "Compare Azure rates by region, unit and purchase option." },
@@ -72,7 +78,7 @@ export const HOME: NavItem = { href: "/", label: "Home", hint: "Meridian home" }
 
 // Keep personal records and request queues out of the guest menu.
 export function publicNavGroups(signedIn: boolean): NavGroup[] {
-  const personal = new Set(["/estimates", "/overview", "/studio/changes", "/capacity"]);
+  const personal = new Set(["/estimates", "/overview", "/studio/changes", "/capacity", "/finops"]);
   return appNavGroups(null).map(group => ({
     ...group,
     items: group.items.filter(link => signedIn || !personal.has(link.href)),
@@ -119,6 +125,7 @@ export function estimateNav(role: AppRole, platformAdmin = false) {
   ];
   const more = [
     group("Explore", "/#cost-models", "/architectures", "/about", "/demo"),
+    group("FinOps", "/finops"),
     group("Planning", "/assistant", "/agents", "/studio/changes", "/capacity"),
     group("Guides & help", "/engines", "/guide", "/docs", "/feedback"),
     group("Workspace", "/customers", "/organization", "/audit", "/admin", "/azure-resources"),
