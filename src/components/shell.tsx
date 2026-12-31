@@ -22,6 +22,7 @@ const TITLES: Record<string, string> = {
   "/assistant": "Ask Meridian",
   "/agents": "Connect an agent",
   "/overview": "Overview",
+  "/finops": "FinOps workspace",
   "/ai": "AI costs",
   "/engines": "Cost engines",
   "/activity": "Audit trail",
